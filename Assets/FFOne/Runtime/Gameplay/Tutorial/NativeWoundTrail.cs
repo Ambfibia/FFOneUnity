@@ -14,7 +14,7 @@ namespace FFOne.Tutorial
         internal Vector3[] Points { get; }
         readonly Vector4[] upload;
         readonly GraphicsBuffer history;
-        readonly MaterialPropertyBlock properties = new();
+        readonly Material trailMaterial;
         readonly float height, step;
         bool disposed;
 
@@ -35,9 +35,12 @@ namespace FFOne.Tutorial
             var template = new Vector3[count];
             for (int i=0;i<count;i++) { template[i]=Vector3.right*i; Points[i]=initial; }
             Renderer.positionCount=count; Renderer.SetPositions(template);
-            Renderer.sharedMaterial=material;
-            history=new GraphicsBuffer(GraphicsBuffer.Target.Structured,count,16);
-            properties.SetBuffer("_FFTrailPoints",history);
+            // Vulkan can batch a LineRenderer without its per-renderer buffer.
+            // Each strip needs its own history even when several share a shader.
+            history = new GraphicsBuffer(GraphicsBuffer.Target.Structured, count, 16);
+            trailMaterial = new Material(material);
+            trailMaterial.SetBuffer("_FFTrailPoints", history);
+            Renderer.sharedMaterial = trailMaterial;
             Present(0,null);
         }
         internal void Update(Vector3 current, float age, Camera view)
@@ -54,10 +57,9 @@ namespace FFOne.Tutorial
             history.SetData(upload);
             Vector3 direction=(Points[Points.Length-1]-Points[Points.Length-2]).normalized;
             Vector3 right=view?view.transform.right:Vector3.right;
-            properties.SetVector("_FFTrailShape",new Vector4(Points.Length,height,age*720,0));
-            properties.SetVector("_FFTrailDirection",direction);
-            properties.SetVector("_FFTrailRight",right);
-            Renderer.SetPropertyBlock(properties);
+            trailMaterial.SetVector("_FFTrailShape",new Vector4(Points.Length,height,age*720,0));
+            trailMaterial.SetVector("_FFTrailDirection",direction);
+            trailMaterial.SetVector("_FFTrailRight",right);
             // Shader deformation is in world space, so the template's local bounds
             // cannot cull the actual ribbon. Preserve its full radial extent.
             bounds.Expand(Mathf.Abs(height)); Renderer.bounds=bounds;
@@ -65,7 +67,12 @@ namespace FFOne.Tutorial
         public void Dispose()
         {
             if(disposed)return;disposed=true;
-            if(Renderer) { Renderer.enabled=false;Renderer.SetPropertyBlock(null);TutorialEffectAssets.Release(Renderer.gameObject); }
+            if (Renderer)
+            {
+                Renderer.enabled = false;
+                TutorialEffectAssets.Release(Renderer.gameObject);
+            }
+            TutorialEffectAssets.Release(trailMaterial);
             history.Dispose();
         }
     }

@@ -40,6 +40,9 @@ namespace FFOne.UI
             ActionButton(root, "tab-active", () => SelectJournalTab(false));
             ActionButton(root, "tab-completed", () => SelectJournalTab(true));
             ActionButton(root, "help", () => OpenGuide(46), "button");
+            var abandon = FFView.RequireClass<Button>(root, "ff-mission-abandon");
+            abandon.text = LocalizationCatalog.Lookup("ui.mission.journal.delete", language);
+            abandon.clicked += AbandonSelectedMission;
         }
         void SelectJournalTab(bool completed)
         {
@@ -84,13 +87,14 @@ namespace FFOne.UI
             if (Windows.Current != GameplayWindow.Journal || Windows.View == null) return;
             var root = Windows.View; var list = FFView.Require<ScrollView>(root, "journal-list"); list.Clear();
             var rules = WorldMissionCatalog.Load(); var catalog = GameplayUiCatalog.Load(); var state = session.Snapshot;
-            FFView.Require<VisualElement>(root, "journal-completed-state").style.display = showCompletedMissions ? DisplayStyle.Flex : DisplayStyle.None;
-            FFView.Require<Button>(root, "tab-active").EnableInClassList("retro-on", !showCompletedMissions);
-            FFView.Require<Button>(root, "tab-completed").EnableInClassList("retro-on", showCompletedMissions);
+            GameplayJournalView.SetArchive(root, showCompletedMissions);
+            root.RemoveFromClassList("ff-journal-root--offer");
+            root.RemoveFromClassList("ff-journal-root--dialog");
             FFView.Require<VisualElement>(root, "journal-details").style.display = DisplayStyle.None;
             FFView.Require<VisualElement>(root, "journal-empty").style.display = DisplayStyle.Flex;
             root.Q<Button>(className: "mission-primary").style.display = DisplayStyle.None;
-            root.Q("mission-actions")?.RemoveFromHierarchy();
+            var abandon = FFView.RequireClass<Button>(root, "ff-mission-abandon");
+            abandon.style.display = DisplayStyle.None;
             if (showCompletedMissions)
             {
                 var completed = rules.Tasks.Where(rule => rule.IsFinal && state.CompletedMissions.Contains(rule.MissionId)).ToLookup(rule => rule.MissionType);
@@ -130,8 +134,10 @@ namespace FFOne.UI
                 string title = content?.Title ?? rule.TaskId.ToString();
                 bool isTracked = quest != null && state.CurrentMissionId == rule.MissionId;
                 Action track = quest != null && trackMission != null ? () => _ = MissionCommand(() => trackMission(rule.MissionId)) : null;
+                VisualElement missionRow = null;
                 void Select() {
                     selectedMissionTask = rule.TaskId;
+                    GameplayJournalView.SelectRow(root, missionRow);
                     string objectives = "";
                     if (quest != null)
                         for (int i = 0; i < 3; i++) if (quest.KillNpcIds[i] > 0 && rule.KillCounts[i] > 0)
@@ -151,52 +157,42 @@ namespace FFOne.UI
                     string text = string.IsNullOrEmpty(description) ? objective : description;
                     if (!completed && !offered && !canComplete && !string.IsNullOrEmpty(objective) && text != objective)
                         text = objective + "\n\n" + text;
-                    GameplayJournalView.ShowDetails(root, rule, title, text + objectives +
-                        (completed || string.IsNullOrEmpty(content?.RewardDescription) ? "" : "\n\n" + content.RewardDescription),
-                        language, offered, completed);
-                    var contact = root.Q(className: "mission-journal-contact");
-                    if (contact != null)
-                    {
-                        int who = rule.JournalNpc;
-                        contact.style.display = who > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                        contact.Q<Label>(className: "mission-contact-name").text = NpcSpeaker(who);
-                        contact.Q<Label>(className: "mission-contact-location").text = JournalContactDistrict(who);
-                        var address = catalog.NpcPortrait(who);
-                        contact.Q<Image>(className: "mission-contact-portrait").image = string.IsNullOrEmpty(address) ? null : FFWidgets.Texture(address);
-                    }
+                    GameplayJournalView.ShowDetails(root, rule, title, text + objectives, language, offered, completed || canComplete,
+                        content?.Rewards, archived: completed);
+                    GameplayJournalView.BindContact(root, rule.JournalNpc, JournalContactDistrict(rule.JournalNpc), language);
                     UpdateMissionClock(root);
                     root.Q<Button>(className: "mission-primary").style.display = DisplayStyle.None;
-                    root.Q("mission-actions")?.RemoveFromHierarchy();
+                    abandon.style.display = !completed && !offered && stopMission != null && rule.MissionType != 2
+                        ? DisplayStyle.Flex : DisplayStyle.None;
                     if (completed) return;
-                    var window = FFView.Require<VisualElement>(root, "journal-window");
                     int npc = missionNpc?.Id ?? 0;
                     if ((offered && startMission != null) || canComplete)
                     {
                         GameplayJournalView.PrimaryAction(root, offered ? T("ACCEPT MISSION", "ПРИНЯТЬ ЗАДАНИЕ") :
-                            T("COMPLETE MISSION", "ЗАВЕРШИТЬ ЗАДАНИЕ"), () => {
+                            GameplayJournalView.CompletionCaption(language), () => {
                             playSound?.Invoke(offered ? "mission_accepted" : "button");
                             _ = MissionCommand(() => offered ? startMission(rule.TaskId, npc) : endMission(rule.TaskId, npc));
                         }, completion: canComplete);
                     }
-                    if (!offered && stopMission != null && rule.MissionType != 2)
-                    {
-                        var actions = FFWidgets.Group(window, "mission-actions");
-                        actions.StretchToParentSize();
-                        FFWidgets.Button(actions, "mission-abandon", LocalizationCatalog.Lookup("ui.mission.journal.delete", language),
-                            50, 588, 218, 25, FFWidgets.Controls + "blue_button_normal", FFWidgets.Controls + "blue_button_over", () => {
-                                playSound?.Invoke("abandon_mission");
-                                string kind = LocalizationCatalog.Lookup("ui.mission.type." + (rule.MissionType == 1 ? "guide" : "quest"), language);
-                                string name = LocalizationCatalog.Lookup("ui.mission.journal.mission_name", language).Replace("{kind}", kind).Replace("{title}", title);
-                                string[] lines = LocalizationCatalog.Lookup("ui.mission.delete.confirm", language).Replace("{mission}", name).Split(new[] { '\n' }, 2);
-                                ShowPrompt(lines[0], lines.Length > 1 ? lines[1] : name, null, _ => session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)
-                                    ? MissionCommand(() => stopMission(rule.TaskId)) : Task.CompletedTask, null, deleteMission: true);
-                            });
-                    }
                 }
-                GameplayJournalView.AddRow(root, title, completed ? content?.CompletedSummary ?? "" : content?.Objective ?? "",
-                    () => { playSound?.Invoke("button"); Select(); }, track, isTracked);
+                missionRow = GameplayJournalView.AddRow(root, title, completed ? content?.CompletedSummary ?? "" : content?.Objective ?? "",
+                    () => { playSound?.Invoke("button"); Select(); }, track, isTracked, rule, language: language);
                 if (selectedMissionTask == rule.TaskId) Select();
             }
+        }
+
+        void AbandonSelectedMission()
+        {
+            var rule = WorldMissionCatalog.Load().Find(selectedMissionTask);
+            if (showCompletedMissions || rule == null || rule.MissionType == 2 || stopMission == null ||
+                !session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)) return;
+            playSound?.Invoke("abandon_mission");
+            string title = GameplayUiCatalog.Load().Mission(rule.TaskId, language)?.Title ?? rule.TaskId.ToString();
+            string kind = LocalizationCatalog.Lookup("ui.mission.type." + (rule.MissionType == 1 ? "guide" : "quest"), language);
+            string name = LocalizationCatalog.Lookup("ui.mission.journal.mission_name", language).Replace("{kind}", kind).Replace("{title}", title);
+            string[] lines = LocalizationCatalog.Lookup("ui.mission.delete.confirm", language).Replace("{mission}", name).Split(new[] { '\n' }, 2);
+            ShowPrompt(lines[0], lines.Length > 1 ? lines[1] : name, null, _ => session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)
+                ? MissionCommand(() => stopMission(rule.TaskId)) : Task.CompletedTask, null, deleteMission: true);
         }
         static bool MissionOffered(WorldMissionDefinition r, WorldMissionCatalog rules, GameplayUiState state) =>
             r.IsFirst && r.MinimumLevel <= state.Level && (r.MapNumber == 0 || r.MapNumber == state.MapNumber) &&

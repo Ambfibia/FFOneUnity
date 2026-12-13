@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,12 @@ namespace FFOne.Tutorial
         public WorldStreamer WorldStream => worldStream;
         WorldStreamer worldStream;
         WorldCatalog tutorialCatalog;
+        const string TutorialAttributes = "NativeBinary/map/tiles/" + WorldTileId + "/terrain/gameplay/attributes.bin";
+        readonly RaycastHit[] surfaceHits = new RaycastHit[24];
+        byte[] terrainAttributes;
+        NativePlayerMotor.Surface surface;
+        float regenerationTime, infectionTime;
+        AudioClip warpSound, poisonSound;
         CancellationTokenSource loadingCancellation;
         Material tutorialSkybox;
         bool starting, environmentCaptured;
@@ -50,6 +57,11 @@ namespace FFOne.Tutorial
                 Task.WhenAll(minimap),
                 UI.GameplayMinimap.PreloadTilesAsync(StartPosition, cancellation),
                 ContentAssets.GetAsync<Shader>("Tutorial/Particle", cancellation),
+                ContentAssets.GetAsync<TextAsset>(TutorialAttributes, cancellation),
+                ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/dexbot_warp", cancellation),
+                ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/sfx_poisondamage", cancellation),
+                TutorialEffectAssets.PreloadAsync(394, cancellation),
+                TutorialEffectAssets.PreloadAsync(385, cancellation),
                 TutorialEffectAssets.PreloadAsync(767, cancellation),
                 TutorialEffectAssets.PreloadAsync(750, cancellation),
                 TutorialCinematicEffects.PreloadAllAsync(cancellation),
@@ -63,6 +75,8 @@ namespace FFOne.Tutorial
                 ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tutorial/cinematics"), cancellation));
             if (!contentRequest.Result) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
             await Task.WhenAll(PreloadTutorialHudAsync(contentRequest.Result, cancellation),
+                PreloadTutorialWeaponPresentationAsync(contentRequest.Result, cancellation),
+                GameplayRewardAssetsAsync(cancellation),
                 Task.WhenAll(Enumerable.Range(1, TutorialPanPlayer.FrameCount).Select(i =>
                     ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + i, cancellation))),
                 ContentAssets.GetAsync<UnityEngine.TextCore.Text.FontAsset>("fonts/jeffe-sdf", cancellation),
@@ -93,6 +107,54 @@ namespace FFOne.Tutorial
 #endif
         }
 
+        static Task GameplayRewardAssetsAsync(CancellationToken token) => Task.WhenAll(
+            FFOne.UI.GameplayRewardCounters.PreloadAsync("en", token),
+            FFOne.UI.GameplayRewardCounters.PreloadAsync("ru", token),
+            ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/fusionmatter", token));
+
+        static async Task PreloadTutorialWeaponPresentationAsync(TutorialContent content, CancellationToken token)
+        {
+            await Task.WhenAll(
+                ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tables/xdt"), token),
+                ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("map/shared/projectiles/catalog"), token));
+            var catalog = WorldWeaponCatalog.Load();
+            var weapon = catalog.Find(TutorialPlayerEquipment.ItemId);
+            var npcs = WorldNpcCatalog.Load();
+            var bullets = content.Actors.Where(actor => actor.Class == 0)
+                .Select(actor => npcs.Find(actor.NpcType)?.Effect ?? 0)
+                .Append(weapon.Effect).Append(weapon.BoostedEffect)
+                .Where(id => id > 0).Distinct().Select(catalog.Bullet)
+                .Append(NativeCombatEffect.IdleSplash).ToArray();
+            var visuals = bullets.Where(b => b != null).SelectMany(b => new[] { (b.Fire, false), (b.Particle, true), (b.Impact, false) })
+                .Where(route => route.Item1 > 0).Distinct().Select(route =>
+                    (Task)ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(route.Item1, route.Item2), token));
+            var audio = weapon.AttackSounds.Concat(weapon.ChargedAttackSounds).Concat(bullets.Where(b => b != null).Select(b => b.ImpactSound))
+                .Select(NativeCombatEffect.CombatAudioAddress).Where(address => address != null).Distinct()
+                .Select(address => (Task)ContentAssets.GetAsync<AudioClip>(address, token));
+            await Task.WhenAll(visuals.Concat(audio));
+        }
+
+        static async Task PrepareActorAnimationsAsync(TutorialContent content, CancellationToken token)
+        {
+            // Prefab loading can leave controllers and their embedded clips unresolved
+            // until Instantiate wakes an actor in the middle of a camera shot.
+            var controllers = new HashSet<RuntimeAnimatorController>();
+            foreach (var actor in content.Actors)
+            {
+                token.ThrowIfCancellationRequested();
+                var model = NativeModelAssets.Resolve(actor.Model);
+                if (!model) continue;
+                foreach (var animator in model.GetComponentsInChildren<Animator>(true))
+                {
+                    var controller = animator.runtimeAnimatorController;
+                    if (!controller || !controllers.Add(controller)) continue;
+                    _ = controller.animationClips;
+                    await Task.Yield();
+                    token.ThrowIfCancellationRequested();
+                }
+            }
+        }
+
         public async Task BeginAsync(CharacterInfo character, bool russian, Action onCompleted, Action onCancelled,
             bool? voiceRussian = null, CancellationToken cancellation = default)
         {
@@ -109,6 +171,12 @@ namespace FFOne.Tutorial
                 if (!content) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
                 var catalog = await ContentAssets.GetAsync<WorldCatalog>("World/Catalog", token);
                 tutorialCatalog = CreateWorldCatalog(catalog);
+                terrainAttributes = ContentAssets.Load<TextAsset>(TutorialAttributes).bytes;
+                warpSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/dexbot_warp");
+                poisonSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/sfx_poisondamage");
+                tutorialWeapon = WorldWeaponCatalog.Load().Find(TutorialPlayerEquipment.ItemId);
+                playerHp = 1000;
+                infectionTime = regenerationTime = 0;
                 var ambientClip = await ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", token);
                 token.ThrowIfCancellationRequested();
 
@@ -175,16 +243,66 @@ namespace FFOne.Tutorial
                 RenderSettings.ambientLight = new Color(.65f, .65f, .7f);
                 PanPlayer = new TutorialPanPlayer(); cinematics = new TutorialCinematics(this);
                 effects = worldRoot.AddComponent<TutorialCinematicEffects>();
-                effects.Initialize(id => Actor(id)?.transform, expression => cinematics.ResolvePosition(expression), ViewCamera, VoiceRussian);
+                effects.Initialize(id => Actor(id)?.transform, expression => cinematics.ResolvePosition(expression), ViewCamera);
                 await effects.PrepareAllAsync(token);
+                await PrepareActorAnimationsAsync(content, token);
                 // InitStartChapter's persistent set piece precedes every
                 // finite scene. Its bounds and height must survive grounding.
                 SpawnActor(2, 2968, new Vector3(973, -76, 702), 268);
-                UpdateCamera(); IsReady = true; SetStage(0, 0);
+                // The first Timeline shot holds this camera while the player is lying down.
+                // Keep both the floor and the standing pose within the cinematic bars.
+                UpdateCamera(.65f, 4.5f);
+                // Prepare the opening Timeline pose and blackout behind the loading screen.
+                SetStage(0, 1);
+                IsReady = true;
             }
             catch (OperationCanceledException) { Cleanup(); throw; }
             catch (Exception error) { LastError = error.Message; Debug.LogException(error, this); Cleanup(); throw; }
             finally { starting = false; }
+        }
+
+        void ReceiveTutorialDamage(int amount)
+        {
+            RecordTutorialCombatResult();
+            regenerationTime = 0;
+            // Keep the tutorial's existing non-lethal health floor.
+            int previous = playerHp;
+            playerHp = Mathf.Max(100, playerHp - amount);
+            if (playerHp >= previous) return;
+            avatar?.PlayerAnimation?.Play("woundupper", true);
+            avatar?.PlayDamageVoice(false, false, AvatarVoiceLocale, avatarVoiceGain);
+        }
+
+        void TickTutorialHealth(float delta)
+        {
+            bool poisoned = NativePlayerMotor.IsPoisoned(surface, terrainAttributes, Player.position, Vector2Int.one);
+            bool combat = TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
+            int change = HealthTick(poisoned, combat, delta, ref infectionTime, ref regenerationTime);
+            if (change < 0)
+            {
+                ReceiveTutorialDamage(-change);
+                NativeCombatEffect.Spawn(Player, 385, 1, false, ViewCamera, 1.6f);
+                if (sound && poisonSound) sound.PlayOneShot(poisonSound);
+            }
+            else playerHp = Mathf.Min(1000, playerHp + change);
+        }
+
+        internal static int HealthTick(bool poisoned, bool combat, float delta, ref float infection, ref float regeneration)
+        {
+            if (poisoned)
+            {
+                regeneration = 0;
+                infection += delta;
+                if (infection < 2) return 0;
+                infection -= 2;
+                return -150;
+            }
+            infection = 0;
+            // Combat can defer one heal, never a burst of missed ticks.
+            regeneration = Mathf.Min(4, regeneration + delta);
+            if (combat || regeneration < 4) return 0;
+            regeneration = 0;
+            return 200;
         }
 
         public static WorldCatalog CreateWorldCatalog(WorldCatalog source)

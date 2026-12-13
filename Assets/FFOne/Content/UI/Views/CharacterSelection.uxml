@@ -3,16 +3,18 @@
     <Style src="../Styles/CharacterSelection.uss" />
     <ui:Template name="RosterSlot" src="RosterSlot.uxml" />
     <ui:VisualElement name="character-selection" class="ff-screen roster-character-selection" picking-mode="Ignore">
-        <ui:Image scale-mode="StretchToFill" name="selection-background-0" class="ff-artwork roster-background roster-background-0" style="left:0px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-1" class="ff-artwork roster-background roster-background-1" style="left:542px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-2" class="ff-artwork roster-background roster-background-2" style="left:1084px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-3" class="ff-artwork roster-background roster-background-3" style="left:1626px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-4" class="ff-artwork roster-background roster-background-4" style="left:2168px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-5" class="ff-artwork roster-background roster-background-5" style="left:2710px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-6" class="ff-artwork roster-background roster-background-6" style="left:3252px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-7" class="ff-artwork roster-background roster-background-7" style="left:3794px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-8" class="ff-artwork roster-background roster-background-8" style="left:4336px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
-        <ui:Image scale-mode="StretchToFill" name="selection-background-9" class="ff-artwork roster-background roster-background-9" style="left:4878px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+        <ui:VisualElement class="ff-artwork roster-panorama" picking-mode="Ignore">
+            <ui:Image scale-mode="StretchToFill" name="selection-background-0" class="ff-artwork roster-background roster-background-0" style="left:0px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-1" class="ff-artwork roster-background roster-background-1" style="left:542px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-2" class="ff-artwork roster-background roster-background-2" style="left:1084px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-3" class="ff-artwork roster-background roster-background-3" style="left:1626px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-4" class="ff-artwork roster-background roster-background-4" style="left:2168px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-5" class="ff-artwork roster-background roster-background-5" style="left:2710px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-6" class="ff-artwork roster-background roster-background-6" style="left:3252px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-7" class="ff-artwork roster-background roster-background-7" style="left:3794px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-8" class="ff-artwork roster-background roster-background-8" style="left:4336px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+            <ui:Image scale-mode="StretchToFill" name="selection-background-9" class="ff-artwork roster-background roster-background-9" style="left:4878px; top:0px; width:542px; height:477px;" picking-mode="Ignore" />
+        </ui:VisualElement>
         <ui:VisualElement name="selection-chrome" class="ff-artwork roster-selection-chrome" style="left:0px; top:0px; width:1920px; height:1440px;" picking-mode="Ignore" />
         <ui:VisualElement name="avatar-group" class="roster-avatar-group" picking-mode="Ignore">
             <ui:Image scale-mode="StretchToFill" name="selected-avatar-preview" class="ff-artwork selection-avatar-preview roster-selected-avatar-preview" style="left:0px; top:0px; width:550px; height:583px;" picking-mode="Ignore" />

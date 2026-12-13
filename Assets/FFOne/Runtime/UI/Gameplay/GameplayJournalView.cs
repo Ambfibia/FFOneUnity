@@ -1,4 +1,5 @@
 using System;
+using FFOne.Content;
 using FFOne.World;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -12,43 +13,118 @@ namespace FFOne.UI
             "mission/guide-banners/ben", "mission/guide-banners/computress", "journal/nano_banner", "journal/world_banner"
         };
 
+        static void BindPlacement(VisualElement root)
+        {
+            var panel = FFView.RequireClass<VisualElement>(root, "ff-journal-window");
+            root.RegisterCallback<GeometryChangedEvent>(_ => Place());
+            panel.RegisterCallback<GeometryChangedEvent>(_ => Place());
+
+            void Place()
+            {
+                float viewportWidth = root.layout.width, viewportHeight = root.layout.height;
+                float width = panel.layout.width, height = panel.layout.height;
+                if (!(viewportWidth > 0 && viewportHeight > 0 && width > 0 && height > 0)) return;
+                float scale = Mathf.Min(RetrobutionLayout.Scale(viewportHeight),
+                    Mathf.Min(viewportWidth * .9f / width, viewportHeight * .88f / height));
+                var center = new Vector2(viewportWidth / 2, viewportHeight / 2);
+                FFWidgets.ScaledRect(panel, new Rect(center.x - width / 2, center.y - height / 2, width, height), scale, center);
+            }
+        }
+
         internal static void Localize(VisualElement root, string language)
         {
+            BindPlacement(root);
             root.Query<TextElement>().ForEach(text => text.enableRichText = false);
             root.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
+            FFView.RequireClass<Button>(root, "ff-journal-action-close").tooltip = language == "ru" ? "Закрыть" : "Close";
+            FFView.RequireClass<Button>(root, "ff-journal-action-help").tooltip = language == "ru" ? "Справка" : "Help";
             if (language != "ru") return;
 
             FFView.RequireClass<Label>(root, "ff-journal-frame-label").text = "ЖУРНАЛ ЗАДАНИЙ";
             FFView.RequireClass<Label>(root, "ff-journal-empty-label").text = "Задание не выбрано";
-            FFView.RequireClass<Label>(root, "ff-mission-details-heading-label").text = "ПОДРОБНОСТИ ЗАДАНИЯ:";
-            FFView.RequireClass<Label>(root, "ff-journal-active-background-label").text =
-                FFView.RequireClass<Label>(root, "ff-tab-active-label").text = "Активные";
-            FFView.RequireClass<Label>(root, "ff-journal-completed-background-label").text =
-                FFView.RequireClass<Label>(root, "ff-tab-completed-label").text = "Завершённые";
+            FFView.RequireClass<Label>(root, "ff-journal-active-background-label").text = "Текущие задания";
+            FFView.RequireClass<Label>(root, "ff-tab-active-label").text = "Текущие";
+            FFView.RequireClass<Label>(root, "ff-tab-completed-label").text = "Архив";
         }
 
-        internal static void AddRow(VisualElement root, string title, string objective, Action select = null, Action track = null, bool tracked = false)
+        internal static void SetArchive(VisualElement root, bool archived)
+        {
+            root.EnableInClassList("ff-journal-root--archive", archived);
+            var active = FFView.RequireClass<Button>(root, "ff-tab-active");
+            var completed = FFView.RequireClass<Button>(root, "ff-tab-completed");
+            active.EnableInClassList("retro-on", !archived);
+            completed.EnableInClassList("retro-on", archived);
+
+            // The selected shape is part of the full list frame. Its edge covers the
+            // inactive texture's overlap while the buttons retain their original hit rectangles.
+            var frame = FFView.RequireClass<VisualElement>(root,
+                archived ? "ff-journal-completed-state" : "ff-journal-active-background");
+            (archived ? active : completed).PlaceBehind(frame);
+            (archived ? completed : active).PlaceInFront(frame);
+        }
+
+        internal static Texture2D MissionIcon(WorldMissionDefinition rule) => FFWidgets.Texture("ui/en/gameplay/journal/" +
+            (rule?.MissionType == 2 ? "nrnanoicon" : rule?.MissionType == 1 ? "nrcomicon" : "world_icon"));
+
+        internal static VisualElement AddRow(VisualElement root, string title, string objective, Action select = null, Action track = null,
+            bool tracked = false, WorldMissionDefinition rule = null, VisualElement destination = null,
+            string language = "en")
         {
             var row = FFView.InstantiateClass("ui/views/Retrobution/MissionRow", "ff-mission-row");
             row.Query<TextElement>().ForEach(text => text.enableRichText = false);
             FFView.RequireClass<Label>(row, "ff-row-title-label").text = title;
             FFView.RequireClass<Label>(row, "ff-row-objective-label").text = objective;
+            var icon = row.Q<Image>(className: "ff-mission-row-icon");
+            if (icon != null)
+            {
+                var portrait = ContactPortrait(rule?.JournalNpc ?? 0);
+                icon.image = portrait ?? MissionIcon(rule);
+                row.EnableInClassList("ff-mission-row--portrait", portrait != null);
+                row.EnableInClassList("ff-mission-row--no-icon", icon.image == null);
+            }
             var selection = FFView.RequireClass<Button>(row, "ff-select-mission");
+            selection.SetEnabled(select != null);
             if (select != null) selection.clicked += select;
             var tracking = FFView.RequireClass<Button>(row, "ff-track-mission");
             tracking.SetEnabled(track != null);
+            tracking.style.display = track != null ? DisplayStyle.Flex : DisplayStyle.None;
             tracking.EnableInClassList("retro-on", tracked);
+            tracking.tooltip = language == "ru" ? "Отслеживать задание" : "Track mission";
+            row.EnableInClassList("ff-mission-row--tracked", tracked && track == null);
+            row.EnableInClassList("ff-mission-row--current", tracked);
+            if (language == "ru")
+            {
+                row.AddToClassList("ff-mission-row--russian");
+                FFView.RequireClass<Label>(row, "ff-mission-row-current-caption").text = "ТЕКУЩАЯ МИССИЯ";
+            }
             if (track != null) tracking.clicked += track;
-            FFView.RequireClass<ScrollView>(root, "ff-journal-list").Add(row);
+            (destination ?? FFView.RequireClass<ScrollView>(root, "ff-journal-list")).Add(row);
+            return row;
+        }
+
+        internal static void SelectRow(VisualElement root, VisualElement row)
+        {
+            root.Q(className: "ff-mission-row--selected")?.RemoveFromClassList("ff-mission-row--selected");
+            row.AddToClassList("ff-mission-row--selected");
         }
 
         internal static void ShowDetails(VisualElement root, WorldMissionDefinition rule, string title,
-            string description, string language, bool offered = false, bool completed = false)
+            string description, string language, bool offered = false, bool completed = false, GameplayMissionRewards rewards = null,
+            bool archived = false)
         {
             FFView.RequireClass<VisualElement>(root, "ff-journal-empty").style.display = DisplayStyle.None;
             var details = FFView.RequireClass<VisualElement>(root, "ff-journal-details");
             details.style.display = DisplayStyle.Flex;
             FFView.RequireClass<Label>(details, "ff-mission-title-label").text = title;
+            string heading = archived ? (language == "ru" ? "ЗАМЕТКИ" : "MISSION NOTES")
+                : language == "ru" ? (offered ? "ПРЕДЛОЖЕНИЕ ЗАДАНИЯ" : completed ? "ЗАВЕРШЕНИЕ ЗАДАНИЯ" : "ПОДРОБНОСТИ ЗАДАНИЯ")
+                : (offered ? "MISSION OFFER" : completed ? "MISSION COMPLETION" : "MISSION DETAILS");
+            FFView.RequireClass<Label>(details, "ff-mission-details-heading-label").text = heading;
+            var banner = SetBanner(details, rule);
+            var icon = FFView.RequireClass<Image>(details, "ff-mission-detail-icon");
+            icon.image = MissionIcon(rule);
+            // The loaded banner contains its own category emblem.
+            icon.style.display = banner || !icon.image ? DisplayStyle.None : DisplayStyle.Flex;
             FFView.RequireClass<Label>(details, "ff-mission-level-label").text = rule != null
                 ? (language == "ru" ? "УРОВЕНЬ " : "LEVEL ") + rule.MinimumLevel.ToString("D2")
                 : "";
@@ -56,19 +132,171 @@ namespace FFOne.UI
             scroll.Q<Label>(className: "mission-description-copy").text = description;
             scroll.scrollOffset = Vector2.zero;
             details.Q<Label>(className: "mission-clock").style.display = DisplayStyle.None;
+            BindRewards(details, rewards, rule, language);
+            bool turnIn = completed && !archived;
+            bool dialog = offered || turnIn;
+            root.EnableInClassList("ff-journal-root--offer", offered);
+            root.EnableInClassList("ff-journal-root--dialog", dialog);
             details.EnableInClassList("ff-journal-details--offer", offered);
-            details.EnableInClassList("ff-journal-details--complete", completed);
-            SetBanner(details, rule);
+            details.EnableInClassList("ff-journal-details--dialog", dialog);
+            details.EnableInClassList("ff-journal-details--complete", archived);
+            if (dialog)
+                FFView.RequireClass<Label>(details, "ff-mission-dialog-caption").text = language == "ru"
+                    ? (turnIn ? "Завершение задания" : "Предложение задания")
+                    : (turnIn ? "Mission Completion" : "Mission Offer");
+        }
+
+        static void BindRewards(VisualElement details, GameplayMissionRewards rewards, WorldMissionDefinition rule, string language)
+        {
+            var panel = FFView.RequireClass<VisualElement>(details, "ff-mission-reward");
+            var itemCards = FFView.RequireClass<VisualElement>(panel, "ff-mission-reward-items");
+            var currencyCards = FFView.RequireClass<VisualElement>(panel, "ff-mission-reward-currencies");
+            var intro = FFView.RequireClass<Label>(panel, "ff-mission-reward-intro");
+            var scroll = FFView.RequireClass<ScrollView>(panel, "ff-mission-reward-scroll");
+            itemCards.Clear();
+            currencyCards.Clear();
+            scroll.scrollOffset = Vector2.zero;
+            bool russian = language == "ru";
+            intro.text = russian ? "Вы получите следующие награды:" : "You will receive the following items:";
+            intro.EnableInClassList("ff-mission-reward-intro--visible", rewards?.Items.Count > 0);
+            var catalog = GameplayUiCatalog.Load();
+            var nano = rule?.MissionType == 2 && rule.GrantedNanoId > 0 ? catalog.Nano(rule.GrantedNanoId, language) : null;
+            var heading = FFView.RequireClass<Label>(panel, "ff-mission-reward-heading");
+            heading.text = nano != null && rewards?.HasAny != true ? (russian ? "НАНО:" : "NANO:") : (russian ? "НАГРАДА:" : "REWARD:");
+            var nanoPanel = FFView.RequireClass<VisualElement>(panel, "ff-mission-nano-reward");
+            nanoPanel.EnableInClassList("ff-mission-nano-reward--visible", nano != null);
+            panel.EnableInClassList("ff-mission-reward--nano", nano != null);
+            var image = FFView.RequireClass<Image>(nanoPanel, "ff-mission-nano-icon");
+            if (image.userData is not NanoPortrait portrait)
+                image.userData = portrait = new NanoPortrait(image);
+            portrait.Bind(nano?.NanoModelResource, FFWidgets.Texture(nano?.IconAddress));
+
+            var powers = FFView.RequireClass<VisualElement>(nanoPanel, "ff-mission-nano-powers");
+            powers.Clear();
+            if (nano != null)
+            {
+                var copy = catalog.JournalNanoCopy(nano.ItemId, nano.Name, language);
+                FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-name").text = copy.name;
+                FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-attribute").text = copy.attribute;
+                FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-requirement").text = copy.requirement.Replace(": ", ":\n");
+                foreach (var tune in catalog.Tunes(nano.ItemId))
+                {
+                    var power = FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "ff-mission-nano-power");
+                    FFView.RequireClass<Image>(power, "ff-mission-nano-power-icon").image = FFWidgets.Texture(catalog.SkillIcon(tune.Skill));
+                    var powerCopy = catalog.JournalNanoPower(nano.ItemId, tune, language);
+                    FFView.RequireClass<Label>(power, "ff-mission-nano-power-name").text = powerCopy.name;
+                    FFView.RequireClass<Label>(power, "ff-mission-nano-power-kind").text = powerCopy.kind;
+                    FFView.RequireClass<Label>(power, "ff-mission-nano-power-description").text = powerCopy.description;
+                    powers.Add(power);
+                }
+            }
+            if (rewards != null)
+            {
+                foreach (var item in rewards.Items)
+                    AddCard(itemCards, item.Name, item.RequiredLevel > 0 ? (russian ? "Уровень " : "Level ") + item.RequiredLevel : "",
+                        item.IconAddress);
+                AddCurrency(rewards.FusionMatter, russian ? "Фузионная материя" : "Fusion Matter", "ui/en/gameplay/mission/journal/fmicon");
+                AddCurrency(rewards.Taros, russian ? "Таро" : "Taros", "ui/en/gameplay/journal/tarosicon");
+            }
+            panel.style.display = nano != null || rewards?.HasAny == true ? DisplayStyle.Flex : DisplayStyle.None;
+
+            void AddCurrency(int amount, string name, string icon)
+            {
+                if (amount > 0) AddCard(currencyCards, name, amount.ToString(), icon, currency: true);
+            }
+
+            static void AddCard(VisualElement list, string name, string detail, string address, bool currency = false)
+            {
+                var card = FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "ff-mission-reward-card");
+                card.EnableInClassList("ff-mission-reward-card--currency", currency);
+                FFView.RequireClass<Image>(card, "ff-mission-reward-icon").image = FFWidgets.Texture(address);
+                FFView.RequireClass<Label>(card, "ff-mission-reward-name").text = name;
+                FFView.RequireClass<Label>(card, "ff-mission-reward-detail").text = detail;
+                card.tooltip = string.IsNullOrEmpty(detail) ? name : name + "\n" + detail;
+                list.Add(card);
+            }
+        }
+
+        sealed class NanoPortrait
+        {
+            readonly Image image;
+            string resource;
+            Texture fallback;
+            GameplayNanoRenderStage stage;
+#if UNITY_EDITOR
+            IVisualElementScheduledItem editorRender;
+#endif
+            internal NanoPortrait(Image image)
+            {
+                this.image = image;
+                image.RegisterCallback<AttachToPanelEvent>(_ => Start());
+                image.RegisterCallback<DetachFromPanelEvent>(_ => Stop());
+            }
+
+            internal void Bind(string model, Texture icon)
+            {
+                fallback = icon;
+                if (resource == model && stage) return;
+                Stop();
+                resource = model;
+                Start();
+            }
+
+            void Start()
+            {
+                if (stage) return;
+                image.image = fallback;
+                if (image.panel == null || string.IsNullOrEmpty(resource)) return;
+                stage = GameplayNanoRenderStage.CreateJournalStage();
+                stage.Bind(0, image, resource, 0);
+#if UNITY_EDITOR
+                if (!Application.isPlaying)
+                    editorRender = image.schedule.Execute(() => { if (stage) stage.RenderEditorFrame(); }).Every(64);
+#endif
+            }
+
+            void Stop()
+            {
+#if UNITY_EDITOR
+                editorRender?.Pause();
+                editorRender = null;
+#endif
+                if (stage) stage.Dispose();
+                stage = null;
+                image.image = fallback;
+            }
+        }
+
+        static Texture2D ContactPortrait(int npc) => npc > 0 ? FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(npc)) : null;
+
+        internal static void BindContact(VisualElement root, int npc, string location, string language)
+        {
+            var contact = root.Q(className: "mission-journal-contact");
+            if (contact == null) return;
+            contact.style.display = npc > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (npc <= 0) return;
+            string key = "content.npc." + npc + ".name";
+            string speaker = LocalizationCatalog.Lookup(key, language);
+            if (speaker == key) speaker = WorldNpcCatalog.Load().Find(npc)?.Name ?? "";
+            FFView.RequireClass<Label>(contact, "mission-contact-name").text = speaker;
+            FFView.RequireClass<Label>(contact, "mission-contact-location").text = location;
+            var portrait = ContactPortrait(npc);
+            contact.EnableInClassList("mission-journal-contact--no-portrait", portrait == null);
+            FFView.RequireClass<Image>(contact, "mission-contact-portrait").image = portrait;
         }
 
         // cnMissionJournal.DoWindowLeft, primary component 1618, GuideBannerTex[0..6].
         // Slot 3 uses the accepted earlier Ben banner from the native retention recipe.
-        static void SetBanner(VisualElement details, WorldMissionDefinition rule)
+        static Texture SetBanner(VisualElement details, WorldMissionDefinition rule)
         {
             var banner = details.Q<Image>(className: "mission-banner");
             int index = rule == null ? -1 : rule.MissionType == 1 ? rule.RequiredGuide - 1 : rule.MissionType == 2 ? 5 : 6;
             banner.image = index >= 0 && index < MissionBanners.Length ? FFWidgets.Texture("ui/en/gameplay/" + MissionBanners[index]) : null;
+            return banner.image;
         }
+
+        internal static string CompletionCaption(string language) =>
+            language == "ru" ? "ЗАВЕРШИТЬ ЗАДАНИЕ" : "COMPLETE MISSION";
 
         internal static Button PrimaryAction(VisualElement root, string caption, Action action, bool completion = false)
         {

@@ -60,13 +60,20 @@ namespace FFOne.Tests
     public sealed class GameplayChatTests
     {
         [Test]
-        public void ChatUsesSourceTypographyWithoutNativeScrollbars()
+        public void ChatUsesSourceTypographyAndKeepsTheLeftScrollbarVisible()
         {
             var chat = FFView.Instantiate("ui/views/Retrobution/Chat", "chat-root");
             GameplayChatPresentation.Configure(chat);
             var history = chat.Q<ScrollView>("chat-history");
             Assert.That(history.horizontalScrollerVisibility, Is.EqualTo(ScrollerVisibility.Hidden));
-            Assert.That(history.verticalScrollerVisibility, Is.EqualTo(ScrollerVisibility.Hidden));
+            Assert.That(history.verticalScrollerVisibility, Is.EqualTo(ScrollerVisibility.AlwaysVisible));
+            Assert.False(history.focusable);
+            Assert.False(history.verticalScroller.slider.focusable);
+            GameplayChatPresentation.SetActive(chat, true);
+            Assert.True(history.verticalScroller.slider.focusable);
+            GameplayChatPresentation.SetActive(chat, false);
+            Assert.False(history.verticalScroller.lowButton.focusable);
+            Assert.False(history.verticalScroller.highButton.focusable);
             var jeffe = ContentAssets.Load<FontAsset>("fonts/jeffe-sdf");
             var chalet = ContentAssets.Load<FontAsset>("fonts/chaletbook-regular-sdf");
             Assert.That(jeffe, Is.Not.Null); Assert.That(chalet, Is.Not.Null);

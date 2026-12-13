@@ -282,7 +282,12 @@ namespace FFOne.World
             {
                 string previous = NpcAnimator.CurrentClip;
                 if (!NpcAnimator.PlayWorldIdle(UnityEngine.Random.Range(0, 100), Definition?.Model, restart)) return false;
-                if (NpcAnimator.CurrentClip != previous || restart) idleCycles = 0;
+                if (NpcAnimator.CurrentClip != previous || restart)
+                {
+                    idleCycles = 0;
+                    if (Hostile && NpcAnimator.CurrentClip == "stand4" && !Entity.Hidden)
+                        NativeCombatEffect.PresentIdleSplash(transform.parent, transform, Definition.Radius, Definition.Height, null);
+                }
                 return true;
             }
             if (motion is NpcMotion.Attack or NpcMotion.Hit)
@@ -453,7 +458,8 @@ namespace FFOne.World
                     else if (string.IsNullOrEmpty(view.Definition?.Model)) ContentFailure($"NPC type {entity.NpcType}: accepted model route is missing.");
                     else StartCoroutine(LoadNpc(key, view));
                 }
-                var collider = go.AddComponent<CapsuleCollider>(); collider.isTrigger = true;
+                var collider = go.AddComponent<CapsuleCollider>();
+                collider.isTrigger = view.Definition?.BlocksPlayer != true;
                 collider.height = Mathf.Max(1, view.Definition?.Height ?? 1.8f); collider.radius = Mathf.Max(.3f, view.Definition?.Radius ?? .45f);
                 collider.center = Vector3.up * collider.height * .5f;
                 if (!view.IsNpc) view.Animate("stand1");

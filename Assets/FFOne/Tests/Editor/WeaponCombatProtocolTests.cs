@@ -103,6 +103,27 @@ namespace FFOne.Tests
                 finally { UnityEngine.Object.DestroyImmediate(parent); }
             }
         }
+        [Test] public void AllWeaponAttackSoundVariantsResolveForBothChargeStates()
+        {
+            var catalog = WorldWeaponCatalog.Load();
+            foreach (var weapon in catalog.Weapons)
+            {
+                Assert.IsNotEmpty(weapon.Sounds(false), "Normal attack cue for item " + weapon.Id);
+                Assert.IsNotEmpty(weapon.Sounds(true), "Charged attack cue for item " + weapon.Id);
+            }
+            var cues = catalog.Weapons.SelectMany(weapon => weapon.Sounds(false).Concat(weapon.Sounds(true))).Distinct();
+            foreach (string cue in cues)
+                Assert.IsTrue(ContentAssets.Load<AudioClip>(NativeCombatEffect.CombatAudioAddress(cue)), "Published attack cue " + cue);
+
+            var training = catalog.Find(328);
+            var normal = catalog.Bullet(training.Effect);
+            var boosted = catalog.Bullet(training.BoostedEffect);
+            Assert.AreEqual("Gtag01", normal.FireLink);
+            Assert.AreEqual(normal.FireLink, boosted.FireLink);
+            Assert.AreEqual(809, normal.Fire);
+            Assert.AreEqual(808, normal.Particle);
+        }
+
         [Test] public void NativeGrenadeMarkerOneKeepsEveryAcceptedGrenadeVisualAndFlightParameter()
         {
             // OpenFusion Combat.cpp grenadeFire and addBullet preserve native

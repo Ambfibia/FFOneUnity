@@ -1,3 +1,5 @@
+@import url("RetrobutionScrollbars.uss");
+
 /* The five-column cabinet is also mounted by Mail, Trade, vendor and C.R.O.C. */
 .inventory-screen .inventory-copy { color:rgb(204,255,255); }
 .inventory-screen .inventory-item-count { position:absolute; right:3px; bottom:2px; color:white; font-size:12px; }
@@ -10,7 +12,7 @@
 .inventory-bag-slot .inventory-item-caption { display:none; }
 .inventory-equipment-slot { position:absolute; left:0; width:64px; height:64px; }
 .inventory-grid, .nano-inventory-grid { left:6px; top:36px; width:366px; height:500px; }
-.inventory-slots, .nano-inventory-slots { width:345px; min-height:500px; flex-direction:row; flex-wrap:wrap; align-content:flex-start; }
+.inventory-slots, .nano-inventory-slots { width:345px; flex-direction:row; flex-wrap:wrap; align-content:flex-start; }
 .inventory-slot-template, .croc-workshop-template { display:none; }
 .inventory-frame { left:0; top:0; width:380px; height:632px; }
 .inventory-frame > .retro-background {
@@ -25,7 +27,7 @@
 .inventory-screen .inventory-tab.inventory-tab-selected { background-image:none; }
 .inventory-screen .inventory-equipment-tab { left:0; top:0; width:142px; height:29px; }
 .inventory-screen .inventory-nanos-tab { left:96px; top:0; width:129px; height:29px; }
-.inventory-tab > .retro-text { -unity-font-definition:url("../Fonts/jeffe-sdf.asset"); font-size:12px; }
+.inventory-tab > .retro-text { -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); font-size:12px; }
 .equipment-title > .equipment-title-caption { font-size:9px; }
 .inventory-screen .nano-inventory-grid, .inventory-screen .inventory-inactive-equipment,
 .inventory-screen.inventory-show-nanos .inventory-grid, .inventory-screen.inventory-show-nanos .inventory-inactive-nanos,
@@ -94,7 +96,7 @@
 
 .inventory-health-back { left:13px; top:68px; width:472px; height:17px; background-image:url("../Artwork/en/user-equip/hp-back.png"); }
 
-.inventory-health-fill { left:14px; top:69px; width:470px; height:15px; background-image:url("../Artwork/en/user-equip/hp-bar.png"); }
+.inventory-health-fill { left:14px; top:69px; width:470px; height:15px; background-image:url("../Artwork/en/gameplay/group/hp_bar.png"); }
 
 .inventory-fusion-back { left:13px; top:90px; width:472px; height:17px; background-image:url("../Artwork/en/user-equip/hp-back.png"); }
 
@@ -130,7 +132,7 @@
 
 .equipment-title { left:0px; top:1px; width:64px; height:11px; }
 
-.boost-back { left:0px; top:572px; width:64px; height:30px; background-image:url("../Artwork/en/user-equip/slot-empty.png"); }
+.boost-back { left:0px; top:572px; width:64px; height:30px; background-image:url("../Artwork/en/gameplay/quick-slot/slotboxempty.png"); }
 
 .boost-icon { left:32px; top:577px; width:30px; height:28px; background-image:url("../Artwork/en/user-equip/boost-icon.png"); }
 
@@ -138,7 +140,7 @@
 
 .boost-count { left:4px; top:580px; width:30px; height:20px; font-size:11px; }
 
-.potion-back { left:0px; top:602px; width:64px; height:30px; background-image:url("../Artwork/en/user-equip/slot-empty.png"); }
+.potion-back { left:0px; top:602px; width:64px; height:30px; background-image:url("../Artwork/en/gameplay/quick-slot/slotboxempty.png"); }
 
 .potion-icon { left:32px; top:607px; width:30px; height:28px; background-image:url("../Artwork/en/user-equip/potion-icon.png"); }
 
@@ -150,37 +152,29 @@
 
 .inventory-inactive-nanos { left:96px; top:0px; width:129px; height:29px; background-image:url("../Artwork/en/user-equip/nano-tab.png"); }
 
-.inventory-grid-shadow { left:3px; top:34px; width:350px; height:503px; background-image:url("../Artwork/en/user-equip/inventory-shadow.png"); }
+.inventory-grid-shadow { left:3px; top:34px; width:350px; height:503px; background-image:url("../Artwork/en/gameplay/journal/shadow.png"); }
 
 .inventory-taros-art { left:20px; top:560px; width:149px; height:32px; background-image:url("../Artwork/en/user-equip/taros.png"); }
 
 .inventory-taros { left:0px; top:0px; width:1px; height:1px; font-size:10px; display:none; }
 
-.inventory-taros-digit-0 { left:22px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
+.inventory-taros-digits {
+    position:absolute; left:2px; top:4px; width:108px; height:20px;
+    flex-direction:row;
+}
 
-.inventory-taros-digit-1 { left:34px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-2 { left:46px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-3 { left:58px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-4 { left:70px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-5 { left:82px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-6 { left:94px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-7 { left:106px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
-
-.inventory-taros-digit-8 { left:118px; top:564px; width:12px; height:20px; font-size:10px; -unity-text-align:upper-right; }
+.inventory-taros-digit {
+    width:12px; height:20px; flex-shrink:0;
+    font-size:12px; color:rgb(203,255,255); -unity-text-align:middle-right;
+}
 
 .inventory-dexlabs { left:170px; top:561px; width:203px; height:67px; background-image:url("../Artwork/en/user-equip/dexlabs.png"); }
 
 .inventory-screen .inventory-redeem { left:15px; top:598px; width:148px; height:25px; font-size:12px; -unity-slice-left:4; -unity-slice-bottom:10; -unity-slice-right:10; -unity-slice-top:4; }
 
-.inventory-background { left:585px; top:0px; width:451px; height:653px; background-image:url("../Artwork/Retrobution/c160eeb4a898326e35037903.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:5; -unity-slice-right:5; }
+.inventory-background { left:585px; top:0px; width:451px; height:653px; background-image:url("../Artwork/en/shared/c160eeb4a898326e35037903.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:5; -unity-slice-right:5; }
 
-.inventory-character-background { left:0px; top:0px; width:585px; height:653px; background-image:url("../Artwork/Retrobution/5b1bb6c270c586a0f0833651.png"); -unity-background-scale-mode:stretch-to-fill; }
+.inventory-character-background { left:0px; top:0px; width:585px; height:653px; background-image:url("../Artwork/en/user-equip/5b1bb6c270c586a0f0833651.png"); -unity-background-scale-mode:stretch-to-fill; }
 
 .inventory-character { left:8px; top:7.5px; width:512px; height:649px; overflow:hidden; }
 
@@ -216,25 +210,24 @@
     background-image:url("../Artwork/en/vendor/list-back.png");
     -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:14; -unity-slice-bottom:55;
 }
-.ff-cashmall-scroll-shadow {
-    left:4px; top:35px; width:450px; height:412px;
-    background-image:url("../Artwork/en/vendor/scroll-shadow.png");
-    -unity-slice-top:32; -unity-slice-bottom:32;
+.ff-cashmall-status {
+    position:absolute; left:22px; right:22px; top:60px;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    font-size:16px; color:#d9faff; white-space:normal;
 }
 
-.inventory-item-restricted > .retro-background, .vendor-item-restricted {
-    background-image:url("../Artwork/en/vendor/restricted-item-frame.png");
+.inventory-item-restricted > .retro-background {
+    background-image:url("../Artwork/en/bank-mode/locked-slot.png");
     -unity-background-scale-mode:stretch-to-fill;
 }
-.vendor-item-restricted { position:absolute; left:1px; top:1px; width:62px; height:62px; }
 
 .inventory-item-detail { display:none; position:absolute; left:0; right:0; top:0; bottom:0; align-items:center; justify-content:center; }
 .inventory-item-detail--open { display:flex; }
 .inventory-detail-window { width:310px; height:449px; position:relative; }
 .inventory-detail-art { position:absolute; left:0; right:0; top:14px; bottom:0; background-image:url("../Artwork/en/user-equip/unequip-popup.png"); -unity-background-scale-mode:stretch-to-fill; }
 .inventory-item-detail--equipped .inventory-detail-art { background-image:url("../Artwork/en/user-equip/equip-popup.png"); }
-.inventory-detail-title, .inventory-detail-level, .inventory-detail-description, .inventory-detail-column > Label { -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset"); font-size:15px; color:white; white-space:normal; }
-.inventory-detail-title { position:absolute; left:88px; right:13px; top:47px; height:51px; -unity-font-definition:url("../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-left; }
+.inventory-detail-title, .inventory-detail-level, .inventory-detail-description, .inventory-detail-column > Label { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); font-size:15px; color:white; white-space:normal; }
+.inventory-detail-title { position:absolute; left:88px; right:13px; top:47px; height:51px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-left; }
 .inventory-detail-icon { position:absolute; left:16px; top:38px; width:62px; height:62px; }
 .inventory-detail-level { position:absolute; left:14px; right:14px; top:127px; height:23px; -unity-text-align:middle-center; }
 .inventory-detail-ratings { position:absolute; left:3px; top:157px; width:304px; height:84px; flex-direction:row; align-items:center; background-image:url("../Artwork/en/user-equip/equip-item-info.png"); }

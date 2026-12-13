@@ -61,6 +61,25 @@ namespace FFOne.World
         bool initialized;
         RenderPipelineAsset previousPipeline, worldPipeline;
 
+        Skybox worldSky;
+        Material skyInstance, skySource;
+
+        internal static bool FutureSkyAt(Vector3 position) =>
+            position.x >= 512 && position.x <= 1024 && position.z >= 512 && position.z <= 1024 ||
+            position.x >= 5632 && position.x <= 7680 && position.z >= 512 && position.z <= 2560;
+
+        void UpdateWorldSky()
+        {
+            if (!worldSky) return;
+            var source = FutureSkyAt(Anchor) ? Catalog.FutureSky : Catalog.PastSky;
+            if (source != skySource)
+            {
+                skySource = source;
+                if (!skyInstance) worldSky.material = skyInstance = new Material(source);
+                else skyInstance.CopyPropertiesFromMaterial(source);
+            }
+        }
+
         IEnumerator Start()
         {
             previousPipeline = QualitySettings.renderPipeline;
@@ -81,6 +100,11 @@ namespace FFOne.World
                 foreach (var atmosphere in Catalog.Atmospheres)
                     FFOne.Runtime.World.WorldTerrainEnvironment.Register(atmosphere.Grid, atmosphere.FogDepth, atmosphere.Fog, atmosphere.Sky, atmosphere.Light);
             if (!View) View = Camera.main;
+            if (View && Catalog && Catalog.FutureSky && Catalog.PastSky && !View.TryGetComponent<Skybox>(out _))
+            {
+                worldSky = View.gameObject.AddComponent<Skybox>();
+                UpdateWorldSky();
+            }
             if (View) View.clearFlags = View.TryGetComponent<Skybox>(out var skybox) && skybox.material
                 ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
             if (View && !View.GetComponent<WorldCameraProjection>()) View.gameObject.AddComponent<WorldCameraProjection>();
@@ -95,6 +119,7 @@ namespace FFOne.World
             neighborWater.Tick();
             if (!string.IsNullOrEmpty(neighborWater.Error)) { Fail(neighborWater.Error); return; }
             ambienceTarget.position = Anchor;
+            UpdateWorldSky();
             Shader.SetGlobalFloat("_FFWorldElapsedSeconds", WorldSimulationClock.Seconds);
             foreach (var tile in tiles.Values.ToArray())
                 if (!tile.Retiring && (!Includes(tile.Reference) || tile.Reference.DistanceSquared(Anchor) > UnloadDistance * UnloadDistance))
@@ -192,6 +217,8 @@ namespace FFOne.World
         }
         void OnDestroy()
         {
+            if (worldSky) Destroy(worldSky);
+            if (skyInstance) Destroy(skyInstance);
             if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline || GetComponent<WorldBenchmark>()?.Running == true))
                 QualitySettings.renderPipeline = previousPipeline;
             StopAllCoroutines();

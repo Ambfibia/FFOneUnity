@@ -80,6 +80,33 @@ namespace FFOne.Tests
             Assert.That(behaviours.Count, Is.EqualTo(2)); Assert.That(behaviours.All(b => b.EvaluatedFrames > 0), Is.True);
             runtime.Tick(1); Assert.That(runtime.Finished, Is.True); Assert.That(Fade, Is.EqualTo(1));
         }
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InfectionEndRestoresInputAndHudAcrossFloatRounding(bool skip)
+        {
+            scene.Timeline.fixedDuration = 47.9;
+            const string hide = @"{""type"":""Hud"",""args"":[{""type"":""PushHide""}]}";
+            const string show = @"{""type"":""Hud"",""args"":[{""type"":""PopShow""}]}";
+            const string block = @"{""type"":""EventScene"",""args"":[true]}";
+            const string resume = @"{""type"":""EventScene"",""args"":[false]}";
+            Clip(hide, 0, .01, 0);
+            Clip(block, 0, .01, 1);
+            Clip(show, 47.9f, .01, 2);
+            Clip(resume, 47.9f, .01, 3);
+            Clip(hide, 48, .01, 4);
+            scene.Skip.Import(@"{""scene_specific"":[],""common_cleanup"":[" + show + "," + resume +
+                @"],""final_fade"":{""type"":""TransparentOverlay""}}");
+            runtime.Begin(scene.Scene);
+            object Field(string member) => typeof(TutorialController).GetField(member, Private).GetValue(owner);
+            Assert.That(Field("hiddenHud"), Is.EqualTo(1));
+            Assert.That(Field("eventScene"), Is.True);
+            if (skip) runtime.Skip();
+            else runtime.Tick(48);
+            Assert.That(runtime.Finished, Is.True);
+            Assert.That(Field("hiddenHud"), Is.Zero);
+            Assert.That(Field("eventScene"), Is.False);
+        }
+
         [Test] public void LongFramesPreserveCrossTrackOrderCapturesAndMutedGroups()
         {
             Clip(Camera("Mode", "{\"type\":\"FromToCamera\"}"), 0, .01, 0);

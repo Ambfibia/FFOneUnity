@@ -18,7 +18,8 @@ namespace FFOne.Tests
         public void PublishedDefinitionsOwnPersistentSharedResourcesAndCellsDoNotCarryPayloads()
         {
             var effects=AssetDatabase.FindAssets("t:NativeEffectDefinition",new[]{"Assets/FFOne/Content/VFX/Published"});
-            Assert.AreEqual(252,effects.Length);
+            // Canonical effects, projectiles, combat results and vehicle effects.
+            Assert.AreEqual(312 + 29 + 15 + 3, effects.Length);
             foreach(var guid in effects)
             {
                 var definition=AssetDatabase.LoadAssetAtPath<NativeEffectDefinition>(AssetDatabase.GUIDToAssetPath(guid));
@@ -43,10 +44,14 @@ namespace FFOne.Tests
             }
         }
         [TestCase(15,true)] [TestCase(391,true)] [TestCase(366,false)] [TestCase(668,false)] [TestCase(740,false)]
+        [TestCase(743, true)] [TestCase(800, false)]
         public void PublishedPixelPayloadsMatchAcceptedTextureData(int id,bool projectile)
         {
             var definition=ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(id,projectile));Assert.True(definition);
-            var data=NativeData.Object((projectile?"map/shared/projectiles/effects/es":"map/shared/effects/es")+id+".closure");
+            bool idle = id is 743 or 800;
+            var data = idle
+                ? JObject.Parse(File.ReadAllText($"Assets/FFOne/Content/VFX/{(projectile ? "Projectiles" : "World")}/Source/es{id}.closure.json"))
+                : NativeData.Object((projectile ? "map/shared/projectiles/effects/es" : "map/shared/effects/es") + id + ".closure");
             var objects=(JArray)data["objects"];int index=0;
             foreach(var entry in objects.Where(o=>(string)o["objectType"]=="MonoBehaviour"&&o["value"]?["numberPerGeneration"]!=null))
             {
@@ -60,7 +65,8 @@ namespace FFOne.Tests
                 try
                 {
                     original.LoadRawTextureData(Convert.FromBase64String((string)t["image data"]["base64"]));original.Apply(false,true);
-                    var material=trail?definition.TutorialTrailMaterial:definition.Emitters[index++].TutorialMaterial;
+                    var material = trail ? definition.TutorialTrailMaterial :
+                        idle ? definition.Emitters[index++].WorldMaterial : definition.Emitters[index++].TutorialMaterial;
                     Assert.True(material);var published=(Texture2D)material.mainTexture;
                     Assert.AreEqual(original.width,published.width);Assert.AreEqual(original.height,published.height);Assert.AreEqual(original.format,published.format);Assert.AreEqual(original.mipmapCount,published.mipmapCount);
                     var rt=RenderTexture.GetTemporary(original.width,original.height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);

@@ -261,8 +261,33 @@ namespace FFOne.UI
             AssertCompositedAvatar(ui.Hud.Portrait, withAvatars, withoutAvatars, "HUD portrait with inventory open");
             inventoryAvatar.style.visibility = ui.Hud.Portrait.style.visibility = Visibility.Visible;
             yield return null; yield return new WaitForEndOfFrame();
-            Hit(slot);
             Capture("inventory");
+            SubmitHit(slot);
+            yield return null; yield return new WaitForEndOfFrame();
+            var itemDetail = ui.ActiveInventoryDetail;
+            Require(itemDetail != null, "Selecting an inventory item did not open its details.");
+            var descriptionBox = FFView.RequireClass<ScrollView>(itemDetail, "inventory-detail-description-box");
+            var description = FFView.RequireClass<Label>(descriptionBox, "inventory-detail-description");
+            string itemCopy = description.text;
+            description.text = string.Join("\n", Enumerable.Range(1, 40).Select(line => $"Item description {line}"));
+            yield return null; yield return null;
+            descriptionBox.scrollOffset = new Vector2(0, descriptionBox.verticalScroller.highValue);
+            Require(descriptionBox.scrollOffset.y > 0, "Long item description did not overflow.");
+            SubmitHit(FFView.RequireClass<Button>(itemDetail, "inventory-detail-close"));
+            yield return null; yield return new WaitForEndOfFrame();
+            SubmitHit(slot);
+            Require(description.text == itemCopy && Mathf.Approximately(descriptionBox.scrollOffset.y, 0),
+                "Reopened item details inherited the last scroll position.");
+            yield return null; yield return new WaitForEndOfFrame();
+            Capture("inventory-detail-reopened");
+            SubmitHit(FFView.RequireClass<Button>(itemDetail, "inventory-detail-close"));
+            yield return null; yield return new WaitForEndOfFrame();
+            var bagGrid = FFView.RequireClass<ScrollView>(inventory, "inventory-grid");
+            bagGrid.scrollOffset = new Vector2(0, bagGrid.verticalScroller.highValue);
+            yield return null; yield return new WaitForEndOfFrame();
+            Require(bagGrid.contentViewport.worldBound.Contains(FFView.Require<Button>(inventory, "inventory-slot-49").worldBound.center),
+                "At the bottom of the inventory the last slot must remain visible.");
+            bagGrid.scrollOffset = Vector2.zero;
             var before = session.Snapshot;
             ui.SetInteractionSuspended(true);
             Require(!slot.enabledInHierarchy, "External modal did not disable inventory controls.");
@@ -297,12 +322,17 @@ namespace FFOne.UI
 
             ui.Windows.Open(GameplayWindow.Nanos);
             yield return null; yield return null; yield return new WaitForEndOfFrame();
-            Require(ui.Windows.View.Q("nano-inventory-slots").childCount == GameplayUiCatalog.Load().NanoIds.Count(), "Nano collection must retain locked catalog entries.");
+            var nanoSlots = FFView.RequireClass<VisualElement>(ui.Windows.View, "nano-inventory-slots");
+            Require(nanoSlots.childCount == GameplayUiCatalog.Load().NanoIds.Count(), "Nano collection must retain locked catalog entries.");
             Capture("nanos");
             Require(Enumerable.Range(1, 68).All(id => ui.Windows.View.Q("inventory-nano-" + id) != null),
                 "Every published Nano identity must be represented in the collection.");
-            var nanoGrid = ui.Windows.View.Q<ScrollView>("nano-inventory-grid"); nanoGrid.scrollOffset = new Vector2(0, 10000);
+            var nanoGrid = FFView.RequireClass<ScrollView>(ui.Windows.View, "nano-inventory-grid");
+            Require(nanoGrid.verticalScroller.highValue > 0, "Nano collection must scroll to reach its last row.");
+            nanoGrid.scrollOffset = new Vector2(0, nanoGrid.verticalScroller.highValue);
             yield return null; yield return null; yield return new WaitForEndOfFrame();
+            Require(nanoGrid.contentViewport.worldBound.Contains(nanoSlots[nanoSlots.childCount - 1].worldBound.center),
+                "At the bottom of the Nano collection the last row must remain visible.");
             Capture("nanos-extended"); ui.CloseWindow();
             // Accepted task462 supplies an actual type4 Computress email; retain the
             // first running task for the journal checks below. No fabricated sender/body.
@@ -334,7 +364,8 @@ namespace FFOne.UI
             Protocol0104.WriteUtf16(inbox, 20, 9, "Alice"); Protocol0104.WriteUtf16(inbox, 38, 17, "Unity");
             Protocol0104.WriteUtf16(inbox, 72, 32, "2x4 Technology");
             ui.ReceiveSocial(new ProtocolFrame(ProtocolMail.ListOk, inbox));
-            typeof(GameplayUiController).GetField("mailSelected", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(ui, 1L);
+            var selectedMail = typeof(GameplayUiController).GetField("mailSelected", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            selectedMail.SetValue(ui, 1L);
             var letter = new byte[1084]; Protocol0104.Write64(letter, 0, 1);
             Protocol0104.WriteUtf16(letter, 8, 512, "After your timejump, parts of Dexter's time machine were damaged. Speak to Numbuh Two on the tree house platform.\n\nOffline visual validation fixture.");
             ui.ReceiveSocial(new ProtocolFrame(ProtocolMail.ReadOk, letter));
@@ -355,6 +386,17 @@ namespace FFOne.UI
             yield return new WaitForSecondsRealtime(.25f); yield return new WaitForEndOfFrame();
             Require(letterBody.scrollOffset.y > 0, "Long mail did not scroll under the mouse.");
             Capture("mail-long-scrolled");
+            ui.ReceiveSocial(new ProtocolFrame(ProtocolMail.ReadOk, letter));
+            Require(letterBody.scrollOffset.y > 0, "Refreshing the same letter lost the reader's place.");
+            selectedMail.SetValue(ui, 2L);
+            Protocol0104.Write64(letter, 0, 2);
+            string nextLetter = "Следующее письмо\n" + longText;
+            Protocol0104.WriteUtf16(letter, 8, 512, nextLetter);
+            ui.ReceiveSocial(new ProtocolFrame(ProtocolMail.ReadOk, letter));
+            yield return null; yield return null; yield return new WaitForEndOfFrame();
+            Require(letterText.text == nextLetter && letterBody.verticalScroller.highValue > 0 && Mathf.Approximately(letterBody.scrollOffset.y, 0),
+                "Opening another long letter did not return to the start.");
+            Capture("mail-next-long-top");
             SubmitHit(ui.Windows.View.Q<Button>("mail-compose"));
             yield return null; yield return null; yield return new WaitForEndOfFrame();
             Capture("mail-compose");
@@ -547,6 +589,10 @@ namespace FFOne.UI
             Require(ui.Windows.Current==GameplayWindow.CashMall && chatSends==1,"Cash Mall command reached the shop without sending public chat.");
             yield return new WaitForSecondsRealtime(1.15f); yield return new WaitForEndOfFrame();
             for(int tab=0;tab<5;tab++)SubmitHit(ui.Windows.View.Q<Button>("cash-tab-"+tab));
+            var shopStatus = FFView.RequireClass<Label>(ui.Windows.View, "ff-cashmall-status");
+            Require(!string.IsNullOrEmpty(shopStatus.text) && shopStatus.resolvedStyle.display == DisplayStyle.Flex &&
+                ui.Windows.View.Q("cash-meter") == null && ui.Windows.View.Q("cash-scroll") == null,
+                "Cash Mall must report service availability without rendering a sample balance or inert scrollbar.");
             Capture("cash-mall"); SubmitHit(ui.Windows.View.Q<Button>("cash-stuff"));
             Require(ui.Windows.Current==GameplayWindow.Inventory,"My Stuff opens the player's inventory.");
             ui.Windows.Close();
@@ -637,6 +683,16 @@ namespace FFOne.UI
             var reply = new byte[8]; Protocol0104.Write16(reply, 0, 4); Protocol0104.Write16(reply, 2, 1); Protocol0104.Write32(reply, 4, 2345);
             ui.ReceiveTravel(new ProtocolFrame(0x31000093, reply));
             Require(!ui.Windows.IsOpen && session.Snapshot.Guide == 4 && session.Snapshot.GuideCount == 1 && session.Snapshot.FusionMatter == 2345, "Guide acknowledgement did not settle the authoritative state.");
+            var guideMessage = container.Q<NanoComMessageCard>("mission-nanocom-message");
+            yield return null;
+            Require(guideMessage?.resolvedStyle.display == DisplayStyle.Flex, "The guide message must appear when the mentor window closes.");
+            Require(ui.Windows.Open(GameplayWindow.Journal), "The guide message must allow opening the journal.");
+            yield return null;
+            Require(guideMessage.resolvedStyle.display == DisplayStyle.None, "The guide message must not cover the open journal.");
+            ui.CloseWindow();
+            yield return null;
+            Require(guideMessage.panel != null && guideMessage.resolvedStyle.display == DisplayStyle.Flex,
+                "Closing the journal must restore the same guide message.");
 
             int regeneration = 0, attempts = 0;
             var defeated = session.Snapshot.WithHealth(0).WithCondition(1 << 4);
@@ -722,6 +778,9 @@ namespace FFOne.UI
                     "Guide NPC mission action did not bind its localized artwork.");
                 Capture("npc-mission-service");
                 ui.CloseWindow();
+
+                var services = CaptureNpcServices(local, locale);
+                while (services.MoveNext()) yield return services.Current;
             }
 
             var missionFlow = CaptureMissionFlow(locale);
@@ -731,9 +790,142 @@ namespace FFOne.UI
             var minimapDistrict = CaptureMinimapDistrict(locale);
             while (minimapDistrict.MoveNext()) yield return minimapDistrict.Current;
             Require(!finished, "An earlier action failed during validation.");
-            Debug.Log("GAMEPLAY UI PLAYER SMOKE PASSED: HUD, NanoCom, guide pages, control cues, mentor selection/confirmation with retained Ben, inventory, journal, map, chat, trade and modal input. Server replies were offline fixtures.");
+            Debug.Log("GAMEPLAY UI PLAYER SMOKE PASSED: HUD, NanoCom, guide pages, control cues, mentor selection/confirmation with retained Ben, inventory, NPC mission selection, journal, map, chat, trade, modal input, Nano Station, offline rankings and transport selection. Server replies were offline fixtures.");
             finished = true;
             Application.Quit(0);
+        }
+
+        IEnumerator CaptureNpcServices(FusionClient local, string locale)
+        {
+            // Open the production service menus. No rank provider, station command or departure is requested.
+            void OpenService(int type)
+            {
+                var npc = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = type, Id = 10000 + type, Hp = 1 };
+                Require(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(type)) && ui.Windows.Current == GameplayWindow.NpcServices,
+                    $"NPC {type} did not open its service menu.");
+            }
+
+            var entry = GameplayUiValidationData.Entry();
+            session.SetWorld(entry);
+            ui.ConfigureTravel(local, default, entry);
+            OpenService(640);
+            yield return null; yield return new WaitForEndOfFrame();
+            Require(FFView.RequireClass<Label>(ui.Windows.View, "npc-service-name").text ==
+                FFStyle.Caption(LocalizationCatalog.Lookup("content.npc.640.name", locale)), "Nano Station name must use the current language.");
+            var stationAction = ui.Windows.View.Q<Button>("npc-use-service");
+            Hit(stationAction);
+            Capture("nano-station-service");
+            SubmitHit(stationAction);
+            yield return null; yield return null;
+            var station = ui.Windows.View;
+            Require(ui.Windows.Current == GameplayWindow.Nanos && station.ClassListContains("inventory-at-nano-station"),
+                "The station opened a read-only collection.");
+            int equipped = session.Snapshot.NanoSlots[0];
+            var slot = station.Q<Button>("inventory-nano-" + equipped);
+            station.Q<ScrollView>(className: "nano-inventory-grid").ScrollTo(slot);
+            yield return null; yield return new WaitForEndOfFrame();
+            SubmitHit(slot);
+            yield return null; yield return null; yield return new WaitForEndOfFrame();
+            var card = FFView.RequireClass<VisualElement>(station, "nano-card-modal-live");
+            Require(card.Q<Image>(className: "nano-station-portrait").image &&
+                card.Query<VisualElement>(className: "nano-station-power--action").ToList().Count == 2,
+                "Equipped Nano card is missing its portrait or alternative powers.");
+            Hit(card.Q<Button>(className: "nano-station-unequip"));
+            Capture("nano-station-card");
+            SubmitHit(card.Q<Button>(className: "nano-station-close"));
+            yield return null;
+            Require(card.panel == null && ui.Windows.View == station && session.Snapshot.NanoSlots[0] == equipped,
+                "Closing the Nano card changed its slot or dismissed the station.");
+            SubmitHit(station.Q<Button>(className: "inventory-close"));
+            Require(!ui.Windows.IsOpen, "Nano Station failed to close.");
+
+            OpenService(1750);
+            yield return null; yield return new WaitForEndOfFrame();
+            Hit(ui.Windows.View.Q<Button>("race-start"));
+            SubmitHit(ui.Windows.View.Q<Button>("race-rank"));
+            Require(ui.Windows.Current == GameplayWindow.Race, "Race ranking menu did not open.");
+            var ranks = ui.Windows.View;
+            float settleBy = Time.realtimeSinceStartup + 5;
+            while (!Mathf.Approximately(ranks.Q("rank-left").resolvedStyle.left, 8) ||
+                   !Mathf.Approximately(ranks.Q("rank-right").resolvedStyle.left, 511))
+            {
+                Require(Time.realtimeSinceStartup < settleBy, "Race ranking panels did not finish sliding into view.");
+                yield return null;
+            }
+            yield return new WaitForEndOfFrame();
+            string firstPage = ranks.Q<Label>("rank-page").text;
+            string firstLocation = ranks.Q<Label>("location").text;
+            Require(firstLocation == FFStyle.Caption(LocalizationCatalog.Lookup("content.tabledata.instance.warp_name.15.str_name_string", locale)) &&
+                ranks.Q<Label>("area").text == (locale == "ru" ? LocalizationCatalog.Lookup("content.transportation.region.future", locale) : "The Future") &&
+                ranks.Q<Label>("rank-npc-name").text == FFStyle.Caption(LocalizationCatalog.Lookup("content.npc.1750.name", locale)),
+                "The rankings must localize the agent, instance and region.");
+            Require(ranks.Q<Label>("score-status-0").text == (locale == "ru" ? "Рейтинг недоступен." : "Rankings unavailable."),
+                "Offline rankings must disclose the unavailable provider.");
+            Capture("race-rankings-offline");
+            SubmitHit(ranks.Q<Button>("rank-next"));
+            yield return null; yield return null;
+            Require(ranks.Q<Label>("rank-page").text != firstPage && ranks.Q<Label>("location").text != firstLocation,
+                "Paging left the race location or page unchanged.");
+            SubmitHit(ranks.Q<Button>("rank-period-3"));
+            yield return null; yield return new WaitForEndOfFrame();
+            Require(ranks.Q<Label>("caption-0").text == FFStyle.Caption(LocalizationCatalog.Lookup("ui.race.rank.best.all_time", locale)),
+                "Race period did not switch the personal score caption.");
+            Capture("race-rankings-all-time");
+            SubmitHit(ranks.Q<Button>("rank-previous"));
+            Require(ranks.Q<Label>("rank-page").text == firstPage, "Race rankings did not return to the first page.");
+            SubmitHit(ranks.Q<Button>("rank-close"));
+            Require(!ui.Windows.IsOpen, "Race rankings failed to close.");
+
+            // Same published routes as LiveGameplayTravelSmoke. Registration is initial world state only.
+            var catalog = WorldTravelCatalog.Load();
+            foreach (int tripId in new[] { 5, 78 })
+            {
+                var trip = catalog.Trips.Single(t => t.Id == tripId);
+                var hub = catalog.Locations.Single(l => l.Type == trip.Type && l.Id == trip.From);
+                var destination = catalog.Locations.Single(l => l.Type == trip.Type && l.Id == trip.To);
+                var routeEntry = GameplayUiValidationData.Entry();
+                routeEntry.X = hub.X; routeEntry.Y = hub.Y; routeEntry.Z = hub.Z;
+                long flags = (1L << (trip.From - 1)) | (1L << (trip.To - 1));
+                if (trip.Type == 1) Protocol0104.Write32(routeEntry.RawLoadData, 2504, checked((int)flags));
+                else Protocol0104.Write64(routeEntry.RawLoadData, 2508, flags);
+                session.SetWorld(routeEntry);
+                ui.ConfigureTravel(local, default, routeEntry);
+                int wallet = session.Snapshot.Taros;
+                OpenService(trip.Npc);
+                yield return null; yield return new WaitForEndOfFrame();
+                SubmitHit(ui.Windows.View.Q<Button>("npc-use-service"));
+                yield return null; yield return null;
+                var routes = ui.Windows.View;
+                var go = FFView.RequireClass<Button>(routes, "transport-go");
+                Require(ui.Windows.Current == GameplayWindow.Travel && !go.enabledSelf && routes.Q<Image>(className: "transport-map").image,
+                    "Transport must show its map and require a destination before departure.");
+                Button Route() => routes.Q<Button>("transport-trip-" + trip.Id);
+                string Fare() => Route().Q<Label>(className: "transport-route-fare").text;
+                routes.Q<ScrollView>(className: "transport-routes").ScrollTo(Route());
+                yield return null; yield return new WaitForEndOfFrame();
+                Require(Fare() == trip.Cost.ToString() && Route().Q<Label>(className: "transport-route-name").text ==
+                    FFStyle.Caption(GameplayUiController.TransportLocationName(destination, locale)), "Transport destination or fare mismatch.");
+                SubmitHit(Route());
+                yield return null; yield return null; yield return new WaitForEndOfFrame();
+                Require(go.enabledInHierarchy && !Route().Q(className: "transport-route-selection").ClassListContains("transport-hidden"),
+                    "Choosing an unlocked route did not highlight it and enable departure.");
+                if (trip.Type == 1) Capture("transport-scamper");
+                else
+                {
+                    Capture("transport-skyway");
+                    var turbo = routes.Q<Button>(className: "transport-turbo");
+                    SubmitHit(turbo);
+                    yield return null; yield return new WaitForEndOfFrame();
+                    Require(Fare() == (2 * trip.Cost).ToString() && !routes.Q(className: "transport-turbo-check").ClassListContains("transport-hidden"),
+                        "Turbo selection did not update the displayed fare and checkbox.");
+                    Capture("transport-skyway-turbo");
+                    SubmitHit(turbo);
+                    Require(Fare() == trip.Cost.ToString(), "Turning turbo off did not restore the normal fare.");
+                }
+                SubmitHit(routes.Q<Button>(className: "transport-close"));
+                Require(!ui.Windows.IsOpen && !ui.TravelBusy && session.Snapshot.Taros == wallet,
+                    "Closing a route preview initiated travel or changed the balance.");
+            }
         }
 
         IEnumerator CaptureMinimapDistrict(string locale)
@@ -866,15 +1058,29 @@ namespace FFOne.UI
                 if (npc == receiver.Id) completed = task;
                 return Task.CompletedTask;
             }, null, null);
-            ui.OpenNpcMissions(giver);
-            yield return null; yield return null;
-            var journal = ui.Windows.View;
             string title = GameplayUiCatalog.Load().Mission(mission.TaskId, locale)?.Title;
             Require(!string.IsNullOrWhiteSpace(title), "The journal fixture has no localized mission title.");
+            ui.OpenNpcConversation(giver);
+            Require(ui.Windows.Current == GameplayWindow.NpcMissions, "NPC dialogue bypassed the mission selection screen.");
+            var offers = ui.Windows.View;
+            yield return null; yield return null;
+            var offer = offers.Q(className: "npc-mission-offers").Query<Button>(className: "npc-mission-option").ToList()
+                .Single(row => row.Q<Label>(className: "npc-mission-option-title").text == title);
+            offers.Q<ScrollView>(className: "npc-mission-body").ScrollTo(offer);
+            var openingFade = WaitForNpcFade();
+            while (openingFade.MoveNext()) yield return openingFade.Current;
+            yield return null; yield return new WaitForEndOfFrame();
+            Require(offer.Q<Image>(className: "npc-mission-option-icon").image &&
+                !string.IsNullOrWhiteSpace(offers.Q<Label>(className: "npc-mission-name").text), "NPC mission name or icon is missing.");
+            Hit(offer);
+            Capture("npc-mission-offers");
+            SubmitHit(offer);
+            yield return null; yield return null; yield return new WaitForEndOfFrame();
+            var journal = ui.Windows.View;
+            Require(ui.Windows.Current == GameplayWindow.Journal && journal.Q<Label>(className: "ff-mission-title-label").text == title,
+                "The selected NPC mission did not open its localized journal details.");
             Button MissionRow() => journal.Query<Button>("select-mission").ToList()
                 .Single(button => button.parent.Q<Label>(className: "ff-row-title-label")?.text == title);
-            SubmitHit(MissionRow());
-            yield return null; yield return new WaitForEndOfFrame();
             var action = journal.Q<Button>(className: "mission-primary");
             Require(journal.Q(className: "ff-journal-details--offer") != null, "Journal did not show a mission offer.");
             Capture("journal-offer");
@@ -892,17 +1098,29 @@ namespace FFOne.UI
             Require(session.ApplyFrame(new ProtocolFrame(0x3100001e, ProtocolTravel.Words(mission.TaskId))) &&
                 session.Snapshot.CompletedMissions.Contains(mission.MissionId), "Mission completion fixture did not settle.");
 
-            SubmitHit(journal.Q<Button>("tab-completed"));
+            Require(ui.CloseWindow(), "The mission conversation could not be closed after turn-in.");
+            var turnInFade = WaitForNpcFade();
+            while (turnInFade.MoveNext()) yield return turnInFade.Current;
+            Require(ui.Windows.Open(GameplayWindow.Journal), "The journal could not be reopened after turn-in.");
+            journal = ui.Windows.View;
+            yield return null; yield return null; yield return new WaitForEndOfFrame();
+            SubmitHit(FFView.RequireClass<Button>(journal, "ff-tab-completed"));
             yield return null; yield return null;
             SubmitHit(MissionRow());
             yield return null; yield return new WaitForEndOfFrame();
             Require(journal.Q(className: "ff-journal-details--complete") != null, "Completed mission details did not render.");
             Capture("journal-completed");
             ui.CloseWindow();
+            var closingFade = WaitForNpcFade();
+            while (closingFade.MoveNext()) yield return closingFade.Current;
+        }
+
+        IEnumerator WaitForNpcFade()
+        {
             float fadeDeadline = Time.realtimeSinceStartup + 4;
             while (container.Q(className: "npc-conversation-fade") != null)
             {
-                Require(Time.realtimeSinceStartup < fadeDeadline, "NPC exit fade did not clear after leaving the journal.");
+                Require(Time.realtimeSinceStartup < fadeDeadline, "NPC conversation fade did not clear.");
                 yield return null;
             }
         }

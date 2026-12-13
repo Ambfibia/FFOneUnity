@@ -10,6 +10,7 @@ namespace FFOne.UI
     public sealed class GameplayNanoHudController : IDisposable
     {
         public VisualElement View { get; }
+        internal VisualElement FirstPortrait => slots[0].Clip;
         readonly VisualElement parent, pivot;
         readonly EventCallback<GeometryChangedEvent> geometry;
         readonly GameplayUiCatalog catalog;

@@ -25,11 +25,13 @@ namespace FFOne.UI
         public void ConfigureSocial(FusionClient client, CancellationToken token, Func<IEnumerable<WorldEntity>> peers, IEnumerable<ProtocolFrame> bootstrap)
         {
             socialClient = client; socialToken = token; socialPeers = peers;
+            chatSocial?.SetEnabled(client != null);
             foreach (var frame in bootstrap ?? Array.Empty<ProtocolFrame>()) ReceiveSocial(frame);
             nextMailCheck = Time.unscaledTime + 60;
             UpdateGuideMailNotices();
         }
         string T(string en, string ru) => language == "ru" ? ru : en;
+        string SocialTitle => T("FRIENDS AND GROUP", "ДРУЗЬЯ И ГРУППА");
         bool SocialAvailable => socialClient != null && !disposed && !interactionSuspended && !TradeWindowActive && !ServiceActive && !inventoryPending && !MailBusy && !TravelBusy && !serviceFaulted;
         public void OpenSocial()
         {
@@ -133,7 +135,7 @@ namespace FFOne.UI
             var input = SocialRole<TextField>(view, "social-input");
             first.label = T("First", "Имя");
             last.label = T("Last", "Фамилия");
-            SocialRole<Label>(view, "social-title").text = T("FRIENDS AND GROUP", "ДРУЗЬЯ И ГРУППА");
+            SocialRole<Label>(view, "social-title").text = SocialTitle;
             SocialRole<Label>(view, "group-heading").text = T("GROUP", "ГРУППА");
             BindSocialButton(view, "social-close", "×", () => Windows.Close());
             var add = BindSocialButton(view, "friend-add-name", T("ADD FRIEND", "ДОБАВИТЬ"),

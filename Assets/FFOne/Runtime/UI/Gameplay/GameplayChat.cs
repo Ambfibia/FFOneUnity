@@ -19,6 +19,7 @@ namespace FFOne.UI
         int historyCursor;
         ChatChannel chatChannel;
         VisualElement chatView;
+        Button chatSocial;
         VisualElement emptyChatChannel;
         Label emptyChatText;
         Image legacyEmptyChatIcon;
@@ -151,6 +152,18 @@ namespace FFOne.UI
             root.Q<Button>("chat-group").clicked += () => SelectChatChannel(ChatChannel.Group);
             root.Q<Button>("chat-friend").clicked += () => SelectChatChannel(ChatChannel.Friend);
             root.Q<Button>("chat-all").clicked += () => SelectChatChannel(ChatChannel.All);
+            // Previously published chat views do not contain this action.
+            chatSocial = root.Q<Button>(className: "ff-chat-social");
+            if (chatSocial != null)
+            {
+                chatSocial.SetEnabled(socialClient != null);
+                chatSocial.clicked += () => {
+                    if (Windows.Current != GameplayWindow.NanoCom || chatChannel != ChatChannel.Group ||
+                        session.Snapshot.IsTutorial || gameGuide != null || prompt != null || expandedInvitation || !SocialAvailable) return;
+                    playSound?.Invoke("button");
+                    OpenSocial();
+                };
+            }
             var window = root.Q("chat-window");
             BuildBuddy(root);
             emptyChatChannel = root.Q(className: "ff-chat-empty-channel");
@@ -292,6 +305,7 @@ namespace FFOne.UI
         {
             if (chatView == null) return;
             GameplayChatPresentation.Localize(chatView, language);
+            if (chatSocial != null) chatSocial.text = SocialTitle;
             bool friend = chatChannel == ChatChannel.Friend, group = chatChannel == ChatChannel.Group;
             chatView.EnableInClassList("ff-chat-channel-friend", friend);
             chatView.EnableInClassList("ff-chat-channel-group", group);
@@ -307,7 +321,8 @@ namespace FFOne.UI
         {
             if (chatView == null) return;
             float height = parent.resolvedStyle.height;
-            GameplayChatPresentation.Place(chatView, height);
+            var size = GameplayChatPresentation.Place(chatView, height);
+            rewardCounters.Layout(parent.resolvedStyle.width, height, size);
             if (buddyPanel != null) {
                 var panel = FFView.Require<VisualElement>(chatView, "chat-window");
                 float scale = RetrobutionLayout.Scale(height);
@@ -352,34 +367,42 @@ namespace FFOne.UI
             // Match IMGUI's disabled background without fading received text.
             var background = FFView.RequireClass<VisualElement>(root, "ff-chat-history-area").Q(className: "retro-background");
             if (background != null) background.style.opacity = active ? 1 : .5f;
-            FFView.RequireClass<ScrollView>(root, "ff-chat-history").verticalScrollerVisibility =
-                active ? ScrollerVisibility.Auto : ScrollerVisibility.Hidden;
+            var history = FFView.RequireClass<ScrollView>(root, "ff-chat-history");
+            history.verticalScrollerVisibility = ScrollerVisibility.AlwaysVisible;
+            history.verticalScroller.slider.focusable = active;
+            history.verticalScroller.lowButton.focusable = active;
+            history.verticalScroller.highButton.focusable = active;
             root.EnableInClassList("ff-chat-root--active", active);
             foreach (string id in new[] { "chat-input", "chat-send", "chat-emotes" })
                 FFView.RequireClass<VisualElement>(root, "ff-" + id).style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
             FFView.RequireClass<VisualElement>(root, "ff-chat-inactive-input").style.display = active ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
-        internal static void Place(VisualElement root, float height)
+        internal static Vector2 Place(VisualElement root, float height)
         {
             var panel = FFView.RequireClass<VisualElement>(root, "ff-chat-window");
             float h = panel.resolvedStyle.height;
             if (!float.IsFinite(h)) h = panel.style.height.value.value;
-            if (!float.IsFinite(height) || height <= 0 || h <= 0) return;
+            float w = panel.resolvedStyle.width;
+            if (!(w > 0)) w = panel.style.width.value.value;
+            if (!float.IsFinite(height) || height <= 0 || !(h > 0) || !(w > 0)) return default;
             float scale = RetrobutionLayout.Scale(height);
             panel.style.left = 0;
             panel.style.top = height - h * scale;
             panel.style.transformOrigin = new TransformOrigin(0, 0);
             panel.style.scale = new Scale(new Vector3(scale, scale, 1));
+            return new Vector2(w, h);
         }
 
         internal static void Localize(VisualElement root, string language)
         {
             void SetText(string id, string en, string ru) => FFView.RequireClass<Label>(root, "ff-" + id).text = language == "ru" ? ru : en;
             SetText("chat-all-label", "ALL", "ВСЕ");
-            SetText("chat-friend-label", "FRIEND", "ДРУЗЬЯ");
+            SetText("chat-friend-label", "BUDDY", "ДРУЗЬЯ");
             SetText("chat-group-label", "GROUP", "ГРУППА");
             SetText("chat-active-tab-label", "ALL", "ВСЕ");
+            var sendLabel = FFView.RequireClass<Button>(root, "ff-chat-send").Q<Label>(className: "retro-text");
+            if (sendLabel != null) sendLabel.text = language == "ru" ? "ПОСЛАТЬ" : "SEND";
             SetText("chat-inactive-hint", "Press ENTER to access chat and menus.", "Нажмите ENTER для чата и меню.");
         }
 
@@ -398,7 +421,11 @@ namespace FFOne.UI
         {
             if (list.contentContainer.childCount == 0) return;
             var last = list.contentContainer[list.contentContainer.childCount - 1];
-            last.schedule.Execute(() => { if (list.Contains(last)) list.ScrollTo(last); });
+            last.schedule.Execute(() =>
+            {
+                if (list.contentContainer.childCount > 0 && list.contentContainer[list.contentContainer.childCount - 1] == last)
+                    list.verticalScroller.value = list.verticalScroller.highValue;
+            });
         }
 
         public static void Configure(VisualElement root)
@@ -409,6 +436,21 @@ namespace FFOne.UI
             SetActive(root, false);
             var history = FFView.RequireClass<ScrollView>(root, "ff-chat-history");
             history.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            // UI/Navigate also receives WASD. A read-only chat must not consume movement
+            // by moving focus between the scroller's buttons.
+            root.RegisterCallback<NavigationMoveEvent>(evt =>
+            {
+                if (!root.ClassListContains("ff-chat-root--active")) evt.StopImmediatePropagation();
+            }, TrickleDown.TrickleDown);
+            history.focusable = false;
+            history.contentContainer.focusable = false;
+            history.contentViewport.focusable = false;
+            // A line added with the HUD hidden has no measured height until the next layout.
+            history.contentContainer.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (evt.newRect.height > 0 && evt.oldRect.height != evt.newRect.height)
+                    ScrollToLatest(history);
+            });
             root.Query<TextElement>().ForEach(text => { text.enableRichText = false; FFWidgets.Font(text, true, 12); });
             // The body/input use Chalet, while largeChatTab and largeChatTab_sel
             // explicitly use JEFFE___12 in fusionfallchatskin.

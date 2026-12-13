@@ -47,12 +47,7 @@ namespace FFOne.UI
         internal static void Place(VisualElement root, float width, float height)
         {
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
-            var panel = Panel(root);
-            float scale = RetrobutionLayout.Scale(height);
-            panel.style.transformOrigin = new TransformOrigin(0, 0);
-            panel.style.scale = new Scale(new Vector3(scale, scale, 1));
-            panel.style.left = width - 187 * scale;
-            panel.style.top = -4 * scale;
+            GameplayMinimap.Layout(Panel(root), width, height);
         }
     }
 }

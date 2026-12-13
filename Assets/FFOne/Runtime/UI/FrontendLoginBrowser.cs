@@ -33,6 +33,7 @@ namespace FFOne.UI
         {
             profiles = new LoginProfiles(Integration.DevelopmentConnection.ProfilesPath(Application.persistentDataPath), new WindowsLoginSecrets());
             Integration.DevelopmentConnection.SelectServer(profiles);
+            serverPage = profiles.Selected / ServersPerPage;
             browserMessage = profiles.LoadError ?? "";
             savedAccount = profiles.CurrentAccounts.FirstOrDefault()?.Username;
         }
@@ -50,12 +51,12 @@ namespace FFOne.UI
             rememberCaption.text = FFStyle.Caption(T("ui.login.remember_caption", "Remember"));
             AutoFit(accountCaption);
             AutoFit(rememberCaption);
-            FFView.RequireClass<Button>(accountControls, "ff-account-new").clicked += () => EditAccount(null);
-            FFView.RequireClass<Button>(accountControls, "ff-account-back").clicked += BackToAccounts;
-            FFView.RequireClass<Button>(accountControls, "ff-remember-account").clicked += () => {
+            BindLoginClick(FFView.RequireClass<Button>(accountControls, "ff-account-new"), () => EditAccount(null));
+            BindLoginClick(FFView.RequireClass<Button>(accountControls, "ff-account-back"), BackToAccounts);
+            BindLoginClick(FFView.RequireClass<Button>(accountControls, "ff-remember-account"), () => {
                 rememberAccount = !rememberAccount;
                 BuildAccountControls();
-            };
+            });
             accountScroll = FFView.RequireClass<ScrollView>(accountControls, "ff-account-scroll");
             accountScrollTrack = FFView.RequireClass<VisualElement>(accountControls, "ff-account-scroll-track");
             accountScrollThumb = FFView.RequireClass<VisualElement>(accountScrollTrack, "ff-account-scroll-thumb");
@@ -73,15 +74,16 @@ namespace FFOne.UI
             AutoFit(browserTitle);
             AutoFit(moreServers);
             AutoFit(add);
-            add.clicked += AddServer;
-            moreServers.clicked += AdvanceServerPage;
-            serverPageToggle.clicked += ToggleServerPage;
-            FFView.RequireClass<Button>(browserPanel, "ff-server-refresh").clicked += RefreshServerHealth;
+            BindLoginClick(add, AddServer);
+            BindLoginClick(moreServers, AdvanceServerPage);
+            BindLoginClick(serverPageToggle, ToggleServerPage);
+            BindLoginClick(FFView.RequireClass<Button>(browserPanel, "ff-server-refresh"), RefreshServerHealth);
             serverInput = FFView.RequireClass<TextField>(browserPanel, "ff-server-address");
             serverInput.SetValueWithoutNotify(serverInputValue);
             serverInput.RegisterValueChangedCallback(e => serverInputValue = e.newValue);
             serverInput.RegisterCallback<KeyDownEvent>(e => {
                 if (e.keyCode != KeyCode.Return && e.keyCode != KeyCode.KeypadEnter) return;
+                PlayUiSound("button");
                 AddServer();
                 e.StopPropagation();
             }, TrickleDown.TrickleDown);
@@ -134,18 +136,17 @@ namespace FFOne.UI
                     select.name = "saved-account-" + name;
                     select.text = FFStyle.Caption(name);
                     select.EnableInClassList("ff-profile-button--selected", name == savedAccount);
-                    select.clicked += () => {
-                        if (busy) return;
+                    BindLoginClick(select, () => {
                         savedAccount = name;
                         username.value = name;
                         password.value = "";
                         SetStatus("");
                         BuildAccountControls();
-                    };
+                    });
                     AutoFit(select);
                     var edit = FFView.RequireClass<Button>(row, "ff-account-edit");
                     edit.name = "edit-account-" + name;
-                    edit.clicked += () => EditAccount(name);
+                    BindLoginClick(edit, () => EditAccount(name));
                     accountScroll.Add(row);
                 }
             }
@@ -249,7 +250,7 @@ namespace FFOne.UI
             var button = FFView.RequireClass<Button>(row, "ff-server-row");
             button.name = "server-" + index;
             button.userData = server.Key;
-            button.clicked += () => SelectServer(index);
+            BindLoginClick(button, () => SelectServer(index));
             button.EnableInClassList("ff-server-row--selected", index == profiles.Selected);
             var name = FFView.RequireClass<Label>(row, "ff-server-name");
             name.text = server.Name;

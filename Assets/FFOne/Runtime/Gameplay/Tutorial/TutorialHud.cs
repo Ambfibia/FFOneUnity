@@ -13,6 +13,7 @@ namespace FFOne.Tutorial
     {
         VisualElement tutorialHudRoot, tutorialWindow, tutorialWindowPanel;
         GameplayHudController tutorialHud;
+        GameplayRewardCounters tutorialRewards;
         GameplayNanoHudController tutorialNanoHud;
         GameplayUiSession tutorialHudSession;
         GameplayUiState tutorialHudEntry;
@@ -45,6 +46,11 @@ namespace FFOne.Tutorial
                 if (style) tutorialHudRoot.styleSheets.Add(style);
                 UiLayers.For(parent).Add(tutorialHudRoot, UiLayer.Hud);
                 tutorialHud = new GameplayHudController(tutorialHudRoot, Language);
+                tutorialRewards = new GameplayRewardCounters(tutorialHud.View, tutorialHudRoot, Language, _ =>
+                {
+                    var cue = ContentAssets.Load<AudioClip>("audio/sfx/world_events/fusionmatter");
+                    if (sound && cue) sound.PlayOneShot(cue);
+                });
                 tutorialNanoHud = new GameplayNanoHudController(tutorialHudRoot);
                 tutorialNanoHud.SetAnimated(tutorialAnimatedNanos);
                 CreateTutorialMinimap();
@@ -71,14 +77,15 @@ namespace FFOne.Tutorial
         {
             if (tutorialHudRoot == null) return;
             TickTutorialMovementMarker();
-            bool visible = IsReady && !ending && !paused && !IsCinematic && hiddenHud == 0;
+            // Timeline returns the HUD during the FM and Nano lessons while it still owns input.
+            bool visible = IsReady && !ending && !paused && hiddenHud == 0 && (!IsCinematic || !cinematicScreen);
             tutorialHudRoot.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             // TutorialUiAction gates input without changing presentation.
             // Disabling the root also applies UI Toolkit's disabled tint to
             // every portrait, map tile and bar, washing out the source HUD.
             if (!visible) return;
             // Equip/call in NanoPowerA2 is temporary. Do not publish it into the server session.
-            bool equipped = Stage.Chapter == 5 && Stage.Step >= 3;
+            bool equipped = Stage.Chapter == 5 && Stage.Step >= 3 || Stage.Scene == TutorialScene.InfectionC;
             if (hudHp != playerHp || equipped != hudNanoEquipped || hudNanoActive != nanoActive)
             {
                 hudHp = playerHp; hudNanoEquipped = equipped; hudNanoActive = nanoActive;
@@ -92,12 +99,13 @@ namespace FFOne.Tutorial
             {
                 hudAnimationFrame = Time.frameCount;
                 tutorialHud.Tick(Time.unscaledDeltaTime);
+                tutorialRewards?.Tick(Time.unscaledDeltaTime, !mainMenu && !journal && interacting == 0);
             }
             TickTutorialMinimap();
             TickTutorialTargetHud();
             TickTutorialChrome(equipped);
             TickTutorialMissionDialogue();
-            string key = $"{Stage.Chapter}:{Stage.Step}:{interacting}:{journal}:{mainMenu}:{currentTask}";
+            string key = $"{Stage.Chapter}:{Stage.Step}:{interacting}:{journal}:{mainMenu}:{currentTask}:{pendingWarp >= 0}";
             if (hudWindowKey != key) { hudWindowKey = key; RebuildTutorialWindow(); }
         }
 
@@ -110,10 +118,12 @@ namespace FFOne.Tutorial
                 equipped ? new[] { 1, 0, 0 } : new[] { 0, 0, 0 }, equipped && active ? 0 : -1);
         }
 
-        void TutorialUiAction(Action action)
+        void TutorialUiAction(Action action, bool rebuild = true)
         {
             if (!TutorialHudCanInteract) return;
-            hudInputFrame = Time.frameCount; action(); hudWindowKey = null;
+            hudInputFrame = Time.frameCount;
+            action();
+            if (rebuild) hudWindowKey = null;
         }
 
         void LayoutTutorialHud()
@@ -123,6 +133,7 @@ namespace FFOne.Tutorial
             LayoutTutorialTargetHud();
             LayoutTutorialChrome();
             if (tutorialWindowPanel == null) return;
+            if (tutorialWindowPanel.ClassListContains("npc-mission-panel")) return;
             float width = tutorialHudRoot.resolvedStyle.width, height = tutorialHudRoot.resolvedStyle.height;
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
             if (tutorialWindowPanel.ClassListContains("nanocom-window"))
@@ -130,18 +141,19 @@ namespace FFOne.Tutorial
                 GameplayNanoComView.Place(tutorialWindow, width, height);
                 return;
             }
+            if (tutorialWindowPanel.ClassListContains("npc-service-window"))
+            {
+                float serviceScale = Mathf.Min(RetrobutionLayout.Scale(height), width / 484f);
+                tutorialWindowPanel.style.scale = new Scale(new Vector3(serviceScale, serviceScale, 1));
+                return;
+            }
+            if (tutorialWindowPanel.ClassListContains("ff-journal-window")) return;
             var size = tutorialWindowPanel.userData is Vector2 value ? value : new Vector2(1036, 654);
             float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / size.x);
             tutorialWindowPanel.style.transformOrigin = new TransformOrigin(0, 0);
             tutorialWindowPanel.style.scale = new Scale(new Vector3(scale, scale, 1));
-            if (tutorialWindowPanel.ClassListContains("tutorial-npc-window"))
-            {
-                // NpcIconMode uses the right quarter-screen pivot.
-                tutorialWindowPanel.style.left = width * .75f - size.x * scale / 2;
-                tutorialWindowPanel.style.top = height / 2 - size.y * scale / 2;
-            }
-            else
-            { tutorialWindowPanel.style.left = (width - size.x * scale) / 2; tutorialWindowPanel.style.top = (height - size.y * scale) / 2; }
+            tutorialWindowPanel.style.left = (width - size.x * scale) / 2;
+            tutorialWindowPanel.style.top = (height - size.y * scale) / 2;
         }
 
         public void DetachHud()
@@ -149,6 +161,7 @@ namespace FFOne.Tutorial
             DetachTutorialOverlay();
             if (tutorialPortraitStage) tutorialPortraitStage.SetGameplayPortrait(null);
             tutorialPortraitStage = null;
+            tutorialRewards?.Remove(); tutorialRewards = null;
             tutorialHud?.Dispose(); tutorialHud = null;
             tutorialNanoHud?.Dispose(); tutorialNanoHud = null;
             if (tutorialHudRoot != null)
@@ -157,6 +170,8 @@ namespace FFOne.Tutorial
                 tutorialHudRoot.RemoveFromHierarchy();
             }
             tutorialHudRoot = tutorialWindow = tutorialWindowPanel = null;
+            tutorialWindowHintTarget = null;
+            tutorialJournalArchive = false;
             tutorialHudGeometry = null; tutorialHudSession = null; tutorialHudEntry = null;
             hudWindowKey = null; hudHp = -1; hudAnimationFrame = -1;
             ReleaseTutorialMinimap();

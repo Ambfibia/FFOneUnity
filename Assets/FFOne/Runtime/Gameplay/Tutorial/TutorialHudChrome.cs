@@ -13,13 +13,19 @@ namespace FFOne.Tutorial
     public sealed partial class TutorialController
     {
         VisualElement tutorialChat, tutorialNpcMessage;
+        ScrollView tutorialChatHistory;
         GameplayHudStatus tutorialHudStatus;
         float tutorialLastCombatResult = float.NegativeInfinity;
-        string tutorialChatMessage;
-        readonly Queue<(int Npc, int Line, bool Nano)> missionCalls = new();
+        string tutorialChatMessage, lastComputressGuidance, lastTutorialInstruction;
+        readonly Queue<(int Npc, int Line, int Nano)> missionCalls = new();
         VisualElement missionCall, missionBubble;
         TutorialActor bubbleSpeaker;
-        float missionCallStarted, bubbleUntil;
+        float missionCallAge, bubbleUntil;
+        int missionCallFrame = -1;
+        bool pendingNanoMissionAccent;
+        const string TutorialMissionSymbol = "Tutorial mission symbol", TutorialMissionGoal = "Tutorial mission goal";
+        GameObject missionSymbol, missionGoal;
+        int missionSymbolEffect;
         GameObject tutorialMovementMarker;
         Vector3 tutorialMovementMarkerPosition;
 
@@ -33,13 +39,20 @@ namespace FFOne.Tutorial
             var addresses = shared.Select(value => GameplayTargetHud.Art + value)
                 .Concat(new[] { "ui/ru/gameplay/shared/mop_info", "ui/ru/gameplay/player/character_info" })
                 .Append(GameplayNanoComMessage.NpcFrame)
+                .Append(GameplayNanoComMessage.NanoFrame)
+                .Append(catalog.Nano(1)?.IconAddress)
+                .Concat(new[] { "world_icon", "nrnanoicon", "nrcomicon" }.Select(icon => "ui/en/gameplay/journal/" + icon))
                 .Concat(affinity.Select(value => GameplayTargetHud.AffinityArt + value))
                 .Concat(instructions.Select(value => "ui/en/gameplay/tutorial/" + value))
                 .Concat(new[] { "ui/en/gameplay/group/hp_bar", "ui/en/gameplay/player/DiskFront", "ui/en/gameplay/nano/active/nano_info", "ui/en/gameplay/nano/stamina/nano_st_bar", "ui/en/gameplay/shared/combat-frame", "ui/en/gameplay/shared/danger", "ui/ru/gameplay/shared/danger", catalog.SkillIcon(1) })
                 .Concat((content?.Actors ?? Array.Empty<TutorialActorDefinition>()).Select(actor => catalog.NpcPortrait(actor.NpcType)))
                 .Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal);
-            await Task.WhenAll(addresses.Select(value => ContentAssets.GetAsync<Texture2D>(value, cancellation)));
-            await ContentAssets.GetAsync<AudioClip>("audio/sfx/ui/mission_completed", cancellation);
+            await Task.WhenAll(addresses.Select(value => (Task)ContentAssets.GetAsync<Texture2D>(value, cancellation))
+                .Append(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/ChatRow", cancellation))
+                .Concat(new[] { "mission_completed", "comm_slidein", "comm_slideout" }
+                    .Select(cue => ContentAssets.GetAsync<AudioClip>("audio/sfx/ui/" + cue, cancellation)))
+                .Append(TutorialEffectAssets.PreloadAsync(865, cancellation))
+                .Append(TutorialEffectAssets.PreloadAsync(866, cancellation)));
         }
 
         void CreateTutorialChrome()
@@ -56,36 +69,72 @@ namespace FFOne.Tutorial
                 if (evt.button == 0 && Stage.Allows(8)) TutorialUiAction(() => mainMenu = true);
             });
             GameplayChatPresentation.Localize(tutorialChat, Language);
+            tutorialChatHistory = FFView.RequireClass<ScrollView>(tutorialChat, "ff-chat-history");
             tutorialHudRoot.Add(tutorialChat);
             tutorialChatMessage = null;
+        }
+
+        void AppendComputressGuidance(string cue)
+        {
+            // The very first guidance line is spoken before the chat becomes visible.
+            if ((eventScene || IsCinematic) && Stage.Scene != TutorialScene.BasicMove &&
+                !(IsCinematic && hiddenHud == 0)) return;
+            if (cue?.StartsWith("Computress_", StringComparison.OrdinalIgnoreCase) != true) return;
+            string text = DexterShipTimeline.NormalizeSubtitle(VoiceSubtitleText);
+            if (text == lastComputressGuidance || !AppendTutorialChat(text)) return;
+            lastComputressGuidance = text;
+        }
+
+        bool AppendTutorialChat(string text, string tone = null)
+        {
+            if (!tutorialNpcMessagesInChat || tutorialChatHistory == null || string.IsNullOrWhiteSpace(text)) return false;
+            var rows = tutorialChatHistory.contentContainer;
+            if (rows.childCount >= 50) rows.RemoveAt(0);
+            GameplayChatPresentation.AddLine(tutorialChatHistory, text, tone);
+            GameplayChatPresentation.ScrollToLatest(tutorialChatHistory);
+            return true;
         }
 
         void AdvanceTutorialTask(int next, bool beginsCinematic = false)
         {
             if (currentTask == next) return;
             var missions = FFOne.World.WorldMissionCatalog.Load();
+            // A call belongs to the task that queued it. Don't resume an old
+            // destination hint on the other side of a portal or cutscene.
+            missionCalls.Clear();
+            missionCall?.RemoveFromHierarchy();
+            missionCall = null;
+            pendingNanoMissionAccent = false;
             var finished = missions.Find(currentTask)?.SuccessDialogue;
-            QueueTutorialCall(finished, false);
-            if (!beginsCinematic && finished?.BubbleString > 0 && tutorialHudRoot != null)
-            {
-                bubbleSpeaker = actors.Values.FirstOrDefault(actor => actor && actor.NpcType == finished.BubbleNpc);
-                if (bubbleSpeaker)
-                {
-                    missionBubble?.RemoveFromHierarchy();
-                    missionBubble = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-speech");
-                    missionBubble.AddToClassList("world-speech--quest");
-                    FFView.RequireClass<Label>(missionBubble, "world-speech-copy").text =
-                        GameplayUiCatalog.Load().MissionLine(finished.BubbleString, Language);
-                    tutorialHudRoot.Add(missionBubble);
-                    bubbleUntil = Time.unscaledTime + 7;
-                }
-            }
+            QueueTutorialCall(finished);
+            PublishTutorialMissionBubble(finished, !beginsCinematic);
             currentTask = next;
+            if (next <= 0) return;
             var started = missions.Find(next);
-            QueueTutorialCall(started?.StartDialogue, next == 2250);
+            QueueTutorialCall(started?.StartDialogue, started?.MissionType == 2 && started.IsFirst ? started.GrantedNanoId : 0);
         }
 
-        void QueueTutorialCall(FFOne.World.WorldMissionDialogue row, bool nano)
+        void PublishTutorialMissionBubble(FFOne.World.WorldMissionDialogue row, bool showBubble)
+        {
+            if (row?.BubbleString is not > 0 || tutorialHudRoot == null) return;
+            var speaker = actors.Values.FirstOrDefault(actor => actor && actor.NpcType == row.BubbleNpc);
+            if (!speaker) return;
+            string line = GameplayUiCatalog.Load().MissionLine(row.BubbleString, Language);
+            if (string.IsNullOrWhiteSpace(line)) return;
+            bool sameNanoComLine = row.BubbleNpc == row.MessageNpc && row.BubbleString == row.MessageString && (row.MessageType & 2) != 0;
+            if (!sameNanoComLine)
+                AppendTutorialChat(Localized("content.npc." + row.BubbleNpc + ".name") + ": " + line);
+            if (!showBubble) return;
+            bubbleSpeaker = speaker;
+            missionBubble?.RemoveFromHierarchy();
+            missionBubble = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-speech");
+            missionBubble.AddToClassList("world-speech--quest");
+            FFView.RequireClass<Label>(missionBubble, "world-speech-copy").text = line;
+            tutorialHudRoot.Add(missionBubble);
+            bubbleUntil = Time.unscaledTime + 7;
+        }
+
+        void QueueTutorialCall(FFOne.World.WorldMissionDialogue row, int nano = 0)
         {
             if (row?.MessageNpc > 0 && row.MessageString > 0 && (row.MessageType & 2) != 0)
                 missionCalls.Enqueue((row.MessageNpc, row.MessageString, nano));
@@ -95,46 +144,89 @@ namespace FFOne.Tutorial
         {
             if (missionBubble != null)
             {
-                if (!bubbleSpeaker || Time.unscaledTime >= bubbleUntil)
+                if (!bubbleSpeaker || !TutorialBriefingOpen && Time.unscaledTime >= bubbleUntil)
                 { missionBubble.RemoveFromHierarchy(); missionBubble = null; }
                 else
                 {
-                    var point = ViewCamera.WorldToViewportPoint(bubbleSpeaker.transform.position + Vector3.up * bubbleSpeaker.Height);
+                    float anchor = bubbleSpeaker.Height * (TutorialBriefingOpen ? .75f : 1);
+                    var point = ViewCamera.WorldToViewportPoint(bubbleSpeaker.transform.position + Vector3.up * anchor);
                     missionBubble.EnableInClassList("world-annotation--visible", tutorialBalloons && point.z > 0 &&
                         point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1);
-                    missionBubble.style.left = point.x * tutorialHudRoot.resolvedStyle.width;
-                    missionBubble.style.top = (1 - point.y) * tutorialHudRoot.resolvedStyle.height;
+                    float width = tutorialHudRoot.resolvedStyle.width;
+                    float height = tutorialHudRoot.resolvedStyle.height;
+                    float scale = RetrobutionLayout.Scale(height);
+                    float halfWidth = missionBubble.layout.width * scale * .5f;
+                    if (float.IsFinite(halfWidth) && float.IsFinite(height))
+                    {
+                        missionBubble.style.scale = new Scale(new Vector3(scale, scale, 1));
+                        missionBubble.style.left = Mathf.Clamp(point.x * width, halfWidth, width - halfWidth);
+                        missionBubble.style.top = Mathf.Max(missionBubble.layout.height * scale, (1 - point.y) * height - 20 * scale);
+                    }
                 }
             }
-            if (missionCall != null && Time.unscaledTime - missionCallStarted >= GameplayNanoComMessage.NpcLifetime)
-            { missionCall.RemoveFromHierarchy(); missionCall = null; }
-            if (missionCall == null && missionCalls.Count > 0 && !journal && !mainMenu && interacting == 0)
+            bool canPresent = !journal && interacting == 0 && auxiliaryMessageTime <= 0;
+            if (!canPresent)
+            {
+                if (missionCall != null) missionCall.style.display = DisplayStyle.None;
+                return;
+            }
+            if (missionCall != null && missionCallFrame != Time.frameCount)
+            {
+                missionCallFrame = Time.frameCount;
+                missionCallAge += Time.unscaledDeltaTime;
+                if (missionCallAge >= GameplayNanoComMessage.NpcLifetime)
+                {
+                    missionCall.RemoveFromHierarchy(); missionCall = null;
+                    PlayTutorialMissionSound("comm_slideout");
+                }
+            }
+            if (missionCall == null && missionCalls.Count > 0)
             {
                 var item = missionCalls.Dequeue();
                 var catalog = GameplayUiCatalog.Load();
-                string title = Localized(item.Nano ? "ui.nanocom.nano_mission.title" : "content.npc." + item.Npc + ".name");
+                bool nanoMission = item.Nano > 0;
+                string title = Localized(nanoMission ? "ui.nanocom.nano_mission.title" : "content.npc." + item.Npc + ".name");
                 string line = catalog.MissionLine(item.Line, Language);
-                missionCall = GameplayNanoComMessage.Create(tutorialHudRoot, title, line, GameplayNanoComMessage.NpcFrame, catalog.NpcPortrait(item.Npc));
+                string icon = (nanoMission ? catalog.Nano(item.Nano, Language)?.IconAddress : null) ?? catalog.NpcPortrait(item.Npc);
+                missionCall = GameplayNanoComMessage.Create(minimapDisk, title, line,
+                    nanoMission ? GameplayNanoComMessage.NanoFrame : GameplayNanoComMessage.NpcFrame, icon);
                 missionCall.AddToClassList("tutorial-mission-call");
-                missionCallStarted = Time.unscaledTime;
-                if (tutorialNpcMessagesInChat)
-                {
-                    var history = FFView.RequireClass<ScrollView>(tutorialChat, "ff-chat-history");
-                    GameplayChatPresentation.AddLine(history, title + ": " + line);
-                    GameplayChatPresentation.ScrollToLatest(history);
-                }
+                missionCallAge = 0; missionCallFrame = Time.frameCount;
+                pendingNanoMissionAccent = nanoMission;
+                PlayTutorialMissionSound("comm_slidein");
+                AppendTutorialChat(title + ": " + line);
             }
             if (missionCall != null)
             {
-                missionCall.style.display = !mainMenu && !journal && interacting == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                GameplayNanoComMessage.Place(missionCall, tutorialHudRoot, Time.unscaledTime - missionCallStarted);
+                missionCall.style.display = DisplayStyle.Flex;
+                GameplayNanoComMessage.Place(missionCall, missionCallAge);
+                if (pendingNanoMissionAccent && missionCallAge >= GameplayNanoComMessage.RevealSeconds)
+                {
+                    pendingNanoMissionAccent = false;
+                    if (effects && Player) effects.PresentNanoMissionAccent(Player);
+                    if (sound)
+                    {
+                        var cue = ContentAssets.Load<AudioClip>("audio/sfx/nano/nano_creation_complete");
+                        if (cue) sound.PlayOneShot(cue);
+                    }
+                }
             }
+        }
+
+        void PlayTutorialMissionSound(string cue)
+        {
+            var clip = ContentAssets.Load<AudioClip>("audio/sfx/ui/" + cue);
+            if (sound && clip) sound.PlayOneShot(clip);
         }
 
         void TickTutorialChrome(bool equipped)
         {
             if (tutorialHudStatus == null) return;
-            bool combat = playerHp > 0 && TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
+            if (showComputressHints && instruction != lastTutorialInstruction && AppendTutorialChat(instruction, "instruction"))
+                lastTutorialInstruction = instruction;
+            else if (string.IsNullOrWhiteSpace(instruction))
+                lastTutorialInstruction = null;
+            bool combat = interacting == 0 && playerHp > 0 && TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
             tutorialHudStatus.ShowCombat(combat, tutorialTargetHud?.Visible == true, eventScene);
             tutorialHudStatus.BindNano(equipped && nanoActive ? 1 : 0, 1, 1);
             // cntutorialscript's Social lock keeps chat read-only, including when
@@ -147,24 +239,19 @@ namespace FFOne.Tutorial
             {
                 tutorialNpcMessage?.RemoveFromHierarchy();
                 string speaker = Localized("content.npc.2671.name");
-                tutorialNpcMessage = GameplayNanoComMessage.Create(tutorialHudRoot, speaker, auxiliaryMessage,
+                tutorialNpcMessage = GameplayNanoComMessage.Create(minimapDisk, speaker, auxiliaryMessage,
                     GameplayNanoComMessage.NpcFrame, GameplayUiCatalog.Load().NpcPortrait(2671));
                 bool newMessage = tutorialChatMessage != auxiliaryMessage;
                 tutorialChatMessage = auxiliaryMessage;
-                if (newMessage && tutorialNpcMessagesInChat)
-                {
-                    var history = FFView.RequireClass<ScrollView>(tutorialChat, "ff-chat-history");
-                    GameplayChatPresentation.AddLine(history, speaker + ": " + auxiliaryMessage);
-                    GameplayChatPresentation.ScrollToLatest(history);
-                }
+                if (newMessage) AppendTutorialChat(speaker + ": " + auxiliaryMessage);
             }
             if (tutorialNpcMessage != null)
             {
                 if (auxiliaryMessageTime <= 0) { tutorialNpcMessage.RemoveFromHierarchy(); tutorialNpcMessage = null; }
                 else
                 {
-                    tutorialNpcMessage.style.display = !mainMenu && !journal && interacting == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                    GameplayNanoComMessage.Place(tutorialNpcMessage, tutorialHudRoot, GameplayNanoComMessage.NpcLifetime - auxiliaryMessageTime);
+                    tutorialNpcMessage.style.display = !journal && interacting == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                    GameplayNanoComMessage.Place(tutorialNpcMessage, GameplayNanoComMessage.NpcLifetime - auxiliaryMessageTime);
                 }
             }
         }
@@ -175,12 +262,15 @@ namespace FFOne.Tutorial
             float width = tutorialHudRoot.resolvedStyle.width, height = tutorialHudRoot.resolvedStyle.height;
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
             tutorialHudStatus.Layout(width, height);
-            GameplayChatPresentation.Place(tutorialChat, height);
+            var chatSize = GameplayChatPresentation.Place(tutorialChat, height);
+            tutorialRewards?.Layout(width, height, chatSize);
         }
 
         void TickTutorialMovementMarker()
         {
-            if (!marker.HasValue || !effects || !IsReady || ending || IsCinematic || hiddenHud > 0)
+            bool worldVisible = effects && IsReady && !ending && !paused && !IsCinematic && hiddenHud == 0;
+            TickTutorialMissionMarkers(worldVisible);
+            if (!marker.HasValue || !worldVisible)
             {
                 if (tutorialMovementMarker && effects) effects.DestroyNamed("Tutorial movement marker");
                 tutorialMovementMarker = null;
@@ -191,13 +281,77 @@ namespace FFOne.Tutorial
             tutorialMovementMarker = effects.Spawn(750, marker.Value, 2, false, "Tutorial movement marker");
         }
 
+        void TickTutorialMissionMarkers(bool worldVisible)
+        {
+            bool inMissionLesson = worldVisible && Stage.Chapter is >= 2 and <= 4;
+            TutorialActor npc = null;
+            if (inMissionLesson) actors.TryGetValue(ObjectiveNpc, out npc);
+            int symbolEffect = npc && npc.Hp > 0
+                ? TutorialMissionSymbolEffect(npc.NpcType, currentTask) : 0;
+            if (missionSymbolEffect != symbolEffect)
+            {
+                if (effects) effects.DestroyNamed(TutorialMissionSymbol);
+                missionSymbol = null;
+                missionSymbolEffect = symbolEffect;
+            }
+            Transform iconAnchor = npc ? npc.MissionIconAnchor : null;
+            BindTutorialMarker(TutorialMissionSymbol, ref missionSymbol, iconAnchor ? iconAnchor : npc ? npc.transform : null,
+                symbolEffect, 1, npc && !iconAnchor ? npc.Height * .85f : 0);
+
+            Transform goal = null;
+            if (inMissionLesson)
+            {
+                int waypoint = World.WorldMissionCatalog.Load().Find(currentTask)?.WaypointNpc ?? 0;
+                if (waypoint > 0)
+                {
+                    foreach (var actor in actors.Values)
+                        if (actor && actor.NpcType == waypoint && actor.Hp > 0) { goal = actor.transform; break; }
+                }
+                else if (auxiliaryWaypoint > 0)
+                {
+                    var markerActor = Actor(auxiliaryWaypoint);
+                    if (markerActor) goal = markerActor.transform;
+                }
+            }
+            BindTutorialMarker(TutorialMissionGoal, ref missionGoal, goal, 668, 2);
+        }
+
+        internal static int TutorialMissionSymbolEffect(int npcType, int task)
+        {
+            if (npcType <= 0) return 0;
+            var missions = World.WorldMissionCatalog.Load();
+            if (task <= 0) return missions.Find(2248)?.GiverNpc == npcType ? 866 : 0;
+            var active = missions.Find(task);
+            return active?.Type == 1 && active.EndNpc == npcType ? 865 : 0;
+        }
+
+        void BindTutorialMarker(string name, ref GameObject instance, Transform target, int effectId, float scale, float height = 0)
+        {
+            if (!effects) { instance = null; return; }
+            if (effectId == 0 || !target)
+            {
+                if (instance) effects.DestroyNamed(name);
+                instance = null;
+                return;
+            }
+            if (instance && instance.transform.parent == target) return;
+            var position = target.position + Vector3.up * height;
+            instance = effects.Spawn(effectId, position, scale, instanceName: name);
+            instance.transform.rotation = target.rotation;
+            instance.transform.SetParent(target, true);
+        }
+
         void ReleaseTutorialChrome()
         {
             missionCalls.Clear();
             missionBubble = missionCall = null;
             bubbleSpeaker = null;
             if (tutorialMovementMarker && effects) effects.DestroyNamed("Tutorial movement marker");
+            if (effects) { effects.DestroyNamed(TutorialMissionSymbol); effects.DestroyNamed(TutorialMissionGoal); }
+            missionSymbol = missionGoal = null; missionSymbolEffect = 0;
+            missionCallAge = 0; missionCallFrame = -1; pendingNanoMissionAccent = false;
             tutorialMovementMarker = null; tutorialChat = tutorialNpcMessage = null; tutorialHudStatus = null;
+            tutorialChatHistory = null; lastComputressGuidance = lastTutorialInstruction = null;
             tutorialChatMessage = null; tutorialLastCombatResult = float.NegativeInfinity;
         }
 

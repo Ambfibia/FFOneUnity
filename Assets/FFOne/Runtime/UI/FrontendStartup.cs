@@ -71,7 +71,6 @@ namespace FFOne.UI
 
             foreach (string view in new[] { "Login", "CharacterSelection", "Settings" }) Load<VisualTreeAsset>("ui/views/" + view);
             foreach (string style in new[] { "FFTheme", "Frontend", "CharacterSelection", "Settings" }) Load<StyleSheet>("ui/styles/" + style);
-            Load<NativeDataDocument>(NativeData.Resource("ui/option-labels"));
             Load<TextAsset>("ui/layout-overrides");
             Load<AudioClip>("audio/music/00_main_theme");
             foreach (string cue in new[] { "tab_click01", "yes_button", "no_button", "mouse_click01", "mouse_click02", "mouse_click03", "mouse_click04", "mouse_click05" })

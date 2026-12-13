@@ -11,6 +11,7 @@ namespace FFOne.World
         float nextPoisonSample;
         Vector2Int attributeTile = new(-1, -1);
         byte[] terrainAttributes;
+        NativePlayerMotor.Surface surface;
         readonly RaycastHit[] waterContacts = new RaycastHit[24];
 
         void UpdatePoisonContact()
@@ -46,24 +47,7 @@ namespace FFOne.World
                     if (data) terrainAttributes = data.bytes;
                 }
             }
-            if (terrainAttributes == null || terrainAttributes.Length != 129 * 129) return false;
-            int x = Mathf.FloorToInt((point.x - tile.x * 512) / 4);
-            int z = Mathf.FloorToInt((point.z - tile.y * 512) / 4);
-            byte flags = terrainAttributes[z * 129 + x];
-            if (flags >= 64 || (flags & 8) == 0) return false;
-            int count = Physics.RaycastNonAlloc(point + Vector3.up * 2.5f, Vector3.down, waterContacts, 3,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < count; i++)
-            {
-                var hit = waterContacts[i];
-                var c = hit.collider;
-                if (!Stream.Owns(c)) continue;
-                if (c is MeshCollider ground && ground.sharedMesh && (ground.sharedMesh.name == "Native collision WorldSurface" || ground.sharedMesh.name == "WorldSurface") &&
-                    Mathf.Abs(hit.point.y - point.y) < .5f) return true;
-                if (c.name.StartsWith("ffWater ", System.StringComparison.Ordinal) ||
-                    c.name.StartsWith("ffPoison ", System.StringComparison.Ordinal)) return true;
-            }
-            return false;
+            return NativePlayerMotor.IsPoisoned(surface, terrainAttributes, point, tile);
         }
 
         public BuffState Buffs { get; private set; } = new();

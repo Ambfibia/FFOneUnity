@@ -15,14 +15,14 @@ namespace FFOne.World
             internal Vector4 CenterEnd;
             internal bool Finalized, Unbounded, Applied, ResidencyPending;
         }
-        static readonly Dictionary<(int, string), Group> Groups = new();
+        static readonly Dictionary<(EntityId Tile, string PrefabOwner, EntityId Model), Group> Groups = new();
         static readonly MaterialPropertyBlock Block = new();
         static readonly int RangeId = Shader.PropertyToID("_FFObjectRange");
         static int updatedFrame = -1;
         static Vector3 previousCamera;
         static bool hasCamera, contractsChanged;
         Group group;
-        (int, string) key;
+        (EntityId Tile, string PrefabOwner, EntityId Model) key;
         Renderer[] renderers;
         bool coordinator;
         float presentationEnd;
@@ -39,8 +39,8 @@ namespace FFOne.World
             member.enabled = false; // One coordinator per tile performs all range work.
             member.renderers = model.GetComponentsInChildren<Renderer>(true);
             member.presentationEnd = cpuPresentationEnd;
-            string owner = PrefabOwner(model.name) ?? "visual:" + model.GetInstanceID();
-            member.key = (tile.GetInstanceID(), owner);
+            string owner = PrefabOwner(model.name);
+            member.key = (tile.GetEntityId(), owner, owner == null ? model.GetEntityId() : EntityId.None);
             if (!Groups.TryGetValue(member.key, out var group))
                 Groups.Add(member.key, group = new Group { Tile = tile });
             member.group = group; group.Members.Add(member);

@@ -1,0 +1,56 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/RetrobutionScrollbars.uss" />
+  <Style src="../../Styles/GameplayVendor.uss" />
+  <ui:VisualElement name="gameplay-prompt" class="ff-screen vendor-item-modal">
+    <ui:VisualElement class="vendor-item-card">
+      <ui:VisualElement class="ff-artwork vendor-item-art" picking-mode="Ignore" />
+      <ui:Image class="vendor-item-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
+      <ui:Label name="prompt-title" class="ff-label vendor-item-name" picking-mode="Ignore" enable-rich-text="false" />
+      <ui:Label class="ff-label vendor-item-level" picking-mode="Ignore" />
+      <ui:ScrollView class="vendor-item-scroll retro-scrollbar" horizontal-scroller-visibility="Hidden">
+        <ui:Label class="ff-copy vendor-item-description" enable-rich-text="false" />
+      </ui:ScrollView>
+      <ui:Label class="ff-label vendor-item-status" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-artwork vendor-item-stats" picking-mode="Ignore">
+        <ui:Label class="ff-label vendor-stat-point" picking-mode="Ignore" />
+        <ui:Label class="ff-label vendor-stat-group" picking-mode="Ignore" />
+        <ui:Label class="ff-label vendor-stat-defense" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Label class="ff-label vendor-item-info" picking-mode="Ignore" />
+      <ui:VisualElement class="vendor-attributes" picking-mode="Ignore">
+        <ui:VisualElement><ui:Label class="vendor-type-caption" /><ui:Label class="vendor-type" /></ui:VisualElement>
+        <ui:VisualElement><ui:Label class="vendor-range-caption" /><ui:Label class="vendor-range" /></ui:VisualElement>
+        <ui:VisualElement><ui:Label class="vendor-rarity-caption" /><ui:Label class="vendor-rarity" /></ui:VisualElement>
+        <ui:VisualElement><ui:Label class="vendor-trade-caption" /><ui:Label class="vendor-trade" /></ui:VisualElement>
+      </ui:VisualElement>
+      <ui:Label class="ff-label vendor-amount" picking-mode="Ignore" />
+      <ui:TextField name="prompt-value" class="ff-input gameplay-prompt-value vendor-quantity" max-length="10" value="1" />
+      <ui:VisualElement class="vendor-keypad">
+        <ui:Button class="ff-button vendor-digit" text="1" />
+        <ui:Button class="ff-button vendor-digit" text="2" />
+        <ui:Button class="ff-button vendor-digit" text="3" />
+        <ui:Button class="ff-button vendor-digit" text="4" />
+        <ui:Button class="ff-button vendor-digit" text="5" />
+        <ui:Button class="ff-button vendor-digit" text="6" />
+        <ui:Button class="ff-button vendor-digit" text="7" />
+        <ui:Button class="ff-button vendor-digit" text="8" />
+        <ui:Button class="ff-button vendor-digit" text="9" />
+        <ui:Button class="ff-button vendor-clear" />
+        <ui:Button class="ff-button vendor-digit" text="0" />
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-artwork vendor-currency" picking-mode="Ignore" />
+      <ui:Label name="prompt-body" class="ff-label vendor-total" picking-mode="Ignore" />
+      <ui:Button name="prompt-cancel" class="ff-button gameplay-prompt-cancel vendor-action vendor-cancel" />
+      <ui:Button class="ff-button vendor-action vendor-try" />
+      <ui:Button name="prompt-confirm" class="ff-button gameplay-prompt-confirm vendor-action vendor-confirm" />
+      <ui:Button class="ff-button vendor-dismiss" />
+      <ui:VisualElement class="ff-artwork vendor-preview">
+        <ui:Image class="vendor-avatar" picking-mode="Ignore" scale-mode="ScaleToFit" />
+        <ui:Button class="ff-button vendor-turn vendor-turn-left" />
+        <ui:Button class="ff-button vendor-turn vendor-turn-right" />
+        <ui:Button class="ff-button vendor-preview-close" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

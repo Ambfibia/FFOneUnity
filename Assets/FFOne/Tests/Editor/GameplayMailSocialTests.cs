@@ -89,6 +89,51 @@ namespace FFOne.Tests
             var accept = ProtocolSocial.Accept(25, true); Assert.AreEqual(16, accept.Length); Assert.AreEqual(1, accept[0]); Assert.AreEqual(25, Protocol0104.Read32(accept, 4));
             var whisper = ProtocolSocial.Whisper(49, 9876543210, "Привет"); Assert.AreEqual(272, whisper.Length); Assert.AreEqual(9876543210, Protocol0104.Read64(whisper, 260)); Assert.AreEqual(49, whisper[268]);
         }
+        static System.Collections.IEnumerator VerifyGroupChatEntry(VisualElement root)
+        {
+            using var client = new FusionClient();
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "en", null, null);
+            // Exercise the normal UI route without a live shard or a refresh request.
+            ui.ConfigureSocial(client, new System.Threading.CancellationToken(true), null, null);
+            var chat = FFView.RequireClass<VisualElement>(root, "ff-chat-window");
+            var manage = FFView.RequireClass<Button>(chat, "ff-chat-social");
+            foreach (var (locale, width, caption) in new[] { ("en", 440, "FRIENDS AND GROUP"), ("ru", 325, "ДРУЗЬЯ И ГРУППА") })
+            {
+                ui.SetLanguage(locale);
+                chat.style.width = width;
+                Assert.True(ui.Windows.Open(GameplayWindow.NanoCom));
+                Submit(FFView.RequireClass<Button>(chat, "ff-chat-all"));
+                yield return null; yield return null;
+                Assert.AreEqual(DisplayStyle.None, manage.resolvedStyle.display);
+                var send = FFView.RequireClass<Button>(chat, "ff-chat-send");
+                Assert.AreEqual(locale == "ru" ? "ПОСЛАТЬ" : "SEND", FFView.RequireClass<Label>(send, "retro-text").text);
+                Submit(FFView.RequireClass<Button>(chat, "ff-chat-group"));
+                yield return null; yield return null;
+                Assert.AreEqual(caption, manage.text);
+                Assert.That(manage.worldBound.xMin, Is.GreaterThanOrEqualTo(chat.worldBound.xMax));
+                Assert.That(manage.worldBound.xMax, Is.LessThanOrEqualTo(root.worldBound.xMax));
+                Assert.That(root.panel.Pick(manage.worldBound.center), Is.SameAs(manage));
+                manage.Focus();
+                Assert.That(root.panel.focusController.focusedElement, Is.SameAs(manage));
+                Submit(manage);
+                yield return null;
+                Assert.AreEqual(GameplayWindow.Contacts, ui.Windows.Current);
+                var heading = FFView.RequireClass<Label>(ui.Windows.View, "social-title");
+                Assert.AreEqual(caption, heading.text);
+                Assert.That(heading.resolvedStyle.color.g, Is.GreaterThan(.8f));
+                Assert.IsFalse(FFView.RequireClass<Button>(ui.Windows.View, "group-leave").enabledSelf);
+                Submit(FFView.RequireClass<Button>(ui.Windows.View, "social-close"));
+                Assert.IsFalse(ui.InputBlocked);
+            }
+
+            static void Submit(Button button)
+            {
+                using var evt = NavigationSubmitEvent.GetPooled();
+                evt.target = button;
+                button.SendEvent(evt);
+            }
+        }
+
         [UnityEngine.TestTools.UnityTest] public System.Collections.IEnumerator NewWindowsExposeConcreteActionsAndShareTheWindowLifetime()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -108,6 +153,7 @@ namespace FFOne.Tests
             owner.SetActive(true);
             yield return null;
             var root = document.rootVisualElement;
+            yield return VerifyGroupChatEntry(root);
             var session = Session();
             using var ui = new GameplayUiController(root, session, "ru", null, null);
             Assert.True(ui.Windows.Open(GameplayWindow.Contacts)); Assert.NotNull(ui.Windows.View.Q<Button>("friend-add-name")); Assert.NotNull(ui.Windows.View.Q<Button>("group-leave"));
@@ -144,6 +190,28 @@ namespace FFOne.Tests
                 Assert.NotNull(image.image, "Every catalog Nano, including later atlas numbers, needs its silhouette.");
             Assert.NotNull(ui.Windows.View.Q<Label>("inventory-player-name"));
             Assert.AreEqual(session.Snapshot.Taros.ToString("D9"), ui.Windows.View.Q<Label>("inventory-taros").text);
+            yield return null;
+            var wallet = ui.Windows.View.Q(className: "inventory-taros-art");
+            var digits = wallet.Query<Label>(className: "inventory-taros-digit").ToList();
+            Assert.AreEqual(9, digits.Count);
+            for (int i = 0; i < digits.Count; i++)
+            {
+                var cell = digits[i];
+                Assert.AreEqual(TextAnchor.MiddleRight, cell.resolvedStyle.unityTextAlign);
+                var rect = cell.ChangeCoordinatesTo(wallet, cell.contentRect);
+                Assert.That(rect.x, Is.EqualTo(2 + 12 * i).Within(0.01f));
+                Assert.That(rect.y, Is.EqualTo(4).Within(0.01f));
+                Assert.That(rect.width, Is.EqualTo(12).Within(0.01f));
+                Assert.That(rect.height, Is.EqualTo(20).Within(0.01f));
+            }
+            var claim = new byte[12];
+            Protocol0104.Write64(claim, 0, 1);
+            Protocol0104.Write32(claim, 8, 123456789);
+            session.ApplyFrame(Frame(ProtocolMail.TarosOk, claim));
+            Assert.AreEqual("123456789", string.Concat(digits.Select(cell => cell.text)));
+            Protocol0104.Write32(claim, 8, 42);
+            session.ApplyFrame(Frame(ProtocolMail.TarosOk, claim));
+            Assert.AreEqual("000000042", string.Concat(digits.Select(cell => cell.text)));
             Assert.True(ui.InputBlocked); ui.Windows.Close(); Assert.False(ui.InputBlocked);
             ui.Dispose();
             UnityEngine.Object.Destroy(owner);

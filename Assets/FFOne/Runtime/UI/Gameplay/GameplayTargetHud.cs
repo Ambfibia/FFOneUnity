@@ -125,14 +125,17 @@ namespace FFOne.UI
             playerPortrait ??= new GameplayNpcPortrait(portraitImage, () => playerActor, 128, 128, 1.4f, 1.4f, 0, true);
         }
 
-        internal void AimAt(Camera camera, Vector3 position, bool hostile)
+        internal void AimAt(Camera camera, Vector3 feet, float actorHeight, bool hostile)
         {
-            if (!camera || !Visible) return;
-            Vector3 point = camera.WorldToViewportPoint(position);
+            if (!Visible || !camera) return;
+            // PrintName projects the attack and conversation icons at different heights.
+            var point = camera.WorldToViewportPoint(feet + Vector3.up * (actorHeight * (hostile ? .5f : .8f)));
+            if (point.z <= 0) return;
             float width = root.resolvedStyle.width, height = root.resolvedStyle.height;
-            if (point.z <= 0 || !float.IsFinite(width) || !float.IsFinite(height)) return;
+            if (!float.IsFinite(width) || !float.IsFinite(height)) return;
             reticle.image = FFWidgets.Texture(Art + (hostile ? "target_icon1a" : "target_icon2"));
-            FFWidgets.Rect(reticle, FFOne.Tutorial.TutorialTargetHudLayout.Reticle(new Vector2(point.x * width, (1 - point.y) * height), hostile));
+            FFWidgets.Rect(reticle, FFOne.Tutorial.TutorialTargetHudLayout.Reticle(
+                new Vector2(point.x * width, (1 - point.y) * height), hostile, RetrobutionLayout.Scale(height)));
             float pulse = .5f + (Mathf.Sin(Time.time * 5) + 1) * .25f;
             reticle.tintColor = new Color(pulse, pulse, pulse, pulse);
             reticle.style.display = DisplayStyle.Flex;

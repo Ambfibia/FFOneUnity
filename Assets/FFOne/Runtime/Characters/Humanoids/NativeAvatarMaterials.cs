@@ -45,6 +45,10 @@ namespace FFOne.Content
             // Draw the authored decal after its skin without changing its blend/depth.
             bool skin = material.name.Contains("sub", StringComparison.OrdinalIgnoreCase);
             material.renderQueue = skin ? 2900 : 2901;
+            // The face decal colors the opaque skin underneath. Preserve the skin's
+            // coverage in the preview RenderTexture when a decal pixel is translucent.
+            if (!skin) material.SetFloat("_ColorMask", (float)(UnityEngine.Rendering.ColorWriteMask.Red |
+                UnityEngine.Rendering.ColorWriteMask.Green | UnityEngine.Rendering.ColorWriteMask.Blue));
         }
     }
 }

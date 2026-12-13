@@ -22,7 +22,8 @@ namespace FFOne.World
 
         internal NativeParticleEmitter(GameObject child, Material material, float lifetime, float initialSize,
             AnimationCurve width, AnimationCurve height, AnimationCurve roll, Vector3 force, float scale,
-            int renderMode, int xTiles, int yTiles, float cycles, bool world, bool animateColor, Color[] colors, int capacity)
+            int renderMode, int xTiles, int yTiles, float cycles, bool world, bool animateColor, Color[] colors, int capacity,
+            bool useSourceTint = false)
         {
             mode = renderMode; reflected = world; rotation = roll;
             system = child.AddComponent<ParticleSystem>();
@@ -70,6 +71,9 @@ namespace FFOne.World
             // Age travels in TEXCOORD0.z. The source atlas order and 16-sample world
             // palette are evaluated in the shader without 8-bit particle colour loss.
             var properties = new MaterialPropertyBlock();
+            // The shader multiplies the atlas and tint in sRGB. A Color uniform
+            // converts the authored neutral 0.5 to 0.214 before that multiplication.
+            if (useSourceTint) properties.SetVector("_TintColor", material.GetColor("_TintColor"));
             properties.SetFloat("_FFNativeParticles", 1);
             properties.SetVector("_FFParticleAtlas", new Vector4(xTiles, yTiles, cycles, world ? 1 : 0));
             properties.SetFloat("_FFParticleColorMode", animateColor ? world ? 16 : 1 : 0);
@@ -106,7 +110,7 @@ namespace FFOne.World
             return before - Count;
         }
 
-        internal void Face(Camera view)
+        internal void Face(Camera view, Vector3 positionOffset = default)
         {
             int count = Count;
             if (count == 0) return;
@@ -115,6 +119,7 @@ namespace FFOne.World
             for (int i = 0; i < count; i++)
             {
                 var particle = particles[i];
+                particle.position += positionOffset;
                 float fraction = Mathf.Clamp01(1 - particle.remainingLifetime / particle.startLifetime);
                 Quaternion basis = view ? view.transform.rotation : Quaternion.identity;
                 if (mode == 4) basis = reflected ? Quaternion.LookRotation(Vector3.down, Vector3.back) : Quaternion.Euler(-90, 0, 0);

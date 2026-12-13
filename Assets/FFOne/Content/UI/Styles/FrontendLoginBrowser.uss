@@ -16,7 +16,7 @@
     -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
 }
 .ff-profile-button--selected, .ff-profile-button--selected:hover, .ff-profile-button--selected:focus, .ff-profile-button--selected:active {
-    background-image:url('../Artwork/en/server-selection/ff-button-active.png');
+    background-image:url('../Artwork/en/server-selection/ff-button-normal.png');
 }
 .ff-account-controls { left:45px; top:15px; width:280px; height:138px; }
 .ff-login-username { width:280px; }
@@ -80,10 +80,14 @@
 .ff-server-more--visible { display:flex; }
 .ff-server-name, .ff-server-count {
     top:0; height:36px;
-    -unity-font-definition:url('../Fonts/chaletbook-regular-sdf.asset');
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
 }
 .ff-server-name { left:25px; width:170px; color:rgb(179,199,209); -unity-text-align:middle-left; }
-.ff-server-row--selected .ff-server-name { color:white; }
+.ff-profile-button.ff-server-row--selected {
+    background-image:url('../Artwork/en/server-selection/ff-button-hover.png');
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.ff-server-row--selected .ff-server-name, .ff-server-row--selected .ff-server-count { color:rgb(0,49,82); }
 .ff-server-count { left:206px; width:36px; color:rgb(179,255,13); -unity-text-align:middle-center; }
 .ff-server-health { left:10px; top:10px; width:5px; height:16px; background-color:rgb(255,199,0); }
 .ff-server-health--online { background-color:rgb(179,255,13); }

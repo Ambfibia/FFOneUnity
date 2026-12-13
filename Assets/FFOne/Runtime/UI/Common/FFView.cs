@@ -18,7 +18,7 @@ namespace FFOne.UI
         internal static VisualElement OptionalClass(string address, string role) =>
             Instantiate(address, tree => tree.Q<VisualElement>(className: role));
 
-        static VisualElement Instantiate(string address, Func<TemplateContainer, VisualElement> select)
+        internal static VisualElement Instantiate(string address, Func<TemplateContainer, VisualElement> select)
         {
             var asset = ContentAssets.Load<VisualTreeAsset>(address);
             if (!asset) throw new InvalidOperationException("Missing UI view: " + address);

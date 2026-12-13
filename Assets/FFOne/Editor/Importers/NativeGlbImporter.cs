@@ -14,6 +14,8 @@ namespace FFOne.Editor
     [ScriptedImporter(4, "glb")]
     public sealed class NativeGlbImporter : ScriptedImporter
     {
+        const string NativeToonShaderGuid = "4b8229ad5e8ffa245af9b2ceecd4c88a";
+
         public override void OnImportAsset(AssetImportContext context)
         {
             var document = NativeGlbDocument.Read(context.assetPath);
@@ -128,8 +130,9 @@ namespace FFOne.Editor
         static Material[] Materials(AssetImportContext context, JObject json)
         {
             var definitions = json["materials"] as JArray ?? new JArray();
-            var shader = Shader.Find("FFOne/NativeToon");
-            if (definitions.Count > 0 && shader == null) throw new InvalidDataException("FFOne/NativeToon URP shader is missing.");
+            if (definitions.Count == 0) return Array.Empty<Material>();
+
+            var shader = NativeWorldMaterialImport.LoadShaderAsset(context, NativeToonShaderGuid, "FFOne/NativeToon");
             return definitions.Select((definition, index) => {
                 var material = new Material(shader) { name = (string)definition["name"] ?? "material" + index };
                 var native = definition["extras"]?["ffone"];

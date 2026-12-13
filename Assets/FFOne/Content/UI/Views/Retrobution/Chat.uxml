@@ -4,6 +4,7 @@
   <Style src="../../Styles/GameplayGuide.uss" />
   <Style src="../../Styles/FFTheme.uss" />
   <Style src="../../Styles/GameplaySocial.uss" />
+  <Style src="../../Styles/RetrobutionScrollbars.uss" />
   <ui:Template name="GameplaySocialPanels" src="GameplaySocialPanels.uxml" />
   <ui:Template name="GameplaySocialRows" src="GameplaySocialRows.uxml" />
   <ui:Template name="GameplayMentor" src="GameplayMentor.uxml" />
@@ -20,7 +21,7 @@
       <ui:Button name="chat-all" class="ff-chat-all retro-control retro-style-f0263588c5269115" style=" top:1px; width:135px; height:14px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="chat-all-label" class="ff-chat-all-label retro-text" text="ALL" picking-mode="Ignore" /></ui:Button>
           <ui:VisualElement name="chat-active-tab" class="ff-chat-active-tab retro-control retro-style-0bf137ee3a5536b6" picking-mode="Ignore" style=" top:1px; width:135px; height:14px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="chat-active-tab-label" class="ff-chat-active-tab-label retro-text" text="ALL" picking-mode="Ignore" /></ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="chat-history-area" class="ff-chat-history-area retro-style-b85848d434bb271a" style="position:relative; flex-grow:1; min-height:0; overflow:visible;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:ScrollView name="chat-history" class="ff-chat-history" mode="Vertical" style="position:absolute; left:24px; right:0; top:4px; bottom:12px;" /></ui:VisualElement>
+        <ui:VisualElement name="chat-history-area" class="ff-chat-history-area retro-style-b85848d434bb271a" style="position:relative; flex-grow:1; min-height:0; overflow:visible;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:ScrollView name="chat-history" class="ff-chat-history retro-scrollbar retro-scrollbar-narrow retro-chat-scroll" mode="Vertical" style="position:absolute; left:3px; right:0; top:3px; bottom:12px;" /></ui:VisualElement>
         <ui:VisualElement name="chat-entry-row" class="ff-chat-entry-row" style="height:23px; flex-shrink:0; overflow:visible;">
           <ui:VisualElement name="chat-entry-background" class="retro-control retro-style-95164fbd03317c3d" picking-mode="Ignore" style="left:-8px; right:-14px; top:-10px; height:40px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /></ui:VisualElement>
       <ui:Button name="chat-menu" class="retro-control retro-style-fdbbb643ada9247b" style="left:6px; top:0px; width:31px; height:19px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="chat-menu-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
@@ -35,6 +36,7 @@
         <ui:Label class="ff-chat-empty-text" picking-mode="Ignore" />
       </ui:VisualElement>
       <ui:Button name="chat-resize" class="ff-chat-resize retro-control" style="left:411px; top:18px; width:25px; height:25px;" />
+      <ui:Button name="chat-social" class="ff-chat-social ff-button social-button" text="FRIENDS AND GROUP" />
     </ui:VisualElement>
   </ui:VisualElement>
 </ui:UXML>

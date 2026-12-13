@@ -262,9 +262,10 @@ namespace FFOne.UI
                         if (changed < 32) continue;
                         File.WriteAllBytes(Path.Combine(directory, phase + ".png"), shown.EncodeToPNG());
                         File.WriteAllBytes(Path.Combine(directory, phase + "-hidden.png"), hidden.EncodeToPNG());
+                        ulong objectId = EntityId.ToULong(model.GetEntityId());
                         if (vfx) effectCaptures.Add(new { phase, effectId = id, visiblePixels = changed,
-                            objectId = model.GetInstanceID(), root = model.name, position = Pos(model.transform.position) });
-                        else captures.Add(new { phase, nano = id, visiblePixels = changed, objectId = model.GetInstanceID(),
+                            objectId, root = model.name, position = Pos(model.transform.position) });
+                        else captures.Add(new { phase, nano = id, visiblePixels = changed, objectId,
                             model = model.name, avatarPosition = Pos(subject.position), nanoPosition = Pos(model.transform.position) });
                         return true;
                     }

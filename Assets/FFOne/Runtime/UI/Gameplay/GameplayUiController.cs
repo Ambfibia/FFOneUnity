@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using FFOne.Content;
+using FFOne.Integration;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -20,6 +21,8 @@ namespace FFOne.UI
         readonly GameplayMinimap minimap;
         readonly GameplayRewardCounters rewardCounters;
         Image mailAlarm;
+        FFOne.Network.CharacterInfo previewCharacter;
+        PreviewStage appearancePreview;
         float mailAlarmUntil, minimapRatio = 8;
         CharacterLocations.Location lastOverworldLocation, minimapLocation;
         Label locationCaption;
@@ -101,7 +104,7 @@ namespace FFOne.UI
             // The persistent frontend root can have its final size before this HUD exists.
             Hud.View.RegisterCallback<GeometryChangedEvent>(_ => PlaceMinimap());
             PlaceMinimap();
-            rewardCounters.Layout(parent.resolvedStyle.height);
+            PlaceChat();
             chatView.RegisterCallback<GeometryChangedEvent>(_ => PlaceChat());
             SetChatActive(false);
             Bind(session.Snapshot);
@@ -110,7 +113,6 @@ namespace FFOne.UI
         internal void RefreshViewport()
         {
             Hud.Layout(); NanoHud.Layout();
-            rewardCounters.Layout(parent.resolvedStyle.height);
             targetHud.Layout();
             hudStatus.Layout(parent.resolvedStyle.width, parent.resolvedStyle.height);
             PlaceMinimap(); PlaceWindow(); PlaceChat();
@@ -128,9 +130,16 @@ namespace FFOne.UI
             });
         }
 
+        internal void ConfigureAppearancePreview(FFOne.Network.CharacterInfo character, PreviewStage preview, Action committed)
+        {
+            previewCharacter = character;
+            appearancePreview = preview;
+            barberCommitted = committed;
+        }
+
         void WindowChanged()
         {
-            if (previousWindow == GameplayWindow.Barber && Windows.Current != GameplayWindow.Barber) barberPreview?.EndDraft();
+            if (previousWindow == GameplayWindow.Barber && Windows.Current != GameplayWindow.Barber) appearancePreview?.EndDraft();
             UpdateNpcConversation();
             if (gameGuide != null) CloseGuide(false);
             if (!disposed && session.Snapshot.IsActive && previousWindow != Windows.Current)
@@ -152,6 +161,7 @@ namespace FFOne.UI
             ServiceWindowChanged();
             lastWindowChangeFrame = Time.frameCount;
             CancelItemDrag();
+            RefreshMissionNotificationVisibility();
             foreach (var slot in itemSlots.Keys.Where(slot => Windows.View == null || !Windows.View.Contains(slot)).ToArray()) itemSlots.Remove(slot);
             if (Windows.Current == GameplayWindow.NanoCom)
             {
@@ -245,6 +255,7 @@ namespace FFOne.UI
             interactionSuspended = value;
             if (value) CancelItemDrag();
             gameGuide?.SetEnabled(!value);
+            worldWelcome?.SetEnabled(!value);
             Windows.View?.SetEnabled(!value && gameGuide == null);
             chatView?.SetEnabled(!value && gameGuide == null);
             prompt?.View.SetEnabled(!value);
@@ -264,7 +275,10 @@ namespace FFOne.UI
             if (Windows.Current == GameplayWindow.Mentor && mentorPending != 0 && !travelFaulted) return true;
             if (ServiceActive) { _ = CloseService(); return true; }
             if (Windows.Current == GameplayWindow.Trade && TradeWindowActive) { _ = CancelTrade(); return true; }
-            return Windows.Close();
+            if (Windows.Close()) return true;
+            if (worldWelcome == null) return false;
+            DismissWorldWelcome();
+            return true;
         }
 
         void Bind(GameplayUiState state)
@@ -272,6 +286,7 @@ namespace FFOne.UI
             Hud.Bind(state);
             if (!state.IsActive || boundState.PlayerId != state.PlayerId || boundState.CharacterUid != state.CharacterUid)
                 lastOverworldLocation = null;
+            if (!state.IsActive) DismissWorldWelcome();
             UpdateMinimap();
             NanoHud.Bind(state);
             BindActiveNano(state);
@@ -351,10 +366,9 @@ namespace FFOne.UI
             if (Windows.Current == GameplayWindow.NanoCom) GameplayNanoComView.Place(view, width, height);
             else if (Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos or GameplayWindow.Service)
                 PlaceInventory(view, width, height);
-            else
+            else if (Windows.Current == GameplayWindow.Map)
             {
-                var panel = FFView.RequireClass<VisualElement>(view,
-                    Windows.Current == GameplayWindow.Map ? "ff-world-map-window" : "ff-journal-window");
+                var panel = FFView.RequireClass<VisualElement>(view, "ff-world-map-window");
                 float w = panel.resolvedStyle.width, h = panel.resolvedStyle.height;
                 if (!float.IsFinite(w) || !float.IsFinite(h) || w <= 0 || h <= 0) return;
                 float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / w);
@@ -475,14 +489,7 @@ namespace FFOne.UI
             return button;
         }
 
-        string Caption(string name, string fallback)
-        {
-            if (language != "ru") return fallback;
-            return name switch {
-                "close" => "ЗАКРЫТЬ",
-                "tab-active" => "АКТИВНЫЕ", "tab-completed" => "ЗАВЕРШЁННЫЕ", _ => fallback
-            };
-        }
+        string Caption(string name, string fallback) => language == "ru" && name == "close" ? "ЗАКРЫТЬ" : fallback;
 
         public void Dispose()
         {

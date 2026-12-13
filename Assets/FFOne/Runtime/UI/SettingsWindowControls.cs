@@ -11,20 +11,51 @@ namespace FFOne.UI
     public sealed partial class SettingsWindow
     {
         string captureAction, captureSlot;
+        Button captureTrigger;
         double captureDeadline;
         IVisualElementScheduledItem captureTimer;
         InputActionRebindingExtensions.RebindingOperation rebind;
-        static readonly string[][] ActionGroups = {
-            new[] { "Up", "Down", "RightTurn", "LeftTurn", "Right", "Left", "Jump", "AutoRun" },
-            new[] { "NanoBook", "Inventory", "Journal", "Email", "WorldMap" },
-            new[] { "CameraUp", "CameraDown", "CameraLeft", "CameraRight", "ZoomIn", "ZoomOut" },
-            new[] { "Fire1", "WeaponChange", "Fire2", "NanoCharge", "Nano1", "Nano2", "Nano3", "VehicleToggle" }
-        };
-        static readonly string[][] ActionLabels = {
-            new[] { "FORWARD", "BACKWARD", "TURN RIGHT", "TURN LEFT", "SIDESTEP RIGHT", "SIDESTEP LEFT", "JUMP", "AUTORUN" },
-            new[] { "NANO COM", "MY STUFF", "JOURNAL", "E-MAIL", "MAP" },
-            new[] { "CAMERA UP", "CAMERA DOWN", "CAMERA LEFT", "CAMERA RIGHT", "ZOOM IN", "ZOOM OUT" },
-            new[] { "ATTACK/USE TARGET", "SWITCH WEAPON", "NANO POWER", "NANO BOOST", "SUMMON NANO #1", "SUMMON NANO #2", "SUMMON NANO #3", "VEHICLE" }
+        static readonly (string Action, string Key, string Fallback)[][] ActionGroups =
+        {
+            new[]
+            {
+                ("Up", "ui.option.controls.action.forward", "FORWARD"),
+                ("Down", "ui.option.controls.action.backward", "BACKWARD"),
+                ("RightTurn", "ui.option.controls.action.turn_right", "TURN RIGHT"),
+                ("LeftTurn", "ui.option.controls.action.turn_left", "TURN LEFT"),
+                ("Right", "ui.option.controls.action.sidestep_right", "SIDESTEP RIGHT"),
+                ("Left", "ui.option.controls.action.sidestep_left", "SIDESTEP LEFT"),
+                ("Jump", "ui.option.controls.action.jump", "JUMP"),
+                ("AutoRun", "ui.option.controls.action.autorun", "AUTORUN")
+            },
+            new[]
+            {
+                ("NanoBook", "ui.option.controls.action.nanocom", "NANO COM"),
+                ("Inventory", "ui.option.controls.action.inventory", "MY STUFF"),
+                ("Journal", "ui.option.controls.action.journal", "JOURNAL"),
+                ("Email", "ui.option.controls.action.email", "E-MAIL"),
+                ("WorldMap", "ui.option.controls.action.map", "MAP")
+            },
+            new[]
+            {
+                ("CameraUp", "ui.option.controls.action.camera_up", "CAMERA UP"),
+                ("CameraDown", "ui.option.controls.action.camera_down", "CAMERA DOWN"),
+                ("CameraLeft", "ui.option.controls.action.camera_left", "CAMERA LEFT"),
+                ("CameraRight", "ui.option.controls.action.camera_right", "CAMERA RIGHT"),
+                ("ZoomIn", "ui.option.controls.action.zoom_in", "ZOOM IN"),
+                ("ZoomOut", "ui.option.controls.action.zoom_out", "ZOOM OUT")
+            },
+            new[]
+            {
+                ("Fire1", "ui.option.controls.action.attack", "ATTACK/USE TARGET"),
+                ("WeaponChange", "ui.option.controls.action.switch_weapon", "SWITCH WEAPON"),
+                ("Fire2", "ui.option.controls.action.nano_power", "NANO POWER"),
+                ("NanoCharge", "ui.option.controls.action.nano_boost", "NANO BOOST"),
+                ("Nano1", "ui.option.controls.action.nano_1", "SUMMON NANO #1"),
+                ("Nano2", "ui.option.controls.action.nano_2", "SUMMON NANO #2"),
+                ("Nano3", "ui.option.controls.action.nano_3", "SUMMON NANO #3"),
+                ("VehicleToggle", "ui.option.controls.action.vehicle", "VEHICLE")
+            }
         };
         void BindMappings()
         {
@@ -37,14 +68,14 @@ namespace FFOne.UI
                 var rows = groups[group].Query<TemplateContainer>(className: "option-mapping-row-instance").ToList();
                 for (int row = 0; row < ActionGroups[group].Length; row++)
                 {
-                    string action = ActionGroups[group][row];
+                    var (action, key, fallback) = ActionGroups[group][row];
                     var label = FFView.RequireClass<Label>(rows[row], "option-mapping-caption");
-                    captions[label] = ActionLabels[group][row];
+                    captions.Add((label, key, fallback));
                     foreach (string slot in slots)
                     {
                         var binding = FFView.RequireClass<Button>(rows[row], "option-mapping-" + slot);
                         binding.name = "binding-" + action + "-" + slot;
-                        binding.clicked += () => BeginCapture(action, slot);
+                        binding.clicked += () => BeginCapture(action, slot, binding);
                         refreshers.Add(() =>
                         {
                             string path = SettingsInputDefaults.ControlPath(Preferences.Get<string>("input.bindings." + action + "." + slot), slot);
@@ -62,11 +93,12 @@ namespace FFOne.UI
                 e.StopImmediatePropagation();
             },TrickleDown.TrickleDown);
         }
-        void BeginCapture(string action,string slot)
+        void BeginCapture(string action, string slot, Button trigger)
         {
             if (modalOpen || captureAction != null) return;
             captureAction = action;
             captureSlot = slot;
+            captureTrigger = trigger;
             captureDeadline = Time.realtimeSinceStartupAsDouble + 8;
             UpdateCapturePrompt();
             captureTimer = overlay.schedule.Execute(UpdateCapturePrompt).Every(100);
@@ -98,10 +130,12 @@ namespace FFOne.UI
         void UpdateCapturePrompt()
         {
             string label = captureAction;
-            for (int group = 0; group < ActionGroups.Length; group++)
+            foreach (var group in ActionGroups)
             {
-                int index = Array.IndexOf(ActionGroups[group], captureAction);
-                if (index >= 0) { label = Local(ActionLabels[group][index]); break; }
+                int index = Array.FindIndex(group, action => action.Action == captureAction);
+                if (index < 0) continue;
+                label = T(group[index].Key, group[index].Fallback);
+                break;
             }
             FFView.RequireClass<Label>(window, "option-role-capture-prompt").text = T("ui.option.controls.capture_prompt", "Select the key or button to map to {action} ({seconds})")
                 .Replace("{action}",label).Replace("{seconds}",Mathf.Max(0, Mathf.CeilToInt((float)(captureDeadline-Time.realtimeSinceStartupAsDouble))).ToString());
@@ -109,6 +143,7 @@ namespace FFOne.UI
         void EndCapture()
         {
             captureAction = captureSlot = null; captureTimer?.Pause(); captureTimer = null;
+            captureTrigger = null;
             rebind?.Dispose();
             rebind = null;
             var prompt = window?.Q<Label>(className: "option-role-capture-prompt"); if (prompt != null) prompt.text = "";
@@ -121,8 +156,13 @@ namespace FFOne.UI
             bool duplicate = binding.Length > 0 && slot != "pad" && rows.Properties().Any(p => p.Name != action &&
                 (string.Equals(SettingsInputDefaults.ControlPath((string)p.Value["primary"], "primary"), binding, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(SettingsInputDefaults.ControlPath((string)p.Value["alternate"], "alternate"), binding, StringComparison.OrdinalIgnoreCase)));
+            var trigger = captureTrigger;
             EndCapture();
-            if (duplicate) { Message(T("ui.option.popup.duplicate_binding", "This input is already assigned to another action.")); return; }
+            if (duplicate)
+            {
+                Message(T("ui.option.popup.duplicate_binding", "This input is already assigned to another action."), trigger);
+                return;
+            }
             Preferences.Set("input.bindings."+action+"."+slot,binding); Refresh();
         }
         void OnKey(KeyDownEvent e)

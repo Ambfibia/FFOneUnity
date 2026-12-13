@@ -11,14 +11,15 @@ namespace FFOne.World
         public int MapIcon, Sound, EruptionSkill;
         internal (int Id, int Motion)[] SkillMotions = Array.Empty<(int, int)>();
         public bool IsGroupNpc => Team == 1 && (Category == 6 || AiType > 0 && AiType < 11);
+        internal bool BlocksPlayer => Type == 3450; // Wisdom Tooth
         public bool IsBank => Category == 50 || Category == 111;
         public bool HiddenMarker => Category >= 100 && HnpcAppearance < 0;
         public bool IsVendor;
-        public float Scale, Height, Radius;
+        public float Scale, Height, Radius, AttackDelay;
         public float WalkAnimationSpeed = 1, RunAnimationSpeed = 1;
         public string Name, Model, VoiceOwner;
         public string[] IdleClips;
-        public int GreetingId, BarkerType;
+        public int GreetingId, BarkerType, ServiceNumber;
         public string Greeting;
         public int[] BarkSets;
         public int HnpcAppearance;
@@ -99,6 +100,7 @@ namespace FFOne.World
                     MapIcon = Number(d, row, "m_iMapIcon"), Sound = Number(d, row, "m_iSound"),
                     Style = Child(d, row, "m_iNpcStyle") >= 0 ? Number(d, row, "m_iNpcStyle") : -1,
                     AiType = Number(d, row, "m_iAiType"), Category = Number(d, row, "m_iNpcType"), SightRange = Number(d, row, "m_iSightRange"), Effect = Number(d, row, "m_iEffect"), EruptionSkill = Number(d, row, "m_iMegaType"), IsVendor = vendors.Contains(type) || Number(d, row, "m_iNpcType") == 2 || Number(d, row, "m_iNpcType") == 25,
+                    ServiceNumber = Number(d, row, "m_iServiceNumber"),
                     BarkerType = Number(d,row,"m_iBarkerType"), GreetingId = name, Greeting = name >= 0 && name < strings.Count ? Text(d, strings[name], "m_strComment") : "",
                     BarkSets = sets.Count > 0 ? sets.ToArray() : Array.Empty<int>(),
                     Name = name >= 0 && name < strings.Count ? Text(d, strings[name], "m_strName") : type.ToString(),
@@ -109,6 +111,7 @@ namespace FFOne.World
                     Model = model, HnpcAppearance = Number(d, row, "m_iHNpc") != 0 ? Number(d, row, "m_iHNpcNum") : -1,
                     Scale = Real(d, row, "m_fScale", 1), Height = Number(d, row, "m_iHeight") / 100f,
                     Radius = Number(d, row, "m_iRadius") / 100f,
+                    AttackDelay = Number(d, row, "m_iDelayTime") * .1f,
                     WalkAnimationSpeed = AnimationSpeed(d, row, "m_fWalkAnimationSpeed"),
                     RunAnimationSpeed = AnimationSpeed(d, row, "m_fRunAnimationSpeed") };
             }

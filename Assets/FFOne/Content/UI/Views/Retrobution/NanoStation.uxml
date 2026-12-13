@@ -1,0 +1,26 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="Power" src="NanoStationPower.uxml" />
+  <ui:Template name="Controls" src="NanoStationControls.uxml" />
+  <ui:VisualElement class="nano-card-modal">
+    <ui:VisualElement class="nano-station-card">
+      <ui:Label class="nano-station-equipped" picking-mode="Ignore" enable-rich-text="false" />
+      <ui:VisualElement class="nano-station-content" picking-mode="Ignore">
+        <ui:Image class="nano-station-portrait" scale-mode="ScaleToFit" picking-mode="Ignore" />
+        <ui:Label class="nano-station-name" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:Label class="nano-station-affinity" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:Label class="nano-station-description" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:Label class="nano-station-current-caption" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:Instance template="Power" class="nano-station-power-row nano-station-power-row--first" picking-mode="Ignore" />
+        <ui:Instance template="Power" class="nano-station-power-row nano-station-power-row--second" picking-mode="Ignore" />
+        <ui:Instance template="Power" class="nano-station-power-row nano-station-power-row--third" picking-mode="Ignore" />
+        <ui:VisualElement class="nano-station-equip" picking-mode="Ignore">
+          <ui:Label class="nano-station-equip-caption" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:VisualElement class="nano-station-slots" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:Label class="nano-station-notice" picking-mode="Ignore" enable-rich-text="false" />
+      </ui:VisualElement>
+      <ui:VisualElement class="nano-station-close-host" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:Instance template="Controls" class="nano-station-controls-template" picking-mode="Ignore" style="display:none;" />
+  </ui:VisualElement>
+</ui:UXML>

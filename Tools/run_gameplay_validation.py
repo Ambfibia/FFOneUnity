@@ -4,7 +4,7 @@ import argparse
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-UNITY = Path(r'C:\Program Files\Unity\Hub\Editor\6000.4.0f1\Editor\Unity.exe')
+UNITY = Path(r'C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe')
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('stage', nargs='?', choices=['prepare', 'tests', 'presentation-tests', 'build', 'content-build', 'content-only', 'instance-viewpoints', 'route-data', 'buff-content'], default='tests')

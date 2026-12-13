@@ -26,23 +26,52 @@ namespace FFOne.UI
             var root = nextMissionMenu ?? FFView.InstantiateClass(NpcMissionTree, "npc-mission-screen");
             nextMissionMenu = null;
             var npc = missionMenuNpc;
-            var panel = FFView.RequireClass<VisualElement>(root, "npc-mission-panel");
             var name = LocalizationCatalog.Lookup("content.npc." + npc.NpcType + ".name",language);
             if (name.StartsWith("content.npc.")) name = WorldNpcCatalog.Load().Find(npc.NpcType)?.Name ?? "";
-            FFView.RequireClass<Label>(panel,"npc-mission-name").text = name;
-            var catalog = GameplayUiCatalog.Load();
             var rules = WorldMissionCatalog.Load();
             var state = session.Snapshot;
             var active = state.RunningQuests.Select(q => rules.Find(q.TaskId))
                 .Where(r => r != null && (r.EndNpc == npc.NpcType || r.GiverNpc == npc.NpcType));
             var offers = rules.Tasks.Where(r => r.GiverNpc == npc.NpcType && MissionOffered(r,rules,state));
-            Populate("npc-mission-active", "npc-mission-active-heading", T("Active missions:", "Активные задания:"), active);
-            Populate("npc-mission-offers", "npc-mission-offer-heading", T("Available missions:", "Доступные задания:"), offers);
-            var close = FFView.RequireClass<Button>(panel,"npc-mission-close");
-            close.text = T("CLOSE","ЗАКРЫТЬ");
-            close.clicked += () => Windows.Close();
-            root.RegisterCallback<GeometryChangedEvent>(_ => ScaleServiceMenu(panel,root.resolvedStyle.height));
+            GameplayNpcMissionView.Bind(root, name, language, active, offers,
+                task => { playSound?.Invoke("button"); OpenMissionReward(task, npc); }, () => Windows.Close());
             return root;
+        }
+    }
+
+    internal static class GameplayNpcMissionView
+    {
+        internal static VisualElement Instantiate() => FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "npc-mission-screen");
+
+        internal static void Bind(VisualElement root, string name, string language,
+            System.Collections.Generic.IEnumerable<WorldMissionDefinition> active, System.Collections.Generic.IEnumerable<WorldMissionDefinition> offers,
+            System.Action<int> select, System.Action close, UnityEngine.Texture optionIcon = null)
+        {
+            var panel = FFView.RequireClass<VisualElement>(root, "npc-mission-panel");
+            FFView.RequireClass<Label>(panel, "npc-mission-name").text = name;
+            var catalog = GameplayUiCatalog.Load();
+            bool russian = language == "ru";
+            Populate("npc-mission-active", "npc-mission-active-heading", russian ? "Активные задания:" : "Active missions:", active);
+            Populate("npc-mission-offers", "npc-mission-offer-heading", russian ? "Доступные задания:" : "Available missions:", offers);
+            var closeButton = FFView.RequireClass<Button>(panel, "npc-mission-close");
+            closeButton.text = russian ? "ЗАКРЫТЬ" : "CLOSE";
+            var corner = FFView.RequireClass<Button>(panel, "npc-mission-corner");
+            closeButton.SetEnabled(close != null);
+            corner.SetEnabled(close != null);
+            if (close != null)
+            {
+                closeButton.clicked += close;
+                corner.clicked += close;
+            }
+            root.RegisterCallback<GeometryChangedEvent>(_ => {
+                float width = root.resolvedStyle.width;
+                float height = root.resolvedStyle.height;
+                if (float.IsFinite(width) && width > 0 && float.IsFinite(height) && height > 0)
+                {
+                    float scale = UnityEngine.Mathf.Min(RetrobutionLayout.Scale(height), width / 664f);
+                    panel.style.scale = new Scale(new UnityEngine.Vector3(scale, scale, 1));
+                }
+            });
 
             void Populate(string listClass, string titleClass, string caption, System.Collections.Generic.IEnumerable<WorldMissionDefinition> entries)
             {
@@ -51,10 +80,10 @@ namespace FFOne.UI
                 heading.text = caption;
                 foreach (var rule in entries)
                 {
-                    var row = (Button)FFView.InstantiateClass(NpcMissionTree,"npc-mission-option");
-                    FFView.RequireClass<Label>(row,"npc-mission-option-title").text = catalog.Mission(rule.TaskId,language)?.Title ?? "";
-                    FFView.RequireClass<Image>(row,"npc-mission-option-icon").image = FFWidgets.Texture("ui/en/gameplay/journal/world_icon");
-                    row.clicked += () => { playSound?.Invoke("button"); OpenMissionReward(rule.TaskId,npc); };
+                    var row = (Button)FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "npc-mission-option");
+                    FFView.RequireClass<Label>(row, "npc-mission-option-title").text = catalog.Mission(rule.TaskId, language)?.Title ?? "";
+                    FFView.RequireClass<Image>(row, "npc-mission-option-icon").image = optionIcon ? optionIcon : GameplayJournalView.MissionIcon(rule);
+                    row.clicked += () => select(rule.TaskId);
                     list.Add(row);
                 }
                 heading.style.display = list.childCount == 0 ? DisplayStyle.None : DisplayStyle.Flex;

@@ -47,7 +47,7 @@
     width: 806px;
     height: 20px;
     font-size: 14px;
-    -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset");
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset");
 }
 .guide-topics { left: 13px; top: 70px; width: 158px; height: 321px; padding-top: 10px; overflow: hidden; }
 .guide-sections {
@@ -66,7 +66,7 @@
     padding-left: 6px;
     padding-top: 1px;
     font-size: 10px;
-    -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset");
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset");
     -unity-font-style: normal;
     -unity-text-align: middle-left;
     color: rgb(204, 255, 255);
@@ -89,7 +89,7 @@
 .guide-screenshot { position: absolute; left: 220px; top: 0; width: 350px; height: 262px; }
 .guide-line {
     font-size: 14px;
-    -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset");
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset");
     -unity-font-style: normal;
     -unity-text-align: middle-left;
 }
@@ -134,38 +134,3 @@
 .guide-close:hover,
 .guide-close:focus,
 .guide-close:active { background-image: url("../Artwork/en/Controls/close_over.png"); }
-.ff-guide-scroller .unity-scroller--vertical { width: 17px; }
-.ff-guide-scroller .unity-scroller__low-button,
-.ff-guide-scroller .unity-scroller__high-button {
-    display: flex;
-    height: 12px;
-    min-height: 12px;
-    margin: 0;
-    padding: 0;
-    border-width: 0;
-    border-radius: 0;
-    background-color: transparent;
-    -unity-background-scale-mode: stretch-to-fill;
-}
-.ff-guide-scroller .unity-scroller__low-button {
-    background-image: url("../Artwork/en/gameplay/game-guide/controls/scroll-up.png");
-}
-.ff-guide-scroller .unity-scroller__high-button {
-    background-image: url("../Artwork/en/user-equip/scroll-down.png");
-}
-.ff-guide-scroller .unity-scroller--vertical .unity-base-slider__tracker,
-.ff-guide-scroller .unity-scroller--vertical .unity-base-slider__dragger {
-    border-width: 0;
-    border-radius: 0;
-    background-color: transparent;
-    -unity-slice-left: 2;
-    -unity-slice-right: 2;
-    -unity-slice-top: 4;
-    -unity-slice-bottom: 4;
-}
-.ff-guide-scroller .unity-scroller--vertical .unity-base-slider__tracker {
-    background-image: url("../Artwork/en/user-equip/scroll-track.png");
-}
-.ff-guide-scroller .unity-scroller--vertical .unity-base-slider__dragger {
-    background-image: url("../Artwork/en/user-equip/scroll-thumb.png");
-}

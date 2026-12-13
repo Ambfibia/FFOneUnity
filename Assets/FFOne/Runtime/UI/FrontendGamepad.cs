@@ -206,7 +206,7 @@ namespace FFOne.UI
                 padCreator.LookWithGamepad(look, Time.unscaledDeltaTime, barber)) look = Vector2.zero;
             else if (showingSelection && scope == selectionRoot)
             {
-                if (look.x != 0) RotatePreview?.Invoke(look.x * 100 * Time.unscaledDeltaTime);
+                if (look.x != 0) RotatePreview?.Invoke(-look.x * 100 * Time.unscaledDeltaTime);
                 look = Vector2.zero;
             }
             if (NavigateMenuCursor(gamepad, scope, look.y)) return;

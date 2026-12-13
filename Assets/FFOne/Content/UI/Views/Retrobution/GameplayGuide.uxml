@@ -1,4 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/RetrobutionScrollbars.uss" />
   <ui:Template name="GuideTopicButton" src="GameplayGuideTopicButton.uxml" />
   <ui:Template name="GuideIllustration" src="GameplayGuideIllustration.uxml" />
   <ui:VisualElement name="game-guide" class="game-guide" focusable="true">
@@ -12,7 +13,7 @@
         <ui:VisualElement name="guide-topics" class="guide-topics" picking-mode="Ignore" />
         <ui:VisualElement name="guide-sections" class="guide-sections" picking-mode="Ignore" />
         <ui:Label name="guide-heading" class="ff-label guide-heading" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:ScrollView name="guide-content" class="guide-content ff-guide-scroller" mode="Vertical" horizontal-scroller-visibility="Hidden" mouse-wheel-scroll-size="200" />
+        <ui:ScrollView name="guide-content" class="guide-content ff-guide-scroller retro-scrollbar retro-scrollbar-narrow" mode="Vertical" horizontal-scroller-visibility="Hidden" mouse-wheel-scroll-size="200" />
         <ui:Button name="guide-previous" class="ff-button guide-navigation guide-previous" enable-rich-text="false" />
         <ui:Button name="guide-next" class="ff-button guide-navigation guide-next" enable-rich-text="false" />
         <ui:Button name="guide-close" class="ff-button guide-close" />

@@ -66,7 +66,7 @@ namespace FFOne.Tutorial
             return new Rect(viewport.x + index * viewport.height - offset, viewport.y, viewport.height, viewport.height);
         }
 
-        // Source draws the strip after cinematic bars, then draws fade and subtitles over it.
+        // The presentation draws its bars, fade and subtitles above the image strip.
         internal void Present(float width, float height)
         {
             bool visible = Active && Loaded && width > 0 && height > 0;

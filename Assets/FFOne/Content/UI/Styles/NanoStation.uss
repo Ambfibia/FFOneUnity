@@ -1,0 +1,155 @@
+/* The station changes only the presentation of the shared Nano collection. */
+.nano-station-projection { display:none; position:absolute; left:0; top:0; width:500px; height:300px; }
+.inventory-at-nano-station.inventory-show-nanos .nano-station-projection { display:flex; }
+.inventory-at-nano-station.inventory-show-nanos .inventory-equipment-tab,
+.inventory-at-nano-station.inventory-show-nanos .inventory-inactive-equipment,
+.inventory-at-nano-station.inventory-show-nanos .inventory-avatar,
+.inventory-at-nano-station.inventory-show-nanos .inventory-turn-left,
+.inventory-at-nano-station.inventory-show-nanos .inventory-turn-right,
+.inventory-at-nano-station.inventory-show-nanos .inventory-combat-stat-0,
+.inventory-at-nano-station.inventory-show-nanos .inventory-combat-stat-1,
+.inventory-at-nano-station.inventory-show-nanos .inventory-combat-stat-2,
+.inventory-at-nano-station.inventory-show-nanos .inventory-combat-value-0,
+.inventory-at-nano-station.inventory-show-nanos .inventory-combat-value-1,
+.inventory-at-nano-station.inventory-show-nanos .inventory-combat-value-2,
+.inventory-at-nano-station.inventory-show-nanos .inventory-vehicle-back,
+.inventory-at-nano-station.inventory-show-nanos .inventory-vehicle-heading,
+.inventory-at-nano-station.inventory-show-nanos .inventory-vehicle-name { display:none; }
+
+/* Panel_UserClothes gives station cards and camera targets separate rectangles. */
+.inventory-at-nano-station.inventory-show-nanos .inventory-nano-card-0 { left:27px; top:440px; }
+.inventory-at-nano-station.inventory-show-nanos .inventory-nano-card-1 { left:192px; top:440px; }
+.inventory-at-nano-station.inventory-show-nanos .inventory-nano-card-2 { left:357px; top:440px; }
+.inventory-at-nano-station.inventory-show-nanos .inventory-nano-portrait-0 { left:43px; top:328px; }
+.inventory-at-nano-station.inventory-show-nanos .inventory-nano-portrait-1 { left:210px; top:328px; }
+.inventory-at-nano-station.inventory-show-nanos .inventory-nano-portrait-2 { left:380px; top:328px; }
+
+.nano-card-modal {
+    position:absolute; left:0; top:0; right:0; bottom:0;
+    background-color:rgba(0, 11, 23, 0.40);
+    -unity-font-definition:url("../../Fonts/jeffe-sdf.asset");
+    font-size:11px; color:rgb(204,255,255);
+}
+.nano-station-card {
+    position:absolute; left:618px; top:16.5px; width:360px; height:620px;
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.nano-station-card--equipped {
+    left:115.5px; top:11.5px; width:370px; height:640px;
+    background-image:url("../Artwork/en/user-equip/nano-popup-equipped.png");
+}
+.nano-station-card--locked { top:96.5px; width:356px; height:460px; }
+.nano-station-content {
+    position:absolute; left:0; top:0; width:360px; height:620px;
+    background-image:url("../Artwork/en/user-equip/nano-popup.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.nano-station-card--equipped .nano-station-content { left:2.5px; top:18px; }
+.nano-station-card--locked .nano-station-content {
+    width:356px; height:460px;
+    background-image:url("../Artwork/en/user-equip/nano-popup-next.png");
+}
+.nano-card-modal Label { margin:0; padding:0; }
+.nano-station-equipped {
+    display:none; position:absolute; left:12px; top:0; width:105px; height:18px;
+    color:rgb(8,62,102); -unity-text-align:middle-left;
+}
+.nano-station-card--equipped .nano-station-equipped { display:flex; }
+.nano-station-portrait { position:absolute; left:17px; top:15px; width:60px; height:62px; }
+.nano-station-name { position:absolute; left:88px; right:35px; top:16px; height:22px; font-size:14px; -unity-text-align:middle-left; }
+.nano-station-affinity { position:absolute; left:88px; right:24px; top:45px; height:23px; font-size:13px; color:rgb(255,235,4); -unity-text-align:middle-left; }
+.nano-station-description {
+    position:absolute; left:17px; right:14px; top:84px; height:31px; color:rgb(0,225,255);
+    white-space:normal; overflow:hidden; -unity-text-align:upper-left;
+}
+.nano-station-card--locked .nano-station-description { top:89px; height:39px; }
+.nano-station-current-caption {
+    position:absolute; left:19px; top:119px; width:106px; height:14px;
+    color:rgb(8,62,102); font-size:9px; -unity-text-align:middle-left;
+}
+.nano-station-close-host { position:absolute; left:327px; top:0; width:32px; height:32px; }
+.nano-station-card--equipped .nano-station-close-host { left:329.5px; top:18px; }
+.nano-station-card--locked .nano-station-close-host { left:323px; }
+
+.nano-station-power-row { position:absolute; left:13px; width:331px; height:152px; }
+.nano-station-power-row--first { top:131px; height:75px; }
+.nano-station-power-row--second { top:223px; }
+.nano-station-power-row--third { top:385px; }
+.nano-station-card--locked .nano-station-power-row--first { top:138px; }
+.nano-station-card--locked .nano-station-power-row--second { top:223px; }
+.nano-station-card--locked .nano-station-power-row--third { top:307px; }
+.nano-station-card--locked .nano-station-power-row { height:75px; }
+.nano-station-power { position:absolute; left:0; right:0; top:0; bottom:0; }
+.nano-station-power-icon { position:absolute; left:3px; top:2px; width:29px; height:32px; }
+.nano-station-power-name {
+    position:absolute; left:40px; right:8px; top:4px; height:16px;
+    font-size:13px; -unity-text-align:middle-left; white-space:nowrap;
+}
+.nano-station-power-kind {
+    position:absolute; left:40px; right:8px; top:19px; height:14px;
+    color:rgb(255,235,4); font-size:10px; -unity-text-align:middle-left;
+}
+.nano-station-power-description {
+    position:absolute; left:8px; right:8px; top:42px; height:33px;
+    color:rgb(0,229,255); font-size:10px; white-space:normal; overflow:hidden;
+}
+.nano-station-power--action .nano-station-power-description { right:112px; }
+.nano-station-power-action-host { position:absolute; right:10px; top:44px; width:99px; height:26px; }
+.nano-station-power-requirements { position:absolute; left:9px; right:9px; top:83px; height:61px; }
+.nano-station-requirements-caption {
+    height:19px; color:rgb(0,229,255); font-size:9px; -unity-text-align:middle-center;
+}
+.nano-station-resource { position:relative; height:17px; flex-direction:row; }
+.nano-station-resource-name {
+    position:absolute; left:0; width:138px; top:0; height:16px; font-size:10px;
+    color:rgb(0,229,255); -unity-text-align:middle-right;
+}
+.nano-station-meter { position:absolute; left:155px; width:126px; top:0; height:16px; }
+.nano-station-resource-fill { position:absolute; left:0; top:4px; height:9px; -unity-background-scale-mode:stretch-to-fill; }
+.nano-station-matter-fill { background-image:url("../Artwork/en/user-equip/nano-popup-fm-bar.png"); }
+.nano-station-item-fill { background-image:url("../Artwork/en/user-equip/nano-popup-item-bar.png"); }
+.nano-station-resource-value {
+    position:absolute; left:0; right:0; top:0; bottom:0;
+    font-size:10px; color:rgb(0,245,255); -unity-text-align:middle-center;
+}
+.nano-station-equip { position:absolute; left:23px; right:20px; top:550px; height:56px; }
+.nano-station-equip-caption { height:22px; font-size:12px; -unity-text-align:middle-center; }
+.nano-station-slots { height:26px; flex-direction:row; justify-content:space-between; }
+.nano-station-card--equipped .nano-station-slots { justify-content:flex-end; padding-top:8px; height:36px; }
+.nano-station-notice {
+    position:absolute; left:38px; right:38px; top:565px; height:36px;
+    font-size:9px; white-space:normal; -unity-text-align:middle-center;
+}
+
+.nano-station-close, .nano-station-power-activate { width:100%; height:100%; }
+.nano-station-slot { width:99px; height:26px; }
+.nano-station-unequip { width:120px; height:26px; }
+.nano-station-close > .retro-background { background-image:url("../Artwork/en/user-equip/close.png"); }
+.nano-station-close:hover > .retro-background,
+.nano-station-close:focus > .retro-background { background-image:url("../Artwork/en/user-equip/close-hover.png"); }
+.nano-station-card .retro-stateful > .retro-text {
+    left:7px; right:7px;
+    color:rgb(204,255,255); -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); font-size:11px;
+}
+.nano-station-card .retro-stateful:hover > .retro-text,
+.nano-station-card .retro-stateful:focus > .retro-text { color:white; }
+.nano-station-power-activate > .retro-background,
+.nano-station-slot > .retro-background,
+.nano-station-unequip > .retro-background {
+    background-image:url("../Artwork/en/combi/button-normal.png");
+    -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
+}
+.nano-station-power-activate:hover > .retro-background, .nano-station-power-activate:focus > .retro-background,
+.nano-station-slot:hover > .retro-background, .nano-station-slot:focus > .retro-background,
+.nano-station-unequip:hover > .retro-background, .nano-station-unequip:focus > .retro-background {
+    background-image:url("../Artwork/en/combi/button-hover.png");
+}
+.nano-card-modal .nano-station-hidden { display:none; }
+/* Hover can remain while a station request becomes pending. */
+.nano-station-power-activate:disabled > .retro-background,
+.nano-station-slot:disabled > .retro-background,
+.nano-station-unequip:disabled > .retro-background {
+    background-image:url("../Artwork/en/combi/button-normal.png");
+}
+.nano-station-close:disabled > .retro-background { background-image:url("../Artwork/en/user-equip/close.png"); }
+.nano-station-card .retro-stateful:disabled > .retro-text { color:rgb(204,255,255); }

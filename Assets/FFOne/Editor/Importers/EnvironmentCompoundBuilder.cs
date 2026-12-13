@@ -44,7 +44,7 @@ namespace FFOne.Editor
         static Dictionary<string, EnvironmentLibrary.Entry> compounds;
         static EnvironmentLibrary library;
         static readonly Dictionary<string, string> stagedPaths = new Dictionary<string, string>();
-        static readonly Dictionary<int, string> renderKeys = new Dictionary<int, string>();
+        static readonly Dictionary<EntityId, string> renderKeys = new Dictionary<EntityId, string>();
 
         public static Matrix4x4 Matrix(Pose[] chain)
         {
@@ -141,8 +141,8 @@ namespace FFOne.Editor
             foreach (var part in parts)
             {
                 string renderKey = "";
-                if (part.Model && !renderKeys.TryGetValue(part.Model.GetInstanceID(), out renderKey))
-                    renderKeys[part.Model.GetInstanceID()] = renderKey = modelEntries[AssetDatabase.AssetPathToGUID(ContentPaths.Resolve(ContentPaths.Legacy(AssetDatabase.GetAssetPath(part.Model))))].RenderKey;
+                if (part.Model && !renderKeys.TryGetValue(part.Model.GetEntityId(), out renderKey))
+                    renderKeys[part.Model.GetEntityId()] = renderKey = modelEntries[AssetDatabase.AssetPathToGUID(ContentPaths.Resolve(ContentPaths.Legacy(AssetDatabase.GetAssetPath(part.Model))))].RenderKey;
                 text.Append(part.Source.Role).Append('|').Append(string.IsNullOrEmpty(renderKey) ? part.Identity : renderKey).Append('|');
                 if (part.Mesh) text.Append(AssetDatabase.AssetPathToGUID(ContentPaths.Resolve(ContentPaths.Legacy(AssetDatabase.GetAssetPath(part.Mesh))))).Append('|').Append(part.Trigger);
                 for (int i = 0; i < 16; i++) text.Append('|').Append(Math.Round(part.Local[i], 5).ToString("0.#####", CultureInfo.InvariantCulture));

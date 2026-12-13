@@ -3,6 +3,7 @@
   <Style src="../../Styles/FFTheme.uss" />
   <Style src="../../Styles/Retrobution.uss" />
   <Style src="../../Styles/GameplayWorldMap.uss" />
+  <Style src="../../Styles/RetrobutionScrollbars.uss" />
   <ui:Template name="WorldMapFilter" src="WorldMapFilter.uxml" />
   <ui:Template name="WorldMapMarker" src="WorldMapMarker.uxml" />
   <ui:VisualElement name="map-root" class="ff-world-map retro-screen" picking-mode="Ignore">
@@ -11,14 +12,14 @@
     <ui:VisualElement name="map-window" class="ff-world-map-window retro-control" style="left:0px; top:0px; width:1036px; height:654px; overflow:visible;">
       <ui:VisualElement name="map-window-background" class="retro-control retro-style-1df7e7f7618de56a" picking-mode="Ignore" style="left:0px; top:0px; width:1036px; height:654px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="map-window-background-label" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
       <ui:VisualElement name="map-viewport" class="ff-world-map-viewport retro-control" style="left:20px; top:14px; width:950px; height:624px; overflow:hidden; background-color:black;">
-      <ui:Image name="map-image" scale-mode="StretchToFill" class="ff-world-map-image retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:950px; height:624px;background-image:url('../../Artwork/Retrobution/4e9d57271fc731574b163cf5.png'); " />
+      <ui:Image name="map-image" scale-mode="StretchToFill" class="ff-world-map-image retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:950px; height:624px;background-image:url('../../Artwork/en/world-map/4e9d57271fc731574b163cf5.png'); " />
       <ui:VisualElement name="map-markers" class="ff-world-map-markers" picking-mode="Ignore" />
-      <ui:Image name="map-player" scale-mode="StretchToFill" class="ff-world-map-player ff-world-map-hidden retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:16px; height:16px;background-image:url('../../Artwork/Retrobution/c3f7bbefd4080511a93c9f3f.png'); transform-origin:50% 50%;" />
+      <ui:Image name="map-player" scale-mode="StretchToFill" class="ff-world-map-player ff-world-map-hidden retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:16px; height:16px;background-image:url('../../Artwork/en/world-map/c3f7bbefd4080511a93c9f3f.png'); transform-origin:50% 50%;" />
       <ui:VisualElement name="map-marker-tooltip" class="ff-world-map-tooltip ff-world-map-hidden" picking-mode="Ignore">
         <ui:Label name="map-marker-caption" class="ff-label ff-world-map-tooltip-caption" picking-mode="Ignore" />
       </ui:VisualElement>
       </ui:VisualElement>
-      <ui:Image name="map-frame" scale-mode="StretchToFill" class="ff-world-map-frame retro-control" picking-mode="Ignore" style="left:17px; top:10px; width:960px; height:630px;background-image:url('../../Artwork/Retrobution/72a0be452b7ed6d1021efa8c.png'); " />
+      <ui:Image name="map-frame" scale-mode="StretchToFill" class="ff-world-map-frame retro-control" picking-mode="Ignore" style="left:17px; top:10px; width:960px; height:630px;background-image:url('../../Artwork/en/world-map/72a0be452b7ed6d1021efa8c.png'); " />
       <ui:Button name="close" class="ff-world-map-close retro-control retro-style-d2135a60ca4b06ee" style="left:995px; top:13px; width:26px; height:26px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="close-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
       <ui:Button name="help" class="ff-world-map-help retro-control retro-style-8fe9497303999ef5" style="left:995px; top:608px; width:30px; height:30px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="help-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
       <ui:Button name="pan-down" class="ff-world-map-pan-down retro-control retro-style-12130d9a8c44402f" style="left:478px; top:600px; width:40px; height:37px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="pan-down-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
@@ -46,15 +47,15 @@
       </ui:VisualElement>
       <ui:VisualElement name="map-location-heading" class="ff-world-map-location-frame retro-control retro-style-abdfff524bceba3f" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="map-location-heading-label" class="ff-world-map-location-heading retro-text" text="current location:" picking-mode="Ignore" /></ui:VisualElement>
       <ui:VisualElement name="map-location" class="ff-world-map-location-value retro-control retro-style-53a72b928c8fa946" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="map-location-label" class="ff-world-map-location retro-text" picking-mode="Ignore" /></ui:VisualElement>
-      <ui:Image name="map-payzone-0" scale-mode="StretchToFill" class="ff-world-map-payzone-0 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/4e9d57271fc731574b163cf5.png'); display:none;" />
-      <ui:Image name="map-payzone-1" scale-mode="StretchToFill" class="ff-world-map-payzone-1 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/d8e92e524f1fa0431d3f79a9.png'); display:none;" />
-      <ui:Image name="map-payzone-2" scale-mode="StretchToFill" class="ff-world-map-payzone-2 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/0873671bf6a3b9e13010a28c.png'); display:none;" />
-      <ui:Image name="map-payzone-3" scale-mode="StretchToFill" class="ff-world-map-payzone-3 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/6503447bafc3bbe3646e568a.png'); display:none;" />
-      <ui:Image name="map-freezone-0" scale-mode="StretchToFill" class="ff-world-map-freezone-0 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/6c53e57b7123a014f95ce834.png'); display:none;" />
-      <ui:Image name="map-freezone-1" scale-mode="StretchToFill" class="ff-world-map-freezone-1 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/5f49c29fcb2dc4d164ec7c5f.png'); display:none;" />
-      <ui:Image name="map-darkzone-0" scale-mode="StretchToFill" class="ff-world-map-darkzone-0 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/181be3b3b97e7e5d94260c60.png'); display:none;" />
-      <ui:Image name="map-darkzone-1" scale-mode="StretchToFill" class="ff-world-map-darkzone-1 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/537bce79cc9c419b04f58b44.png'); display:none;" />
-      <ui:Image name="map-unavailable" scale-mode="StretchToFill" class="ff-world-map-unavailable retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/Retrobution/7c5a3866b5256354cab91832.png'); display:none;" />
+      <ui:Image name="map-payzone-0" scale-mode="StretchToFill" class="ff-world-map-payzone-0 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/4e9d57271fc731574b163cf5.png'); display:none;" />
+      <ui:Image name="map-payzone-1" scale-mode="StretchToFill" class="ff-world-map-payzone-1 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/d8e92e524f1fa0431d3f79a9.png'); display:none;" />
+      <ui:Image name="map-payzone-2" scale-mode="StretchToFill" class="ff-world-map-payzone-2 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/0873671bf6a3b9e13010a28c.png'); display:none;" />
+      <ui:Image name="map-payzone-3" scale-mode="StretchToFill" class="ff-world-map-payzone-3 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/6503447bafc3bbe3646e568a.png'); display:none;" />
+      <ui:Image name="map-freezone-0" scale-mode="StretchToFill" class="ff-world-map-freezone-0 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/6c53e57b7123a014f95ce834.png'); display:none;" />
+      <ui:Image name="map-freezone-1" scale-mode="StretchToFill" class="ff-world-map-freezone-1 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/5f49c29fcb2dc4d164ec7c5f.png'); display:none;" />
+      <ui:Image name="map-darkzone-0" scale-mode="StretchToFill" class="ff-world-map-darkzone-0 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/181be3b3b97e7e5d94260c60.png'); display:none;" />
+      <ui:Image name="map-darkzone-1" scale-mode="StretchToFill" class="ff-world-map-darkzone-1 retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/537bce79cc9c419b04f58b44.png'); display:none;" />
+      <ui:Image name="map-unavailable" scale-mode="StretchToFill" class="ff-world-map-unavailable retro-control" picking-mode="Ignore" style="left:0px; top:0px; width:1px; height:1px;background-image:url('../../Artwork/en/world-map/7c5a3866b5256354cab91832.png'); display:none;" />
     </ui:VisualElement>
   </ui:VisualElement>
 <ui:VisualElement name="transport-root" class="ff-screen transport-root" picking-mode="Ignore">
@@ -75,7 +76,7 @@
     <ui:Image name="transport-npc" class="transport-npc" picking-mode="Ignore" scale-mode="StretchToFill" />
     <ui:VisualElement class="transport-bubble ff-artwork" picking-mode="Ignore" />
     <ui:Label class="ff-label transport-where" picking-mode="Ignore" />
-    <ui:ScrollView name="transport-routes" class="transport-routes" horizontal-scroller-visibility="Hidden" />
+    <ui:ScrollView name="transport-routes" class="transport-routes retro-scrollbar" horizontal-scroller-visibility="Hidden" />
     <ui:Button name="transport-close" class="ff-button transport-close" />
     <ui:Button name="transport-go" class="ff-button transport-action transport-go" />
     <ui:Button class="ff-button transport-action transport-register" />

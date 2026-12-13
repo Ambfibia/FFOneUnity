@@ -66,10 +66,14 @@ def rank_provider(database):
                     for section, values in [('my'+period, personal), (period, all_scores)]:
                         body.append(f'<{section}>'+''.join(values)+f'</{section}>')
             data = ''.join(body).encode()
-            self.send_response(200)
-            self.send_header('Content-Length', str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except ConnectionError:
+                # The client can cancel a rankings request while switching tabs or closing the window.
+                return
 
         def log_message(self, *args):
             pass
@@ -127,7 +131,7 @@ def main():
     (tables / 'mobs.json').write_text(json.dumps(mobs), encoding='utf-8')
     npcs = json.loads((tables / 'npcs.json').read_text('utf-8'))
     next_npc = max(map(int, npcs['NPCs'])) + 1
-    for i, npc_type in enumerate((3076, 3075, 651, 686, 2586, 2507, 3124, 3129, 967, 968, 995, 2591, 680, 2567, 3133, 640)):
+    for i, npc_type in enumerate((3076, 3075, 651, 686, 2586, 2507, 3124, 3129, 967, 968, 995, 2591, 680, 2567, 3133, 640, 3470)):
         npcs['NPCs'][str(next_npc + i)] = {'iNPCType': npc_type, 'iX': 632032, 'iY': 187277 + 100 * i,
                                           'iZ': -5500, 'iAngle': 0, 'iMapNum': 0}
     npcs['NPCs'][str(next_npc + 10)].update(iX=444813,iY=346594,iZ=-5264)
@@ -148,7 +152,7 @@ def main():
                'shard.listen_addr=127.0.0.1:' + str(shard), 'shard.external_addr=127.0.0.1:' + str(shard),
                'shard.login_server_addr=127.0.0.1:' + str(login), 'general.live_check_time=5']
     result = {'passed': False, 'directory': str(folder), 'database': str(database), 'loginPort': login,
-              'shardPort': shard, 'fixture': 'one additional type-1 mob; mission/vendor/bank/SCAMPER/Skyway/portal/escort NPC placements; four normal accounts with isolated inventories, currency, cards and Nano',
+              'shardPort': shard, 'fixture': 'one additional type-1 mob; mission/vendor/bank/SCAMPER/Skyway/portal/escort/barber NPC placements; four normal accounts with isolated inventories, currency, cards and Nano',
               'serverIncludesExistingWorkingChanges': True}
     with (folder / 'server.log').open('w', encoding='utf-8') as output:
         process = subprocess.Popen(command, cwd=SERVER, stdout=output, stderr=subprocess.STDOUT,

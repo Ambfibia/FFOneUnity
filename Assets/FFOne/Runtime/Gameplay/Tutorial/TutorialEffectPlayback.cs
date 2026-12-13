@@ -9,6 +9,8 @@ namespace FFOne.Tutorial
 {
     public sealed class TutorialEffectPlayback : MonoBehaviour
     {
+        static readonly int PaletteTint = Shader.PropertyToID("_Color");
+        static readonly int PaletteEmission = Shader.PropertyToID("_Emission");
         sealed class Emitter
         {
             internal NativeParticleSettings Plan;
@@ -21,23 +23,34 @@ namespace FFOne.Tutorial
         readonly List<Emitter> emitters = new List<Emitter>();
         readonly List<MaterialCurve> curves = new List<MaterialCurve>();
         readonly List<Material> materials = new List<Material>();
+        readonly List<Transform> cameraBillboards = new List<Transform>();
         Camera view;
         GameObject model;
         NativeWoundTrail trail;
         internal NativeWoundTrail Trail => trail;
+        Vector3 previousPosition;
         float age, scale, materialDuration;
 
-        internal void Initialize(TutorialEffectAssets definition, float effectScale, Camera camera, bool scaleMesh = false)
+        internal void Initialize(TutorialEffectAssets definition, float effectScale, Camera camera,
+            bool scaleMesh = false, bool faceModelBillboards = false)
         {
             assets = definition; scale = effectScale; view = camera;
+            previousPosition = transform.position;
             if (assets.Model)
             {
                 model = Instantiate(assets.Model, transform, false);
                 if (scaleMesh) model.transform.localScale *= effectScale;
+                if (faceModelBillboards)
+                    foreach (var node in model.GetComponentsInChildren<Transform>(true))
+                        if (node.name.Contains("BillboardCamera", StringComparison.Ordinal)) cameraBillboards.Add(node);
                 foreach (var animation in model.GetComponentsInChildren<Animation>(true))
                 {
                     animation.wrapMode = WrapMode.Loop;
-                    foreach (AnimationState clip in animation) { clip.wrapMode = WrapMode.Loop; if (clip.name == "nif-default") animation.clip = clip.clip; }
+                    foreach (AnimationState clip in animation)
+                    {
+                        clip.wrapMode = WrapMode.Loop;
+                        if (clip.name == "nif-default" || !animation.clip && assets.Id is 865 or 866) animation.clip = clip.clip;
+                    }
                     if (animation.clip) animation.Play();
                 }
                 foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
@@ -61,6 +74,14 @@ namespace FFOne.Tutorial
                         }
                     }
                     renderer.sharedMaterials=replacements;
+                    if (assets.Id is 865 or 866)
+                    {
+                        var palette = new MaterialPropertyBlock();
+                        renderer.GetPropertyBlock(palette);
+                        palette.SetVector(PaletteTint, new Vector4(.77f, .58f, .08f, 1));
+                        palette.SetVector(PaletteEmission, new Vector4(.43f, .32f, .035f, 1));
+                        renderer.SetPropertyBlock(palette);
+                    }
                 }
             }
             foreach (var plan in assets.Emitters)
@@ -68,8 +89,32 @@ namespace FFOne.Tutorial
                 var child = new GameObject("Authored " + plan.Name);
                 child.transform.SetParent(transform, false);
                 int capacity=Mathf.Max(16,Mathf.CeilToInt(plan.Rate*plan.Lifetime+2)*Mathf.CeilToInt(plan.Count));
-                var native=new FFOne.World.NativeParticleEmitter(child,assets.ParticleMaterial(plan),plan.Lifetime,plan.InitialSize,
-                    plan.Width,plan.Height,plan.Rotation,plan.Force,scale,plan.RenderMode,plan.XTiles,plan.YTiles,plan.Cycles,false,plan.AnimateColor,plan.Colors,capacity);
+                var material = assets.ParticleMaterial(plan);
+                // The lesson beacon intersects the terrain, and the departure
+                // flash is centred inside the avatar. Keep both cards visible.
+                if (!assets.WorldShader && assets.Id is 750 or 394)
+                {
+                    material = new Material(material) { renderQueue = (int)UnityEngine.Rendering.RenderQueue.Overlay };
+                    material.SetInt("_DepthTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+                    if (assets.Id == 750)
+                    {
+                        // The beacon uses two superimposed additive flares in the legacy gamma pass.
+                        material.SetColor("_TintColor", new Color(.55f, .9f, 1, .5f));
+                        material.SetFloat("_LegacyAccumulationGain", 5);
+                    }
+                    else
+                    {
+                        material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        material.SetFloat("_LegacyAccumulationGain", 2);
+                    }
+                    materials.Add(material);
+                }
+                // The explosion and combat sheets start on the upper row. Starting
+                // on the smoke frames loses the flash while the particles are brightest.
+                bool sourceParticles = assets.Id is 767 or 743 or 800 or 653 or 372;
+                var native = new FFOne.World.NativeParticleEmitter(child, material, plan.Lifetime, plan.InitialSize,
+                    plan.Width, plan.Height, plan.Rotation, plan.Force, scale, plan.RenderMode, plan.XTiles, plan.YTiles,
+                    plan.Cycles, sourceParticles, plan.AnimateColor, plan.Colors, capacity, useSourceTint: sourceParticles);
                 emitters.Add(new Emitter { Plan = plan, Native = native, Transform = child.transform });
             }
             if (assets.TrailMaterial != null)
@@ -83,14 +128,32 @@ namespace FFOne.Tutorial
             if (assets == null) return;
             float dt = Time.deltaTime; age += dt;
             if (!view) view = Camera.main;
+            if (view)
+            {
+                if (assets.Id is 865 or 866)
+                {
+                    var toCamera = view.transform.position - transform.position;
+                    toCamera.y = 0;
+                    if (toCamera.sqrMagnitude > .0001f) transform.rotation = Quaternion.LookRotation(toCamera);
+                }
+                if (cameraBillboards.Count > 0)
+                {
+                    // Authored cards use +Z as their front face and cull the back face.
+                    var facing = Quaternion.LookRotation(-view.transform.forward, view.transform.up);
+                    foreach (var billboard in cameraBillboards) billboard.rotation = facing;
+                }
+            }
             if (!assets.DisableUpdate && assets.MaximumTimer > 0)
             {
                 if (model && age > assets.MaximumTimer) model.SetActive(false);
                 if (age > assets.MaximumTimer + assets.LongestLifetime) { Destroy(gameObject); return; }
             }
             AnimateMaterials();
-            foreach (var emitter in emitters) UpdateEmitter(emitter, dt);
-            trail?.Update(transform.position, age, view);
+            var position = transform.position;
+            var rootMovement = position - previousPosition;
+            foreach (var emitter in emitters) UpdateEmitter(emitter, dt, rootMovement);
+            previousPosition = position;
+            trail?.Update(position, age, view);
         }
         void AnimateMaterials()
         {
@@ -119,7 +182,7 @@ namespace FFOne.Tutorial
                 entry.Material.SetColor(name, color);
             }
         }
-        void UpdateEmitter(Emitter emitter, float dt)
+        void UpdateEmitter(Emitter emitter, float dt, Vector3 rootMovement)
         {
             var plan = emitter.Plan;
             bool emit = ScriptState(plan.Keys, 0, out Vector3 translation);
@@ -131,10 +194,15 @@ namespace FFOne.Tutorial
                 if (assets.MaximumTimer > 0 && age > assets.MaximumTimer) emit = false;
             }
             emitter.Transform.localPosition = translation;
+            // Keep one long-lived beacon card at its attached root. Renew it
+            // in the frame when it expires so the guide never blinks out.
+            bool persistent = plan.Persistent;
+            if (persistent) emitter.Native.Step(dt);
+            bool hasBeacon = persistent && emitter.Native.Count > 0;
             if (emit)
             {
                 float rate = plan.Rate;
-                if (emitter.Timer + dt * rate >= 1)
+                if (persistent ? !hasBeacon : emitter.Timer + dt * rate >= 1)
                 {
                     emitter.Timer = 0;
                     for (int i = 0, count = Mathf.CeilToInt(plan.Count); i < count; i++)
@@ -145,8 +213,8 @@ namespace FFOne.Tutorial
                 }
                 else emitter.Timer += dt * rate;
             }
-            emitter.Native.Step(dt);
-            emitter.Native.Face(view);
+            if (!persistent) emitter.Native.Step(dt);
+            emitter.Native.Face(view, hasBeacon ? rootMovement : Vector3.zero);
         }
         static bool ScriptState(NativeEffectKey[] keys, float time, out Vector3 translation)
         {

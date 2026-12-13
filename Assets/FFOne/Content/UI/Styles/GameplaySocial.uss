@@ -8,12 +8,25 @@
 .social-mentor-help { background-image:url("../Artwork/en/user-equip/help.png"); -unity-background-scale-mode:stretch-to-fill; }
 .social-mentor-help:hover, .social-mentor-help:focus, .social-mentor-help:active { background-image:url("../Artwork/en/user-equip/help-hover.png"); -unity-background-scale-mode:stretch-to-fill; }
 .social-copy { margin:0; padding:0; white-space:nowrap; }
-.social-copy--body { -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset"); }
-.social-copy--headline { -unity-font-definition:url("../Fonts/jeffe-sdf.asset"); }
-.social-field { margin:0; padding:0; font-size:13px; -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset"); }
+.social-copy--body { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
+.social-copy--headline { -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); }
+.social-field { margin:0; padding:0; font-size:13px; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
 .social-field .unity-base-field__label { min-width:0; }
 .social-field .unity-base-text-field__input, .social-field .unity-text-field__input { height:100%; margin:0; padding:0 6px; -unity-text-align:middle-left; color:white; background-color:rgb(6,26,41); border-width:1px; border-color:rgb(41,128,166); }
 .social-hidden { display:none; }
+.ff-chat-social {
+    position:absolute;
+    display:none;
+    left:100%;
+    margin-left:4px;
+    top:15px;
+    width:160px;
+    height:25px;
+    font-size:12px;
+}
+.ff-chat-root--active.ff-chat-channel-group .ff-chat-social { display:flex; }
+.ff-chat-send:focus > .retro-text, .ff-chat-send:active > .retro-text { color:white; }
+.ff-chat-send:hover > .retro-text { color:rgb(0,87,135); }
 .social-row-name { position:absolute; left:0px; top:0px; width:425px; height:25px; font-size:13px; -unity-text-align:middle-left; }
 .social-row-chat { position:absolute; left:0px; top:29px; width:100px; height:25px; font-size:12px; }
 .social-row-block { position:absolute; left:108px; top:29px; width:100px; height:25px; font-size:12px; }
@@ -29,7 +42,7 @@
 .social-group-npc-row { height:55px; flex-shrink:0; }
 .social-history-row { font-size:13px; -unity-text-align:middle-left; white-space:normal; }
 .social-buddy-online-icon { position:absolute; left:0px; top:0px; width:15px; height:15px; background-image:url("../Artwork/en/gameplay/player/freechat_icon.png"); -unity-background-scale-mode:stretch-to-fill; }
-.social-buddy-row { height:16px; flex-shrink:0; padding-left:18px; -unity-text-align:middle-left; font-size:12px; color:gray; -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset"); }
+.social-buddy-row { height:16px; flex-shrink:0; padding-left:18px; -unity-text-align:middle-left; font-size:12px; color:gray; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
 .social-buddy-row .social-buddy-online-icon { display:none; }
 .social-buddy-row--online .social-buddy-online-icon { display:flex; }
 .social-buddy-row.social-buddy-row--online { color:white; }
@@ -51,6 +64,8 @@
 .social-send { position:absolute; left:600px; top:574px; width:120px; height:25px; font-size:12px; }
 .social-group-channel { position:absolute; left:732px; top:574px; width:120px; height:25px; font-size:12px; }
 .social-window { position:absolute; left:0px; top:0px; width:880px; height:630px; background-color:rgba(4,14,23,.99); border-width:2px; border-color:rgb(41,128,166); }
+.social-window .social-copy, .social-window .social-field .unity-base-field__label { color:rgb(229,240,249); }
+.social-window .social-title, .social-window .group-heading { color:rgb(86,224,255); }
 .social-root { position:absolute; left:0; top:0; right:0; bottom:0; }
 .buddy-list-frame { position:absolute; left:0px; top:15px; width:293px; height:135px; background-image:url("../Artwork/en/gameplay/buddy/window.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:6; -unity-slice-bottom:40; -unity-slice-right:6; -unity-slice-top:20; }
 .buddy-heading { position:absolute; left:7px; top:16px; width:250px; height:18px; font-size:12px; -unity-text-align:middle-left; }

@@ -10,6 +10,8 @@ namespace FFOne.Editor
     {
         public static string SpecializedGroup(string path)
         {
+            if (path.StartsWith("Assets/FFOne/Content/Fonts/", StringComparison.Ordinal))
+                return "UI-Fonts";
             var parts = path.Replace('\\', '/').Split('/');
             if (path.StartsWith("Assets/FFOne/Content/UI/Artwork/", StringComparison.Ordinal) && parts.Length >= 8)
             {

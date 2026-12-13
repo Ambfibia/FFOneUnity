@@ -24,7 +24,7 @@ namespace FFOne.Tutorial
         double sampledTime;
         Exception timelineFailure;
         bool skipped, sortClips;
-        double TimelineDuration => definition ? definition.Timeline.duration : 0;
+        internal double TimelineDuration => definition ? definition.Timeline.duration : 0;
         public float Duration => (float)TimelineDuration;
         public bool Finished { get; private set; } = true;
         internal double TimelineTime => director && director.playableGraph.IsValid()
@@ -100,8 +100,23 @@ namespace FFOne.Tutorial
                 seconds = 0;
             }
             if (float.IsNaN(seconds) || float.IsInfinity(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
-            double remaining = Math.Max(0, TimelineDuration - TimelineTime);
-            director.playableGraph.Evaluate((float)Math.Min(Math.Max(0, seconds), remaining));
+            double time = TimelineTime;
+            double remaining = Math.Max(0, TimelineDuration - time);
+            double step = Math.Min(Math.Max(0, seconds), remaining);
+            // Hold the shot before replacing a localized line or ending the scene.
+            if (!owner.GuidanceVoiceFinished)
+            {
+                double next = time + step + .000001;
+                if (next >= TimelineDuration) return;
+                foreach (var clip in clips)
+                {
+                    if (clip.Start > next) break;
+                    if (clip.Fired) continue;
+                    string kind = Kind(clip.Action);
+                    if (kind == "VoiceOff" || kind == "AudioCue" && (int)clip.Action["kind"] == 0) return;
+                }
+            }
+            director.playableGraph.Evaluate((float)step);
             ThrowTimelineFailure();
         }
         internal void ReportTimelineFailure(Exception error) => timelineFailure ??= error;
@@ -126,11 +141,16 @@ namespace FFOne.Tutorial
             // own timestamp, even if a rendered frame crosses several short clips.
             foreach (var clip in clips)
             {
-                if (clip.Fired || clip.Start > target + .000001) continue;
+                if (clip.Start > target + .000001) break;
+                if (clip.Fired) continue;
                 AdvanceTimeline(clip.Start); clip.Execute();
             }
             AdvanceTimeline(target);
-            if (target >= duration) { Finished = true; moves.Clear(); }
+            if (target >= duration)
+            {
+                Finished = true;
+                moves.Clear();
+            }
         }
         void AdvanceTimeline(double time)
         {
@@ -216,6 +236,7 @@ namespace FFOne.Tutorial
             actor.GetComponent<TutorialActor>().ForceUpdate = (bool?)spawn["force_update"] ?? false;
             if (spawn["initial_animation"].Type != JTokenType.Null) Animate(actor, (string)spawn["initial_animation"], false);
         }
+
         GameObject RequiredActor(int id) => owner.Actor(id) ?? throw new InvalidOperationException("Cinematic actor is absent: " + id);
         void Npc(JToken action)
         {
@@ -240,9 +261,9 @@ namespace FFOne.Tutorial
                 case "Animation": Animate(actor, (string)action["clip"], (bool)action["once"]); break;
                 case "Move":
                     float speed = (float)action["speed"] / 100;
-                    moves[id] = new Move { Actor = transform, Target = expressions.Position(action["target"]), Speed = speed };
-                    if (!actor.TryGetComponent<TutorialActor>(out var npc) ||
-                        npc.AnimationPose is TutorialNpcPose.Rest or TutorialNpcPose.Locomotion)
+                    actor.TryGetComponent<TutorialActor>(out var npc);
+                    moves[id] = new Move { Actor = transform, Npc = npc, Target = expressions.Position(action["target"]), Speed = speed };
+                    if (!npc || npc.AnimationPose is TutorialNpcPose.Rest or TutorialNpcPose.Locomotion)
                         Animate(actor, speed > 4 ? "run" : "walk", false, TutorialNpcPose.Locomotion, .3f);
                     break;
                 case "Command":
@@ -255,8 +276,8 @@ namespace FFOne.Tutorial
                             foreach (var receiver in actor.GetComponentsInChildren<TutorialAnimationEffectReceiver>(true))
                                 receiver.PauseNpc();
                             break;
-                        // DeadMotion owns the death effect timer. The pose was
-                        // already requested by the script's Animation command.
+                        // The cinematic already schedules the death pose, burst and trails.
+                        // Starting the combat death timer here would play the effects twice.
                         case "Dead": break;
                         case "ForceUpdate": actor.GetComponent<TutorialActor>().ForceUpdate = true; moves.Remove(id); break;
                         case "SetAngleTo": transform.rotation = Heading(transform.position, expressions.Entity(Arg(command)).position, transform.rotation); break;

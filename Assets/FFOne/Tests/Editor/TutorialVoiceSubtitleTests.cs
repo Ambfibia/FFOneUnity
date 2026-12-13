@@ -2,9 +2,11 @@ using System.Linq;
 using System.Reflection;
 using FFOne.Content;
 using FFOne.Tutorial;
+using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace FFOne.Tests
 {
@@ -39,6 +41,56 @@ namespace FFOne.Tests
             state.Play("Computress_Tut01", false, _ => "Speaker: first");
             state.Play("NumTwo_Tut01", false, _ => "must not resolve");
             Assert.That(state.Text, Is.Empty, "An audio-only VoiceOut clears the previous line.");
+        }
+
+        [TestCase("en")]
+        [TestCase("ru")]
+        public void ComputressGuidanceReachesLocalChatOnceWithNpcMessagesEnabled(string language)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var host = new GameObject("tutorial guidance chat");
+            try
+            {
+                var owner = host.AddComponent<TutorialController>();
+                var type = typeof(TutorialController);
+                var history = new ScrollView();
+                type.GetField("tutorialChatHistory", flags).SetValue(owner, history);
+                type.GetField("content", flags).SetValue(owner, ContentAssets.Load<TutorialContent>("Tutorial/Content"));
+                type.GetField("voice", flags).SetValue(owner, host.AddComponent<AudioSource>());
+                var preferences = SettingsPreferences.Defaults();
+                preferences["text_locale"] = language;
+                preferences["display"]["npc_messages_in_chat"] = true;
+                owner.ApplyPreferences(preferences);
+
+                var eventScene = type.GetField("eventScene", flags);
+                eventScene.SetValue(owner, true);
+                owner.PlayVoice("Computress_tut01");
+                eventScene.SetValue(owner, false);
+                owner.PlayVoice("Computress_Tut02");
+                Assert.That(owner.VoiceSubtitleText, Is.Not.Empty);
+                Assert.That(owner.VoiceSubtitleVisible, Is.False, "Gameplay voice guidance belongs in chat.");
+                owner.PlayVoice("computress_tut02");
+                owner.PlayVoice("NumTwo_Tut02");
+                Assert.That(history.contentContainer.childCount, Is.EqualTo(1));
+                Assert.That(history.Q<Label>(className: "ff-chat-message").text, Is.EqualTo(
+                    DexterShipTimeline.NormalizeSubtitle(LocalizationCatalog.Lookup("content.tutorial.scene.2.7", language))));
+
+                preferences["display"]["npc_messages_in_chat"] = false;
+                owner.ApplyPreferences(preferences);
+                owner.PlayVoice("Computress_Tut03");
+                Assert.That(history.contentContainer.childCount, Is.EqualTo(1));
+
+                preferences["display"]["npc_messages_in_chat"] = true;
+                owner.ApplyPreferences(preferences);
+                type.GetProperty(nameof(TutorialController.Stage)).SetValue(owner, TutorialStages.Get(0, 1));
+                eventScene.SetValue(owner, true);
+                owner.PlayVoice("Computress_Tut01");
+                owner.PlayVoice("computress_tut01");
+                Assert.That(history.contentContainer.childCount, Is.EqualTo(2));
+                Assert.That(history.contentContainer[1].Q<Label>(className: "ff-chat-message").text, Is.EqualTo(
+                    DexterShipTimeline.NormalizeSubtitle(LocalizationCatalog.Lookup("content.tutorial.scene.2.1", language))));
+            }
+            finally { Object.DestroyImmediate(host); }
         }
 
         [Test]

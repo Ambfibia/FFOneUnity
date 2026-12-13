@@ -3,17 +3,24 @@
   <Style src="../../Styles/FFTheme.uss" />
   <Style src="../../Styles/GameplayMail.uss" />
   <Style src="../../Styles/GameplayInventory.uss" />
+  <Style src="../../Styles/GameplayVendor.uss" />
   <Style src="../../Styles/GameplayCroc.uss" />
+  <Style src="../../Styles/StatefulControls.uss" />
+  <Style src="../../Styles/NanoStation.uss" />
+  <ui:Template name="NanoStation" src="NanoStation.uxml" />
   <ui:Template name="InventoryItemSlot" src="InventoryItemSlot.uxml" />
   <ui:Template name="InventoryNanoCard" src="InventoryNanoCard.uxml" />
   <ui:Template name="CrocWorkshop" src="CrocWorkshop.uxml" />
+  <ui:Template name="Vendor" src="Vendor.uxml" />
   <ui:VisualElement name="inventory-root" class="retro-screen inventory-screen" picking-mode="Ignore">
     <ui:VisualElement name="inventory-backdrop" class="ff-artwork inventory-backdrop" picking-mode="Ignore" />
-    <ui:VisualElement name="inventory-window" class="retro-control inventory-window">
+    <ui:VisualElement name="inventory-window" class="retro-control inventory-window retro-scrollbar">
+      <ui:Instance template="NanoStation" class="nano-station-template" picking-mode="Ignore" style="display:none;" />
       <ui:VisualElement name="inventory-background" class="retro-control inventory-background" picking-mode="Ignore"></ui:VisualElement>
       <ui:VisualElement name="inventory-character-background" class="retro-control inventory-character-background" picking-mode="Ignore"></ui:VisualElement>
       <ui:VisualElement name="inventory-character" class="retro-control inventory-character" picking-mode="Ignore">
         <ui:Image name="inventory-avatar" class="retro-control inventory-avatar" scale-mode="StretchToFill" picking-mode="Ignore" />
+        <ui:Image class="nano-station-projection" scale-mode="StretchToFill" picking-mode="Ignore" />
         <ui:VisualElement name="inventory-combat-stat-0" class="ff-artwork inventory-combat-stat-0" picking-mode="Ignore" />
         <ui:Label name="inventory-combat-value-0" class="inventory-copy ff-label retro-control inventory-combat-value-0" picking-mode="Ignore" enable-rich-text="false" text="—" />
         <ui:VisualElement name="inventory-combat-stat-1" class="ff-artwork inventory-combat-stat-1" picking-mode="Ignore" />
@@ -54,10 +61,10 @@
         <ui:VisualElement name="inventory-frame" class="retro-control inventory-frame" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="inventory-frame-label" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
         <ui:Button name="tab-equipment" class="retro-control inventory-tab inventory-equipment-tab"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-equipment-label" class="retro-text inventory-equipment-caption" text="EQUIPMENT" picking-mode="Ignore" /></ui:Button>
         <ui:Button name="tab-nanos" class="retro-control inventory-tab inventory-nanos-tab"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-nanos-label" class="retro-text inventory-nanos-caption" text="NANOS" picking-mode="Ignore" /></ui:Button>
-        <ui:ScrollView name="inventory-grid" class="retro-control inventory-grid" horizontal-scroller-visibility="Hidden">
+        <ui:ScrollView name="inventory-grid" class="retro-control inventory-grid retro-scrollbar" horizontal-scroller-visibility="Hidden">
           <ui:VisualElement name="inventory-slots" class="inventory-slots" />
         </ui:ScrollView>
-        <ui:ScrollView name="nano-inventory-grid" class="retro-control nano-inventory-grid" horizontal-scroller-visibility="Hidden">
+        <ui:ScrollView name="nano-inventory-grid" class="retro-control nano-inventory-grid retro-scrollbar" horizontal-scroller-visibility="Hidden">
           <ui:VisualElement name="nano-inventory-slots" class="nano-inventory-slots" />
         </ui:ScrollView>
         <ui:Button name="close" class="retro-control retro-style-8c59bd48388d3b39 inventory-close"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="close-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
@@ -65,17 +72,20 @@
         <ui:Button name="help" class="retro-control retro-style-c5d87768a7d24450 inventory-help"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="help-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
         <ui:Button name="hammer" class="retro-control retro-style-fdc39f9d0d73d674 inventory-hammer"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="hammer-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
         <ui:VisualElement name="inventory-grid-shadow" class="ff-artwork inventory-grid-shadow" picking-mode="Ignore" />
-        <ui:VisualElement name="inventory-taros-art" class="ff-artwork inventory-taros-art" picking-mode="Ignore" />
+        <ui:VisualElement name="inventory-taros-art" class="ff-artwork inventory-taros-art" picking-mode="Ignore">
+          <ui:VisualElement class="inventory-taros-digits" picking-mode="Ignore">
+            <ui:Label name="inventory-taros-digit-0" class="ff-label inventory-taros-digit inventory-taros-digit-0" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-1" class="ff-label inventory-taros-digit inventory-taros-digit-1" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-2" class="ff-label inventory-taros-digit inventory-taros-digit-2" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-3" class="ff-label inventory-taros-digit inventory-taros-digit-3" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-4" class="ff-label inventory-taros-digit inventory-taros-digit-4" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-5" class="ff-label inventory-taros-digit inventory-taros-digit-5" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-6" class="ff-label inventory-taros-digit inventory-taros-digit-6" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-7" class="ff-label inventory-taros-digit inventory-taros-digit-7" picking-mode="Ignore" enable-rich-text="false" text="0" />
+            <ui:Label name="inventory-taros-digit-8" class="ff-label inventory-taros-digit inventory-taros-digit-8" picking-mode="Ignore" enable-rich-text="false" text="0" />
+          </ui:VisualElement>
+        </ui:VisualElement>
         <ui:Label name="inventory-taros" class="inventory-copy ff-label retro-control inventory-taros" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:Label name="inventory-taros-digit-0" class="inventory-copy ff-label retro-control inventory-taros-digit-0" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-1" class="inventory-copy ff-label retro-control inventory-taros-digit-1" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-2" class="inventory-copy ff-label retro-control inventory-taros-digit-2" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-3" class="inventory-copy ff-label retro-control inventory-taros-digit-3" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-4" class="inventory-copy ff-label retro-control inventory-taros-digit-4" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-5" class="inventory-copy ff-label retro-control inventory-taros-digit-5" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-6" class="inventory-copy ff-label retro-control inventory-taros-digit-6" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-7" class="inventory-copy ff-label retro-control inventory-taros-digit-7" picking-mode="Ignore" enable-rich-text="false" text="0" />
-        <ui:Label name="inventory-taros-digit-8" class="inventory-copy ff-label retro-control inventory-taros-digit-8" picking-mode="Ignore" enable-rich-text="false" text="0" />
         <ui:VisualElement name="inventory-dexlabs" class="ff-artwork inventory-dexlabs" picking-mode="Ignore" />
         <ui:Button name="inventory-redeem" class="retro-control ff-button inventory-redeem" />
       </ui:VisualElement>
@@ -102,7 +112,7 @@
           <ui:VisualElement class="inventory-detail-column"><ui:Label class="inventory-rating-group-caption" /><ui:Label class="inventory-rating-group" /></ui:VisualElement>
           <ui:VisualElement class="inventory-detail-column"><ui:Label class="inventory-rating-defense-caption" /><ui:Label class="inventory-rating-defense" /></ui:VisualElement>
         </ui:VisualElement>
-        <ui:ScrollView class="inventory-detail-description-box" horizontal-scroller-visibility="Hidden"><ui:Label class="inventory-detail-description" enable-rich-text="false" /></ui:ScrollView>
+        <ui:ScrollView class="inventory-detail-description-box retro-scrollbar" horizontal-scroller-visibility="Hidden"><ui:Label class="inventory-detail-description" enable-rich-text="false" /></ui:ScrollView>
         <ui:Button class="ff-button inventory-detail-action" />
         <ui:Button class="inventory-detail-close" />
       </ui:VisualElement>
@@ -110,9 +120,10 @@
     <ui:Instance template="InventoryItemSlot" name="inventory-slot-template" class="inventory-slot-template" picking-mode="Ignore" />
     <ui:Instance template="CrocWorkshop" name="croc-workshop-template" class="croc-workshop-template" picking-mode="Ignore" />
   </ui:VisualElement>
+  <ui:Instance template="Vendor" class="vendor-template" picking-mode="Ignore" />
   <ui:VisualElement class="ff-cashmall-list-skin" picking-mode="Ignore">
     <ui:VisualElement class="ff-artwork ff-cashmall-list-back" picking-mode="Ignore" />
-    <ui:VisualElement class="ff-artwork ff-cashmall-scroll-shadow" picking-mode="Ignore" />
+    <ui:Label class="ff-cashmall-status" picking-mode="Ignore" />
   </ui:VisualElement>
   <ui:VisualElement class="mail-layout-template" picking-mode="Ignore">
     <ui:VisualElement name="mail-content" class="mail-content" picking-mode="Ignore">
@@ -143,7 +154,7 @@
             <ui:Label name="mail-detail-subject" class="mail-detail-subject mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
             <ui:Image name="mail-sender-portrait" class="mail-sender-portrait" picking-mode="Ignore" scale-mode="StretchToFill" />
             <ui:VisualElement name="mail-paper-art" class="mail-paper-art" picking-mode="Ignore" />
-            <ui:ScrollView name="mail-read-body" class="mail-read-body" horizontal-scroller-visibility="Hidden">
+            <ui:ScrollView name="mail-read-body" class="mail-read-body retro-scrollbar" horizontal-scroller-visibility="Hidden">
               <ui:Label name="mail-detail-body" class="mail-detail-body mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
             </ui:ScrollView>
             <ui:VisualElement name="mail-attachments" class="mail-attachments" picking-mode="Ignore" />
@@ -162,7 +173,7 @@
         <ui:TextField name="mail-body" class="mail-body mail-field mail-field--paper" max-length="511" multiline="true" />
         <ui:TextField name="mail-taros" class="mail-taros mail-field" max-length="10" value="0" />
         <ui:Label name="mail-cost" class="mail-cost mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:ScrollView name="mail-compose-items" class="mail-compose-items" horizontal-scroller-visibility="Hidden" />
+        <ui:ScrollView name="mail-compose-items" class="mail-compose-items retro-scrollbar" horizontal-scroller-visibility="Hidden" />
         <ui:Button name="mail-send" class="mail-send ff-button mail-action" />
         <ui:Button name="mail-clear-items" class="mail-clear-items ff-button mail-action" />
       </ui:VisualElement>

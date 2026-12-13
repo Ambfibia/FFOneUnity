@@ -180,18 +180,22 @@ namespace FFOne.UI
         }
 
         // The legacy camera controls act while held, measured in seconds rather than frames.
-        internal static void Hold(Button button, Action<float> advance)
+        internal static void Hold(Button button, Action<float> advance, float tapDuration = 0)
         {
             bool held = false;
             float previous = 0;
             button.schedule.Execute(() => {
                 if (!held) return;
                 float now = Time.unscaledTime;
+                if (now <= previous) return;
                 advance(Mathf.Min(now - previous, .1f)); previous = now;
             }).Every(16);
             button.RegisterCallback<PointerDownEvent>(evt => {
                 if (evt.button != 0 || !button.enabledInHierarchy) return;
-                held = true; previous = Time.unscaledTime; button.CapturePointer(evt.pointerId);
+                held = true;
+                previous = Time.unscaledTime + tapDuration;
+                if (tapDuration > 0) advance(tapDuration);
+                button.CapturePointer(evt.pointerId);
             }, TrickleDown.TrickleDown);
             button.RegisterCallback<PointerUpEvent>(evt => { held = false; button.ReleasePointer(evt.pointerId); }, TrickleDown.TrickleDown);
             button.RegisterCallback<PointerCaptureOutEvent>(_ => held = false);

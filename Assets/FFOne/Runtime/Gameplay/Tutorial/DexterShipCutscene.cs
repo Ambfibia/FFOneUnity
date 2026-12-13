@@ -147,7 +147,8 @@ namespace FFOne.Tutorial
                 int cursor = 0;
                 float started = Time.unscaledTime;
                 float duration = creation ? DexterShipTimeline.CreationDuration(locationCaption.Length) : DexterShipTimeline.TutorialDuration;
-                while (!skip && Elapsed < duration)
+                // One-shots can outlive the authored end of the shot.
+                while (!skip && (Elapsed < duration || voice.isPlaying))
                 {
                     token.ThrowIfCancellationRequested();
                     Elapsed = Mathf.Min(duration, Time.unscaledTime - started);
@@ -350,7 +351,8 @@ namespace FFOne.Tutorial
             }
             else
             {
-                title.text = t >= 33 ? language == "ru" ? "ОШИБКА ПЕРЕМЕЩЕНИЯ ВО ВРЕМЕНИ" : "TIMEJUMP ERROR" : "";
+                title.text = t >= DexterShipTimeline.TimeJumpErrorStart
+                    ? language == "ru" ? "ОШИБКА ПЕРЕМЕЩЕНИЯ ВО ВРЕМЕНИ" : "TIMEJUMP ERROR" : "";
                 title.style.opacity = Mathf.Abs(Mathf.Sin(t * Mathf.PI * 2));
             }
         }

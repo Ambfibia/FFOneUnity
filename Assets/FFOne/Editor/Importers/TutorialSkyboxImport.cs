@@ -39,6 +39,7 @@ namespace FFOne.Editor
             var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             if (!material) { material = new Material(shader); AssetDatabase.CreateAsset(material, MaterialPath); }
             material.shader = shader; material.SetColor("_Tint", new Color(.5f, .5f, .5f, 1));
+            material.SetTexture("_FusionStar", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/FFOne/Content/Environment/Sky/Textures/FusionStar.png"));
             foreach (string face in Faces)
             {
                 string property = "_" + face + "Tex";

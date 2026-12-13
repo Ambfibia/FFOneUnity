@@ -226,7 +226,7 @@ namespace FFOne.UI
 
                 q => WorldMissionCatalog.Load().Find(q.TaskId) is { Type: 3 } task && task.EndNpc == type);
 
-            gameplayUi.ConfigureBarber(character, preview, () => {
+            gameplayUi.ConfigureAppearancePreview(character, preview, () => {
 
                 preview?.RefreshGameplayAppearance(character);
 

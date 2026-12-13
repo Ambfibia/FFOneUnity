@@ -69,10 +69,24 @@ namespace FFOne.UI
             taros.SetLanguage(language);
         }
 
-        public void Layout(float height)
+        internal static Vector2 CounterOrigin(float width, Vector2 chatSize)
         {
-            if (!float.IsFinite(height) || height <= 0) return;
+            const float gap = 8;
+            float left = chatSize.x + gap + 172;
+            float right = width - 243 - gap - 170;
+            // The counters straddle the pivot. On narrow screens the chat and
+            // Nano belt leave no room for both, so use the row above them.
+            return left <= right ? new Vector2(Mathf.Clamp(width / 2, left, right), 0)
+                : new Vector2(width / 2, Mathf.Max(chatSize.y, 121) + gap);
+        }
+
+        public void Layout(float width, float height, Vector2 chatSize)
+        {
+            if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
             float scale = RetrobutionLayout.Scale(height);
+            var origin = CounterOrigin(width / scale, chatSize);
+            root.style.left = origin.x * scale;
+            root.style.bottom = origin.y * scale;
             root.style.scale = new Scale(new Vector3(scale, scale, 1));
         }
 
@@ -93,6 +107,13 @@ namespace FFOne.UI
             fusionMatter.Receive(previous.FusionMatter, reward.FusionMatter, initialized);
             taros.Receive(previous.Taros, reward.Taros, initialized);
             initialized = true;
+        }
+
+        internal void ReceiveTutorialFusionMatter(int previous, int current)
+        {
+            if (current <= previous) return;
+            fusionMatter.Receive(previous, current, true);
+            playSound?.Invoke("fusionmatter");
         }
 
         public void SetInventoryFull(bool value) => bagIsFull = value;

@@ -4,6 +4,7 @@ Shader "FFOne/TutorialParticle"
     {
         _MainTex("Texture", 2D) = "white" {}
         _TintColor("Authored tint", Color) = (.5,.5,.5,.5)
+        [HideInInspector] _DepthTest("Depth comparison", Float) = 4
         [HideInInspector] _SrcBlend("Source blend", Float) = 1
         [HideInInspector] _LegacyAccumulationGain("Legacy accumulation gain", Float) = 1
     }
@@ -13,7 +14,7 @@ Shader "FFOne/TutorialParticle"
         Pass
         {
             Blend [_SrcBlend] One
-            Cull Off ZWrite Off ColorMask RGB
+            Cull Off ZWrite Off ZTest [_DepthTest] ColorMask RGB
             HLSLPROGRAM
             #pragma vertex Vertex
             #pragma fragment Fragment

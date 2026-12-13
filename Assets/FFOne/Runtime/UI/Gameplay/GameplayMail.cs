@@ -95,7 +95,9 @@ namespace FFOne.UI
             var root = Windows.Current == GameplayWindow.Mail ? Windows.View : null; if (root == null) return;
             var label = MailRole<Label>(root, "mail-cost");
             bool valid = int.TryParse(MailRole<TextField>(root, "mail-taros").value, out int amount) && amount >= 0 && amount <= int.MaxValue - 130;
-            label.text = valid ? T("Total incl. postage: ", "Всего с пересылкой: ") + ProtocolMail.Cost(amount, mailAttachments.Count) + " Taros" : T("Invalid Taros amount", "Неверная сумма Taros");
+            label.text = valid
+                ? T("Total incl. postage: ", "Всего с пересылкой: ") + ProtocolMail.Cost(amount, mailAttachments.Count) + T(" Taros", " таро")
+                : T("Invalid Taros amount", "Неверная сумма таро");
         }
         void RefreshMail()
         {
@@ -146,7 +148,15 @@ namespace FFOne.UI
             var portrait = MailRole<Image>(root, "mail-sender-portrait");
             portrait.image = guideMessage == null ? null : FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(guideMessage.Npc));
             SetMailVisibility(portrait, portrait.image != null);
-            MailRole<Label>(root, "mail-detail-body").text = guideMessage?.Body ?? (playerRead ? mailDetail.Body : "");
+            var body = MailRole<ScrollView>(message, "mail-read-body");
+            MailRole<Label>(body, "mail-detail-body").text = guideMessage?.Body ?? (playerRead ? mailDetail.Body : "");
+            var selection = (mailGuideFolder, mailSelected);
+            if (!read) body.userData = null;
+            else if (body.userData is not ValueTuple<bool, long> previous || selection != previous)
+            {
+                body.scrollOffset = Vector2.zero;
+                body.userData = selection;
+            }
             for (int i = 0; i < 4; i++)
             {
                 var b = (Button)attachments[i];
@@ -155,7 +165,7 @@ namespace FFOne.UI
                 b.SetEnabled(ready && playerRead && item.ItemId > 0 && session.Snapshot.Inventory.Any(v => v.IsEmpty));
             }
             MailRole<Button>(root, "mail-take-all").SetEnabled(ready && playerRead && mailDetail.Items.Any(i => i.ItemId > 0) && session.Snapshot.Inventory.Count(i => i.IsEmpty) >= mailDetail.Items.Count(i => i.ItemId > 0));
-            MailRole<Button>(root, "mail-take-taros").text = T("TAKE ", "ЗАБРАТЬ ") + (playerRead ? mailDetail.Taros : 0) + " Taros";
+            MailRole<Button>(root, "mail-take-taros").text = T("TAKE ", "ЗАБРАТЬ ") + (playerRead ? mailDetail.Taros : 0) + T(" Taros", " ТАРО");
             MailRole<Button>(root, "mail-take-taros").SetEnabled(ready && playerRead && mailDetail.Taros > 0); MailRole<Button>(root, "mail-delete").SetEnabled(ready && playerRead);
         }
         void SelectMailAttachment(GameplayItemState item)
@@ -180,7 +190,7 @@ namespace FFOne.UI
             if (!long.TryParse(MailRole<TextField>(root, "mail-recipient").value, out long uid) || uid <= 0 || uid == session.Snapshot.CharacterUid ||
                 !int.TryParse(MailRole<TextField>(root, "mail-taros").value, out int amount) || amount < 0 || amount > int.MaxValue - 130) { mailStatus = T("Invalid recipient or amount.", "Неверный получатель или сумма."); RefreshMail(); return; }
             int cost = ProtocolMail.Cost(amount, mailAttachments.Count);
-            if (cost > session.Snapshot.Taros) { mailStatus = T("Not enough Taros for postage and attachments.", "Недостаточно Taros для вложений и пересылки."); RefreshMail(); return; }
+            if (cost > session.Snapshot.Taros) { mailStatus = T("Not enough Taros for postage and attachments.", "Недостаточно таро для вложений и пересылки."); RefreshMail(); return; }
             var items = mailAttachments.ToArray();
             foreach (var a in items)
             {
@@ -188,7 +198,7 @@ namespace FFOne.UI
                 if (real.ItemId != a.Item.ItemId || real.ItemType != a.Item.ItemType || real.Quantity < (a.Item.Option & 0xffff)) { mailAttachments.Clear(); mailStatus = T("Inventory changed. Select attachments again.", "Инвентарь изменился. Выберите вложения заново."); RefreshMail(); return; }
             }
             string subject = MailRole<TextField>(root, "mail-subject").value, body = MailRole<TextField>(root, "mail-body").value;
-            ShowPrompt(T("SEND MAIL", "ОТПРАВИТЬ ПИСЬМО"), cost + T(" Taros including postage?", " Taros с учётом пересылки?"), null,
+            ShowPrompt(T("SEND MAIL", "ОТПРАВИТЬ ПИСЬМО"), cost + T(" Taros including postage?", " таро с учётом пересылки?"), null,
                 _ => BeginMail(ProtocolMail.SendOk, () => socialClient.SendMailAsync(uid, subject, body, amount, items, socialToken)), null);
         }
     }

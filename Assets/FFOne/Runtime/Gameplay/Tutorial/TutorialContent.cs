@@ -48,7 +48,10 @@ namespace FFOne.Tutorial
         public bool Hostile, Damaged, Invulnerable, ForceUpdate;
         public string DisplayName;
         public float StunUntil;
-        public float AttackRange, Height, VerticalVelocity;
+        public float AttackRange, Height, Radius, VerticalVelocity;
+        internal float AttackDelay;
+        internal TutorialAnimationEffectReceiver[] Animations;
+        internal Transform MissionIconAnchor;
         internal TutorialNpcPose AnimationPose;
     }
 }

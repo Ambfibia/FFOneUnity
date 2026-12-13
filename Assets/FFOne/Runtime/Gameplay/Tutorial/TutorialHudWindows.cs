@@ -1,4 +1,6 @@
+using System;
 using FFOne.UI;
+using FFOne.World;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -7,23 +9,43 @@ namespace FFOne.Tutorial
     public sealed partial class TutorialController
     {
         const string TutorialNpcArt = "ui/en/gameplay/mission/npc/";
+        enum TutorialPointerDirection { Right, Left, Up, Down }
+        VisualElement tutorialWindowHintTarget;
+        TutorialPointerDirection tutorialWindowHintDirection;
+        bool tutorialJournalArchive;
+        float briefingWorldUntil;
         internal VisualElement GamepadWindow => tutorialWindow;
-        bool TutorialMissionSelect => Stage.Chapter == 3 && (Stage.Step == 3 || Stage.Step == 16);
-        bool TutorialMissionAccept => Stage.Chapter == 3 && Stage.Step == 101 || Stage.Chapter == 4 && (Stage.Step == 2 || Stage.Step == 109);
+        bool TutorialMissionSelect => Stage.Chapter == 3 && Stage.Step is 3 or 16 ||
+            Stage.Chapter == 4 && (Stage.Step == 109 || Stage.Step == 2 && !missionSelected);
+        bool TutorialMissionAccept => Stage.Chapter == 3 && Stage.Step == 101 ||
+            Stage.Chapter == 4 && Stage.Step == 2 && missionSelected;
         bool TutorialMissionReward => Stage.Chapter == 3 && Stage.Step == 17;
+        bool TutorialWarpOpen => interacting is 1009 or 1012 or 4001;
+        bool TutorialBriefingOpen => interacting == 1005 && Stage.Chapter == 3 && Stage.Step == 102 ||
+            interacting == 1007 && Stage.Chapter == 4 && Stage.Step is 101 or 102;
+        bool TutorialServiceOpen => TutorialWarpOpen || TutorialBriefingOpen;
+        bool TutorialServiceCanClose => TutorialWarpOpen ? pendingWarp < 0 : TutorialBriefingOpen && TutorialWindowCanClose;
         bool TutorialWindowCanClose => interacting == 0 ? Stage.Chapter != 3 || Stage.Step >= 12
             : Stage.Chapter == 3 && (Stage.Step == 102 || Stage.Step == 18) || Stage.Chapter == 4 && Stage.Step == 102;
         int TutorialMissionTask => currentTask > 0 ? currentTask : Stage.Chapter == 3 ? 2248 : 2250;
 
         void RebuildTutorialWindow()
         {
+            tutorialWindowHintTarget = null;
+            tutorialWindowHintDirection = TutorialPointerDirection.Right;
+            if (!journal) tutorialJournalArchive = false;
             if (tutorialMinimap != null && tutorialMinimap.parent != tutorialHudRoot) tutorialHudRoot.Add(tutorialMinimap);
+            bool conversation = interacting != 0 && (TutorialServiceOpen || TutorialMissionSelect);
+            var gameplayDisplay = conversation ? DisplayStyle.None : DisplayStyle.Flex;
+            if (tutorialMinimap != null) tutorialMinimap.style.display = gameplayDisplay;
+            if (tutorialNanoHud != null) tutorialNanoHud.View.style.display = gameplayDisplay;
+            tutorialHud?.SetVisible(!conversation);
             tutorialWindow?.RemoveFromHierarchy(); tutorialWindow = tutorialWindowPanel = null;
             if (interacting != 0)
             {
                 if (!actors.TryGetValue(interacting, out var actor) || !actor) { interacting = 0; return; }
-                if (interacting == 1009 || interacting == 1012 || interacting == 4001) BuildTutorialWarp(actor.DisplayName);
-                else if (TutorialMissionSelect) BuildTutorialNpcMission(actor.DisplayName);
+                if (TutorialServiceOpen) BuildTutorialService(Localized("content.npc." + actor.NpcType + ".name"));
+                else if (TutorialMissionSelect) BuildTutorialNpcMission(actor.NpcType);
                 else BuildTutorialJournal(true);
             }
             else if (journal) BuildTutorialJournal(false);
@@ -31,10 +53,9 @@ namespace FFOne.Tutorial
             if (tutorialWindow != null)
             {
                 tutorialHudRoot.Add(tutorialWindow);
-                if (tutorialWindowPanel.ClassListContains("tutorial-npc-window"))
-                    tutorialWindow.Query<TextElement>().ForEach(text => { text.enableRichText = false; FFWidgets.Font(text, false, 12); });
                 tutorialWindow.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
                 tutorialWindow.RegisterCallback<PointerDownEvent>(_ => hudInputFrame = Time.frameCount, TrickleDown.TrickleDown);
+                if (TutorialBriefingOpen) missionBubble?.BringToFront();
                 LayoutTutorialHud();
             }
         }
@@ -55,89 +76,248 @@ namespace FFOne.Tutorial
             var journalButton = GameplayNanoComView.Action(tutorialWindow, "journal");
             journalButton.SetEnabled(Stage.Allows(11));
             journalButton.clicked += () => TutorialUiAction(() => { if (Stage.Allows(11)) { journal = true; mainMenu = false; } });
+            if (Stage.Chapter == 3 && Stage.Step == 7) tutorialWindowHintTarget = journalButton;
             GameplayNanoComView.Action(tutorialWindow, "close").clicked += () => TutorialUiAction(() => mainMenu = false);
 
         }
 
-        void NewTutorialNpcPanel(float width, float height)
+        void BuildTutorialNpcMission(int npcType)
         {
-            tutorialWindow = new VisualElement { name = "tutorial-npc-root", pickingMode = PickingMode.Ignore };
-            tutorialWindow.style.position = Position.Absolute; tutorialWindow.style.left = tutorialWindow.style.top = tutorialWindow.style.right = tutorialWindow.style.bottom = 0;
-            tutorialWindowPanel = new VisualElement { name = "tutorial-npc-window", userData = new Vector2(width, height) };
-            tutorialWindowPanel.AddToClassList("tutorial-npc-window");
-            FFWidgets.Rect(tutorialWindowPanel, 0, 0, width, height); tutorialWindow.Add(tutorialWindowPanel);
+            tutorialWindow = GameplayNpcMissionView.Instantiate();
+            tutorialWindowPanel = FFView.RequireClass<VisualElement>(tutorialWindow, "npc-mission-panel");
+            var rule = WorldMissionCatalog.Load().Find(TutorialMissionTask);
+            var empty = Array.Empty<WorldMissionDefinition>();
+            var selectable = rule == null ? empty : new[] { rule };
+            GameplayNpcMissionView.Bind(tutorialWindow, Localized("content.npc." + npcType + ".name"), Language,
+                selectable, empty,
+                _ => TutorialUiAction(() =>
+                {
+                    if (!TutorialMissionSelect) return;
+                    missionSelected = true;
+                    instruction = "";
+                }),
+                () => TutorialUiAction(CloseTutorialMission),
+                FFWidgets.Texture("ui/en/gameplay/journal/world_icon"));
+            tutorialWindowHintTarget = tutorialWindow.Q<Button>(className: "npc-mission-option");
         }
 
-        void TutorialNpcBackground(string role, Rect rect)
+        void BuildTutorialService(string npcName)
         {
-            var artwork = FFWidgets.Group(tutorialWindowPanel, role);
-            FFWidgets.Rect(artwork, rect);
-            artwork.AddToClassList("ff-artwork");
-            artwork.AddToClassList(role);
+            const string view = "ui/views/Retrobution/MissionJournal";
+            tutorialWindow = FFView.InstantiateClass(view, "npc-service-root");
+            tutorialWindowPanel = FFView.RequireClass<VisualElement>(tutorialWindow, "npc-service-window");
+            tutorialWindowPanel.AddToClassList("npc-service-window--compact");
+            FFView.RequireClass<Label>(tutorialWindowPanel, "npc-service-name").text = TutorialWarpOpen ? FFStyle.Caption(npcName) : npcName;
+            var rows = FFView.RequireClass<VisualElement>(tutorialWindowPanel, "npc-service-rows");
+            if (TutorialWarpOpen)
+            {
+                var warp = AddAction(Russian ? "ПЕРЕМЕСТИТЬСЯ" : "WARP", "npcicon_warp", RequestWarp, pendingWarp < 0);
+                if (warp.enabledSelf) tutorialWindowHintTarget = warp;
+            }
+            var close = AddAction(Russian ? "ЗАКРЫТЬ" : "CLOSE", "npcicon_exit", CloseTutorialService, TutorialServiceCanClose);
+            if (TutorialBriefingOpen && TutorialServiceCanClose) tutorialWindowHintTarget = close;
+            var corner = FFView.RequireClass<Button>(tutorialWindowPanel, "npc-service-close");
+            corner.SetEnabled(TutorialServiceCanClose);
+            corner.clicked += () => TutorialUiAction(CloseTutorialService);
+
+            Button AddAction(string caption, string icon, Action action, bool enabled)
+            {
+                var button = (Button)FFView.InstantiateClass(view, "npc-service-action");
+                button.text = caption;
+                FFView.RequireClass<Image>(button, "npc-service-icon").image = FFWidgets.Texture(TutorialNpcArt + icon);
+                button.SetEnabled(enabled);
+                button.clicked += () => TutorialUiAction(action);
+                rows.Add(button);
+                FFWidgets.AutoFit(button);
+                return button;
+            }
         }
 
-        void BuildTutorialNpcMission(string npcName)
+        void CloseTutorialService()
         {
-            NewTutorialNpcPanel(332, 183);
-            TutorialNpcBackground("tutorial-npc-mission-top", new Rect(0, 0, 332, 50));
-            TutorialNpcBackground("tutorial-npc-mission-body", new Rect(0, 50, 332, 57));
-            TutorialNpcBackground("tutorial-npc-mission-bottom", new Rect(0, 107, 332, 76));
-            FFWidgets.Label(tutorialWindowPanel, "tutorial-npc-name", npcName, 15, 10, 277, 40);
-            FFWidgets.Label(tutorialWindowPanel, "tutorial-mission-heading", Russian ? "Задания:" : "Missions:", 7, 50, 312, 20);
-            var mission = GameplayUiCatalog.Load().Mission(TutorialMissionTask, Language);
-            var button = FFWidgets.Button(tutorialWindowPanel, "tutorial-select-mission", mission?.Title ?? "", 7, 75, 312, 32,
-                null, null,
-                () => TutorialUiAction(() => { if (TutorialMissionSelect) missionSelected = true; }));
-            button.AddToClassList("tutorial-npc-mission-button");
-        }
-
-        void BuildTutorialWarp(string npcName)
-        {
-            NewTutorialNpcPanel(242, 171);
-            TutorialNpcBackground("npc-service-window", new Rect(0, 0, 242, 171));
-            FFWidgets.Label(tutorialWindowPanel, "tutorial-npc-name", npcName, 15, 5, 212, 38);
-            FFWidgets.Image(tutorialWindowPanel, "tutorial-warp-icon", TutorialNpcArt + "npcicon_warp", 20, 53, 36, 36);
-            var warp = FFWidgets.Button(tutorialWindowPanel, "tutorial-warp", Russian ? "ПЕРЕМЕСТИТЬСЯ" : "WARP", 59, 53, 160, 38,
-                null, null, () => TutorialUiAction(() => { if (pendingWarp < 0) RequestWarp(); }));
-            warp.AddToClassList("npc-service-action");
-            warp.SetEnabled(pendingWarp < 0);
+            if (!TutorialServiceCanClose) return;
+            if (TutorialBriefingOpen)
+            {
+                instruction = "";
+                voiceSubtitles.Clear();
+                if (Stage.Chapter == 4 && tutorialBalloons && missionBubble != null)
+                {
+                    briefingWorldUntil = Time.unscaledTime + 1;
+                    bubbleUntil = Mathf.Max(bubbleUntil, briefingWorldUntil);
+                }
+            }
+            interacting = 0;
         }
 
         void BuildTutorialJournal(bool npc)
         {
             tutorialWindow = FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "ff-journal-root");
+            tutorialWindow.AddToClassList("ff-journal-root--tutorial");
             tutorialWindowPanel = FFView.RequireClass<VisualElement>(tutorialWindow, "ff-journal-window");
-            tutorialWindowPanel.userData = new Vector2(1036, 654);
-            var content = GameplayUiCatalog.Load().Mission(TutorialMissionTask, Language);
+            var catalog = GameplayUiCatalog.Load();
+            var content = catalog.Mission(TutorialMissionTask, Language);
             GameplayJournalView.Localize(tutorialWindow, Language);
             bool offering = npc && (TutorialMissionAccept || Stage.Chapter == 3 && Stage.Step == 100);
-            string description = offering ? content?.OfferDescription
-                : TutorialMissionReward ? content?.CompletionDescription : content?.ActiveDescription;
-            var rule = FFOne.World.WorldMissionCatalog.Load().Find(TutorialMissionTask);
-            GameplayJournalView.ShowDetails(tutorialWindow, rule, content?.Title ?? "",
-                TutorialMissionDescription(content, description), Language, offering, TutorialMissionReward);
-            foreach (string role in new[] { "ff-tab-active", "ff-tab-completed", "ff-journal-action-help" }) FFView.RequireClass<Button>(tutorialWindow, role).SetEnabled(false);
-            var close = FFView.RequireClass<Button>(tutorialWindow, "ff-journal-action-close"); close.SetEnabled(TutorialWindowCanClose);
-            close.clicked += () => TutorialUiAction(() => { if (!TutorialWindowCanClose) return; if (npc) interacting = 0; else journal = false; });
-            GameplayJournalView.AddRow(tutorialWindow, content?.Title ?? "", content?.Objective ?? "");
+            bool rewardView = npc && Stage.Chapter == 3 && Stage.Step is 17 or 18;
+            bool closedTask = Stage.Chapter == 3 && Stage.Step == 18;
+            var rules = WorldMissionCatalog.Load();
+            var rule = rules.Find(TutorialMissionTask);
+            bool archived = !npc && tutorialJournalArchive;
+            var listed = archived ? Stage.Chapter >= 4 ? rules.Find(2249) : null
+                : closedTask || currentTask <= 0 ? null : rules.Find(currentTask);
+            var listedContent = listed == null ? null : catalog.Mission(listed.TaskId, Language);
+            if (!archived && (npc || listed != null)) ShowDetails(rule, content, offering, rewardView, false);
+            else if (listed != null) ShowDetails(listed, listedContent, false, false, true);
+            if (offering)
+            {
+                var decline = FFView.RequireClass<Button>(tutorialWindow, "ff-tutorial-mission-decline");
+                decline.text = Russian ? "ОТКЛОНИТЬ" : "DECLINE";
+                decline.SetEnabled(TutorialMissionAccept);
+                decline.clicked += () => TutorialUiAction(DeclineTutorialOffer);
+            }
+            var activeTab = FFView.RequireClass<Button>(tutorialWindow, "ff-tab-active");
+            var completedTab = FFView.RequireClass<Button>(tutorialWindow, "ff-tab-completed");
+            GameplayJournalView.SetArchive(tutorialWindow, archived);
+            bool tabsEnabled = !npc && TutorialWindowCanClose;
+            activeTab.SetEnabled(tabsEnabled);
+            completedTab.SetEnabled(tabsEnabled);
+            activeTab.clicked += () => TutorialUiAction(() => tutorialJournalArchive = false);
+            completedTab.clicked += () => TutorialUiAction(() => tutorialJournalArchive = true);
+            FFView.RequireClass<Button>(tutorialWindow, "ff-journal-action-help").SetEnabled(false);
+            var close = FFView.RequireClass<Button>(tutorialWindow, "ff-journal-action-close");
+            close.SetEnabled(TutorialWindowCanClose || npc && (TutorialMissionAccept || TutorialMissionReward));
+            close.clicked += () => TutorialUiAction(() =>
+            {
+                if (npc && (TutorialMissionAccept || TutorialMissionReward)) CloseTutorialMission();
+                else if (TutorialWindowCanClose)
+                {
+                    if (npc) interacting = 0;
+                    else journal = false;
+                }
+            });
+
+            VisualElement row = null;
+            int type = listed?.MissionType ?? 0;
+            BindCategory("nano", 1, type == 2);
+            BindCategory("guide", 1, type == 1);
+            BindCategory("world", 4, listed != null && type is not (1 or 2));
+            if (Stage.Chapter == 3 && !archived)
+            {
+                tutorialWindowHintTarget = Stage.Step switch
+                {
+                    8 => row,
+                    9 => tutorialWindow.Q(className: "ff-mission-title-label"),
+                    10 => tutorialWindow.Q(className: "mission-description-copy"),
+                    11 => tutorialWindow.Q(className: "ff-mission-reward"),
+                    12 or 18 or 102 => close,
+                    _ => null
+                };
+                tutorialWindowHintDirection = Stage.Step == 8 ? TutorialPointerDirection.Up : TutorialPointerDirection.Left;
+            }
             if (npc)
             {
-                string caption = TutorialMissionReward ? (Russian ? "ПОЛУЧИТЬ НАГРАДУ" : "CLAIM REWARD") : (Russian ? "ПРИНЯТЬ" : "ACCEPT");
-                var accept = GameplayJournalView.PrimaryAction(tutorialWindow, caption, () => TutorialUiAction(() => {
+                if (offering || TutorialMissionReward)
+                {
+                    string caption = TutorialMissionReward ? GameplayJournalView.CompletionCaption(Language)
+                        : (Russian ? "ПРИНЯТЬ" : "ACCEPT");
+                    var accept = GameplayJournalView.PrimaryAction(tutorialWindow, caption, () => TutorialUiAction(() =>
+                    {
                         if (TutorialMissionAccept) accepted = true;
                         else if (TutorialMissionReward) rewardClaimed = true;
                     }), completion: TutorialMissionReward);
-                accept.SetEnabled(TutorialMissionAccept || TutorialMissionReward);
-                accept.style.display = TutorialMissionAccept || TutorialMissionReward || Stage.Chapter == 3 && Stage.Step == 100 ? DisplayStyle.Flex : DisplayStyle.None;
+                    bool enabled = TutorialMissionAccept || TutorialMissionReward;
+                    accept.SetEnabled(enabled);
+                    if (enabled)
+                    {
+                        tutorialWindowHintTarget = accept;
+                        // Keep the offer's Nano power descriptions unobstructed.
+                        tutorialWindowHintDirection = offering ? TutorialPointerDirection.Right : TutorialPointerDirection.Down;
+                    }
+                }
+                else if (Stage.Chapter == 4 && Stage.Step == 102)
+                {
+                    tutorialWindowHintTarget = close;
+                    tutorialWindowHintDirection = TutorialPointerDirection.Left;
+                }
             }
+
+            void BindCategory(string category, int capacity, bool hasEntry)
+            {
+                var group = FFView.RequireClass<VisualElement>(tutorialWindow, "ff-tutorial-mission-category--" + category);
+                FFView.RequireClass<Label>(group, "ff-tutorial-mission-category-title").text =
+                    Localized("ui.mission.journal.category." + category);
+                int count = hasEntry ? 1 : 0;
+                FFView.RequireClass<Label>(group, "ff-tutorial-mission-category-count").text = archived ? count.ToString() : $"{count}/{capacity}";
+                var rows = FFView.RequireClass<VisualElement>(group, "ff-tutorial-mission-category-rows");
+                if (hasEntry)
+                {
+                    Action select = npc ? null : () => TutorialUiAction(() => ShowDetails(listed, listedContent, false, false, archived), rebuild: false);
+                    row = GameplayJournalView.AddRow(tutorialWindow, listedContent?.Title ?? "",
+                        archived ? listedContent?.CompletedSummary ?? "" : listedContent?.Objective ?? "",
+                        select, tracked: !archived, rule: listed, destination: rows, language: Language);
+                    GameplayJournalView.SelectRow(tutorialWindow, row);
+                }
+                if (archived) return;
+                for (int i = count; i < capacity; i++)
+                {
+                    var slot = new VisualElement { pickingMode = PickingMode.Ignore };
+                    slot.AddToClassList("ff-tutorial-mission-slot");
+                    rows.Add(slot);
+                }
+            }
+
+            void ShowDetails(WorldMissionDefinition detailsRule, GameplayMissionPresentation presentation, bool offer, bool reward, bool archive)
+            {
+                var rewards = presentation?.Rewards;
+                if (rewards?.HasAny != true && detailsRule?.NextTask > 0)
+                {
+                    var turnIn = rules.Find(detailsRule.NextTask);
+                    if (turnIn?.MissionId == detailsRule.MissionId)
+                        rewards = catalog.Mission(turnIn.TaskId, Language)?.Rewards;
+                }
+                string description = offer ? presentation?.OfferDescription
+                    : archive ? presentation?.CompletedSummary : reward ? presentation?.CompletionDescription : presentation?.ActiveDescription;
+                string details = offer || reward || archive
+                    ? (string.IsNullOrWhiteSpace(description) ? presentation?.Objective ?? "" : description)
+                    : TutorialMissionDescription(presentation, description);
+                GameplayJournalView.ShowDetails(tutorialWindow, detailsRule, presentation?.Title ?? "",
+                    details, Language, offer, reward || archive, rewards, archived: archive);
+                GameplayJournalView.BindContact(tutorialWindow, detailsRule?.JournalNpc ?? 0,
+                    Russian ? "Сквер технологий" : "Tech Square", Language);
+            }
+        }
+
+        void CloseTutorialMission()
+        {
+            if (interacting == 0) return;
+            if (TutorialMissionAccept)
+            {
+                DeclineTutorialOffer();
+                return;
+            }
+            if (!TutorialMissionSelect && !TutorialMissionReward) return;
+            // Restore the talk step so the same NPC can reopen the menu.
+            int talkStep = (Stage.Chapter, Stage.Step) switch
+            {
+                (3, 16 or 17) => 14,
+                (4, 109) => 9,
+                _ => 1
+            };
+            interacting = 0;
+            SetStage(Stage.Chapter, talkStep);
+        }
+
+        void DeclineTutorialOffer()
+        {
+            if (!TutorialMissionAccept) return;
+            SetStage(Stage.Chapter, Stage.Chapter == 3 ? 3 : 2);
         }
 
         public static string TutorialMissionDescription(GameplayMissionPresentation content, string description)
         {
-            string text = string.IsNullOrEmpty(description) ? content?.Objective ?? "" : description;
-            if (!string.IsNullOrEmpty(content?.Objective) && text != content.Objective) text += "\n\n" + content.Objective;
-            if (!string.IsNullOrEmpty(content?.RewardDescription)) text += "\n\n" + content.RewardDescription;
-            return text;
+            string objective = content?.Objective ?? "";
+            if (string.IsNullOrWhiteSpace(description) || description == objective) return objective;
+            return string.IsNullOrWhiteSpace(objective) ? description : objective + "\n\n" + description;
         }
     }
 }

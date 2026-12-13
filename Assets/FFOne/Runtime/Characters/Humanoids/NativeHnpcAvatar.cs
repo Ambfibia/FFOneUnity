@@ -314,6 +314,18 @@ namespace FFOne.Content
             part.transform.localPosition = Vector3.zero; part.transform.localRotation = Quaternion.Euler(90, 0, 0); part.transform.localScale = Vector3.one;
         }
 
+        internal Transform FindWeaponLink(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            foreach (var part in displayedParts)
+                if (part && part.activeInHierarchy && part.transform.parent && part.transform.parent.name == "Bip01 Rweapon01")
+                {
+                    var link = FFOne.World.NativeCombatEffect.FindLink(part.transform, name);
+                    if (link) return link;
+                }
+            return null;
+        }
+
         static void PlayAttachmentLoops(GameObject part)
         {
             foreach (var animation in part.GetComponentsInChildren<Animation>(true))

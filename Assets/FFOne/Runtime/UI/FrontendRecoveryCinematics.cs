@@ -99,12 +99,15 @@ namespace FFOne.UI
             // Isolate actor/scene SFX so background music cannot satisfy the
             // listener's non-silence check when animation audio is missing.
             if (audible) foreach (var source in backgrounds) source.mute = true;
-            // HUD attachment precedes the first Update that advances tutorial stage 0/0.
-            // Let the opening timeline own a frame before freezing tutorial input.
-            await Wait(() => tutorial.IsCinematic, "opening tutorial timeline");
-            tutorial.ExternalInputBlocked = true;
             try
             {
+                await ValidateTutorialOpening(tutorial, playback);
+                tutorial.ExternalInputBlocked = true;
+                tutorial.WarpPlayer(TutorialController.StartPosition);
+                tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
+                type.GetField("pitch", flags).SetValue(tutorial, 12f);
+                type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
+                type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { 0, 1, false });
                 Require(frontend.Root.Q("tutorial-overlay")?.pickingMode == PickingMode.Ignore,
                     "Tutorial presentation must leave gameplay and HUD pointer targets reachable.");
                 await Frames(2);
@@ -189,7 +192,7 @@ namespace FFOne.UI
                             ((string)c.Action["args"][0]["type"] == "CurrentTarget" || (string)c.Action["args"][0]["type"] == "Start"))
                         .Select(c => (float)c.Start + .25f).Distinct().ToArray();
                     int capture = 0, shot = 0, frame = 0;
-                    bool locationCaptured = false, voiceCaptionCaptured = false, panCaptured = false;
+                    bool locationCaptured = false, voiceCaptionCaptured = false, panCaptured = false, cyberusArrivalCaptured = false;
                     bool voiceExpected = playback.TimelineClips.Any(c => (string)c.Action["type"] == "AudioCue" && (int)c.Action["kind"] == 0);
                     while (!playback.Finished)
                     {
@@ -233,8 +236,25 @@ namespace FFOne.UI
                                 pan.style.overflow.value == Overflow.Hidden &&
                                 pan.Children().OfType<Image>().Count(image => image.image) == TutorialPanPlayer.FrameCount,
                                 "The Planet Fusion pan did not present its clipped native image strip.");
+                            var panHost = pan.parent;
+                            var presentation = panHost.parent;
+                            var top = presentation.Q(className: "tutorial-top-bar");
+                            var bottom = presentation.Q(className: "tutorial-bottom-bar");
+                            Require(presentation.IndexOf(panHost) < presentation.IndexOf(top) &&
+                                presentation.IndexOf(panHost) < presentation.IndexOf(bottom) &&
+                                top.resolvedStyle.display == DisplayStyle.Flex && bottom.resolvedStyle.display == DisplayStyle.Flex &&
+                                top.resolvedStyle.backgroundColor == Color.black && bottom.resolvedStyle.backgroundColor == Color.black,
+                                "The Planet Fusion strip must render beneath both black cinematic bars.");
                             Capture("cinematic-planet-pan");
                             panCaptured = true;
+                        }
+                        if (!cyberusArrivalCaptured && scene.Scene == TutorialScene.BasicCombatB && playback.Elapsed is >= 33.45f and < 35.1f)
+                        {
+                            var cyberus = tutorial.Actor(1005).GetComponentInChildren<NativeNpcAnimator>();
+                            Require(cyberus && cyberus.CurrentClip == "stand2" && cyberus.MotionTime > 0,
+                                "Cyberus must advance its authored stand2 motion on arrival.");
+                            Capture("cinematic-cyberus-arrival");
+                            cyberusArrivalCaptured = true;
                         }
                         if (scene.Scene == TutorialScene.NanoPowerA && playback.Elapsed < 2)
                             foreach (int id in new[] { 5100, 5101 })
@@ -271,10 +291,13 @@ namespace FFOne.UI
                     }
                     Require(!voiceExpected || voiceCaptionCaptured, "No visible voice subtitles in cinematic: " + scene.Scene);
                     if (scene.Scene == TutorialScene.BasicCombatC) Require(panCaptured, "The Planet Fusion pan never appeared.");
+                    if (scene.Scene == TutorialScene.BasicCombatB) Require(cyberusArrivalCaptured, "The Cyberus arrival never entered its authored pose.");
                     if (voiceExpected) Debug.Log("TUTORIAL VOICE SUBTITLES PASSED: " + scene.Scene);
                     Debug.Log("TUTORIAL CINEMATIC PASSED: " + scene.Scene + "; duration=" + playback.Duration);
                 }
                 await ValidateTutorialHud(tutorial);
+                await ValidateTutorialMissionUi(tutorial);
+                await ValidateTutorialMissionActors(tutorial);
                 var effects = (TutorialCinematicEffects)type.GetField("effects", flags).GetValue(tutorial);
                 Require(tutorial.AnimationSoundsPlayed > 0 && effects.RootAnimationEffectsPlayed > 0,
                     "The actual client did not dispatch animation sounds and root effects.");
@@ -302,6 +325,146 @@ namespace FFOne.UI
                 for (int i = 0; i < backgrounds.Length; i++) if (backgrounds[i]) backgrounds[i].mute = previousMute[i];
                 if (probe) Destroy(probe);
                 tutorial.ExternalInputBlocked = false; Time.timeScale = previousScale;
+            }
+        }
+
+        async Task ValidateTutorialMissionActors(TutorialController tutorial)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(TutorialController);
+            void EnterMissionStep(int step)
+            {
+                type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { 3, step, false });
+                type.GetMethod("MissionProgress", flags).Invoke(tutorial, null);
+            }
+            void LookAtActor(Vector3 playerPosition, float yaw)
+            {
+                tutorial.WarpPlayer(playerPosition);
+                tutorial.FacePlayer(Quaternion.Euler(0, yaw, 0));
+                type.GetField("pitch", flags).SetValue(tutorial, 12f);
+                type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
+            }
+            void AssertMarker(int id)
+            {
+                var marker = tutorial.Actor(id);
+                Require(marker && marker.GetComponentsInChildren<Renderer>(true).Length == 0 &&
+                    marker.GetComponentsInChildren<Collider>(true).Length == 0,
+                    "A tutorial location marker must remain present without presenting a cube or intercepting targeting: " + id);
+            }
+
+            LookAtActor(new Vector3(691, -82, 794), 90);
+            EnterMissionStep(102);
+            AssertMarker(2000);
+            var ogre = tutorial.Actor(1100);
+            Require(ogre && Mathf.Abs(Mathf.DeltaAngle(270, ogre.transform.eulerAngles.y)) < .1f,
+                "Oil Ogre's mission spawn does not apply the tutorial heading conversion.");
+            await Frames(2);
+            Capture("tutorial-oil-ogre-spawn");
+
+            var effects = (TutorialCinematicEffects)type.GetField("effects", flags).GetValue(tutorial);
+            int CountImpact() => effects.transform.Cast<Transform>().Count(child => child.name == "Native combat ES653");
+            int previousImpact = CountImpact();
+            type.GetField("nextEnemyAttack", flags).SetValue(tutorial, 0f);
+            type.GetMethod("UpdateEnemies", flags).Invoke(tutorial, null);
+            var motion = ogre.GetComponentInChildren<NativeNpcAnimator>();
+            Require(motion && motion.CurrentClip is ("melee1" or "melee2") && CountImpact() > previousImpact,
+                "Oil Ogre did not use its melee controller and published impact effect.");
+            await Frames(2);
+            Capture("tutorial-oil-ogre-attack");
+
+            LookAtActor(new Vector3(630, -82, 772), 270);
+            EnterMissionStep(18);
+            AssertMarker(1008);
+            var buttercup = tutorial.Actor(1007);
+            Require(buttercup && Mathf.Abs(Mathf.DeltaAngle(95, buttercup.transform.eulerAngles.y)) < .1f,
+                "Buttercup's mission spawn does not apply the tutorial heading conversion.");
+            await Frames(2);
+            Capture("tutorial-buttercup-spawn");
+            Debug.Log("TUTORIAL MISSION ACTORS PASSED: Oil Ogre and Buttercup headings, hidden waypoint roots, and ES653 melee impact.");
+        }
+
+        async Task ValidateTutorialOpening(TutorialController tutorial, TutorialCinematics playback)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(TutorialController);
+            var animation = tutorial.Player.GetComponentInChildren<NativePlayerAnimator>();
+            bool LyingDown() => animation && animation.Animator.GetCurrentAnimatorStateInfo(0).IsName(NativePlayerAnimator.BaseLayer + ".staying");
+            Require(tutorial.IsCinematic && playback.Scene == TutorialScene.BasicMove && LyingDown(),
+                "The loading screen opened onto a standing avatar rather than the prepared cinematic.");
+            await Wait(() => playback.Elapsed >= .2f, "opening cinematic fade-in");
+            Require(LyingDown() && (float)type.GetField("bars", flags).GetValue(tutorial) > 0,
+                "The opening cinematic's first visible avatar must be lying down with the bars appearing.");
+            await Frames(1);
+            Capture("tutorial-opening-lying");
+
+            Time.timeScale = 2;
+            await Wait(() => playback.Elapsed >= 15.4f, "opening melee effect");
+            RequireMotion(203, "melee1event");
+            var effects = (TutorialCinematicEffects)type.GetField("effects", flags).GetValue(tutorial);
+            Require(effects.RootAnimationEffectsPlayed > 0, "The opening melee motion did not dispatch its root effect.");
+            Capture("tutorial-opening-melee-effect");
+            await Wait(() => playback.Elapsed >= 18, "opening mob defeat");
+            RequireMotion(314, "death");
+            Capture("tutorial-opening-mob-defeat");
+            await Wait(() => playback.Elapsed >= 18.95f, "opening mob defeat effect");
+            RequireMotion(330, "standup");
+            Require(effects.transform.Find("Tutorial effect 372"), "The scene did not spawn its authored mob defeat effect.");
+            Capture("tutorial-opening-mob-effect");
+            await Wait(() => playback.Elapsed >= 27.5f, "opening cast before departure");
+            Vector3 playerStart = tutorial.Player.position;
+            Vector3 firstStart = tutorial.Actor(100).transform.position, secondStart = tutorial.Actor(101).transform.position;
+            await Wait(() => playback.Elapsed >= 29, "opening cast departure");
+            Require(Vector3.Distance(firstStart, tutorial.Actor(100).transform.position) > 1 &&
+                Vector3.Distance(secondStart, tutorial.Actor(101).transform.position) > 1, "The opening cast did not run ahead.");
+            Require(Vector2.Distance(new Vector2(playerStart.x, playerStart.z), new Vector2(tutorial.Player.position.x, tutorial.Player.position.z)) < .1f,
+                "The player was moved while the opening cast ran ahead.");
+            Capture("tutorial-opening-cast-departure");
+            Time.timeScale = 1;
+            await Wait(() => tutorial.Stage.Chapter == 0 && tutorial.Stage.Step == 3, "natural camera lesson");
+            Require(Vector2.Distance(new Vector2(TutorialController.StartPosition.x, TutorialController.StartPosition.z),
+                new Vector2(tutorial.Player.position.x, tutorial.Player.position.z)) < .5f,
+                "The player did not reach the first camera lesson at the opening location.");
+
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                for (int stage = 3; stage <= 6; stage++)
+                {
+                    tutorial.ExternalInputBlocked = true;
+                    await Frames(2);
+                    var panel = frontend.Root.Q("tutorial-overlay");
+                    var hint = panel.Q<Image>(className: "tutorial-hint-image");
+                    var arrow = panel.Q<Image>(className: "tutorial-hint-arrow");
+                    Require(arrow.image && arrow.resolvedStyle.display == DisplayStyle.Flex && !arrow.worldBound.Overlaps(hint.worldBound),
+                        "The camera lesson arrow must be visible outside the mouse illustration at step " + stage);
+                    Capture("tutorial-camera-lesson-" + stage);
+                    var marker = (Vector3)type.GetField("marker", flags).GetValue(tutorial);
+                    if (stage != 5) marker -= Vector3.up;
+                    var direction = marker - (tutorial.Player.position + Vector3.up * 1.6f);
+                    var aim = Quaternion.LookRotation(direction).eulerAngles;
+                    float yaw = (float)type.GetField("yaw", flags).GetValue(tutorial);
+                    float pitch = (float)type.GetField("pitch", flags).GetValue(tutorial);
+                    float sensitivity = (float)type.GetField("mouseSensitivity", flags).GetValue(tutorial);
+                    bool invert = (bool)type.GetField("invertMouseY", flags).GetValue(tutorial);
+                    mouse.MakeCurrent();
+                    InputState.Change(mouse.delta, new Vector2(Mathf.DeltaAngle(yaw, aim.y) / (.36f * sensitivity),
+                        Mathf.DeltaAngle(pitch, aim.x) / (.18f * sensitivity * (invert ? 1 : -1))));
+                    type.GetField("readCameraMotion", flags).SetValue(tutorial, true);
+                    type.GetMethod("HandleInput", flags).Invoke(tutorial, new object[] { 1f / 60 });
+                    InputState.Change(mouse.delta, Vector2.zero);
+                    tutorial.ExternalInputBlocked = false;
+                    await Wait(() => tutorial.Stage.Chapter == 0 && tutorial.Stage.Step == stage + 1, "camera lesson step " + stage);
+                }
+            }
+            finally { InputSystem.RemoveDevice(mouse); }
+            Debug.Log("TUTORIAL OPENING PASSED: loaded lying-down pose, cinematic bars, NPC-only departure, and all four camera directions.");
+            Debug.Log("TUTORIAL OPENING ACTORS PASSED: melee effect, Spawn death, defeat effects, and Heavy Spawn standup.");
+
+            void RequireMotion(int id, string name)
+            {
+                var motion = tutorial.Actor(id).GetComponentInChildren<NativeNpcAnimator>();
+                Require(motion && motion.CurrentClip == name && motion.MotionTime > 0,
+                    $"Opening actor {id} failed to advance {name}.");
             }
         }
 
@@ -348,10 +511,12 @@ namespace FFOne.UI
             var cutscenePad = InputSystem.AddDevice<Gamepad>();
             try
             {
-                InputSystem.QueueStateEvent(cutscenePad, new GamepadState().WithButton(GamepadButton.South));
-                InputSystem.Update();
+                InputSystem.QueueStateEvent(cutscenePad, new GamepadState());
+                await Frames(2);
+                cutscenePad.MakeCurrent();
                 tutorial.ExternalInputBlocked = false;
-                type.GetMethod("Update", flags).Invoke(tutorial, null);
+                InputSystem.QueueStateEvent(cutscenePad, new GamepadState().WithButton(GamepadButton.South));
+                await Frames(3);
                 Require(!tutorial.IsCinematic, "Gamepad A did not skip the active tutorial cinematic.");
             }
             finally { tutorial.ExternalInputBlocked = true; InputSystem.RemoveDevice(cutscenePad); }
@@ -365,12 +530,30 @@ namespace FFOne.UI
             Settle();
             var targetActor = hostile.GetComponent<TutorialActor>();
             Stage(1, 2); type.GetField("target", flags).SetValue(tutorial, targetActor);
+            TutorialPlayerEquipment.Equip(tutorial.Player);
+            var equipment = tutorial.Player.GetComponent<TutorialPlayerEquipment>();
+            var weapon = WorldWeaponCatalog.Load().Find(TutorialPlayerEquipment.ItemId);
+            var muzzle = equipment.FindFireLink("Gtag01");
+            Require(muzzle, "Training weapon did not expose the published muzzle link Gtag01.");
             type.GetMethod("Attack", flags).Invoke(tutorial, new object[] { targetActor });
+            var combat = (GameObject)type.GetField("worldRoot", flags).GetValue(tutorial);
+            var bullet = WorldWeaponCatalog.Load().Bullet(weapon.Effect);
+            var boosted = WorldWeaponCatalog.Load().Bullet(weapon.BoostedEffect);
+            var flash = combat.transform.Find("Native combat ES" + bullet.Fire) ?? combat.transform.Find("Native combat ES" + boosted.Fire);
+            var flight = combat.transform.Find("Native combat ES" + bullet.Particle) ?? combat.transform.Find("Native combat ES" + boosted.Particle);
+            Require(flash && flight && Vector3.Distance(flash.position, muzzle.position) < .01f,
+                "Training weapon did not publish its flash and projectile from the muzzle.");
+            var attackCues = weapon.AttackSounds.Concat(weapon.ChargedAttackSounds).Distinct();
+            Require(attackCues.Any(cue => combat.transform.Find("Native weapon sound " + cue)?.GetComponent<AudioSource>().clip),
+                "Training weapon did not play an authored attack cue.");
+            Capture("tutorial-weapon-shot");
             var hostileAnimator = hostile.GetComponentInChildren<NativeNpcAnimator>(true);
             Require(hostileAnimator && hostileAnimator.CurrentMotion && !hostileAnimator.CurrentMotion.isLooping &&
                 hostileAnimator.CurrentClip == (targetActor.Hp == 0 ? "death" : "wound"),
                 "The actual tutorial attack did not select the native wound or death state.");
             await Frames(4);
+            Require(muzzle.GetComponentsInParent<Transform>().Any(t => t.name == "Bip01 Rweapon01" && t.localScale == Vector3.one),
+                "The animated tutorial hand rewrote the training weapon scale.");
             Require(frontend.Root.Q("tutorial-gameplay-ui").enabledInHierarchy,
                 "Input-only blocking applied the disabled tint to the rendered tutorial HUD.");
             var tutorialHud = frontend.Root.Q("tutorial-gameplay-ui");
@@ -411,6 +594,109 @@ namespace FFOne.UI
             Debug.Log("TUTORIAL HUD SMOKE PASSED: early minimap and Nano belt, hostile, friendly, objective, active Nano and journal.");
             Debug.Log("TUTORIAL NATIVE OVERLAY PASSED: skip, subtitles, location, pan and pause.");
         }
+        async Task ValidateTutorialMissionUi(TutorialController tutorial)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(TutorialController);
+            var hud = frontend.Root.Q("tutorial-gameplay-ui");
+            void Field(string name, object value) => type.GetField(name, flags).SetValue(tutorial, value);
+            T Read<T>(string name) => (T)type.GetField(name, flags).GetValue(tutorial);
+            void Invoke(string name, params object[] values) => type.GetMethod(name, flags).Invoke(tutorial, values);
+            void Stage(int step) => Invoke("SetStage", 3, step, false);
+            void LookFrom(Vector3 point, float angle)
+            {
+                tutorial.WarpPlayer(point);
+                tutorial.FacePlayer(Quaternion.Euler(0, angle, 0));
+                Field("pitch", 12f);
+                Invoke("UpdateCamera");
+            }
+            void Choose(Button button)
+            {
+                Require(button != null && button.enabledInHierarchy, "The tutorial mission control is disabled.");
+                tutorial.ExternalInputBlocked = false;
+                try
+                {
+                    button.Focus();
+                    using var evt = NavigationSubmitEvent.GetPooled();
+                    evt.target = button;
+                    button.SendEvent(evt);
+                }
+                finally { tutorial.ExternalInputBlocked = true; }
+            }
+
+            int previousTask = Read<int>("currentTask");
+            Field("currentTask", 0);
+            var numbuhTwo = tutorial.SpawnActor(1005, 2671, new Vector3(651, -82, 739));
+            LookFrom(new Vector3(647, -82, 739), 90);
+            Stage(1);
+            await Frames(3);
+            var symbol = Read<GameObject>("missionSymbol");
+            Require(symbol && symbol.transform.IsChildOf(numbuhTwo.transform) && symbol.GetComponentInChildren<Renderer>(),
+                "The available tutorial task did not bind its 3D symbol to Numbuh Two.");
+            Capture("tutorial-mission-available-symbol");
+
+            Field("interacting", 1005);
+            Invoke("MissionProgress");
+            await Frames(4);
+            var menu = FFView.RequireClass<VisualElement>(hud, "npc-mission-panel");
+            var row = FFView.RequireClass<Button>(menu, "npc-mission-option");
+            Require(FFView.RequireClass<Image>(row, "npc-mission-option-icon").image &&
+                !FFView.RequireClass<Button>(menu, "npc-mission-close").enabledSelf,
+                "The tutorial offer list was missing its icon or failed to preserve the lesson's close gate.");
+            Capture("tutorial-mission-offers");
+            Choose(row);
+            Invoke("MissionProgress");
+            await Frames(4);
+            Require(tutorial.Stage.Step == 100 && FFView.RequireClass<Image>(hud, "ff-mission-detail-icon").image &&
+                FFView.RequireClass<Image>(hud, "mission-contact-portrait").image,
+                "Selecting the tutorial offer did not show journal details and contact artwork.");
+            Capture("tutorial-mission-journal-offer");
+
+            Stage(101);
+            await Frames(3);
+            Choose(FFView.RequireClass<Button>(hud, "mission-primary"));
+            Invoke("MissionProgress");
+            await Frames(3);
+            Require(Read<int>("currentTask") == 2248 && tutorial.Stage.Step == 102, "The tutorial offer did not advance after Accept.");
+            Capture("tutorial-mission-journal-accepted");
+            Choose(FFView.RequireClass<Button>(hud, "ff-journal-action-close"));
+            Invoke("MissionProgress");
+            LookFrom(new Vector3(691, -82, 794), 90);
+            await Frames(4);
+            var goal = Read<GameObject>("missionGoal");
+            Require(goal && goal.transform.parent == tutorial.Actor(2000).transform && goal.GetComponentInChildren<Renderer>() &&
+                Mathf.Approximately(goal.transform.lossyScale.x, 2) &&
+                hud.Q(className: "ff-journal-window") == null, "Closing the mission offer did not reveal its authored ground objective.");
+            Capture("tutorial-mission-goal");
+
+            Field("currentTask", 2249);
+            LookFrom(new Vector3(647, -82, 739), 90);
+            Stage(13);
+            await Frames(3);
+            symbol = Read<GameObject>("missionSymbol");
+            Require(symbol && symbol.transform.IsChildOf(numbuhTwo.transform) && Read<int>("missionSymbolEffect") == 865,
+                "The return-to-NPC stage did not switch its 3D mission symbol.");
+            Capture("tutorial-mission-return-symbol");
+
+            Stage(18);
+            Invoke("MissionProgress");
+            await Wait(() => Read<float>("missionCallAge") >= .5f &&
+                hud.Q(className: "nanocom-message-frame-nano")?.resolvedStyle.display == DisplayStyle.Flex,
+                "new tutorial Nano mission notification");
+            await Frames(5);
+            var notification = FFView.RequireClass<Label>(hud, "nanocom-message-heading");
+            Require(notification.text == FFStyle.Caption(LocalizationCatalog.Lookup("ui.nanocom.nano_mission.title", tutorial.Language)) &&
+                FFView.RequireClass<Image>(hud, "nanocom-message-icon").image &&
+                ContentAssets.Load<AudioClip>("audio/sfx/ui/comm_slidein"), "The Nano mission notification lost its localized title, icon or arrival cue.");
+            Capture("tutorial-new-nano-mission");
+            Field("missionCallAge", GameplayNanoComMessage.NpcLifetime);
+            await Frames(3);
+            Require(hud.Q(className: "nanocom-message-frame-nano") == null, "The Nano mission notification did not dismiss.");
+            Field("currentTask", previousTask);
+            tutorial.RemoveActor(1005);
+            Debug.Log("TUTORIAL MISSION UI PASSED: available/return symbols, shared offer list, journal accept/close, ground goal and Nano mission notification.");
+        }
+
         static bool Finite(Vector3 value) => float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
 
         async Task ValidateTutorialMotion(TutorialController tutorial)

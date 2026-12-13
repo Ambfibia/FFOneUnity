@@ -212,9 +212,9 @@ namespace FFOne.Content
                     string native="Assets/FFOne/Content/UI/"+route.Item2+key.Substring(route.Item1.Length)+route.Item3;
                     if(System.IO.File.Exists(native)) return native;
                 }
-            if(key.StartsWith("ui/en/",StringComparison.Ordinal))
+            if(key.StartsWith("ui/en/",StringComparison.Ordinal) || key.StartsWith("ui/ru/",StringComparison.Ordinal))
             {
-                string native="Assets/FFOne/Content/UI/Artwork/en/"+key.Substring("ui/en/".Length)+".png";
+                string native="Assets/FFOne/Content/UI/Artwork/"+key.Substring("ui/".Length)+".png";
                 if(System.IO.File.Exists(native))return native;
             }
             // New native tables retain their document identity without requiring

@@ -152,7 +152,7 @@ namespace FFOne.Content
         {
             if (!IsReady || volume <= 0) return;
             string cue = airborne ? "jumpstart" + UnityEngine.Random.Range(1, 10).ToString("00")
-                : "jumplnd" + UnityEngine.Random.Range(1, 4).ToString("00");
+                : (actorGender == "female" ? "jmplnd" : "jumplnd") + UnityEngine.Random.Range(1, 4).ToString("00");
             PlayAvatarVoice(cue, locale, volume);
         }
 

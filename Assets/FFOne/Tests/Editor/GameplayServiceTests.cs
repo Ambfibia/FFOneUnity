@@ -62,6 +62,8 @@ namespace FFOne.Tests
         [Test] public void SourceNpcServicesResolveByNativeCategoryAndVendorTable()
         {
             var catalog = WorldNpcCatalog.Load(); Assert.True(catalog.Find(651).IsVendor);
+            Assert.AreEqual(1, catalog.Find(651).ServiceNumber);
+            Assert.AreEqual(18, catalog.Find(650).ServiceNumber);
             Assert.True(catalog.Find(686).IsBank); Assert.True(catalog.Find(2586).IsBank);
             Assert.True(catalog.Find(686).HiddenMarker, "The ordinary bank is a source location probe; its ObjectNPC1 cube must stay hidden.");
             Assert.False(catalog.Find(1).IsVendor); Assert.False(catalog.Find(1).IsBank);

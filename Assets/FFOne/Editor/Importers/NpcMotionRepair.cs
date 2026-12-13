@@ -319,8 +319,12 @@ namespace FFOne.Editor
             var controller = (AnimatorController)owner.Animator.runtimeAnimatorController;
             var states = controller.layers[0].stateMachine.states.Select(child => child.state).ToArray();
             if (!states.Any(state => NativeNpcAnimator.ActionLayer(state.name) != null)) return 0;
-            var reference = states.FirstOrDefault(s => s.name == "stand1" + NativeNpcAnimator.LoopSuffix)?.motion as AnimationClip;
-            var mask = CombatMask(controller, owner.transform, states);
+            // The source delta is relative to the first ready frame, in the parent's
+            // axes. The absolute upper-body tracks expose the same rotation as delta * ready.
+            var reference = states.FirstOrDefault(s => s.name == "ready" + NativeNpcAnimator.LoopSuffix)?.motion as AnimationClip;
+            // Delta tracks include joints (e.g. Cyberus' jaws) absent from walk/run.
+            // Their reference is ready, so a locomotion coverage mask would discard valid keys.
+            var mask = delta ? null : CombatMask(controller, owner.transform, states);
             GameObject rig = null;
             int count = 0;
             bool changed = false;
@@ -370,27 +374,30 @@ namespace FFOne.Editor
                         var source = (AnimationClip)original.motion;
                         var basis = delta ? reference : source;
                         var previous = machine.states.FirstOrDefault(child => child.state.name == original.name).state;
-                        if (previous)
+                        var overlay = previous ? (AnimationClip)previous.motion : null;
+                        if (overlay && (!delta || AnimationUtility.GetAnimationClipSettings(overlay).additiveReferencePoseClip == basis))
                         {
-                            changed |= SetReference((AnimationClip)previous.motion, basis);
+                            changed |= SetReference(overlay, basis);
                             continue;
                         }
-                        var overlay = Object.Instantiate(source);
+                        if (overlay) EditorUtility.CopySerialized(source, overlay);
+                        else overlay = Object.Instantiate(source);
                         overlay.hideFlags = HideFlags.HideInHierarchy;
                         overlay.name = source.name;
                         if (delta)
                         {
-                            if (!reference) throw new InvalidDataException(owner.name + " has no standing reference pose.");
+                            if (!reference) throw new InvalidDataException(owner.name + " has no ready reference pose.");
                             if (!rig)
                             {
                                 rig = Object.Instantiate(owner.gameObject);
                                 rig.hideFlags = HideFlags.HideAndDontSave;
                                 reference.SampleAnimation(rig, 0);
                             }
-                            PlayerAnimatorSetup.BakeDeltaOntoBindPose(overlay, rig);
+                            PlayerAnimatorSetup.BakeDeltaOntoBindPose(overlay, rig, parentSpaceRotation: true);
                         }
-                        AssetDatabase.AddObjectToAsset(overlay, controller);
-                        SetReference(overlay, basis);
+                        if (!previous) AssetDatabase.AddObjectToAsset(overlay, controller);
+                        changed |= SetReference(overlay, basis);
+                        if (previous) continue;
                         var state = machine.AddState(original.name);
                         state.motion = overlay;
                         state.writeDefaultValues = false;

@@ -74,7 +74,7 @@ namespace FFOne.UI
             serviceMenuPanel = panel;
             panel.EnableInClassList("npc-service-window--compact", rows.Count <= 2);
             var title = FFView.RequireClass<Label>(panel, "npc-service-name");
-            title.text = FFStyle.Caption(definition.Name);
+            title.text = FFStyle.Caption(NpcSpeaker(definition.Type));
             AutoFit(title);
             var list = FFView.RequireClass<VisualElement>(panel, "npc-service-rows");
             foreach (var choice in rows)

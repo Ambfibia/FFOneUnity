@@ -174,7 +174,16 @@ namespace FFOne.Integration
             var s = character.Style;
             var key = $"{character.Uid}:{roster}:{s.AppearanceComplete}:{s.Gender}:{s.FaceStyle}:{s.HairStyle}:{s.SkinColor}:{s.HairColor}:{s.EyeColor}:{s.Height}:{s.Body}";
             foreach (var item in character.Equipment) key += $":{item.ItemType}/{item.ItemId}/{(uint)item.Option >> 16}";
-            if (key == view.AppearanceKey && view.Avatar.IsReady && view.Avatar.LastError == null) return;
+            if (key == view.AppearanceKey && view.Avatar.IsReady && view.Avatar.LastError == null)
+            {
+                // Closing a try-on can restore the displayed look before the draft finishes loading.
+                if (view.PendingKey != null)
+                {
+                    view.Revision++;
+                    view.PendingKey = null;
+                }
+                return;
+            }
             if (key == view.PendingKey) return;
             view.PendingKey = key; view.Error = null; view.PreloadProgress = 0;
             _ = ApplyAsync(view, NativeAvatarPreview.Snapshot(character), key, ++view.Revision, roster);

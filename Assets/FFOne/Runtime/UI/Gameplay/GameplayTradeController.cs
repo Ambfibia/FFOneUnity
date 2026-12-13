@@ -93,6 +93,11 @@ namespace FFOne.UI
         {
             prompt?.Dispose();
             var next = new GameplayPrompt(layers.Host(UiLayer.Dialog), title, body, language == "ru", value, yes, no, message => Error?.Invoke(message), playSound, icon, deleteMission, deleteItem, quantity);
+            TrackPrompt(next);
+        }
+
+        void TrackPrompt(GameplayPrompt next)
+        {
             prompt = next;
             next.View.SetEnabled(!interactionSuspended);
             next.Closed += () => { if (prompt == next) prompt = null; InputGateChanged?.Invoke(); };
@@ -145,9 +150,9 @@ namespace FFOne.UI
             FFView.Require<Button>(root, "trade-add-taros").clicked += () => {
                 var state = trade?.Snapshot;
                 if (state?.Phase != GameplayTradePhase.Active) return;
-                ShowPrompt("TAROS", language == "ru" ? "Сумма для обмена" : "Amount to offer", state.OwnTaros.ToString(), async text => {
+                ShowPrompt(T("TAROS", "ТАРО"), T("Amount to offer", "Сумма для обмена"), state.OwnTaros.ToString(), async text => {
                     if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount < 0 || amount > session.Snapshot.Taros)
-                        throw new ArgumentException(language == "ru" ? "Недостаточно Taros или неверная сумма." : "Invalid amount or insufficient Taros.");
+                        throw new ArgumentException(T("Invalid amount or insufficient Taros.", "Недостаточно таро или неверная сумма."));
                     await tradeActions.Cash(state.FromId, state.ToId, amount);
                 }, () => Task.CompletedTask);
             };

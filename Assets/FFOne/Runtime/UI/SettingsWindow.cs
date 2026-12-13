@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.Content;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -11,14 +10,13 @@ namespace FFOne.UI
     /// <summary>Editable OptionMode window. Gameplay adapters consume Preferences.Committed.</summary>
     public sealed partial class SettingsWindow : IDisposable
     {
-        readonly VisualElement host, overlay, window, popup, message;
+        readonly VisualElement host, overlay, window, popup, message, messageBox;
         readonly Label messageText;
         readonly Button messageOk;
         readonly Button[] tabButtons = new Button[4];
         readonly VisualElement[] pages = new VisualElement[4];
         VisualElement dropdown, popupFocus;
-        readonly Dictionary<TextElement, string> captions = new();
-        readonly Dictionary<string, string> labelKeys;
+        readonly List<(TextElement Element, string Key, string Fallback)> captions = new();
         readonly List<Action> refreshers = new();
         readonly string[] tabs = { "graphics", "game-ui", "social", "controls" };
         public SettingsPreferences Preferences { get; }
@@ -35,13 +33,14 @@ namespace FFOne.UI
             overlay = FFView.InstantiateClass("ui/views/Settings", "option-overlay");
             window = FFView.RequireClass<VisualElement>(overlay, "option-window");
             popup = FFView.RequireClass<VisualElement>(window, "option-popup-layer");
-            message = FFView.RequireClass<VisualElement>(popup, "option-popup-message");
+            message = FFView.RequireClass<VisualElement>(overlay, "option-popup-message");
+            messageBox = FFView.RequireClass<VisualElement>(message, "option-message-box");
             messageText = FFView.RequireClass<Label>(message, "option-message-text");
             messageOk = FFView.RequireClass<Button>(message, "option-message-ok");
             messageOk.clicked += DismissPopup;
             host.Add(overlay);
-            labelKeys = Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string,string>>(NativeData.Read("ui/option-labels"));
-            window.Query<TextElement>().ForEach(e => { if (!string.IsNullOrEmpty(e.text)) captions[e] = e.text; });
+            overlay.Query<SettingsLocalizedLabel>().ForEach(label => captions.Add((label, label.LocalizationKey, label.text)));
+            overlay.Query<SettingsLocalizedButton>().ForEach(button => captions.Add((button, button.LocalizationKey, button.text)));
             for (int i = 0; i < tabs.Length; ++i)
             {
                 int tab = i;
@@ -56,16 +55,39 @@ namespace FFOne.UI
             { string captured = group; B("default-" + group).clicked += () => Execute(() => { Preferences.Reset(captured); Refresh(); }); }
             window.Query<Button>(className: "option-radio").ForEach(BindRadio);
             window.Query<Slider>(className: "option-slider").ForEach(BindSlider);
-            BindChoice("detail", () => new[] { "BestQuality", "GoodQuality", "Balanced", "GoodPerformance", "BestPerformance" },
-                () => Preferences.Get<int>("graphics.detail"), i => Preferences.Preset(i), "Custom");
-            BindChoice("shadow", () => new[] { "PlayerOnly", "AllCharacters" }, () => Preferences.Get<int>("graphics.shadow"), i => SetGraphics("graphics.shadow", i));
-            BindChoice("texture", () => new[] { "High", "Medium", "Low" }, () => Preferences.Get<int>("graphics.texture"), i => SetGraphics("graphics.texture", i));
-            BindChoice("pad-profile", () => new[] { "XBox 360", "RumblePad 2", "PS2" }, () => Preferences.Get<int>("input.pad_profile"), i => Preferences.Set("input.pad_profile", i));
-            foreach (var pair in new[] { ("text-locale", "text_locale"), ("voice-locale", "voice_locale") })
+            BindChoice("detail", new[]
             {
-                var key = pair.Item2;
-                BindChoice(pair.Item1, () => new[] { "ENGLISH", "RUSSIAN" }, () => Preferences.Get<string>(key) == "ru" ? 1 : 0,
-                    i => { var locale = i == 1 ? "ru" : "en"; Preferences.SetLocale(key, locale); LocaleChanged?.Invoke(key, locale); });
+                ("ui.option.graphics.detail.best_quality_value", "BestQuality"),
+                ("ui.option.graphics.detail.good_quality_value", "GoodQuality"),
+                ("ui.option.graphics.detail.balanced_value", "Balanced"),
+                ("ui.option.graphics.detail.good_performance_value", "GoodPerformance"),
+                ("ui.option.graphics.detail.best_performance_value", "BestPerformance")
+            }, () => Preferences.Get<int>("graphics.detail"), i => Preferences.Preset(i),
+                ("ui.option.graphics.detail.custom_value", "Custom"));
+            BindChoice("shadow", new[]
+            {
+                ("ui.option.graphics.shadow.player_only_value", "PlayerOnly"),
+                ("ui.option.graphics.shadow.all_characters_value", "AllCharacters")
+            }, () => Preferences.Get<int>("graphics.shadow"), i => SetGraphics("graphics.shadow", i));
+            BindChoice("texture", new[]
+            {
+                ("ui.option.common.high", "High"), ("ui.option.common.medium", "Medium"), ("ui.option.common.low", "Low")
+            }, () => Preferences.Get<int>("graphics.texture"), i => SetGraphics("graphics.texture", i));
+            BindChoice("pad-profile", new[]
+            {
+                ("ui.option.controls.pad.xbox360", "XBox 360"), ("ui.option.controls.pad.rumblepad2", "RumblePad 2"),
+                ("ui.option.controls.pad.playstation2", "PS2")
+            }, () => Preferences.Get<int>("input.pad_profile"), i => Preferences.Set("input.pad_profile", i));
+            var languages = new[] { ("ui.option.language.english", "ENGLISH"), ("ui.option.language.russian", "RUSSIAN") };
+            foreach (var (role, key) in new[] { ("text-locale", "text_locale"), ("voice-locale", "voice_locale") })
+            {
+                BindChoice(role, languages, () => Preferences.Get<string>(key) == "ru" ? 1 : 0,
+                    i =>
+                    {
+                        var locale = i == 1 ? "ru" : "en";
+                        Preferences.SetLocale(key, locale);
+                        LocaleChanged?.Invoke(key, locale);
+                    });
             }
             BindResolution(); BindPalettes(); BindMappings();
             B("unignore").SetEnabled(false);
@@ -93,7 +115,9 @@ namespace FFOne.UI
             float width = host.resolvedStyle.width, height = host.resolvedStyle.height;
             if (!(width > 0 && height > 0)) return;
             float scale = Mathf.Min(FrontendLayout.UiScale(height), width / 1020, height / 638);
-            window.style.scale = new Scale(new Vector3(scale, scale, 1));
+            var uiScale = new Scale(new Vector3(scale, scale, 1));
+            window.style.scale = uiScale;
+            messageBox.style.scale = uiScale;
             window.style.left = (width - 1020 * scale) / 2; window.style.top = (height - 638 * scale) / 2;
         }
         void SelectTab(int selectedTab)
@@ -132,11 +156,18 @@ namespace FFOne.UI
             refreshers.Add(() => slider.SetValueWithoutNotify(Preferences.Get<float>(key)));
         }
         void SetGraphics(string key, object value) { Preferences.Set(key, value); Preferences.Set("graphics.detail", 5); }
-        void BindChoice(string name, Func<string[]> choices, Func<int> selection, Action<int> changed, string fallback = "")
+        void BindChoice(string role, (string Key, string Fallback)[] choices, Func<int> selection, Action<int> changed,
+            (string Key, string Fallback) fallback = default)
         {
-            var button = B(name);
-            refreshers.Add(() => { var list = choices(); int index = selection(); button.text = Local(index >= 0 && index < list.Length ? list[index] : fallback); });
-            button.clicked += () => Choose(button, choices(), i => Execute(() => { changed(i); Refresh(); }));
+            var button = B(role);
+            refreshers.Add(() =>
+            {
+                int index = selection();
+                var caption = index >= 0 && index < choices.Length ? choices[index] : fallback;
+                button.text = T(caption.Key, caption.Fallback);
+            });
+            button.clicked += () => Choose(button, choices.Select(caption => T(caption.Key, caption.Fallback)).ToArray(),
+                i => Execute(() => { changed(i); Refresh(); }));
         }
         void BindResolution()
         {
@@ -146,8 +177,8 @@ namespace FFOne.UI
                 .Distinct().OrderBy(m => m.Item1).ThenBy(m => m.Item2).ToArray();
             var button = B("resolution");
             refreshers.Add(() => button.text = $"{Preferences.Get<int>("graphics.width")} x {Preferences.Get<int>("graphics.height")}" +
-                (Preferences.Get<bool>("graphics.windowed") ? " (" + Local("Browser") + ")" : ""));
-            button.clicked += () => Choose(button, new[] { Local("Browser") }
+                (Preferences.Get<bool>("graphics.windowed") ? " (" + T("ui.option.graphics.browser", "Browser") + ")" : ""));
+            button.clicked += () => Choose(button, new[] { T("ui.option.graphics.browser", "Browser") }
                 .Concat(modes.Select(m => $"{m.Item1} x {m.Item2}")).ToArray(), i =>
             {
                 Preferences.Set("graphics.windowed", i == 0);
@@ -174,7 +205,7 @@ namespace FFOne.UI
             panel.Add(list);
             for (int i = 0; i < choices.Length; i++)
             {
-                int index = i; var option = new Button(() => { DismissPopup(); choose(index); }) { text = Local(choices[i]) };
+                int index = i; var option = new Button(() => { DismissPopup(); choose(index); }) { text = choices[i] };
                 option.AddToClassList("ff-button"); option.AddToClassList("option-choice");
                 list.Add(option);
             }
@@ -183,30 +214,51 @@ namespace FFOne.UI
         {
             dropdown?.RemoveFromHierarchy();
             dropdown = null;
-            message.RemoveFromClassList("option-popup-message--open");
+            if (message.ClassListContains("option-popup-message--open"))
+            {
+                message.RemoveFromClassList("option-popup-message--open");
+                overlay.RemoveFromClassList("option-overlay--message");
+                window.SetEnabled(true);
+                overlay.focusable = true;
+            }
             modalOpen = false;
             popupFocus?.Focus();
             popupFocus = null;
         }
-        void Message(string text)
+        void Message(string text, VisualElement focusOnDismiss = null)
         {
             DismissPopup();
-            popupFocus = window.panel?.focusController.focusedElement as VisualElement;
+            popupFocus = focusOnDismiss ?? window.panel?.focusController.focusedElement as VisualElement;
             modalOpen = true;
+            overlay.Blur();
+            overlay.focusable = false;
+            window.SetEnabled(false);
             messageText.text = text;
             message.AddToClassList("option-popup-message--open");
+            overlay.AddToClassList("option-overlay--message");
             messageOk.Focus();
+            // The input callback can run before UI Toolkit resolves the dialog as visible.
+            messageOk.schedule.Execute(() =>
+            {
+                if (message.ClassListContains("option-popup-message--open") &&
+                    messageOk.panel?.focusController.focusedElement != messageOk)
+                    messageOk.Focus();
+            }).StartingIn(1);
         }
         void Execute(Action action) { try { action(); } catch (Exception e) { Message(e.Message); Debug.LogException(e); } }
         void Refresh()
         {
             overlay.EnableInClassList("option-ru", Preferences.Get<string>("text_locale") == "ru");
-            foreach (var caption in captions) caption.Key.text = Local(caption.Value);
+            foreach (var (element, key, fallback) in captions) element.text = T(key, fallback);
             foreach (var refresh in refreshers) refresh();
             B("settings-apply").SetEnabled(!Preferences.Clean);
         }
-        string Local(string source) => labelKeys.TryGetValue(source, out var key) ? T(key, source) : source;
-        string T(string key, string fallback) { var value = LocalizationCatalog.Lookup(key, Preferences.Get<string>("text_locale")); return value == key ? fallback : value; }
+        string T(string key, string fallback)
+        {
+            if (string.IsNullOrEmpty(key)) return fallback ?? "";
+            var value = LocalizationCatalog.Lookup(key, Preferences.Get<string>("text_locale"));
+            return value == key ? fallback : value;
+        }
         Button B(string role) => FFView.RequireClass<Button>(window, "option-role-" + role);
         public void SetBlockedPlayers(IEnumerable<(int Slot, string Name)> players)
         {

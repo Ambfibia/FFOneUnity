@@ -83,6 +83,9 @@ namespace FFOne.Tutorial
             switch (action.Command)
             {
                 case TutorialAuxiliaryCommand.Voice:
+                    // The FM timer continues during the conversation, but its
+                    // approach hint must not replace Buttercup's briefing.
+                    if (!AuxiliaryPresentationVisible) break;
                     PlayVoice(action.Text);
                     if (action.Value != 0)
                     {
@@ -107,8 +110,7 @@ namespace FFOne.Tutorial
                 case TutorialAuxiliaryCommand.SpawnNumbuhTwo:
                     SpawnActor(1005, 2671, new Vector3(651, -82, 739)); break;
                 case TutorialAuxiliaryCommand.NumbuhTwoMarker:
-                    var actor = Actor(1005) ?? throw new InvalidOperationException("MinimapEvent NPC 1005 is absent.");
-                    effects.Spawn(668, actor.transform.position + Vector3.down, 1, true); break;
+                    auxiliaryWaypoint = 1005; break;
                 case TutorialAuxiliaryCommand.NumbuhTwoAngle: Actor(1005).transform.rotation = Quaternion.Euler(0, action.Value + 180, 0); break;
                 case TutorialAuxiliaryCommand.NumbuhTwoAnimation: Animate(Actor(1005), action.Text); break;
                 case TutorialAuxiliaryCommand.MyPoint: auxiliaryMyPoint = action.Value != 0; break;

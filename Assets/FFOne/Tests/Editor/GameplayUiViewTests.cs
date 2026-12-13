@@ -38,6 +38,106 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator NanoComMessageAndClockStayAnchoredToMinimap()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var root = CreateOffscreenDocument().rootVisualElement;
+            yield return null;
+            var map = new GameplayMinimap(root, "tutorial", "Сквер технологий");
+            map.Update(new Vector3(555.82f, -105, 654.2f), 8, .35f, 90, 90);
+            var clock = FFView.RequireClass<VisualElement>(map.View, "ff-minimap-clock");
+            var message = GameplayNanoComMessage.Create(map, "Номер Два",
+                "У меня есть для тебя очень важное дело! И чем скорее — тем лучше!",
+                GameplayNanoComMessage.NpcFrame, GameplayUiCatalog.Load().NpcPortrait(2671));
+            message.AddToClassList("tutorial-mission-call");
+            var menu = GameplayNanoComView.Instantiate();
+            foreach (var size in new[] { new Vector2(1024, 600), new Vector2(1536, 872), new Vector2(1920, 1080) })
+            {
+                root.style.width = size.x;
+                root.style.height = size.y;
+                float scale = RetrobutionLayout.Scale(size.y);
+                GameplayMinimap.Layout(map.View, size.x, size.y);
+                GameplayNanoComMessage.Place(message, .2f);
+                yield return null;
+                yield return null;
+                Assert.That(message.worldBound.xMax, Is.EqualTo(size.x - 122 * scale).Within(1));
+                GameplayNanoComMessage.Place(message, GameplayNanoComMessage.RevealSeconds);
+                yield return null;
+                yield return null;
+                Assert.That(message.worldBound.xMin, Is.EqualTo(size.x - 494 * scale).Within(1));
+                Assert.That(message.worldBound.yMin, Is.EqualTo(0).Within(1));
+                Assert.That(clock.worldBound.xMin, Is.EqualTo(size.x - 208 * scale).Within(1));
+                Assert.That(clock.worldBound.yMin, Is.EqualTo(3 * scale).Within(1));
+                SavePreview("nanocom-" + size.x);
+                Rect original = message.worldBound;
+                root.Add(menu);
+                GameplayNanoComView.AttachMinimap(menu, map.View);
+                GameplayNanoComView.Place(menu, size.x, size.y);
+                yield return null;
+                yield return null;
+                Assert.That(message.worldBound, Is.EqualTo(original));
+                Assert.That(clock.worldBound.xMin, Is.EqualTo(size.x - 208 * scale).Within(1));
+                root.Add(map.View);
+                menu.RemoveFromHierarchy();
+                GameplayMinimap.Layout(map.View, size.x, size.y);
+                yield return null;
+                Assert.That(message.worldBound, Is.EqualTo(original));
+            }
+            message.RemoveFromHierarchy();
+            yield return null;
+            yield return null;
+            SavePreview("nanocom-clock");
+        }
+
+        [UnityTest]
+        public IEnumerator GroupInvitationWaitsForGuideAndExternalModalThenOpensOnce()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            yield return ExerciseGroupInvitation();
+        }
+
+        // Create the sound counter's closure after the play mode domain reload.
+        IEnumerator ExerciseGroupInvitation()
+        {
+            var document = CreateOffscreenDocument();
+            yield return null;
+            var root = document.rootVisualElement;
+            int shown = 0;
+            ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "ru", () => { }, () => { },
+                cue => { if (cue == "comm_slidein") shown++; });
+            Assert.That(ui.Windows.Open(GameplayWindow.NanoCom), Is.True);
+            yield return null;
+            var guide = FFView.RequireClass<Button>(ui.Windows.View, "nanocom-action-guide");
+            Submit(guide);
+            Assert.That(root.Q(className: "game-guide"), Is.Not.Null);
+            ui.ReceiveSocial(new FFOne.Network.ProtocolFrame(FFOne.Network.ProtocolSocial.Invite, FFOne.Network.ProtocolSocial.Id(42)));
+            ui.Tick(0, null, false);
+            Assert.That(root.Q<NanoComMessageCard>(), Is.Null);
+            Assert.That(shown, Is.Zero);
+
+            Assert.That(ui.CloseWindow(), Is.True);
+            ui.Tick(0, null, true);
+            Assert.That(root.Q<NanoComMessageCard>(), Is.Null);
+            ui.Tick(0, null, false);
+            var open = FFView.RequireClass<Button>(root, "nanocom-message-open");
+            Assert.That(shown, Is.EqualTo(1));
+            Submit(guide);
+            Assert.That(root.Q(className: "game-guide"), Is.Not.Null);
+            Submit(open);
+            Assert.That(root.Q(className: "nanocom-invitation-dialog"), Is.Null);
+            Assert.That(ui.CloseWindow(), Is.True);
+            ui.Tick(0, null, false);
+            Assert.That(FFView.RequireClass<Button>(root, "nanocom-message-open"), Is.SameAs(open));
+            Assert.That(shown, Is.EqualTo(1));
+            Submit(open);
+            Assert.That(root.Q(className: "nanocom-invitation-dialog"), Is.Not.Null);
+        }
+
+        [UnityTest]
         public IEnumerator QuickChatColumnsFitLocalizedCaptionsWithoutShrinking()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -106,7 +206,8 @@ namespace FFOne.Tests
 
         UIDocument CreateOffscreenDocument()
         {
-            target = new RenderTexture(1920, 1080, 0); target.Create();
+            // UI Toolkit needs a stencil buffer for the circular minimap clip.
+            target = new RenderTexture(1920, 1080, 24); target.Create();
             settings = Object.Instantiate(AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset")));
             settings.targetTexture = target; settings.scaleMode = PanelScaleMode.ConstantPixelSize; settings.scale = 1;
             settings.clearColor = true; settings.colorClearValue = Color.clear;

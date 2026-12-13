@@ -118,6 +118,8 @@ namespace FFOne.World
         void Update()
         {
             UpdateComputer();
+            surface = !Player || !Stream || Riding || PersonalVehicleMounted || slider ? NativePlayerMotor.Surface.Other
+                : NativePlayerMotor.Contact(Player.position, Stream, waterContacts);
             UpdatePoisonContact();
             bool readMouse = cameraInput.Capture(Stream && Player && MovementEnabled && IsReady && !InputBlocked && string.IsNullOrEmpty(LastError));
             if (Riding && Player && Stream)
@@ -168,7 +170,11 @@ namespace FFOne.World
             jumpCooldown = Mathf.Max(0, jumpCooldown - delta);
             bool grounded = slider || NativePlayerMotor.IsGrounded(motor, vertical);
             bool launched = canInput && GameplayInput.Pressed(GameplayAction.Jump) && grounded && jumpCooldown <= 0;
-            if (launched) { nanoJump = false; LaunchJump(); }
+            if (launched)
+            {
+                nanoJump = false; LaunchJump();
+                if (!PersonalVehicleMounted) PlayLocalJumpVoice(true);
+            }
             launched |= nanoJumpFresh;
             nanoJumpFresh = false;
             Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta);
@@ -191,6 +197,7 @@ namespace FFOne.World
             if (MoveDirection != 0) Player.rotation = Quaternion.Euler(0, MovementYaw, 0);
             if ((flags & CollisionFlags.Below) != 0 && vertical <= 0)
             {
+                if (Jumping && !launched && !PersonalVehicleMounted && horizontal.sqrMagnitude < .01f) PlayLocalJumpVoice(false);
                 vertical = 0; Jumping = false; nanoJump = false;
                 if (PersonalVehicleMounted)
                     avatar.PlayLocomotion(InventoryOpen ? "inven" : horizontal.sqrMagnitude < .01f ? "stand1" : forward < 0 ? "runback" : "run");
@@ -211,7 +218,8 @@ namespace FFOne.World
                     }
                     bool ready = weaponChangeClip != null || Time.time < playerAttackUntil || GameplayHudStatus.CombatActive(lastPlayerCombatResult, Time.realtimeSinceStartup);
                     avatar.PlayerAnimation?.UpdateLocomotion(side, forward, !launched && NativePlayerMotor.IsGrounded(motor, vertical), launched,
-                        WorldWeaponCatalog.AnimationPrefix(weaponEquipType), ready, delta, vertical);
+                        WorldWeaponCatalog.AnimationPrefix(weaponEquipType), ready, delta, vertical,
+                        surface == NativePlayerMotor.Surface.Water);
                 }
             }
             if (MoveDirection != 0 || Jumping || (Player.position - before).sqrMagnitude > .000001f)
@@ -390,6 +398,9 @@ namespace FFOne.World
                 combat.Hits.Any(hit => hit.Kind == WorldEntityKind.Player && hit.Id == playerId))
                 lastPlayerCombatResult = Time.realtimeSinceStartup;
         }
+        void PlayLocalJumpVoice(bool launching) => avatar?.PlayJumpVoice(launching,
+            (string)Preferences?["voice_locale"], FrontendController.AudioGain(Preferences, "voice"));
+
         internal void PlayPlayerDamageReaction(bool dead, bool critical)
         {
             if (!avatar) return;

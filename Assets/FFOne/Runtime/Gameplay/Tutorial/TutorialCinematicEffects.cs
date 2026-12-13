@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.World;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -11,6 +12,7 @@ namespace FFOne.Tutorial
     {
         static readonly int[] EffectIds = { 3, 4, 10, 21, 38, 50, 372, 503, 530, 566, 592, 593,
             547, 548, 668, 705, 734, 736, 737, 739, 740, 741, 742, 750, 751, 767, 768, 769, 771 };
+        static readonly int[] PreparedEffectIds = EffectIds.Concat(new[] { 15, 391, 865, 866 }).ToArray();
         static readonly int[] AnimationEffectIds = { 3, 4, 21, 38, 50, 503, 530, 547, 548, 566, 592, 593, 734, 736, 737, 751, 768, 769 };
         public int RootAnimationEffectsPlayed { get; private set; }
         public int NativeProjectileTrailsSpawned { get; private set; }
@@ -21,8 +23,6 @@ namespace FFOne.Tutorial
         Func<int, Transform> npc;
         Func<JToken, Vector3> position;
         Camera view;
-        bool russian;
-        public bool UseRussianVoice { get => russian; set => russian = value; }
 
         public static System.Threading.Tasks.Task PreloadAnimationEffectsAsync(System.Threading.CancellationToken cancellation)
             => System.Threading.Tasks.Task.WhenAll(AnimationEffectIds.Select(id => TutorialEffectAssets.PreloadAsync(id, cancellation))
@@ -30,24 +30,35 @@ namespace FFOne.Tutorial
                 .Append(FFOne.Content.ContentAssets.GetAsync<Shader>("World/Particle", cancellation)));
 
         public static System.Threading.Tasks.Task PreloadAllAsync(System.Threading.CancellationToken cancellation)
-            => System.Threading.Tasks.Task.WhenAll(EffectIds.Concat(new[] { 15, 391 })
+            => System.Threading.Tasks.Task.WhenAll(PreparedEffectIds
                 .Select(id => TutorialEffectAssets.PreloadAsync(id, cancellation))
-                .Concat(EffectIds.Concat(new[] { 15, 391 }).Select(ModelPath).Where(p => p != null)
+                .Concat(PreparedEffectIds.Select(ModelPath).Where(p => p != null)
                     .Select(p => FFOne.Content.NativeModelAssets.PreloadAsync(p, cancellation)))
                 .Append(FFOne.Content.ContentAssets.GetAsync<Shader>("World/Particle", cancellation)));
 
         public async System.Threading.Tasks.Task PrepareAllAsync(System.Threading.CancellationToken cancellation)
         {
-            foreach (int id in EffectIds.Concat(new[] { 15, 391 }))
+            foreach (int id in PreparedEffectIds)
             {
                 cancellation.ThrowIfCancellationRequested();
                 Preload(id);
+                assets[id].PrepareRendering();
                 await System.Threading.Tasks.Task.Yield();
             }
         }
 
-        public void Initialize(Func<int, Transform> actor, Func<JToken, Vector3> resolvePosition, Camera camera, bool useRussian = false)
-        { npc = actor; position = resolvePosition; view = camera; russian = useRussian; }
+        public void Initialize(Func<int, Transform> actor, Func<JToken, Vector3> resolvePosition, Camera camera)
+        { npc = actor; position = resolvePosition; view = camera; }
+
+        internal void PresentMobAttack(TutorialActor attacker, Transform player, WorldBulletDefinition bullet, float volume)
+        {
+            if (bullet == null) return;
+            var muzzle = NativeCombatEffect.FindLink(attacker.transform, bullet.FireLink);
+            Vector3 source = muzzle ? muzzle.position : attacker.transform.position + Vector3.up * (attacker.Height * .5f);
+            var playerSocket = NativeCombatEffect.FindLink(player, bullet.ImpactLink);
+            Vector3 target = playerSocket ? playerSocket.position : player.position + Vector3.up * .8f;
+            NativeCombatEffect.PresentBullet(transform, bullet, source, target, view, volume);
+        }
 
         public static IEnumerable<string> RequiredNativePaths()
         {
@@ -87,7 +98,8 @@ namespace FFOne.Tutorial
         public void Preload(int id)
         {
             bool animationEffect = AnimationEffectIds.Contains(id);
-            if (!assets.ContainsKey(id)) assets.Add(id, TutorialEffectAssets.Load(id, ModelPath(id), id == 15 || id == 391, worldShader: animationEffect));
+            if (!assets.ContainsKey(id)) assets.Add(id, TutorialEffectAssets.Load(id, ModelPath(id), id == 15 || id == 391,
+                worldShader: animationEffect, defaultModel: id is 865 or 866));
         }
         public GameObject Spawn(int id, Vector3 location, float scale = 1, bool track = false, string instanceName = null)
         {
@@ -96,7 +108,7 @@ namespace FFOne.Tutorial
             root.transform.SetParent(transform, false);
             root.transform.position = location;
             root.transform.localScale = Vector3.one * scale;
-            try { root.AddComponent<TutorialEffectPlayback>().Initialize(assets[id], scale, view); }
+            try { root.AddComponent<TutorialEffectPlayback>().Initialize(assets[id], scale, view, faceModelBillboards: id is 15 or 391); }
             catch { TutorialEffectAssets.Release(root); throw; }
             instances.Add(root);
             if (track) tracked.Add(root);
@@ -155,7 +167,9 @@ namespace FFOne.Tutorial
         void Attach(JToken data)
         {
             var gate = data["locale_gate"];
-            if ((string)gate?["type"] == "LegacyLocalEquals" && (int)gate["args"][0] != (russian ? 1 : 0)) return;
+            // FFOne uses the primary scene assets for both voice packs. A dubbed
+            // voice must not drop the equipment attachment from BasicCombatA.
+            if ((string)gate?["type"] == "LegacyLocalEquals" && (int)gate["args"][0] != 0) return;
             var actor = npc((int)data["actor_id"]);
             if (!actor) throw new InvalidOperationException("Tutorial effect attachment actor is absent.");
             string exactName = (string)data["exact_node_name"];
@@ -184,11 +198,29 @@ namespace FFOne.Tutorial
             foreach (var instance in instances) TutorialEffectAssets.Release(instance);
             instances.Clear(); tracked.Clear(); named.Clear();
         }
+        internal GameObject PresentNanoMissionAccent(Transform player)
+        {
+            var instance = new GameObject("Nano mission pulse");
+            instance.transform.SetParent(player, false);
+            instance.AddComponent<TutorialNanoMissionAccent>().Initialize(
+                FFOne.Content.ContentAssets.Load<Shader>("Tutorial/Particle"));
+            instances.Add(instance);
+            tracked.Add(instance);
+            return instance;
+        }
+        internal void PresentSpawnDeath(TutorialActor actor, Transform player)
+        {
+            var source = actor.transform;
+            var burst = Spawn(372, source.position, actor.Radius * 2);
+            burst.transform.rotation = source.rotation;
+            ProjectilePair(source.position, () => player.position, false);
+        }
+
         public void ProjectilePair(Vector3 source, Func<Vector3> target, bool reverse)
         {
             foreach (int id in new[] { 15, 391 })
             {
-                var instance = Spawn(id, source);
+                var instance = Spawn(id, source, track: true);
                 var playback = instance.GetComponent<TutorialEffectPlayback>();
                 if (playback.Trail != null && playback.Trail.Renderer) NativeProjectileTrailsSpawned++;
                 instance.AddComponent<TutorialOniProjectile>().Initialize(target, reverse);
@@ -199,6 +231,84 @@ namespace FFOne.Tutorial
             ClearAll();
             foreach (var asset in assets.Values) asset.Dispose();
             assets.Clear();
+        }
+    }
+
+    sealed class TutorialNanoMissionAccent : MonoBehaviour
+    {
+        const float Lifetime = 1.5f;
+        static readonly Color BeamColor = new Color(.42f, .95f, .85f);
+        Material material;
+        Texture2D falloff;
+        LineRenderer beam, aura;
+        float age;
+
+        internal void Initialize(Shader shader)
+        {
+            if (!shader) throw new InvalidOperationException("Missing tutorial pulse shader.");
+            material = new Material(shader) { name = "Nano mission pulse additive" };
+            material.SetColor("_TintColor", new Color(.5f, .5f, .5f, .5f));
+            material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetFloat("_LegacyAccumulationGain", 3f);
+            falloff = new Texture2D(1, 32, TextureFormat.RGBA32, false, true)
+            {
+                name = "Nano mission pulse falloff",
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color[falloff.height];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                float crossSection = i / (float)(pixels.Length - 1) * 2 - 1;
+                pixels[i] = WithAlpha(Color.white, Mathf.Pow(1 - crossSection * crossSection, 2));
+            }
+            falloff.SetPixels(pixels);
+            falloff.Apply(false, true);
+            material.mainTexture = falloff;
+            beam = CreateBeam("Vertical core");
+            aura = CreateBeam("Vertical halo");
+            Apply(0);
+        }
+
+        LineRenderer CreateBeam(string label)
+        {
+            var node = new GameObject(label);
+            node.transform.SetParent(transform, false);
+            var line = node.AddComponent<LineRenderer>();
+            line.useWorldSpace = false;
+            line.sharedMaterial = material;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            line.positionCount = 2;
+            line.SetPosition(0, Vector3.up * .08f);
+            line.SetPosition(1, Vector3.up * 4.8f);
+            return line;
+        }
+
+        void Update()
+        {
+            age += Time.deltaTime;
+            if (age >= Lifetime) { Destroy(gameObject); return; }
+            Apply(age / Lifetime);
+        }
+
+        void Apply(float progress)
+        {
+            float opacity = Mathf.Clamp01(progress * 20) * (1 - Mathf.SmoothStep(0, 1, (progress - .2f) / .8f));
+            beam.startWidth = .26f * (1 - .55f * progress);
+            beam.endWidth = .13f;
+            beam.startColor = WithAlpha(Color.white, opacity);
+            beam.endColor = WithAlpha(BeamColor, opacity * .33f);
+            aura.startWidth = 1.05f * (1 - .30f * progress);
+            aura.endWidth = .22f;
+            aura.startColor = WithAlpha(BeamColor, opacity * .56f);
+            aura.endColor = WithAlpha(BeamColor, opacity * .18f);
+        }
+
+        static Color WithAlpha(Color color, float alpha) => new Color(color.r, color.g, color.b, alpha);
+        void OnDestroy()
+        {
+            TutorialEffectAssets.Release(material);
+            TutorialEffectAssets.Release(falloff);
         }
     }
 

@@ -2,7 +2,12 @@ using System;
 using System.Collections.Generic;
 using FFOne.Content;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+#if UNITY_EDITOR
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
+#endif
 using UnityEngine.UIElements;
 
 namespace FFOne.UI
@@ -28,6 +33,39 @@ namespace FFOne.UI
         }
         readonly Slot[] slots = { new Slot(), new Slot(), new Slot() };
         bool disposed;
+        bool renderBeforePresent;
+#if UNITY_EDITOR
+        Scene previewScene;
+#endif
+
+        internal static GameplayNanoRenderStage CreateJournalStage() =>
+            CreatePreviewStage("Mission Journal Nano", new Vector3(0, -5000, 0));
+
+        internal static GameplayNanoRenderStage CreateInventoryStage() =>
+            CreatePreviewStage("Inventory Nano render stage", new Vector3(6000, 1000, 0));
+
+        static GameplayNanoRenderStage CreatePreviewStage(string stageName, Vector3 position)
+        {
+            var owner = new GameObject(stageName) { hideFlags = HideFlags.HideAndDontSave };
+            var stage = owner.AddComponent<GameplayNanoRenderStage>();
+            stage.renderBeforePresent = true;
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                stage.previewScene = EditorSceneManager.NewPreviewScene();
+                SceneManager.MoveGameObjectToScene(owner, stage.previewScene);
+            }
+#endif
+            owner.transform.position = position;
+            return stage;
+        }
+
+#if UNITY_EDITOR
+        internal void RenderEditorFrame()
+        {
+            if (!disposed && !Application.isPlaying && previewScene.IsValid()) LateUpdate();
+        }
+#endif
 
         public void Bind(int index, Image target, string resource, float cameraOffset)
         {
@@ -41,6 +79,7 @@ namespace FFOne.UI
 
         void LateUpdate()
         {
+            bool editing = !Application.isPlaying;
             for (int i = 0; i < slots.Length; i++)
             {
                 var slot = slots[i];
@@ -49,7 +88,7 @@ namespace FFOne.UI
                     var prefab = slot.Request.asset as GameObject;
                     if (!prefab)
                     {
-                        Debug.LogError("Nano HUD model could not load: " + slot.Resource);
+                        Debug.LogError("Nano preview model could not load: " + slot.Resource);
                         slot.Request.Dispose(); slot.Request = null; continue;
                     }
                     slot.Model = Instantiate(prefab, transform);
@@ -85,11 +124,19 @@ namespace FFOne.UI
                     {
                         foreach (AnimationState state in slot.Animation) state.wrapMode = WrapMode.Loop;
                         slot.Animation.cullingType = AnimationCullingType.AlwaysAnimate;
-                        NextIdle(slot);
+                        if (editing)
+                        {
+                            var stand = slot.Animation[FFOne.World.NanoClipNames.Resolve(slot.Resource, "stand1")];
+                            (stand?.clip ?? slot.Animation.clip)?.SampleAnimation(slot.Model, 0);
+                        }
+                        else NextIdle(slot);
                     }
                     var cameraOwner = new GameObject("HUD Nano camera " + i);
                     cameraOwner.transform.SetParent(transform, false);
                     slot.Camera = cameraOwner.AddComponent<Camera>();
+#if UNITY_EDITOR
+                    if (editing) slot.Camera.scene = previewScene;
+#endif
                     slot.Camera.cullingMask = 1 << 30;
                     slot.Camera.fieldOfView = 45; slot.Camera.nearClipPlane = .3f; slot.Camera.farClipPlane = 1000;
                     // Retrobution renders straight into the framebuffer with Depth clear.
@@ -103,10 +150,10 @@ namespace FFOne.UI
                 if (!slot.Camera) continue;
                 var target = slot.Target;
                 bool visible = target?.panel != null && target.visible && target.worldBound.width > 0 && target.worldBound.height > 0;
-                slot.Camera.enabled = visible;
-                if (slot.Animation) slot.Animation.enabled = visible;
+                slot.Camera.enabled = visible && !editing;
+                if (slot.Animation) slot.Animation.enabled = visible && !editing;
                 if (!visible) continue;
-                if (slot.Animation && slot.Idle != null)
+                if (!editing && slot.Animation && slot.Idle != null)
                 {
                     float time = slot.Animation[slot.Idle].normalizedTime;
                     // Imported native clips currently lack the original `end` event.
@@ -125,20 +172,33 @@ namespace FFOne.UI
                 else slot.ResizeStableFrames = 0;
                 if (resize)
                 {
-                    var next = PreviewRenderQuality.Create(size, "Animated Nano HUD " + i);
-                    if (!next.Create()) { Destroy(next); continue; }
+                    var next = PreviewRenderQuality.Create(size, renderBeforePresent ? name + " " + i : "Animated Nano HUD " + i);
+                    if (!next.Create()) { ReleaseObject(next); continue; }
                     var previous = slot.Texture;
                     slot.Texture = next;
                     slot.Camera.targetTexture = slot.Texture;
-                    target.image = slot.Texture;
+                    if (!renderBeforePresent) target.image = slot.Texture;
                     slot.ResizeStableFrames = 0;
-                    if (previous) { previous.Release(); Destroy(previous); }
+                    if (previous)
+                    {
+                        if (target.image == previous) target.image = null;
+                        previous.Release();
+                        ReleaseObject(previous);
+                    }
                 }
                 Vector3 origin = slot.Model.transform.position;
                 var cameraTransform = slot.Camera.transform;
                 cameraTransform.position = origin + Quaternion.Euler(-10, 0, 0) * Vector3.forward * .8f;
                 cameraTransform.LookAt(origin);
                 cameraTransform.position += Vector3.up * (.3f + slot.CameraOffset);
+                if (renderBeforePresent && target.image != slot.Texture)
+                {
+                    var request = new UniversalRenderPipeline.SingleCameraRequest { destination = slot.Texture };
+                    if (RenderPipeline.SupportsRenderRequest(slot.Camera, request))
+                        RenderPipeline.SubmitRenderRequest(slot.Camera, request);
+                    else slot.Camera.Render();
+                    target.image = slot.Texture;
+                }
             }
         }
 
@@ -158,14 +218,22 @@ namespace FFOne.UI
         static void Release(Slot slot)
         {
             if (slot.Target != null && slot.Target.image == slot.Texture) slot.Target.image = null;
-            if (slot.Camera) { slot.Camera.enabled = false; slot.Camera.targetTexture = null; Destroy(slot.Camera.gameObject); }
-            if (slot.Model) { slot.Model.SetActive(false); Destroy(slot.Model); }
-            if (slot.Texture) { slot.Texture.Release(); Destroy(slot.Texture); }
-            foreach (var material in slot.Materials) Destroy(material);
+            if (slot.Camera) { slot.Camera.enabled = false; slot.Camera.targetTexture = null; ReleaseObject(slot.Camera.gameObject); }
+            if (slot.Model) { slot.Model.SetActive(false); ReleaseObject(slot.Model); }
+            if (slot.Texture) { slot.Texture.Release(); ReleaseObject(slot.Texture); }
+            foreach (var material in slot.Materials) ReleaseObject(material);
             slot.Materials.Clear(); slot.Idle = null;
             slot.Request?.Dispose(); slot.Request = null;
             slot.Camera = null; slot.Model = null; slot.Texture = null; slot.Animation = null;
             slot.Resource = null; slot.Target = null;
+        }
+
+        static void ReleaseObject(UnityEngine.Object value)
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying) { DestroyImmediate(value); return; }
+#endif
+            Destroy(value);
         }
 
         public void Dispose()
@@ -174,7 +242,14 @@ namespace FFOne.UI
             disposed = true;
             if (this) enabled = false;
             foreach (var slot in slots) Release(slot);
-            if (this) Destroy(gameObject);
+#if UNITY_EDITOR
+            if (previewScene.IsValid())
+            {
+                EditorSceneManager.ClosePreviewScene(previewScene);
+                return;
+            }
+#endif
+            if (this) ReleaseObject(gameObject);
         }
         void OnDestroy()
         {

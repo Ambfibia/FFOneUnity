@@ -8,6 +8,8 @@ namespace FFOne.UI
     public sealed partial class FrontendController
     {
         Label selectionTitle;
+        readonly bool[] slotHovered = new bool[4];
+        readonly bool[] slotFocused = new bool[4];
 
         void BuildSelection()
         {
@@ -26,6 +28,7 @@ namespace FFOne.UI
                 return button;
             }
 
+            panorama = Find<VisualElement>("panorama");
             for (int i = 0; i < backgrounds.Length; i++)
             {
                 backgrounds[i] = Find<Image>("background-" + i);
@@ -38,8 +41,8 @@ namespace FFOne.UI
             avatarStatus = Find<Label>("selected-avatar-status");
             AutoFit(avatarName);
             AutoFit(avatarStatus);
-            Hold(Find<Button>("rotate-left"), delta => RotatePreview?.Invoke(-100 * delta));
-            Hold(Find<Button>("rotate-right"), delta => RotatePreview?.Invoke(100 * delta));
+            Hold(Find<Button>("rotate-left"), delta => RotatePreview?.Invoke(100 * delta), .1f);
+            Hold(Find<Button>("rotate-right"), delta => RotatePreview?.Invoke(-100 * delta), .1f);
             selectionGroup = Find<VisualElement>("selection-group");
             selectionTitle = Find<Label>("selection-title");
             selectionTitle.text = FFStyle.Caption(T("ui.character_select.title", "SELECT A CHARACTER"));
@@ -54,10 +57,10 @@ namespace FFOne.UI
                 slotButtons[i].clicked += () => SelectSlot(slot);
                 // Keep the established layout override key while letting styles target every template instance.
                 slotButtons[i].name = "character-slot-" + slot;
-                slotButtons[i].RegisterCallback<PointerEnterEvent>(_ => HighlightSlot(slot - 1, true));
-                slotButtons[i].RegisterCallback<PointerLeaveEvent>(_ => HighlightSlot(slot - 1, false));
-                slotButtons[i].RegisterCallback<FocusInEvent>(_ => HighlightSlot(slot - 1, true));
-                slotButtons[i].RegisterCallback<FocusOutEvent>(_ => HighlightSlot(slot - 1, false));
+                slotButtons[i].RegisterCallback<PointerEnterEvent>(_ => { slotHovered[slot - 1] = true; RefreshSlotHighlight(slot - 1); });
+                slotButtons[i].RegisterCallback<PointerLeaveEvent>(_ => { slotHovered[slot - 1] = false; RefreshSlotHighlight(slot - 1); });
+                slotButtons[i].RegisterCallback<FocusInEvent>(_ => { slotFocused[slot - 1] = true; RefreshSlotHighlight(slot - 1); });
+                slotButtons[i].RegisterCallback<FocusOutEvent>(_ => { slotFocused[slot - 1] = false; RefreshSlotHighlight(slot - 1); });
                 emptyLabels[i] = row.Q<Label>(className: "selection-slot-empty");
                 emptyLabels[i].text = FFStyle.Caption(T("ui.character_select.empty", "EMPTY"));
                 AutoFit(emptyLabels[i]);
@@ -76,6 +79,19 @@ namespace FFOne.UI
             quit = ActionButton("quit", T("ui.common.quit", "QUIT"), Quit);
             fullscreen = ActionButton("fullscreen", "", ToggleFullscreen);
             RefreshSelectionControls();
+        }
+
+        void PositionPanorama()
+        {
+            // Move one transform between seams. Recycle a tile only when it has completely left the viewport.
+            var (first, offset) = FrontendLayout.Panorama((float)selectionTime);
+            if (first != firstBackground)
+            {
+                firstBackground = first;
+                for (int i = 0; i < backgrounds.Length; i++)
+                    backgrounds[(first + i) % backgrounds.Length].style.left = i * FrontendLayout.BackgroundWidth;
+            }
+            panorama.style.translate = new Translate(offset * characterScale, 0);
         }
 
         void RefreshSelectionControls(bool? isFullscreen = null)

@@ -215,6 +215,7 @@ namespace FFOne.Editor
                 if (name.EndsWith("_Add", StringComparison.Ordinal) || NativePlayerAnimator.IsDirectionalPose(name)) BakeDeltaOntoBindPose(clip, prefab);
                 if (name is "height" or "height_Add" or "shape" or "shape_Add" || NativePlayerAnimator.IsDirectionalPose(name))
                     AnimationUtility.SetAdditiveReferencePose(clip, reference, 0);
+                if (name == NativePlayerAnimator.DamageClip) AnimationUtility.SetAdditiveReferencePose(clip, clip, 0);
                 clip.EnsureQuaternionContinuity();
                 if (gender == "male" && name == "angry") NpcMotionRepair.HoldPoseThrough(clip, MaleAngryFaceOff);
                 EditorUtility.SetDirty(clip); clips.Add(name, clip);
@@ -229,6 +230,7 @@ namespace FFOne.Editor
             controller.AddParameter("PlayMotion", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("UpperMotion", AnimatorControllerParameterType.Int);
             controller.AddParameter("PlayUpperMotion", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("TakeDamage", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("Height", AnimatorControllerParameterType.Float);
             controller.AddParameter("BodyShape", AnimatorControllerParameterType.Float);
             controller.AddParameter("LeftTurn", AnimatorControllerParameterType.Float);
@@ -246,6 +248,7 @@ namespace FFOne.Editor
                 string name = (string)rows[i]["name"];
                 if (name is "height" or "height_Add" or "shape" or "shape_Add" || NativePlayerAnimator.IsDirectionalPose(name)) continue;
                 bool upper = name.EndsWith("upper", StringComparison.Ordinal);
+                if (name == NativePlayerAnimator.DamageClip) continue;
                 var machine = upper ? upperMachine : baseMachine;
                 var state = State(machine, name, clips[name], i, controllerPath);
                 (upper ? upperStates : baseStates).Add(name, state);
@@ -265,6 +268,7 @@ namespace FFOne.Editor
             {
                 string name = (string)row["name"];
                 if (name is "height" or "height_Add" or "shape" or "shape_Add" || NativePlayerAnimator.IsDirectionalPose(name)) continue;
+                if (name == NativePlayerAnimator.DamageClip) continue;
                 float vehicleEnd = NativeVehicleAnimation.EndSeconds(name);
                 // MakeUperLayer assigns Loop to vehicle run/back/jump/idle. Their
                 // end callbacks do not authorize a transition that resets playback.
@@ -305,6 +309,23 @@ namespace FFOne.Editor
                 state.timeParameterActive = true; state.speed = 0; machine.defaultState = state;
                 layers.Add(new AnimatorControllerLayer { name = pose, stateMachine = machine, defaultWeight = 1, blendingMode = AnimatorLayerBlendingMode.Additive });
             }
+            // The authored hit reaction is relative to its first frame, on top of the attack.
+            var damageMachine = Machine(NativePlayerAnimator.DamageLayer, controllerPath);
+            var neutral = State(damageMachine, "Empty", null, 0, controllerPath);
+            damageMachine.defaultState = neutral;
+            var wound = State(damageMachine, NativePlayerAnimator.DamageClip, clips[NativePlayerAnimator.DamageClip], 1, controllerPath);
+            var hit = damageMachine.AddAnyStateTransition(wound);
+            hit.hasExitTime = false;
+            hit.duration = 0;
+            hit.canTransitionToSelf = false;
+            hit.AddCondition(AnimatorConditionMode.If, 0, "TakeDamage");
+            Persist(hit, controllerPath);
+            Return(wound, neutral, controllerPath, 1, .08f);
+            layers.Add(new AnimatorControllerLayer
+            {
+                name = NativePlayerAnimator.DamageLayer, stateMachine = damageMachine, defaultWeight = 1,
+                avatarMask = mask, blendingMode = AnimatorLayerBlendingMode.Additive
+            });
             controller.layers = layers.ToArray(); EditorUtility.SetDirty(controller);
             string avatarPath = Directory + "/" + gender + "-avatar.asset";
             var builtAvatar = AvatarBuilder.BuildGenericAvatar(prefab, "");
@@ -390,7 +411,7 @@ namespace FFOne.Editor
                 }
             }
         }
-        internal static void BakeDeltaOntoBindPose(AnimationClip clip, GameObject root)
+        internal static void BakeDeltaOntoBindPose(AnimationClip clip, GameObject root, bool parentSpaceRotation = false)
         {
             var bindings = AnimationUtility.GetCurveBindings(clip);
             foreach (var group in bindings.GroupBy(b => b.path))
@@ -414,11 +435,13 @@ namespace FFOne.Editor
                 if (rotations.Length != 4) throw new InvalidDataException("Incomplete additive quaternion: " + group.Key);
                 var curves = rotations.Select(b => AnimationUtility.GetEditorCurve(clip, b)).ToArray();
                 var output = curves.Select(c => c.keys).ToArray();
+                var basis = target.localRotation;
+                Quaternion Compose(Quaternion delta) => parentSpaceRotation ? delta * basis : basis * delta;
                 for (int k = 0; k < output[0].Length; k++)
                 {
-                    var value = target.localRotation * new Quaternion(output[0][k].value, output[1][k].value, output[2][k].value, output[3][k].value);
-                    var incoming = target.localRotation * new Quaternion(output[0][k].inTangent, output[1][k].inTangent, output[2][k].inTangent, output[3][k].inTangent);
-                    var outgoing = target.localRotation * new Quaternion(output[0][k].outTangent, output[1][k].outTangent, output[2][k].outTangent, output[3][k].outTangent);
+                    var value = Compose(new Quaternion(output[0][k].value, output[1][k].value, output[2][k].value, output[3][k].value));
+                    var incoming = Compose(new Quaternion(output[0][k].inTangent, output[1][k].inTangent, output[2][k].inTangent, output[3][k].inTangent));
+                    var outgoing = Compose(new Quaternion(output[0][k].outTangent, output[1][k].outTangent, output[2][k].outTangent, output[3][k].outTangent));
                     for (int axis = 0; axis < 4; axis++) { output[axis][k].value = value[axis]; output[axis][k].inTangent = incoming[axis]; output[axis][k].outTangent = outgoing[axis]; }
                 }
                 for (int axis = 0; axis < 4; axis++) { curves[axis].keys = output[axis]; AnimationUtility.SetEditorCurve(clip, rotations[axis], curves[axis]); }

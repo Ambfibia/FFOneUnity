@@ -44,7 +44,7 @@ namespace FFOne.Creation
         internal bool LookWithGamepad(Vector2 stick, float elapsed, bool barberOpen = false)
         {
             if ((!appearanceOpen || !IsOpen) && !barberOpen || !preview) return false;
-            if (stick.x != 0) preview.Rotate(stick.x * 100 * elapsed);
+            if (stick.x != 0) preview.Rotate(stick.x * (barberOpen ? 100 : -100) * elapsed);
             if (stick.y != 0) preview.Zoom(-stick.y * .4f * elapsed);
             return true;
         }
@@ -451,10 +451,11 @@ namespace FFOne.Creation
 
             Clothes("shirt"); Clothes("pants"); Clothes("shoes");
             var avatarImage = Required<Image>(body, "creation-avatar");
-            FFWidgets.Hold(Required<Button>(body, "rotate-left"), dt => preview.Rotate(-100 * dt));
-            FFWidgets.Hold(Required<Button>(body, "rotate-right"), dt => preview.Rotate(100 * dt));
-            FFWidgets.Hold(Required<Button>(body, "zoom-in"), dt => preview.Zoom(-.4f * dt));
-            FFWidgets.Hold(Required<Button>(body, "zoom-out"), dt => preview.Zoom(.4f * dt));
+            const float cameraTapDuration = .1f;
+            FFWidgets.Hold(Required<Button>(body, "rotate-left"), dt => preview.Rotate(100 * dt), cameraTapDuration);
+            FFWidgets.Hold(Required<Button>(body, "rotate-right"), dt => preview.Rotate(-100 * dt), cameraTapDuration);
+            FFWidgets.Hold(Required<Button>(body, "zoom-in"), dt => preview.Zoom(-.4f * dt), cameraTapDuration);
+            FFWidgets.Hold(Required<Button>(body, "zoom-out"), dt => preview.Zoom(.4f * dt), cameraTapDuration);
             Action("random-appearance", T("ui.character_create.random", "RANDOM"), Randomize);
             Action("save-character", T("ui.common.continue", "CONTINUE"), Submit);
             Action("appearance-exit", T("ui.common.exit", "EXIT"), () => { PlayButtonSound(); Close(); });
@@ -475,7 +476,7 @@ namespace FFOne.Creation
         string SizeLabel(int value, bool height)
         {
             var word = height ? new[] { "shortest", "short", "medium", "tall", "tallest" }[Mathf.Clamp(value, 0, 4)]
-                : new[] { "light", "medium", "heavy" }[Mathf.Clamp(value, 0, 2)];
+                : new[] { "heavy", "medium", "light" }[Mathf.Clamp(value, 0, 2)];
             return T("ui.character_create." + (height ? "height." : "body.") + word, word.ToUpperInvariant());
         }
         void Gender(int gender)
@@ -493,7 +494,8 @@ namespace FFOne.Creation
             button.EnableInClassList("creation-gender-selected", draft.Style.Gender == gender);
             var label = FFView.RequireClass<Label>(button, "creation-gender-caption");
             label.text = FFStyle.Caption(text);
-            FFWidgets.AutoFit(label);
+            // Cyrillic glyphs can occupy the last pixel after panel scaling.
+            FFWidgets.AutoFit(label, width: 71);
         }
         void Stepper(string name, string value, Action<int> action)
         {

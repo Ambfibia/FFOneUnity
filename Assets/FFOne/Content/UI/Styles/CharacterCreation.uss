@@ -2,7 +2,7 @@
 .creation-panel { transform-origin: 50% 50%; }
 .creation-label { color: rgb(204, 255, 255); -unity-text-align: middle-center; }
 .creation-label, .creation-rect.ff-button {
-    -unity-font-definition: url("../Fonts/jeffe-sdf.asset");
+    -unity-font-definition: url("../../Fonts/jeffe-sdf.asset");
 }
 .creation-cyan { color: cyan; font-size: 12px; }
 .creation-name-wheel { overflow: hidden; }
@@ -29,7 +29,7 @@
 .creation-tab-caption { padding-top: 4px; padding-bottom: 7px; font-size: 12px; }
 .creator-bind-name-question { font-size: 12px; color: white; }
 .creation-help, .creation-feedback {
-    -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset");
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset");
     white-space: normal;
 }
 /* Match the source Chalet line step for the name screen's authored hard breaks.
@@ -37,7 +37,7 @@
 .creation-help { -unity-paragraph-spacing: -5px; }
 .creation-feedback { font-size: 12px; -unity-paragraph-spacing: -4px; }
 .creation-appearance .creation-feedback {
-    -unity-font-definition: url("../Fonts/jeffe-sdf.asset");
+    -unity-font-definition: url("../../Fonts/jeffe-sdf.asset");
     font-size: 11px;
     -unity-paragraph-spacing: 0px;
 }
@@ -54,14 +54,15 @@
 .creation-slice-name-tab {
     -unity-slice-left: 5; -unity-slice-right: 5; -unity-slice-top: 21; -unity-slice-bottom: 10;
 }
-/* The custom tab texture is 31px high. Keep one texel for the stretch region. */
-.creation-slice-name-tab--custom { -unity-slice-top:20; }
+/* The custom tab's cyan rule ends immediately before row 20. Stretch the
+   two identical interior rows below it so filtering never pulls in that rule. */
+.creation-slice-name-tab--custom { -unity-slice-top:21; -unity-slice-bottom:8; }
 .creation-slice-appearance-background { -unity-slice-left: 10; -unity-slice-right: 10; }
 .creation-slice-embedded-panel {
     -unity-slice-left: 5; -unity-slice-right: 40; -unity-slice-top: 5; -unity-slice-bottom: 40;
 }
 .creation-panel .creation-slice-name-field {
-    -unity-font-definition: url("../Fonts/jeffe-sdf.asset");
+    -unity-font-definition: url("../../Fonts/jeffe-sdf.asset");
 }
 .creation-panel .creation-slice-name-field .unity-text-field__input {
     color: yellow;
@@ -92,6 +93,15 @@
     background-position-y: center;
     background-repeat: no-repeat;
     background-image: url("../Artwork/en/character/creation/body/checkbox/CCCheckboxNormal.png");
+}
+.creation-gender-caption {
+    left: 28px;
+    top: 0;
+    right: 0;
+    height: 22px;
+    font-size: 13px;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
 }
 .creation-gender:hover, .creation-gender:focus { background-image: url("../Artwork/en/character/creation/body/checkbox/CCCheckboxOver.png"); }
 .creation-gender.creation-gender-selected { background-image: url("../Artwork/en/character/creation/body/checkbox/CCCheckboxChecked.png"); }

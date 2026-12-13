@@ -1,0 +1,159 @@
+/* Panel_Vendor shares the inventory shell. Only the contents slide in over its left half. */
+.vendor-screen .inventory-inactive-nanos, .vendor-screen .inventory-nanos-tab { display:none; }
+.vendor-screen .inventory-character-background { background-image:url("../Artwork/en/vendor/vendor-panel.png"); }
+.vendor-panel { left:0; top:0; width:498px; height:638px; overflow:hidden; }
+.vendor-info {
+    left:3px; top:9px; width:481px; height:87px;
+    background-image:url("../Artwork/en/bank-mode/bank-info.png");
+}
+.vendor-title, .vendor-row .ff-label, .vendor-tab-label {
+    position:absolute; color:white; font-size:12px; -unity-text-align:middle-left;
+}
+.vendor-title { left:14px; top:10px; width:300px; height:20px; }
+.vendor-greeting, .vendor-status {
+    position:absolute; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    font-size:14px; color:yellow; -unity-text-align:upper-left;
+}
+.vendor-greeting { left:14px; top:30px; width:335px; height:52px; }
+.vendor-portrait { left:310px; top:0; width:200px; height:150px; }
+.vendor-status { left:17px; top:96px; width:333px; height:34px; -unity-text-align:middle-left; }
+.vendor-panel--empty .vendor-status { left:32px; top:195px; width:425px; height:64px; -unity-text-align:middle-center; }
+.vendor-dialog { left:11px; top:132px; width:486px; height:528px; }
+.vendor-list-back { left:0; top:20px; width:486px; height:485px; }
+.vendor-divider { left:0; top:20px; width:486px; height:13px; background-image:url("../Artwork/en/vendor/list-divider.png"); }
+
+/* Inactive art, divider and selected tab overlap. The two hit rectangles never overlap. */
+.vendor-tab, .vendor-tab-label { top:5px; height:15px; }
+.vendor-buy { left:10px; width:80px; }
+.vendor-restore { left:90px; width:90px; }
+.vendor-tab > .vendor-tab-art { top:-5px; height:27px; }
+.vendor-buy > .vendor-tab-art { left:-9px; width:95px; background-image:url("../Artwork/en/vendor/tab-buy-normal.png"); }
+.vendor-restore > .vendor-tab-art { left:-36px; width:169px; background-image:url("../Artwork/en/vendor/tab-buyback-normal.png"); }
+.vendor-buy:hover > .vendor-tab-art, .vendor-buy:focus > .vendor-tab-art { background-image:url("../Artwork/en/vendor/tab-buy-hover.png"); }
+.vendor-restore:hover > .vendor-tab-art, .vendor-restore:focus > .vendor-tab-art { background-image:url("../Artwork/en/vendor/tab-buyback-hover.png"); }
+.vendor-panel .vendor-buy > .vendor-tab-art, .vendor-panel--buyback .vendor-restore > .vendor-tab-art { display:none; }
+.vendor-panel--buyback .vendor-buy > .vendor-tab-art { display:flex; }
+.vendor-selected { left:1px; top:0; width:95px; height:27px; background-image:url("../Artwork/en/vendor/tab-buy-selected.png"); }
+.vendor-panel--buyback .vendor-selected { left:54px; width:169px; background-image:url("../Artwork/en/vendor/tab-buyback-selected.png"); }
+.vendor-tab-label, .vendor-row .vendor-price { color:rgb(203,255,255); }
+
+.vendor-table { left:2px; top:32px; width:479px; height:410px; overflow:hidden; }
+.vendor-list { left:10px; top:10px; width:464px; height:400px; }
+.vendor-shadow { left:2px; top:3px; width:450px; height:412px; }
+.vendor-row {
+    position:relative; width:433px; height:75px; margin-bottom:5px;
+    background-image:url("../Artwork/en/vendor/item-row.png"); -unity-background-scale-mode:stretch-to-fill;
+}
+.vendor-row:hover, .vendor-row:focus { -unity-background-image-tint-color:rgb(185,245,255); }
+.vendor-row:active { opacity:.8; }
+.vendor-slot { left:4px; top:5px; width:66px; height:66px; }
+.vendor-slot.vendor-slot--restricted > .retro-background { background-image:url("../Artwork/en/shared/8b02229f8fc35c0c71d5945e.png"); }
+.vendor-icon { position:absolute; left:1px; top:1px; width:64px; height:64px; }
+.vendor-row .vendor-count { left:5px; top:5px; height:17px; }
+.vendor-name, .vendor-level, .vendor-speed { left:82px; width:300px; height:20px; }
+.vendor-name { top:8px; }
+.vendor-row .vendor-level { top:22px; color:yellow; }
+.vendor-row .vendor-speed { top:37px; color:yellow; }
+.vendor-row .vendor-price { left:262px; top:45px; width:134px; height:20px; -unity-text-align:middle-right; }
+.vendor-currency { left:402px; top:40px; width:30px; height:30px; background-image:url("../Artwork/en/vendor/taros-icon.png"); }
+.vendor-row--expensive .vendor-icon { opacity:.6; }
+.vendor-row--expensive .vendor-price { color:red; }
+.vendor-row--expensive .vendor-currency { -unity-background-image-tint-color:red; }
+
+.vendor-button { top:595px; height:25px; width:139px; }
+.vendor-boosts { left:23px; }
+.vendor-potions { left:168px; }
+.vendor-stuff { left:313px; width:161px; }
+.vendor-button > .vendor-battery-icon { left:6px; top:1px; width:24px; height:23px; }
+.vendor-boosts > .vendor-battery-icon { background-image:url("../Artwork/en/user-equip/boost-icon.png"); }
+.vendor-potions > .vendor-battery-icon { background-image:url("../Artwork/en/user-equip/potion-icon.png"); }
+.vendor-button.vendor-boosts > .retro-text, .vendor-button.vendor-potions > .retro-text { left:29px; right:6px; font-size:11px; }
+
+.vendor-item-modal { align-items:center; justify-content:center; background-color:rgba(0,0,0,.4); }
+.vendor-item-card { width:310px; height:449px; flex-shrink:0; }
+.vendor-item-art { left:0; top:14px; width:310px; height:435px; background-image:url("../Artwork/en/user-equip/equip-popup.png"); }
+.vendor-item-card .ff-label { position:absolute; color:white; font-size:12px; -unity-text-align:middle-left; }
+.vendor-item-icon { position:absolute; left:16px; top:25px; width:64px; height:64px; }
+.vendor-item-name { left:82px; top:21px; width:190px; height:40px; white-space:normal; }
+.vendor-item-card .vendor-item-level { left:82px; top:61px; width:190px; height:20px; color:yellow; }
+.vendor-item-scroll { position:absolute; left:12px; top:106px; width:286px; height:45px; }
+.vendor-item-description, .vendor-attributes Label {
+    margin:0; padding:0; color:white; font-size:13px;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+}
+.vendor-item-status, .vendor-item-info { left:8px; width:200px; height:18px; }
+.vendor-item-status { top:154px; }
+.vendor-item-stats { left:2px; top:174px; width:305px; height:84px; background-image:url("../Artwork/en/user-equip/equip-item-info.png"); }
+.vendor-item-stats > .ff-label { top:55px; width:80px; height:22px; -unity-text-align:middle-center; }
+.vendor-stat-point { left:25px; }
+.vendor-stat-group { left:112px; }
+.vendor-stat-defense { left:203px; }
+.vendor-item-info { top:254px; }
+.vendor-attributes { position:absolute; left:9px; top:271px; width:292px; height:82px; }
+.vendor-attributes > VisualElement { flex-direction:row; height:20.5px; }
+.vendor-attributes Label { width:130px; margin-right:14px; white-space:nowrap; -unity-text-align:middle-left; }
+.vendor-item-card .vendor-amount, .vendor-item-card .vendor-quantity { display:none; position:absolute; top:365px; height:23px; }
+.vendor-item-card--stack .vendor-amount, .vendor-item-card--stack .vendor-quantity { display:flex; }
+.vendor-amount { left:12px; width:76px; }
+.vendor-item-card .vendor-quantity { left:90px; width:55px; }
+.vendor-item-card .vendor-quantity > .unity-text-field__input { padding:1px 5px; }
+.vendor-item-card .vendor-total { left:156px; top:365px; width:113px; height:23px; -unity-text-align:middle-right; }
+.vendor-item-card .vendor-total--error { color:rgb(255,120,100); }
+.vendor-item-card .vendor-currency { left:274px; top:365px; width:23px; height:23px; }
+.vendor-item-card .vendor-action {
+    position:absolute; top:398px; width:130px; height:28px; font-size:12px;
+    -unity-background-scale-mode:stretch-to-fill; background-image:url("../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png");
+    -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
+}
+.vendor-item-card .vendor-cancel { left:18px; }
+.vendor-item-card .vendor-confirm { left:162px; }
+.vendor-item-card .vendor-action:hover, .vendor-item-card .vendor-action:focus {
+    background-image:url("../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png"); color:rgb(59,118,255);
+}
+.vendor-dismiss, .vendor-preview-close { position:absolute; left:277px; top:13px; width:32px; height:32px; background-image:url("../Artwork/en/user-equip/close.png"); }
+.vendor-dismiss:hover, .vendor-dismiss:focus, .vendor-preview-close:hover, .vendor-preview-close:focus { background-image:url("../Artwork/en/user-equip/close-hover.png"); }
+
+.vendor-try, .vendor-preview { display:none; }
+.vendor-item-card--wearable .vendor-action { width:84px; }
+.vendor-item-card--wearable .vendor-cancel { left:10px; }
+.vendor-item-card--wearable .vendor-try { display:flex; left:101px; width:108px; }
+.vendor-item-card--wearable .vendor-confirm { left:216px; }
+.vendor-item-card--preview { width:525px; }
+.vendor-item-card--preview .vendor-preview {
+    display:flex; left:310px; top:40px; width:215px; height:375px;
+    background-image:url("../Artwork/en/user-equip/try-on-background.png");
+}
+.vendor-preview .vendor-preview-close { left:182px; top:0; }
+.vendor-avatar { position:absolute; top:4px; left:0; width:210px; height:375px; }
+.vendor-turn { position:absolute; top:270px; width:43px; height:78px; }
+.vendor-turn-left { left:19px; background-image:url("../Artwork/en/user-equip/turn-right.png"); }
+.vendor-turn-right { left:160px; background-image:url("../Artwork/en/user-equip/turn-left.png"); }
+.vendor-turn-left:hover, .vendor-turn-left:focus { background-image:url("../Artwork/en/user-equip/turn-right-hover.png"); }
+.vendor-turn-right:hover, .vendor-turn-right:focus { background-image:url("../Artwork/en/user-equip/turn-left-hover.png"); }
+
+.vendor-keypad { display:none; }
+.vendor-item-card--chest { height:235px; }
+.vendor-item-card--general { height:355px; }
+.vendor-item-card--chest .vendor-item-art { top:0; height:235px; background-image:url("../Artwork/en/user-equip/use-dialog.png"); }
+.vendor-item-card--general .vendor-item-art { top:0; height:355px; background-image:url("../Artwork/en/user-equip/general-dialog.png"); }
+.vendor-item-card--general .vendor-item-stats, .vendor-item-card--general .vendor-item-status,
+.vendor-item-card--general .vendor-item-info, .vendor-item-card--general .vendor-attributes,
+.vendor-item-card--chest .vendor-item-stats, .vendor-item-card--chest .vendor-item-status,
+.vendor-item-card--chest .vendor-item-info, .vendor-item-card--chest .vendor-attributes { display:none; }
+.vendor-item-card--general .vendor-item-icon, .vendor-item-card--chest .vendor-item-icon { top:15px; }
+.vendor-item-card--general .vendor-dismiss, .vendor-item-card--chest .vendor-dismiss { top:0; }
+.vendor-item-card--general .vendor-item-scroll, .vendor-item-card--chest .vendor-item-scroll { top:92px; }
+.vendor-item-card--chest .vendor-total { top:144px; }
+.vendor-item-card--chest .vendor-currency { top:144px; }
+.vendor-item-card--chest .vendor-confirm, .vendor-item-card--chest .vendor-cancel { top:180px; }
+.vendor-item-card--general .vendor-amount { top:142px; left:87px; width:136px; height:20px; -unity-text-align:middle-center; }
+.vendor-item-card--general .vendor-quantity { top:163px; left:88px; width:134px; }
+.vendor-item-card--general .vendor-keypad {
+    display:flex; position:absolute; left:88px; top:191px; width:135px; height:80px;
+    flex-direction:row; flex-wrap:wrap; align-content:flex-start;
+}
+.vendor-keypad > .ff-button { width:44px; height:19px; margin:0 1px 1px 0; background-color:rgba(0,30,60,.75); }
+.vendor-keypad > .ff-button:hover, .vendor-keypad > .ff-button:focus { background-color:rgb(0,105,159); }
+.vendor-item-card--general .vendor-total { top:286px; }
+.vendor-item-card--general .vendor-currency { top:286px; }
+.vendor-item-card--general .vendor-confirm, .vendor-item-card--general .vendor-cancel { top:313px; }

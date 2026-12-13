@@ -9,7 +9,7 @@
     position:absolute; left:140px; width:420px; -unity-text-align:upper-left; color:white; font-size:12px;
 }
 .gameplay-prompt-title { top:20px; height:23px; }
-.gameplay-prompt-body { top:48px; height:75px; -unity-font-definition:url('../Fonts/chaletbook-regular-sdf.asset'); }
+.gameplay-prompt-body { top:48px; height:75px; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); }
 .gameplay-prompt--mission .gameplay-prompt-body { width:400px; }
 .gameplay-prompt-icon { position:absolute; left:60px; top:27px; width:62px; height:62px; }
 .gameplay-prompt-stack { position:absolute; left:60px; top:70px; width:58px; height:18px; -unity-text-align:lower-right; }
@@ -56,7 +56,7 @@
 .nanocom-invitation-panel .nanocom-invitation-body,
 .nanocom-invitation-panel .nanocom-invitation-expiration {
     position:absolute; left:100px; width:324px; height:28px; font-size:12px; -unity-text-align:middle-center;
-    -unity-font-definition:url('../Fonts/chaletbook-regular-sdf.asset');
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
 }
 .nanocom-invitation-body { top:34px; }
 .nanocom-invitation-expiration { top:66px; }
@@ -93,7 +93,7 @@
 }
 .npc-service-action {
     background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
-    -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
 }
 .npc-service-action:hover,
 .npc-service-action:focus,
@@ -108,7 +108,7 @@
 .npc-service-window--compact { padding-top:53px; }
 .npc-service-root .npc-service-status {
     position:absolute; top:88%; left:50%; translate:-50% 0; width:480px; height:30px;
-    -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset"); -unity-text-align:middle-center;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); -unity-text-align:middle-center;
 }
 .npc-service-name {
     position:absolute; left:15px; top:10px; width:187px; height:40px; -unity-text-align:middle-left;
@@ -118,14 +118,14 @@
 }
 .npc-service-icon { position:absolute; left:9px; top:7.5px; width:38px; height:33px; }
 .npc-service-root .npc-service-close {
-    position:absolute; left:206px; top:.5px; width:32px; height:32px;
+    position:absolute; right:1px; top:.5px; width:32px; height:32px;
     background-image:url('../Artwork/en/user-equip/close.png'); -unity-background-scale-mode:stretch-to-fill;
 }
 .npc-service-root .npc-service-close:hover, .npc-service-root .npc-service-close:focus, .npc-service-root .npc-service-close:active {
     background-image:url('../Artwork/en/user-equip/close-hover.png');
 }
 .transport-right {
-    background-image:url('../Artwork/en/transportation/skin/right_back.png');
+    background-image:url('../Artwork/en/user-equip/right-panel.png');
     -unity-slice-left:5; -unity-slice-right:10; -unity-slice-top:0; -unity-slice-bottom:0;
 }
 .transport-left {
@@ -137,24 +137,6 @@
     -unity-slice-left:0; -unity-slice-right:0; -unity-slice-top:85; -unity-slice-bottom:55;
 }
 
-/* Shared UI Toolkit scrollbar adapter. Uses the accepted option-screen artwork;
-   imported IMGUI screen geometry and GUISkin selectors stay in Retrobution.uss. */
-.retro-screen .unity-scroller--vertical { width:17px; margin:0; padding:0; }
-.retro-screen .unity-scroller--vertical .unity-base-slider__tracker {
-    background-color:transparent; border-width:0; border-radius:0;
-    background-image:url("../Artwork/en/option/scroll-bar.png");
-    -unity-background-scale-mode:stretch-to-fill;
-}
-.retro-screen .unity-scroller--vertical .unity-base-slider__dragger {
-    background-color:transparent; border-width:0; border-radius:0;
-    background-image:url("../Artwork/en/option/scroll-thumb.png");
-    -unity-background-scale-mode:stretch-to-fill;
-}
-.retro-screen .unity-scroller--vertical .unity-base-slider__tracker,
-.retro-screen .unity-scroller--vertical .unity-base-slider__dragger {
-    -unity-slice-left:2; -unity-slice-right:2; -unity-slice-top:4; -unity-slice-bottom:4;
-}
-.retro-screen .unity-scroller__low-button, .retro-screen .unity-scroller__high-button { display:none; }
 .retro-screen TextField > .unity-base-text-field__input {
     margin:0; padding:0; border-width:0; border-radius:0; background-color:transparent; color:white;
 }
@@ -184,14 +166,6 @@
 }
 .mail-button:hover, .mail-button:focus { background-image:url('../Artwork/en/email/next-hover.png'); color:white; }
 .mail-button:disabled { color:rgb(89,142,167); }
-.inventory-screen .unity-scroller--vertical { width:17px; }
-.inventory-screen .unity-scroller--vertical .unity-base-slider__tracker { background-image:url('../Artwork/en/user-equip/scroll-track.png'); -unity-slice-top:4; -unity-slice-bottom:4; }
-.inventory-screen .unity-scroller--vertical .unity-base-slider__dragger { background-image:url('../Artwork/en/user-equip/scroll-thumb.png'); -unity-slice-top:4; -unity-slice-bottom:4; }
-.inventory-screen .unity-scroller__low-button, .inventory-screen .unity-scroller__high-button { display:flex; margin:0; padding:0; width:17px; height:12px; min-height:12px; border-width:0; background-color:transparent; -unity-background-scale-mode:stretch-to-fill; }
-.inventory-screen .unity-scroller__low-button { background-image:url('../Artwork/en/user-equip/scroll-up.png'); }
-.inventory-screen .unity-scroller__high-button { background-image:url('../Artwork/en/user-equip/scroll-down.png'); }
-.inventory-screen .unity-scroller__low-button:disabled, .inventory-screen .unity-scroller__high-button:disabled { opacity:1; -unity-background-image-tint-color:white; }
-.inventory-screen .unity-base-slider__dragger-border { display:none; }
 .mail-content { background-image:url('../Artwork/en/email/frame.png'); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:4; -unity-slice-bottom:4; }
 .mail-tab { margin:0; padding:0 12px 3px 12px; border-width:0; border-radius:0; background-color:transparent; color:rgb(203,255,255); -unity-background-scale-mode:stretch-to-fill; -unity-text-align:middle-left; }
 .mail-guide-tab { background-image:url('../Artwork/en/email/guide-tab.png'); }
@@ -212,7 +186,7 @@
 .mail-item-attached { border-width:2px; border-color:rgb(255,241,0); }
 
 
-.nanocom-actions .retro-text { -unity-font-definition:url('../Fonts/jeffe-sdf.asset'); font-size:12px; }
+.nanocom-actions .retro-text { -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; }
 .nanocom-zoom-locked .nanocom-zoom-in, .nanocom-zoom-locked .nanocom-zoom-out { display:none; }
 
 .tutorial-npc-mission-top {
@@ -237,18 +211,203 @@
 }
 
 
-.ff-journal-root .retro-text, .ff-mission-row .retro-text { -unity-font-definition:url('../Fonts/jeffe-sdf.asset'); font-size:12px; }
-.ff-journal-root .mission-primary { left:347px; width:218px; height:85px; }
-.ff-journal-root .mission-primary.mission-primary--complete { left:327px; width:233px; height:70px; }
-.ff-journal-details .mission-banner { top:1px; }
-.ff-journal-details--offer .mission-banner { top:10px; }
-.ff-mission-details-heading { left:90px; top:145px; width:300px; height:20px; }
-.ff-journal-details .mission-description { left:50px; top:164px; width:490px; height:338px; }
+.ff-journal-root .retro-text, .ff-mission-row .retro-text { -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; }
+.ff-mission-actions {
+    position:absolute; left:20px; right:20px; top:572px; height:28px;
+}
+.ff-journal-details--dialog .ff-mission-actions { top:556px; }
+.ff-mission-actions > .mission-primary { right:0; top:0; width:200px; height:28px; }
+.ff-journal-details--dialog .ff-mission-actions > .mission-primary { top:-1px; width:216px; height:30px; }
+.ff-mission-actions > .mission-primary > .retro-background { top:-21px; bottom:-21px; }
+.ff-journal-details--dialog .ff-mission-actions > .mission-primary--complete { width:233px; }
+.ff-mission-actions > .mission-primary--complete > .retro-background { top:-20px; bottom:-20px; }
+.ff-mission-actions > .mission-primary > .mission-primary-copy {
+    left:29px; right:29px; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap;
+    color:white;
+}
+.ff-journal-details--dialog .mission-primary > .mission-primary-copy { left:34px; right:34px; }
+.ff-mission-actions > .mission-primary:hover > .mission-primary-copy { color:rgb(69,255,203); }
+.ff-mission-actions > .mission-primary:active > .mission-primary-copy { color:white; }
+.ff-journal-details { top:10px; }
+.ff-journal-root--tutorial .ff-journal-details { top:26px; }
+.ff-journal-root--dialog .ff-tab-active,
+.ff-journal-root--dialog .ff-tab-completed,
+.ff-journal-root--dialog .ff-journal-frame-label { display:none; }
+.ff-mission-dialog-caption {
+    display:none; position:absolute; left:14px; right:14px; top:2px; height:16px;
+    margin:0; padding:0; color:rgb(9,66,103); font-size:12px;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+    -unity-text-align:middle-center; white-space:nowrap;
+}
+.ff-journal-details--dialog > .ff-mission-dialog-caption { display:flex; }
+.ff-mission-header {
+    left:3px; right:3px; top:3px; height:74px; overflow:hidden;
+}
+.ff-journal-details--dialog .ff-mission-header { top:19px; height:71px; }
+.ff-mission-header > .mission-banner { left:7px; right:0; top:0; bottom:0; }
+.ff-mission-title { left:31px; top:8px; right:141px; height:34px; }
+.ff-mission-title > .ff-mission-title-label {
+    left:0; right:0; top:0; bottom:0; -unity-text-align:upper-left;
+    white-space:normal; overflow:hidden;
+}
+.ff-mission-level { left:31px; right:100px; bottom:2px; height:18px; }
+.ff-mission-level > .ff-mission-level-label {
+    left:0; top:0; bottom:0; -unity-text-align:middle-left; white-space:nowrap;
+    color:rgb(195,234,243);
+}
+.ff-mission-detail-icon { position:absolute; left:7px; top:9px; width:17px; height:17px; }
+/* Include the gutter in the scroll viewport so the pointer follows its row. */
+.ff-journal-list { left:578px; top:51px; width:398px; height:558px; }
+.ff-journal-list .unity-scroll-view__content-container { padding-left:30px; }
+.ff-mission-row { height:74px; }
+.ff-mission-row-pointer {
+    display:none; position:absolute; left:-24px; top:50%; translate:0 -50%;
+    width:30px; height:22px;
+    background-image:url('../Artwork/en/gameplay/journal/point.png');
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-mission-row--current > .ff-mission-row-pointer { display:flex; }
+.ff-journal-root--dialog .ff-mission-row--current > .ff-mission-row-pointer { display:none; }
+.ff-mission-row--portrait { height:94px; }
+.ff-mission-row--current { height:90px; }
+.ff-mission-row--current.ff-mission-row--portrait { height:108px; }
+.ff-mission-row-current {
+    display:none; position:absolute; left:5px; top:4px; width:126px; height:19px;
+    background-image:url('../Artwork/en/gameplay/mission/npc/current_mission.png');
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-mission-row--current > .ff-mission-row-current { display:flex; }
+.ff-mission-row-current-caption {
+    display:none; position:absolute; left:5px; top:1px; width:107px; height:9px;
+    margin:0; padding:0; background-color:rgb(203,255,255);
+    color:rgb(8,60,107); font-size:8px; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+    -unity-text-align:middle-left; white-space:nowrap;
+}
+.ff-mission-row--russian .ff-mission-row-current-caption { display:flex; }
+.ff-mission-row--current .ff-mission-row-title { top:17px; }
+.ff-mission-row--current .ff-mission-row-objective { top:49px; }
+.ff-mission-row--current .ff-mission-row-icon { top:27px; }
+.ff-mission-row--current.ff-mission-row--portrait .ff-mission-row-icon { top:23px; }
+.ff-mission-row .ff-select-mission { left:6px; top:0; right:10px; bottom:8px; }
+.ff-mission-row--current .ff-select-mission { top:12px; }
+.ff-mission-row-frame {
+    display:none; position:absolute; left:4px; top:-2px; right:8px; bottom:6px;
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-mission-row--current > .ff-mission-row-frame {
+    display:flex; top:10px;
+    background-image:url('../Artwork/en/gameplay/journal/cu_mission_back.png');
+    -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.ff-mission-row--selected > .ff-mission-row-frame {
+    display:flex;
+    background-image:url('../Artwork/en/gameplay/mission/npc/sel_mission_back.png');
+    -unity-slice-left:8; -unity-slice-right:8; -unity-slice-top:8; -unity-slice-bottom:8;
+}
+.ff-mission-row-icon { position:absolute; left:13px; top:17px; width:24px; height:24px; }
+.ff-mission-row--portrait .ff-mission-row-icon { top:11px; width:62px; height:62px; }
+.ff-mission-row--no-icon .ff-mission-row-icon { display:none; }
+.ff-mission-row-title { left:44px; top:4px; right:47px; height:30px; }
+.ff-mission-row-objective { left:44px; top:36px; right:47px; bottom:12px; }
+.ff-mission-row--portrait .ff-mission-row-title, .ff-mission-row--portrait .ff-mission-row-objective { left:85px; }
+.ff-mission-row--no-icon .ff-mission-row-title, .ff-mission-row--no-icon .ff-mission-row-objective { left:17px; }
+.ff-mission-row .ff-row-title-label { white-space:normal; overflow:hidden; text-overflow:ellipsis; -unity-text-align:upper-left; }
+.ff-mission-row .ff-track-mission, .ff-mission-row .ff-mission-row-tracked {
+    left:311px; top:24px; width:22px; height:22px;
+}
+.ff-mission-row--portrait .ff-track-mission, .ff-mission-row--portrait .ff-mission-row-tracked { top:32px; }
+.ff-mission-row--current .ff-track-mission, .ff-mission-row--current .ff-mission-row-tracked { top:32px; }
+.ff-mission-row--current.ff-mission-row--portrait .ff-track-mission,
+.ff-mission-row--current.ff-mission-row--portrait .ff-mission-row-tracked { top:43px; }
+.mission-journal-contact .mission-contact-portrait, .ff-mission-row--portrait .ff-mission-row-icon {
+    background-color:rgb(1,13,25); border-width:1px; border-color:rgb(61,201,216); padding:0;
+}
+.ff-mission-details-heading { left:46px; top:145px; right:32px; height:20px; }
+.ff-mission-details-heading > .ff-mission-details-heading-label { left:3px; }
+.ff-journal-details .mission-description { left:46px; top:165px; right:32px; height:91px; }
+.ff-journal-details--dialog > .ff-mission-details-heading { left:85px; top:151px; }
+.ff-journal-details--dialog .mission-description { left:41px; top:170px; height:86px; }
 .ff-journal-details--complete .ff-mission-details-heading { top:167px; }
 .ff-journal-details--complete .mission-description { top:185px; height:106px; }
+.ff-mission-reward {
+    position:absolute; left:22px; right:25px; top:286px; bottom:69px;
+    padding:0; background-color:rgba(0,0,0,0);
+}
+.ff-journal-details--complete .ff-mission-reward { top:314px; }
+.ff-mission-reward--nano { bottom:43px; }
+.ff-journal-details--dialog .ff-mission-reward { top:282px; bottom:78px; }
+.ff-mission-reward--nano .ff-mission-reward-scroll { margin-left:-10px; margin-right:-10px; }
+.ff-journal-details--complete .ff-mission-reward--nano { bottom:25px; }
+.ff-mission-reward-scroll { flex-grow:1; min-height:0; margin-top:7px; }
+.ff-mission-reward-intro {
+    display:none; height:17px; flex-shrink:0; margin:12px 0 6px; padding:0;
+    color:rgb(44,159,203); font-size:12px; -unity-text-align:middle-left;
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
+}
+.ff-mission-reward-intro--visible { display:flex; }
+.ff-mission-reward-grid { flex-direction:row; flex-wrap:wrap; }
+.ff-mission-reward-card {
+    flex-direction:row; align-items:center; width:238px; min-height:70px; margin:0 7px 6px 0; padding:5px 7px;
+    background-image:url('../Artwork/en/gameplay/mission/journal/reward_box.png');
+    -unity-slice-left:1; -unity-slice-right:1; -unity-slice-top:1; -unity-slice-bottom:1;
+}
+.ff-mission-reward-icon {
+    width:58px; height:58px; margin-right:7px; flex-shrink:0; padding:4px;
+    background-image:url('../Artwork/en/gameplay/mission/journal/item_slot.png');
+}
+.ff-mission-reward-labels {
+    min-width:0; flex-grow:1; flex-shrink:1; align-self:stretch; justify-content:space-between;
+}
+.ff-mission-reward-card--currency .ff-mission-reward-labels {
+    flex-direction:column-reverse; justify-content:flex-end;
+}
+.ff-mission-reward .ff-mission-reward-heading {
+    height:18px; margin:0; padding:0;
+    font-size:12px; color:rgb(6,37,49); -unity-text-align:middle-left;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+}
+.ff-mission-reward-name, .ff-mission-reward-detail {
+    margin:0; padding:1px 0; white-space:normal; text-overflow:ellipsis; overflow:hidden;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+}
+.ff-mission-reward-name { color:rgb(195,234,243); font-size:13px; }
+.ff-mission-reward-detail { color:rgb(255,235,4); font-size:12px; }
+.ff-mission-reward-card--currency .ff-mission-reward-detail { color:rgb(185,230,247); font-size:15px; }
+.ff-mission-nano-reward { display:none; flex-direction:row; }
+.ff-mission-nano-reward--visible { display:flex; }
+.ff-mission-nano-identity {
+    width:197px; flex-shrink:0; padding-right:12px;
+}
+.ff-mission-nano-icon { width:128px; height:128px; margin:8px 0 12px 15px; flex-shrink:0; }
+.ff-mission-nano-name, .ff-mission-nano-attribute, .ff-mission-nano-requirement,
+.ff-mission-nano-power-name, .ff-mission-nano-power-kind {
+    margin:0; padding:0; white-space:normal; color:rgb(195,234,243); font-size:13px;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+}
+.ff-mission-nano-attribute, .ff-mission-nano-requirement, .ff-mission-nano-power-kind {
+    color:rgb(255,235,4); font-size:10px;
+}
+.ff-mission-nano-powers { flex-grow:1; flex-shrink:1; min-width:0; }
+.ff-mission-nano-power {
+    min-height:74px; flex-shrink:0; margin-bottom:4px;
+    background-image:url('../Artwork/en/gameplay/journal/nano_power.png');
+    -unity-slice-left:7; -unity-slice-right:7; -unity-slice-top:39; -unity-slice-bottom:6;
+}
+.ff-mission-nano-power-heading { height:39px; flex-shrink:0; flex-direction:row; align-items:center; padding:0 5px; }
+.ff-mission-nano-power-emblem {
+    width:30px; height:30px; flex-shrink:0; margin-right:7px;
+    background-image:url('../Artwork/en/gameplay/nano/skill/buff_icon_back.png');
+    -unity-background-scale-mode:scale-to-fit;
+}
+.ff-mission-nano-power-icon { width:100%; height:100%; }
+.ff-mission-nano-power-copy { flex-grow:1; flex-shrink:1; min-width:0; }
+.ff-mission-nano-power-description {
+    margin:0; padding:3px 10px 2px; flex-grow:1; white-space:normal;
+    color:rgb(193,229,241); font-size:11px; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
+}
 .ff-journal-details .mission-offer-panel, .ff-journal-details .mission-completed-panel { display:none; }
-.ff-journal-details--offer .mission-active-panel, .ff-journal-details--complete .mission-active-panel { display:none; }
-.ff-journal-details--offer .mission-offer-panel, .ff-journal-details--complete .mission-completed-panel { display:flex; }
+.ff-journal-details--dialog .mission-active-panel, .ff-journal-details--complete .mission-active-panel { display:none; }
+.ff-journal-details--dialog .mission-offer-panel, .ff-journal-details--complete .mission-completed-panel { display:flex; }
 
 .ff-chat-resize {
     display:none;
@@ -301,16 +460,23 @@
     color:rgb(0,87,128);
 }
 
-/* Cyrillic captions use the full tab span without wrapping under the neighbor. */
-.ff-journal-root .ff-tab-active-label, .ff-journal-root .ff-tab-completed-label {
-    top:0; bottom:0; -unity-text-align:middle-center;
-    white-space:nowrap; font-size:10px;
-}
+/* Match the source tab hit rectangles; skin artwork can overflow them. */
+.ff-journal-root .ff-tab-active, .ff-journal-root .ff-tab-completed { top:11px; width:100px; height:30px; }
+.ff-journal-root .ff-tab-active { left:597px; }
+.ff-journal-root .ff-tab-completed { left:680px; }
 .ff-journal-root .ff-tab-active > .ff-tab-active-label,
-.ff-journal-root .ff-tab-completed > .ff-tab-completed-label { left:0; right:0; padding:0; margin:0; }
-.ff-journal-root .ff-tab-completed > .retro-background { left:-5px; right:-25px; }
+.ff-journal-root .ff-tab-completed > .ff-tab-completed-label {
+    left:0; right:0; top:0; bottom:8px; padding:0; margin:0;
+    -unity-text-align:middle-center; white-space:nowrap; font-size:12px;
+}
+.ff-journal-root .ff-tab-completed > .ff-tab-completed-label { left:16px; }
+.ff-journal-root .ff-tab-active.retro-on > .retro-background,
+.ff-journal-root .ff-tab-completed.retro-on > .retro-background { display:none; }
+.ff-journal-completed-state { display:none; }
+.ff-journal-root--archive .ff-journal-completed-state { display:flex; }
+.ff-journal-root--archive .ff-journal-active-background { display:none; }
 .ff-journal-root .ff-tab-active > .ff-tab-active-label.retro-text,
-.ff-journal-root .ff-tab-completed > .ff-tab-completed-label.retro-text { color:rgb(204,255,255); }
+.ff-journal-root .ff-tab-completed > .ff-tab-completed-label.retro-text { color:rgb(0,217,230); }
 .ff-journal-root .ff-tab-active:hover > .ff-tab-active-label,
 .ff-journal-root .ff-tab-completed:hover > .ff-tab-completed-label { color:rgb(0,36,62); }
 .ff-journal-root .ff-tab-active.retro-on > .ff-tab-active-label.retro-text,
@@ -324,15 +490,121 @@
     background-color:rgb(5,19,32);
 }
 .ff-journal-root .ff-journal-frame-label { top:0; height:14px; font-size:10px; -unity-text-align:middle-left; }
-.ff-journal-root .mission-description-copy { color:rgb(6,37,49); }
+.ff-journal-root--tutorial .ff-journal-frame-label { top:4px; height:19px; font-size:13px; -unity-text-align:middle-left; }
+.ff-journal-details .mission-journal-contact { left:23px; top:81px; width:510px; height:56px; }
+.ff-journal-details--dialog .mission-journal-contact { left:13px; top:97px; width:530px; height:66px; }
+.ff-journal-details .mission-contact-portrait { width:54px; height:54px; }
+.ff-journal-details--dialog .mission-journal-contact .mission-contact-portrait { width:66px; height:66px; }
+.ff-journal-details .mission-contact-name, .ff-journal-details .mission-contact-location { left:64px; }
+.ff-journal-details .mission-contact-name { top:5px; }
+.ff-journal-details .mission-contact-location { top:26px; }
+.ff-journal-details .mission-contact-name { color:rgb(255,235,4); }
+.ff-journal-details--dialog .mission-journal-contact > .mission-contact-name,
+.ff-journal-details--dialog .mission-journal-contact > .mission-contact-location { left:76px; }
+.ff-journal-details--dialog .mission-contact-name { top:0; }
+.ff-journal-details--dialog .mission-contact-location { top:16px; }
+.ff-journal-details .mission-contact-location { color:rgb(168,225,242); }
+.mission-journal-contact--no-portrait .mission-contact-portrait { display:none; }
+.ff-journal-details .mission-journal-contact--no-portrait .mission-contact-name,
+.ff-journal-details .mission-journal-contact--no-portrait .mission-contact-location { left:0; }
+.ff-journal-active-background > .ff-journal-offer-list-background { display:none; }
+.ff-journal-root--dialog .ff-journal-active-background > .retro-background { display:none; }
+.ff-journal-root--dialog .ff-journal-active-background > .ff-journal-offer-list-background {
+    display:flex;
+    background-image:url('../Artwork/en/gameplay/mission/journal/allow_right.png');
+    -unity-slice-left:12; -unity-slice-right:12; -unity-slice-top:34; -unity-slice-bottom:23;
+}
+.ff-journal-root--dialog .ff-journal-active-background-label {
+    display:flex; left:12px; right:12px; top:0; height:30px;
+    -unity-text-align:middle-center; white-space:nowrap;
+}
+.ff-tutorial-mission-groups { display:none; }
+.ff-journal-root--tutorial .ff-tutorial-mission-groups { display:flex; margin-right:12px; }
+.ff-tutorial-mission-category { margin-bottom:15px; }
+.ff-tutorial-mission-category-heading {
+    flex-direction:row;
+    align-items:center;
+    padding-left:8px;
+    padding-right:11px;
+    min-height:25px;
+    border-bottom-width:1px;
+    border-bottom-color:rgb(18,83,109);
+    margin-bottom:4px;
+}
+.ff-tutorial-mission-category-title, .ff-tutorial-mission-category-count { color:rgb(181,228,237); font-size:12px; }
+.ff-tutorial-mission-category-title { flex-grow:1; min-width:0; }
+.ff-tutorial-mission-category-count { min-width:40px; -unity-text-align:middle-right; }
+.ff-tutorial-mission-category-icon {
+    width:16px; height:16px; flex-shrink:0; margin-right:6px;
+    -unity-background-scale-mode:scale-to-fit;
+}
+.ff-tutorial-mission-category--nano .ff-tutorial-mission-category-icon {
+    background-image:url('../Artwork/en/gameplay/journal/nrnanoicon.png');
+}
+.ff-tutorial-mission-category--guide .ff-tutorial-mission-category-icon {
+    background-image:url('../Artwork/en/gameplay/journal/nrcomicon.png');
+}
+.ff-tutorial-mission-category--world .ff-tutorial-mission-category-icon {
+    background-image:url('../Artwork/en/gameplay/journal/nrworldicon.png');
+}
+.ff-tutorial-mission-slot {
+    width:334px; height:27px;
+    margin:4px 0 10px 6px; opacity:0.45;
+    background-image:url('../Artwork/en/gameplay/mission/npc/mission_back.png');
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-background-image-tint-color:rgb(99,126,145);
+}
+.ff-mission-row-tracked { display:none; }
+.ff-mission-row--tracked > .ff-mission-row-tracked { display:flex; }
+.ff-mission-actions > .ff-tutorial-mission-decline, .ff-mission-actions > .ff-mission-abandon {
+    position:absolute; left:0; top:0; width:185px; height:28px; padding:0 8px;
+    font-size:12px; -unity-text-align:middle-center;
+}
+.ff-tutorial-mission-decline, .ff-mission-abandon {
+    background-image:url('../Artwork/en/character/selection/controls/red_button_normal.png');
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.ff-tutorial-mission-decline:hover, .ff-tutorial-mission-decline:focus,
+.ff-mission-abandon:hover, .ff-mission-abandon:focus {
+    background-image:url('../Artwork/en/character/selection/controls/red_button_over.png');
+}
+.ff-tutorial-mission-decline { display:none; }
+.ff-journal-root--tutorial.ff-journal-root--offer .ff-tutorial-mission-decline { display:flex; }
+.ff-journal-root .mission-description-copy {
+    flex-shrink:0; margin-left:3px; margin-right:3px; color:rgb(6,37,49); font-size:14px;
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
+}
+.ff-journal-details--dialog .mission-description-copy { font-size:12px; }
 .ff-mission-row .ff-row-objective-label {
-    -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset");
-    -unity-text-align:middle-left;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    -unity-text-align:upper-left;
     font-size:11px;
-    white-space:nowrap;
+    white-space:normal;
     text-overflow:ellipsis;
     overflow:hidden;
 }
+
+
+/* The list alongside an offer shows compact summaries of running missions. */
+.ff-journal-root--dialog .ff-mission-row { height:66px; }
+.ff-journal-root--dialog .ff-mission-row--current { height:76px; }
+.ff-journal-root--dialog .ff-mission-row-icon { display:none; }
+.ff-journal-root--dialog .ff-mission-row-current { top:0; }
+.ff-journal-root--dialog .ff-mission-row--current > .ff-select-mission { top:10px; }
+.ff-journal-root--dialog .ff-mission-row--current > .ff-mission-row-frame { top:8px; }
+.ff-journal-root--dialog .ff-mission-row-title { left:16px; top:12px; right:38px; height:20px; }
+.ff-journal-root--dialog .ff-mission-row-objective { left:16px; top:38px; right:38px; bottom:8px; }
+.ff-journal-root--dialog .ff-mission-row--current .ff-mission-row-title { top:22px; }
+.ff-journal-root--dialog .ff-mission-row--current .ff-mission-row-objective { top:48px; }
+.ff-journal-root--dialog .ff-mission-row .ff-row-title-label { white-space:nowrap; }
+.ff-journal-root--dialog .ff-mission-row > .ff-track-mission,
+.ff-journal-root--dialog .ff-mission-row > .ff-mission-row-tracked { left:auto; right:12px; top:18px; }
+.ff-journal-root--dialog .ff-mission-row--current > .ff-track-mission,
+.ff-journal-root--dialog .ff-mission-row--current > .ff-mission-row-tracked { top:28px; }
+.ff-journal-root--dialog .ff-tutorial-mission-category-heading {
+    min-height:20px; margin-bottom:0; border-bottom-width:0;
+}
+.ff-journal-root--dialog .ff-tutorial-mission-slot { margin-top:6px; margin-bottom:9px; }
 
 .ff-rank-location--selected > .ff-rank-location-copy,
 .ff-rank-location:hover > .ff-rank-location-copy,
@@ -387,22 +659,22 @@
 .reward-drop--visible { display:flex; }
 .reward-drop--crate { left:-225px; background-image:url("../Artwork/en/gameplay/rewards/crate.png"); }
 .reward-inventory-full { left:-225px; background-image:url("../Artwork/en/gameplay/rewards/inventory-full.png"); }
-.reward-quest-notice { display:none; position:absolute; top:25%; align-self:center; font-size:14px; -unity-font-definition:url("../Fonts/jeffe-sdf.asset"); -unity-font-style:normal; -unity-text-align:middle-center; text-shadow:1px 1px 0px black; }
+.reward-quest-notice { display:none; position:absolute; top:25%; align-self:center; font-size:14px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-font-style:normal; -unity-text-align:middle-center; text-shadow:1px 1px 0px black; }
 .reward-quest-notice--found { color:rgb(166, 176, 255); }
 .reward-quest-notice--missing { color:rgb(234, 52, 36); }
 .reward-quest-notice--visible { display:flex; }
 .reward-drop--potion { left:-75px; background-image:url("../Artwork/en/gameplay/rewards/potion.png"); }
 .reward-drop--boost { left:75px; background-image:url("../Artwork/en/gameplay/rewards/boost.png"); }
-.reward-drop-text { position:absolute; left:0; top:110px; width:178px; height:30px; margin:0; padding:0; color:white; font-size:14px; -unity-font-definition:url("../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-center; text-shadow:1px 1px 0px black; }
+.reward-drop-text { position:absolute; left:0; top:110px; width:178px; height:30px; margin:0; padding:0; color:white; font-size:14px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-center; text-shadow:1px 1px 0px black; }
 .reward-counter { position:absolute; bottom:0; display:none; }
 .reward-counter--visible { display:flex; }
 .reward-counter--fusion { right:0; width:172px; height:63px; }
 .reward-counter--taros { left:0; width:170px; height:64px; }
 .reward-counter-art { position:absolute; left:0; top:0; width:100%; height:100%; }
-.reward-counter-digits { position:absolute; left:6px; top:31px; height:20px; flex-direction:row; }
+.reward-counter-digits { position:absolute; left:3px; top:29px; width:108px; height:20px; flex-direction:row; }
 .reward-counter-digit {
-    width:10px; height:20px; margin:0 2px 0 0; padding:0;
-    color:white; font-size:14px; -unity-font-definition:url("../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-center;
+    width:12px; height:20px; flex-shrink:0; margin:0; padding:0; white-space:nowrap;
+    color:white; font-size:12px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-center;
 }
 .nanocom-message-body { font-size: 11px; }
 .tutorial-mission-call .nanocom-message-body { font-size: 15px; white-space: normal; }

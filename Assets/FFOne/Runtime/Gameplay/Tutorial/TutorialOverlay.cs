@@ -138,7 +138,7 @@ namespace FFOne.Tutorial
                 topBar.style.backgroundColor = bottomBar.style.backgroundColor = new Color(0, 0, 0, owner.bars);
 
                 owner.PanPlayer?.Present(width, height);
-                UpdatePicture(width, height);
+                UpdatePicture(width, height, scale);
                 UpdateAuxiliary(width, height, scale);
                 UpdateSubtitles(width, height, scale);
                 Show(blackout, owner.fade > 0);
@@ -186,9 +186,10 @@ namespace FFOne.Tutorial
                     var rect = TutorialInstructionLayout.Illustration(hint.image.name, Size(hint.image), height, scale);
                     if (localizedJump) LayoutJumpKey(rect, scale);
                     else FFWidgets.Rect(hint, rect);
-                    if (arrow.image) FFWidgets.Rect(arrow, TutorialInstructionLayout.Arrow(stage.Step, Size(arrow.image), height, Time.time, scale));
+                    if (arrow.image) FFWidgets.Rect(arrow, TutorialInstructionLayout.Arrow(stage.Step, Size(arrow.image), rect, Time.time, scale));
                 }
-                Caption(instruction, instructionShadow, owner.instruction?.ToUpperInvariant(), TutorialInstructionLayout.Text(width, height, false, scale), scale, 16);
+                Caption(instruction, instructionShadow, owner.instruction?.ToUpperInvariant(),
+                    TutorialInstructionLayout.Text(width, height, owner.interacting != 0, scale), scale, 16);
             }
 
             void LayoutJumpKey(Rect rect, float scale)
@@ -198,7 +199,7 @@ namespace FFOne.Tutorial
                 jumpKey.style.scale = new Scale(new Vector3(scale, scale, 1));
             }
 
-            void UpdatePicture(float width, float height)
+            void UpdatePicture(float width, float height, float scale)
             {
                 var picture = owner.picture;
                 if (!ReferenceEquals(displayedPicture, picture))
@@ -206,12 +207,32 @@ namespace FFOne.Tutorial
                     displayedPicture = picture;
                     scenePicture.image = Texture((string)picture?["resource"]);
                 }
-                Show(scenePicture, scenePicture.image);
-                if (!scenePicture.image) return;
+                bool visible = scenePicture.image && owner.hiddenHud == 0 && owner.showComputressHints;
+                Show(scenePicture, visible);
+                if (!visible) return;
+
+                // Both scripted cursors point at HUD elements which scale around a screen corner.
+                if (owner.Stage.Scene == TutorialScene.BasicCombatB)
+                {
+                    FFWidgets.Rect(scenePicture, TutorialAuxiliaryGeometry.Rect(TutorialPointerAnchor.FusionMatter,
+                        true, new Vector2(88, 69), (int)width, (int)height, Time.time, scale));
+                    return;
+                }
+                if (owner.Stage.Scene == TutorialScene.InfectionC && owner.tutorialNanoHud != null)
+                {
+                    var portrait = owner.tutorialNanoHud.FirstPortrait;
+                    var bounds = portrait.ChangeCoordinatesTo(scenePicture.parent, portrait.contentRect);
+                    if (bounds.width <= 0 || !float.IsFinite(bounds.center.x)) { Show(scenePicture, false); return; }
+                    var arrowSize = new Vector2(69, 88) * scale;
+                    float gap = (15 - Mathf.Sin(Time.time * Mathf.PI * 4) * 10) * scale;
+                    FFWidgets.Rect(scenePicture, new Rect(bounds.center.x - arrowSize.x / 2,
+                        bounds.yMin - gap - arrowSize.y, arrowSize.x, arrowSize.y));
+                    return;
+                }
                 var position = picture["position"]["args"];
-                float x = Coordinate(position[0], width, height);
-                float y = Coordinate(position[1], width, height);
-                var size = Size(scenePicture.image);
+                float x = Coordinate(position[0], width, height, scale);
+                float y = Coordinate(position[1], width, height, scale);
+                var size = Size(scenePicture.image) * scale;
                 if ((int?)picture["legacy_pivot"] == 2) x -= size.x / 2;
                 FFWidgets.Rect(scenePicture, new Rect(new Vector2(x, y), size));
             }
@@ -220,23 +241,98 @@ namespace FFOne.Tutorial
             {
                 bool visible = owner.AuxiliaryPresentationVisible;
                 auxiliaryPicture.image = owner.auxiliaryPicture;
-                auxiliaryPointer.image = owner.auxiliaryPointer;
                 Show(auxiliaryPicture, visible && auxiliaryPicture.image);
-                Show(auxiliaryPointer, visible && auxiliaryPointer.image);
                 if (visible && auxiliaryPicture.image)
                     FFWidgets.Rect(auxiliaryPicture, TutorialAuxiliaryGeometry.Rect(owner.auxiliaryPictureAnchor, false,
                         PictureSize(auxiliaryPicture.image.name), (int)width, (int)height, Time.time, scale));
-                if (visible && auxiliaryPointer.image)
-                    FFWidgets.Rect(auxiliaryPointer, TutorialAuxiliaryGeometry.Rect(owner.auxiliaryPointerAnchor, true,
-                        new Vector2(88, 69), (int)width, (int)height, Time.time, scale));
+                UpdatePointer(visible, width, height, scale);
                 Caption(secondary, secondaryShadow, visible ? owner.auxiliarySecondary?.ToUpperInvariant() : null,
                     TutorialInstructionLayout.Text(width, height, true, scale), scale, 16);
+            }
+
+            void UpdatePointer(bool auxiliaryVisible, float width, float height, float scale)
+            {
+                var target = owner.tutorialWindowHintTarget ?? owner.TutorialTrackerHint;
+                bool hasTarget = target?.panel != null && target.resolvedStyle.display != DisplayStyle.None;
+                auxiliaryPointer.image = null;
+                if (!owner.IsCinematic && owner.hiddenHud == 0 && owner.showComputressHints)
+                {
+                    Rect bounds;
+                    if (hasTarget && target.worldBound.width > 0 && target.worldBound.height > 0)
+                    {
+                        var topLeft = Root.WorldToLocal(target.worldBound.min);
+                        var bottomRight = Root.WorldToLocal(target.worldBound.max);
+                        float gap = (10 + 4 * Mathf.Sin(Time.unscaledTime * Mathf.PI * 4)) * scale;
+                        var direction = owner.tutorialWindowHintDirection;
+                        bounds = TargetPointerRect(direction, topLeft, bottomRight, gap, scale);
+                        bool clipped = direction is TutorialPointerDirection.Left or TutorialPointerDirection.Right
+                            ? bounds.xMin < 0 || bounds.xMax > width : bounds.yMin < 0 || bounds.yMax > height;
+                        if (clipped)
+                        {
+                            direction = direction switch
+                            {
+                                TutorialPointerDirection.Left => TutorialPointerDirection.Right,
+                                TutorialPointerDirection.Up => TutorialPointerDirection.Down,
+                                TutorialPointerDirection.Down => TutorialPointerDirection.Up,
+                                _ => TutorialPointerDirection.Left
+                            };
+                            bounds = TargetPointerRect(direction, topLeft, bottomRight, gap, scale);
+                        }
+                        auxiliaryPointer.image = Texture(direction switch
+                        {
+                            TutorialPointerDirection.Left => "tut_left",
+                            TutorialPointerDirection.Up => "tut_up",
+                            TutorialPointerDirection.Down => "tut_down",
+                            _ => "tut_right"
+                        });
+                    }
+                    else if (owner.Stage.Chapter == 3 && owner.Stage.Step == 1 && owner.interacting == 0 &&
+                        !owner.mainMenu && !owner.journal && owner.missionSymbol && owner.ViewCamera)
+                    {
+                        var point = owner.ViewCamera.WorldToViewportPoint(owner.missionSymbol.transform.position + Vector3.up * .35f);
+                        bounds = default;
+                        if (point.z > 0 && point.x is > 0 and < 1 && point.y is > 0 and < 1)
+                        {
+                            var center = new Vector2(point.x * width, (1 - point.y) * height);
+                            var direction = center.x < 118 * scale ? TutorialPointerDirection.Left : TutorialPointerDirection.Right;
+                            var extent = new Vector2(8, 8) * scale;
+                            bounds = TargetPointerRect(direction, center - extent, center + extent, 14 * scale, scale);
+                            auxiliaryPointer.image = Texture(direction == TutorialPointerDirection.Left ? "tut_left" : "tut_right");
+                        }
+                    }
+                    else
+                    {
+                        auxiliaryPointer.image = auxiliaryVisible ? owner.auxiliaryPointer : null;
+                        bounds = auxiliaryPointer.image
+                            ? TutorialAuxiliaryGeometry.Rect(owner.auxiliaryPointerAnchor, true, new Vector2(88, 69), (int)width, (int)height, Time.time, scale)
+                            : default;
+                    }
+                    bounds.x = Mathf.Clamp(bounds.x, 0, Mathf.Max(0, width - bounds.width));
+                    bounds.y = Mathf.Clamp(bounds.y, 0, Mathf.Max(0, height - bounds.height));
+                    if (auxiliaryPointer.image) FFWidgets.Rect(auxiliaryPointer, bounds);
+                }
+                Show(auxiliaryPointer, auxiliaryPointer.image);
+            }
+
+            static Rect TargetPointerRect(TutorialPointerDirection direction, Vector2 topLeft, Vector2 bottomRight, float gap, float scale)
+            {
+                var size = (direction is TutorialPointerDirection.Up or TutorialPointerDirection.Down
+                    ? new Vector2(69, 88) : new Vector2(88, 69)) * scale;
+                var center = (topLeft + bottomRight - size) / 2;
+                var position = direction switch
+                {
+                    TutorialPointerDirection.Left => new Vector2(bottomRight.x + gap, center.y),
+                    TutorialPointerDirection.Up => new Vector2(center.x, bottomRight.y + gap),
+                    TutorialPointerDirection.Down => new Vector2(center.x, topLeft.y - gap - size.y),
+                    _ => new Vector2(topLeft.x - gap - size.x, center.y)
+                };
+                return new Rect(position, size);
             }
 
             void UpdateSubtitles(float width, float height, float scale)
             {
                 string text = null;
-                if (!string.IsNullOrEmpty(owner.subtitle) && (owner.locationCaption || !owner.IsCinematic || owner.bars > .9f))
+                if (owner.IsCinematic && !string.IsNullOrEmpty(owner.subtitle) && (owner.locationCaption || owner.bars > .9f))
                 {
                     text = DexterShipTimeline.NormalizeSubtitle(owner.subtitle);
                     if (owner.subtitleCharacters < text.Length) text = text.Substring(0, owner.subtitleCharacters);
@@ -253,9 +349,9 @@ namespace FFOne.Tutorial
                 voice.Present(owner.VoiceSubtitleVisible ? DexterShipTimeline.NormalizeSubtitle(owner.VoiceSubtitleText) : null, bounds, scale, 1);
             }
 
-            static float Coordinate(JToken value, float width, float height)
+            static float Coordinate(JToken value, float width, float height, float scale)
             {
-                float amount = (float)value["args"][0];
+                float amount = (float)value["args"][0] * scale;
                 return (string)value["type"] switch { "WidthMinus" => width - amount, "HeightMinus" => height - amount, _ => amount };
             }
 
@@ -338,22 +434,27 @@ namespace FFOne.Tutorial
 
         public static Rect Illustration(string resource, Vector2 size, float height, float scale)
         {
-            float x = resource == "tut_jump" ? 0 : 80;
-            float bottom = resource == "tut_one" ? 250 : resource == "tut_jump" ? 290 : resource.StartsWith("tut_move") ? 330 : 350;
+            float x = resource == "tut_jump" ? 0 : resource == "tut_mouse" ? 112 : 80;
+            float bottom = resource switch {
+                "tut_one" => 250, "tut_jump" => 290, "tut_mouse" => 420,
+                _ => resource.StartsWith("tut_move") ? 330 : 350
+            };
             return Scaled(new Rect(new Vector2(x, height - bottom), size), new Vector2(0, height), scale);
         }
 
-        public static Rect Arrow(int step, Vector2 size, float height, float time, float scale)
+        public static Rect Arrow(int step, Vector2 size, Rect mouse, float time, float scale)
         {
-            float offset = -10 + Mathf.Sin(time * Mathf.PI * 4) * 10;
+            size *= scale;
+            float gap = (11 + Mathf.Sin(time * Mathf.PI * 4) * 6) * scale;
+            float sideY = mouse.yMax - size.y - 4 * scale;
             Vector2 position = step switch {
-                3 => new Vector2(186 + offset, height - 269),
-                4 => new Vector2(-offset, height - 269),
-                5 => new Vector2(107, height - 396 - offset),
-                6 => new Vector2(107, height - 200 + offset),
+                3 => new Vector2(mouse.xMax + gap, sideY),
+                4 => new Vector2(mouse.xMin - gap - size.x, sideY),
+                5 => new Vector2(mouse.center.x - size.x / 2, mouse.yMin - gap - size.y),
+                6 => new Vector2(mouse.center.x - size.x / 2, mouse.yMax + gap),
                 _ => Vector2.zero
             };
-            return Scaled(new Rect(position, size), new Vector2(0, height), scale);
+            return new Rect(position, size);
         }
 
         static Rect Scaled(Rect rect, Vector2 pivot, float scale) => new(pivot + (rect.position - pivot) * scale, rect.size * scale);

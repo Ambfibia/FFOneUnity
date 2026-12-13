@@ -1,0 +1,24 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="MissionJournalPreview.uss" />
+  <ui:VisualElement class="mission-preview">
+    <ui:VisualElement class="mission-preview-controls">
+      <ui:VisualElement class="mission-preview-settings">
+        <ui:DropdownField class="mission-preview-mode" tooltip="Режим журнала" />
+        <ui:DropdownField class="mission-preview-language" tooltip="Язык содержимого" />
+      </ui:VisualElement>
+      <ui:TextField class="mission-preview-search" />
+      <ui:Label class="mission-preview-selection" />
+      <ui:VisualElement class="mission-preview-buttons">
+        <ui:Button class="mission-preview-add" text="Добавить" tooltip="Добавить выбранное задание в текущий список или архив" />
+        <ui:Button class="mission-preview-remove" text="Убрать" tooltip="Убрать выбранную строку из текущего списка или архива" />
+      </ui:VisualElement>
+      <ui:VisualElement class="mission-preview-buttons">
+        <ui:Button class="mission-preview-empty" text="Пусто" tooltip="Очистить текущий список или архив" />
+        <ui:Button class="mission-preview-full" text="Заполнить" tooltip="Заполнить категории Нано, наставника и мира" />
+        <ui:Button class="mission-preview-deselect" text="Снять выбор" />
+      </ui:VisualElement>
+      <ui:ListView class="mission-preview-catalog" fixed-item-height="23" />
+    </ui:VisualElement>
+    <ui:VisualElement class="mission-preview-canvas" />
+  </ui:VisualElement>
+</ui:UXML>

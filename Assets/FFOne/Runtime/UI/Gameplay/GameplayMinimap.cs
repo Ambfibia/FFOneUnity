@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,7 +19,10 @@ namespace FFOne.UI
         public VisualElement View { get; }
         public VisualElement Overlay { get; }
         public Label PlaceName { get; }
+        internal VisualElement ObjectiveHint => objectiveTitle;
         readonly TutorialFusionMeter meter;
+        readonly Label clock;
+        int displayedMinute = -1;
         readonly VisualElement objective;
         readonly Label objectiveTitle, objectiveBody;
         readonly Image[] tiles = new Image[4];
@@ -32,6 +36,9 @@ namespace FFOne.UI
         {
             View = FFWidgets.Group(parent, prefix + "-minimap");
             FFWidgets.Rect(View, 0, -4, 187, 183);
+            var clockPanel = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-clock");
+            clock = FFView.RequireClass<Label>(clockPanel, "ff-clock-time");
+            View.Add(clockPanel);
             meter = new TutorialFusionMeter(FFWidgets.Texture(Art + "fusionmeter/regular"), FFWidgets.Texture(Art + "fusionmeter/regular_right"));
             meter.name = prefix + "-fusion-matter-meter";
             FFWidgets.Rect(meter, 12, 3, 176, 176); View.Add(meter);
@@ -134,6 +141,13 @@ namespace FFOne.UI
 
         public void Update(Vector3 position, float ratio, float fusion, float heading, float cameraHeading, float alpha = 1)
         {
+            var now = DateTime.Now;
+            int minute = now.Hour * 60 + now.Minute;
+            if (minute != displayedMinute)
+            {
+                displayedMinute = minute;
+                clock.text = now.ToString("HH:mm", CultureInfo.InvariantCulture);
+            }
             meter.SetFraction(fusion);
             player.style.rotate = new Rotate(new Angle(heading));
             camera.style.rotate = new Rotate(new Angle(cameraHeading));

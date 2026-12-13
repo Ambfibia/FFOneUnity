@@ -81,7 +81,7 @@ namespace FFOne.UI
             if (Vector3.Distance(networkWorld.Player.position, focus.transform.position) > range + extent) return true;
             nextWeaponAttack = Time.unscaledTime + (weapon?.Delay ?? 1);
             networkWorld.PlayAttack(weapon?.EquipType ?? 0);
-            networkWorld.PlayMeleeImpact(weapon, gameplayState.Snapshot.WeaponBattery, focus);
+            networkWorld.PresentWeaponAttack(weapon, gameplayState.Snapshot.WeaponBattery, focus);
             if (character)
                 _ = SendGameplayCommand(() => Session.AttackCharactersAsync(new[] { (WorldEntityKind.Player, focus.Entity.Id) }, worldLifetime.Token));
             else

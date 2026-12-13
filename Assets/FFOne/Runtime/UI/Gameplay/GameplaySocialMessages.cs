@@ -18,12 +18,15 @@ namespace FFOne.UI
             public Func<bool,Task> Answer;
         }
         readonly Queue<Invitation> invitations=new();
+        const int InvitationLifetimeSeconds = 20;
         VisualElement messageRoot, messageCard, groupHud;
         Label invitationExpiration;
         Invitation currentInvitation;
         float invitationStart;
         int invitationSeconds;
         bool expandedInvitation, allowBuddyInvites=true;
+        bool InvitationBlocked => interactionSuspended || gameGuide != null || buddyEntry != null || prompt != null || TradeWindowActive;
+        bool CanExpandInvitation => currentInvitation != null && !expandedInvitation && !InvitationBlocked;
         WorldEntity selectedPeer;
 
         internal void OpenPlayer(WorldEntity peer)
@@ -80,21 +83,26 @@ namespace FFOne.UI
 
         void TickInvitations()
         {
-            ShowMissionLine();
             if(currentInvitation==null)
             {
-                if(invitations.Count==0 || interactionSuspended || prompt!=null || TradeWindowActive || missionMessageVisible) return;
+                // Wait for the first actionable frame. Later overlays must not restart or pause the countdown.
+                if (invitations.Count == 0 || InvitationBlocked)
+                {
+                    ShowMissionLine();
+                    return;
+                }
                 currentInvitation=invitations.Dequeue(); invitationStart=Time.unscaledTime; expandedInvitation=false;
-                invitationSeconds=20;
-                messageRoot=Group(layers.Host(UiLayer.Notification),"nanocom-invitation");
-                messageRoot.StretchToParentSize();
-                messageCard=GameplayNanoComMessage.Create(messageRoot, InvitationText("compact_title"),
+                invitationSeconds = InvitationLifetimeSeconds;
+                messageCard = GameplayNanoComMessage.Create(minimap, InvitationText("compact_title"),
                     InvitationText("compact_body"), GameplayNanoComMessage.InvitationFrame, currentInvitation.Icon, ExpandInvitation);
+                messageRoot = messageCard;
+                messageRoot.name = "nanocom-invitation";
+                RefreshMissionNotificationVisibility();
                 playSound?.Invoke("comm_slidein");
             }
             float age=Time.unscaledTime-invitationStart;
-            if(age>20) { _=AnswerInvitation(false,false);return; }
-            int remainingSeconds = Mathf.CeilToInt(20-age);
+            if (age >= InvitationLifetimeSeconds) { _ = AnswerInvitation(false, false); return; }
+            int remainingSeconds = Mathf.CeilToInt(InvitationLifetimeSeconds - age);
             if (remainingSeconds != invitationSeconds)
             {
                 invitationSeconds = remainingSeconds;
@@ -108,12 +116,12 @@ namespace FFOne.UI
                 float scale=FrontendLayout.UiScale(h);
                 ScaledRect(messageCard,new Rect((w-520)/2,(h-164)/2,520,164),scale,new Vector2(w/2,h/2));
             }
-            else GameplayNanoComMessage.Place(messageCard, parent, age);
+            else GameplayNanoComMessage.Place(messageCard, age);
         }
 
         void ExpandInvitation()
         {
-            if (currentInvitation == null || interactionSuspended || expandedInvitation || gameGuide != null || buddyEntry != null || prompt != null) return;
+            if (!CanExpandInvitation) return;
             const string view = "ui/views/Retrobution/NanoCom";
             var dialog = FFView.InstantiateClass(view, "nanocom-invitation-dialog");
             var card = FFView.RequireClass<VisualElement>(dialog, "nanocom-invitation-panel");
@@ -161,7 +169,7 @@ namespace FFOne.UI
 
         void OnInvitationKey(KeyDownEvent evt)
         {
-            if (currentInvitation == null || expandedInvitation || interactionSuspended || gameGuide != null || buddyEntry != null || prompt != null) return;
+            if (!CanExpandInvitation) return;
             if (evt.target is VisualElement element && (element is TextField || element.GetFirstAncestorOfType<TextField>() != null)) return;
             if (evt.keyCode != KeyCode.Return && evt.keyCode != KeyCode.KeypadEnter) return;
             ExpandInvitation();

@@ -21,10 +21,15 @@ namespace FFOne.UI
             Body.text = body;
             Body.enableRichText = false;
             this.Q<Image>(className: "nanocom-message-icon").image = Texture(icon);
-            if (frame == GameplayNanoComMessage.InvitationFrame)
+            if (frame == GameplayNanoComMessage.InvitationFrame || frame == GameplayNanoComMessage.NanoFrame)
             {
-                this.Q(className: "nanocom-message-frame-npc").style.display = DisplayStyle.None;
-                this.Q(className: "nanocom-message-frame-invitation").style.display = DisplayStyle.Flex;
+                var alternate = this.Q(className: frame == GameplayNanoComMessage.NanoFrame
+                    ? "nanocom-message-frame-nano" : "nanocom-message-frame-invitation");
+                if (alternate != null)
+                {
+                    this.Q(className: "nanocom-message-frame-npc").style.display = DisplayStyle.None;
+                    alternate.style.display = DisplayStyle.Flex;
+                }
             }
             var open = this.Q<Button>(className: "nanocom-message-open");
             if (click != null)
@@ -40,10 +45,12 @@ namespace FFOne.UI
     {
         const string Art = "ui/en/gameplay/nanocom/";
         internal const string NpcFrame = Art + "nanocom_message_npc";
+        internal const string NanoFrame = Art + "nanocom_message_nano";
         internal const string InvitationFrame = Art + "nanocom_message_etc";
         internal const float NpcLifetime = 10;
+        internal const float RevealSeconds = .5f;
 
-        internal static NanoComMessageCard Create(VisualElement parent, string title, string body, string frame, string icon, Action click = null)
+        internal static NanoComMessageCard Create(GameplayMinimap minimap, string title, string body, string frame, string icon, Action click = null)
         {
             var asset = ContentAssets.Load<VisualTreeAsset>("ui/views/Retrobution/NanoCom");
             if (!asset) throw new InvalidOperationException("Missing NanoCom UXML.");
@@ -52,19 +59,16 @@ namespace FFOne.UI
             for (int i = 0; i < tree.styleSheets.count; i++)
                 card.styleSheets.Add(tree.styleSheets[i]);
             card.Bind(title, body, frame, icon, click);
-            card.RemoveFromHierarchy();
-            parent.Add(card);
+            // Draw the sliding frame underneath both the clock and the rim of the disk.
+            minimap.View.Insert(0, card);
             return card;
         }
 
-        internal static void Place(VisualElement card, VisualElement viewport, float age)
+        internal static void Place(VisualElement card, float age)
         {
-            float width = viewport.resolvedStyle.width, height = viewport.resolvedStyle.height;
-            if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
-            float scale = FrontendLayout.UiScale(height);
-            float remaining = Mathf.Clamp01(1 - age * 2);
+            float remaining = Mathf.Clamp01(1 - age / RevealSeconds);
             float reveal = Mathf.Pow(Mathf.Sin(remaining * remaining * Mathf.PI / 2), 2);
-            ScaledRect(card, new Rect(width - 494 + 372 * reveal, 0, 372 * (1 - reveal), 122), scale, new Vector2(width, 0));
+            card.style.width = 372 * (1 - reveal);
         }
     }
 }

@@ -180,6 +180,21 @@ namespace FFOne.Editor
             return PublishEffect(id, projectile, identity, NativeData.Object(identity), null, false);
         }
 
+        // The idle projectile is absent from the weapon catalog. Its two particle-only
+        // definitions come from the same Effects bundle as the combat effects.
+        internal static void PublishIdleEffects()
+        {
+            foreach (var (id, projectile) in new[] { (743, true), (800, false) })
+            {
+                string folder = projectile ? "Projectiles" : "World";
+                string source = $"Assets/FFOne/Content/VFX/{folder}/Source/es{id}.closure.json";
+                var document = JObject.Parse(File.ReadAllText(source));
+                string identity = $"vfx/{(projectile ? "projectiles" : "effects")}/es{id}";
+                var effect = PublishEffect(id, projectile, identity, document, null, false);
+                AssetDatabase.SaveAssetIfDirty(effect);
+            }
+        }
+
         internal static NativeEffectDefinition PublishNanoEffect(int id, JObject closure, GameObject model)
             => PublishEffect(id, false, "map/shared/effects/es" + id + ".closure", closure, model, true);
 
@@ -291,6 +306,7 @@ namespace FFOne.Editor
             {
                 foreach(string identity in sources)
                     PublishEffect(int.Parse(Path.GetFileName(identity).Split('.')[0].Substring(2)),identity.Contains("/projectiles/"));
+                PublishIdleEffects();
                 Vehicles();
                 foreach(string guid in AssetDatabase.FindAssets("t:WorldCellDefinition",new[]{"Assets/FFOne/Worlds"}))
                     PrepareCell(AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(AssetDatabase.GUIDToAssetPath(guid)));

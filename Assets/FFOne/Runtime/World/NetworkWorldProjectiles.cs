@@ -21,16 +21,24 @@ namespace FFOne.World
         public event Action<ProjectileImpact> ProjectileImpacted;
         public int ProjectileCount => projectiles.Count;
         int projectilePlayerId;
-        internal void PlayMeleeImpact(WorldWeaponDefinition weapon, int battery, NetworkEntityView target)
+        internal void PresentWeaponAttack(WorldWeaponDefinition weapon, int battery, NetworkEntityView target)
         {
-            if (weapon?.Mode != 1 || !target) return;
-            int row = battery > 0 && weapon.BoostedEffect > 0 ? weapon.BoostedEffect : weapon.Effect;
-            var bullet = WorldWeaponCatalog.Load().Bullet(row);
-            if (bullet == null || bullet.Impact <= 0) return;
-            var link = target.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == bullet.ImpactLink);
-            Vector3 point = link ? link.position : target.transform.position + Vector3.up * (target.Definition?.Height * .5f ?? .8f);
-            try { NativeCombatEffect.Spawn(ownedRoot.transform, bullet.Impact, bullet.ImpactScale, false, View, -1, point); }
-            catch (Exception error) { Replicas?.ContentFailure("Melee impact ES" + bullet.Impact + ": " + error.Message); }
+            if (weapon == null || !target) return;
+            bool charged = battery > 0;
+            var bullet = WorldWeaponCatalog.Load().Bullet(charged && weapon.BoostedEffect > 0 ? weapon.BoostedEffect : weapon.Effect);
+            var origin = Player.position + Vector3.up * .8f;
+            var destination = target.transform.position + Vector3.up * (target.Definition?.Height * .5f ?? .8f);
+            var muzzle = avatar?.FindWeaponLink(bullet?.FireLink);
+            if (muzzle) origin = muzzle.position;
+            var impact = bullet == null ? null : NativeCombatEffect.FindLink(target.transform, bullet.ImpactLink);
+            if (impact) destination = impact.position;
+            try
+            {
+                float gain = FFOne.UI.FrontendController.AudioGain(Preferences, "effects");
+                NativeCombatEffect.PlayAttackSound(ownedRoot.transform, weapon, charged, origin, gain);
+                NativeCombatEffect.PresentBullet(ownedRoot.transform, bullet, origin, destination, View, gain);
+            }
+            catch (Exception error) { Replicas?.ContentFailure("Weapon presentation " + weapon.Id + ": " + error.Message); }
         }
         internal void ClearProjectiles()
         {
@@ -59,18 +67,40 @@ namespace FFOne.World
             var target = WorldCoordinates.FromServer(update.ToX, update.ToY, update.ToZ);
             var root = new GameObject("Native projectile " + owner + ":" + update.Slot); root.transform.SetParent(ownedRoot.transform, false);
             var motor = root.AddComponent<NetworkProjectileMotor>(); projectiles[key] = motor;
-            try { motor.Initialize(source, target, update.Mode, weapon, bullet, View, point => {
-                if (!this || !ownedRoot) return;
-                if (owner == projectilePlayerId)
+            float volume = FFOne.UI.FrontendController.AudioGain(Preferences, "effects");
+            try
+            {
+                motor.Initialize(source, target, update.Mode, weapon, bullet, View, point =>
                 {
-                    var targets = Replicas.Actors.Where(a => a.Entity.Kind == WorldEntityKind.Npc && a.Hostile && a.Entity.Hp > 0 && !a.Entity.Hidden &&
-                            Vector3.Distance(point, a.transform.position) <= weapon.Radius + Mathf.Max(a.Definition.Radius, a.Definition.Height * .5f))
-                        .OrderBy(a => Vector3.Distance(point, a.transform.position)).Take(weapon.Targets).Select(a => a.Entity.Id).ToArray();
-                    ProjectileImpacted?.Invoke(new ProjectileImpact(update.Mode, update.Slot, point, targets));
-                }
-                projectiles.Remove(key);
-            }, ReportCombatContentFailure); }
-            catch (Exception failure) { projectiles.Remove(key); Destroy(root); ReportCombatContentFailure(failure.Message); }
+                    if (!this || !ownedRoot) return;
+                    if (owner == projectilePlayerId)
+                    {
+                        var targets = Replicas.Actors.Where(a => a.Entity.Kind == WorldEntityKind.Npc && a.Hostile && a.Entity.Hp > 0 && !a.Entity.Hidden &&
+                                Vector3.Distance(point, a.transform.position) <= weapon.Radius + Mathf.Max(a.Definition.Radius, a.Definition.Height * .5f))
+                            .OrderBy(a => Vector3.Distance(point, a.transform.position)).Take(weapon.Targets).Select(a => a.Entity.Id).ToArray();
+                        ProjectileImpacted?.Invoke(new ProjectileImpact(update.Mode, update.Slot, point, targets));
+                    }
+                    projectiles.Remove(key);
+                }, ReportCombatContentFailure, volume);
+            }
+            catch (Exception failure)
+            {
+                projectiles.Remove(key); Destroy(root); ReportCombatContentFailure(failure.Message);
+                return;
+            }
+
+            try
+            {
+                var origin = actor.GetComponentInChildren<NativeAvatarPreview>()?.FindWeaponLink(bullet.FireLink);
+                Vector3 muzzle = origin ? origin.position : source;
+                var equipment = actor.GetComponent<NetworkEntityView>()?.Entity.Character?.Equipment;
+                int item = owner == projectilePlayerId ? equippedWeaponId
+                    : equipment is { Length: > 0 } ? equipment[0].ItemId : 0;
+                NativeCombatEffect.PlayAttackSound(ownedRoot.transform, WorldWeaponCatalog.Load().Find(item) ?? weapon,
+                    update.Charged, muzzle, volume);
+                NativeCombatEffect.PresentBullet(ownedRoot.transform, bullet, muzzle, target, View, volume, fly: false);
+            }
+            catch (Exception failure) { Replicas?.ContentFailure("Weapon launch " + weapon.Id + ": " + failure.Message); }
         }
         void ReportCombatContentFailure(string message) { error = "Native weapon effect: " + message; Debug.LogError(error); }
     }
@@ -81,13 +111,13 @@ namespace FFOne.World
         internal const float GrenadeCollisionRadius = .2f;
         readonly RaycastHit[] traceHits = new RaycastHit[16];
         WorldWeaponDefinition weapon; WorldBulletDefinition bullet; Camera viewCamera;
-        Vector3 target, velocity; float age; bool done; int mode; Action<Vector3> impact; Action<string> failure;
+        Vector3 target, velocity; float age, volume; bool done; int mode; Action<Vector3> impact; Action<string> failure;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         internal event Action<RaycastHit, Vector3> Bounced;
 #endif
-        public void Initialize(Vector3 source, Vector3 destination, int targetMode, WorldWeaponDefinition definition, WorldBulletDefinition projectile, Camera view, Action<Vector3> landed, Action<string> failed)
+        public void Initialize(Vector3 source, Vector3 destination, int targetMode, WorldWeaponDefinition definition, WorldBulletDefinition projectile, Camera view, Action<Vector3> landed, Action<string> failed, float effectsVolume = 1)
         {
-            weapon = definition; bullet = projectile; viewCamera = view; mode = targetMode; target = destination; impact = landed; failure = failed;
+            weapon = definition; bullet = projectile; viewCamera = view; mode = targetMode; target = destination; impact = landed; failure = failed; volume = effectsVolume;
             transform.position = source; velocity = InitialVelocity(source, destination, mode, weapon);
             if (velocity.sqrMagnitude > 0) transform.rotation = Quaternion.LookRotation(velocity);
             NativeCombatEffect.Spawn(transform, bullet.Particle, bullet.Scale, true, viewCamera, -1);
@@ -196,7 +226,7 @@ namespace FFOne.World
             if (bullet.Impact > 0)
                 try { NativeCombatEffect.Spawn(transform.parent, bullet.Impact, bullet.ImpactScale, false, viewCamera, Mathf.Max(1, bullet.Lifetime), point); }
                 catch (Exception error) { failure?.Invoke(error.Message); }
-            try { NativeCombatEffect.PlayImpactSound(transform.parent, bullet.ImpactSound, point); }
+            try { NativeCombatEffect.PlayImpactSound(transform.parent, bullet.ImpactSound, point, volume); }
             catch (Exception error) { failure?.Invoke(error.Message); }
             impact?.Invoke(point); Destroy(gameObject);
         }
@@ -206,13 +236,104 @@ namespace FFOne.World
     public sealed class NativeCombatEffect : MonoBehaviour
     {
         TutorialEffectAssets assets;
-        internal static void PlayImpactSound(Transform parent, string cue, Vector3 position)
+        WorldBulletDefinition flight;
+        Vector3 flightStart, flightEnd;
+        Camera flightView;
+        float flightAge, flightVolume;
+
+        // NpcAnimation.SetStandMotion uses BulletTable row 154 for the fourth idle.
+        // This is a cosmetic ground hit with no combat target or damage.
+        internal static readonly WorldBulletDefinition IdleSplash = new WorldBulletDefinition
         {
-            string name = (cue ?? "").Trim(' ', '\'', '"'); if (name.Length == 0) return;
-            var clip = ContentAssets.Load<AudioClip>("audio/sfx/combat/" + name.Replace('-', '_').ToLowerInvariant());
-            if (!clip) throw new InvalidOperationException("Missing original projectile impact sound " + cue);
+            Id = 154, Fire = -1, FireLink = "pollution", Particle = 743, Scale = 1.5f,
+            Impact = 800, ImpactScale = 2.1f, Lifetime = .5f
+        };
+
+        internal static void PresentIdleSplash(Transform parent, Transform actor, float radius, float height, Camera view)
+        {
+            var origin = actor.position + actor.forward * (radius * 3) + Vector3.up * (height * 2);
+            if (!Physics.Raycast(origin, Vector3.down, out var hit, height * 2 + 10, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore)) return;
+            var link = FindLink(actor, IdleSplash.FireLink);
+            var source = link ? link.position : actor.position + Vector3.up * height * .5f;
+            // Keep the horizontal goo card above the same surface the ray just hit.
+            PresentBullet(parent, IdleSplash, source, hit.point + hit.normal * .025f, view, 0);
+        }
+
+        internal static Transform FindLink(Transform root, string name) =>
+            root && !string.IsNullOrEmpty(name) ? root.GetComponentsInChildren<Transform>(true).FirstOrDefault(node => node.name == name) : null;
+
+        internal static void PlayAttackSound(Transform parent, WorldWeaponDefinition weapon, bool charged, Vector3 origin, float volume)
+        {
+            var cues = weapon.Sounds(charged);
+            if (cues.Count != 0) PlayImpactSound(parent, cues[UnityEngine.Random.Range(0, cues.Count)], origin, volume);
+        }
+
+        // Warheads retain their server-authorized motor. Other weapon effects are visual only.
+        internal static void PresentBullet(Transform parent, WorldBulletDefinition bullet, Vector3 source,
+            Vector3? destination, Camera view, float volume, bool fly = true)
+        {
+            if (bullet == null) return;
+            var heading = destination.GetValueOrDefault(source) - source;
+            var rotation = heading.sqrMagnitude > .0001f ? Quaternion.LookRotation(heading) : Quaternion.identity;
+            if (bullet.Fire > 0)
+            {
+                var flash = Spawn(parent, bullet.Fire, bullet.FireScale, false, view, 1, source);
+                flash.transform.rotation = rotation;
+            }
+            if (!fly || !destination.HasValue) return;
+            if (bullet.Particle <= 0)
+            {
+                FinishVisualImpact(parent, bullet, destination.Value, view, volume);
+                return;
+            }
+            var visual = Spawn(parent, bullet.Particle, bullet.Scale, true, view, -1, source);
+            visual.transform.rotation = rotation;
+            var motor = visual.GetComponent<NativeCombatEffect>();
+            motor.flight = bullet;
+            motor.flightStart = source;
+            motor.flightEnd = destination.Value;
+            motor.flightView = view;
+            motor.flightVolume = volume;
+        }
+
+        static void FinishVisualImpact(Transform parent, WorldBulletDefinition bullet, Vector3 position, Camera view, float volume)
+        {
+            if (bullet.Impact > 0)
+                Spawn(parent, bullet.Impact, bullet.ImpactScale, false, view, Mathf.Max(1, bullet.Lifetime), position);
+            PlayImpactSound(parent, bullet.ImpactSound, position, volume);
+        }
+
+        void Update()
+        {
+            if (flight == null) return;
+            flightAge += Time.deltaTime;
+            float progress = Mathf.Clamp01(flightAge / Mathf.Max(.05f, flight.Lifetime));
+            transform.position = Vector3.Lerp(flightStart, flightEnd, progress);
+            if (progress < 1) return;
+            var bullet = flight;
+            flight = null;
+            try { FinishVisualImpact(transform.parent, bullet, flightEnd, flightView, flightVolume); }
+            catch (Exception error) { Debug.LogWarning("Weapon impact presentation: " + error.Message, this); }
+            finally { Destroy(gameObject); }
+        }
+
+        internal static string CombatAudioAddress(string cue)
+        {
+            string name = (cue ?? "").Trim(' ', '\'', '"');
+            if (name.Length == 0 || name.All(c => c == '.') || name.Equals("null", StringComparison.OrdinalIgnoreCase)) return null;
+            return "audio/sfx/combat/" + name.Replace('-', '_').ToLowerInvariant();
+        }
+        internal static void PlayImpactSound(Transform parent, string cue, Vector3 position, float volume = 1)
+        {
+            if (volume <= 0) return;
+            string address = CombatAudioAddress(cue);
+            if (address == null) return;
+            var clip = ContentAssets.Load<AudioClip>(address);
+            if (!clip) throw new InvalidOperationException("Missing weapon sound " + cue);
             var root = new GameObject("Native weapon sound " + cue); root.transform.SetParent(parent, false); root.transform.position = position;
-            var source = root.AddComponent<AudioSource>(); source.clip = clip; source.spatialBlend = 1; source.Play(); Destroy(root, clip.length);
+            var source = root.AddComponent<AudioSource>(); source.clip = clip; source.spatialBlend = 1;
+            source.volume = volume; source.Play(); Destroy(root, clip.length);
         }
         internal static GameObject Spawn(Transform parent, int id, float scale, bool projectile, Camera view, float lifetime, Vector3? position = null)
         {

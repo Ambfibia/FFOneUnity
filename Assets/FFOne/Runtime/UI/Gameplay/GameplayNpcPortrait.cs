@@ -14,7 +14,8 @@ namespace FFOne.UI
         readonly Func<NetworkEntityView> resolve;
         readonly int width, height;
         readonly float distance, elevation, angle;
-        readonly bool frameHead;
+        readonly bool frameHead, includeEffects;
+        readonly Vector3? worldOrbit;
         readonly EventCallback<AttachToPanelEvent> onAttach;
         readonly EventCallback<DetachFromPanelEvent> onDetach;
         NetworkEntityView previous;
@@ -22,15 +23,19 @@ namespace FFOne.UI
         readonly List<Renderer> renderers = new();
         const int Layer = 29;
         Camera camera;
-        RenderTexture target;
+        RenderTexture target, composite;
+        Material compositor;
         Transform head;
 
         public GameplayNpcPortrait(Image image, Func<NetworkEntityView> resolve, int width, int height,
-            float distance, float elevation, float angle, bool frameHead = false)
+            float distance, float elevation, float angle, bool frameHead = false,
+            Vector3? worldOrbit = null, bool includeEffects = false)
         {
             this.image = image; this.resolve = resolve; this.width = width; this.height = height;
             this.distance = distance; this.elevation = elevation; this.angle = angle;
             this.frameHead = frameHead || image.name == "croc-npc";
+            this.worldOrbit = worldOrbit;
+            this.includeEffects = includeEffects;
             onAttach = _ => Attach();
             onDetach = _ => Release();
             image.RegisterCallback(onAttach);
@@ -43,10 +48,19 @@ namespace FFOne.UI
             if (camera || !Application.isPlaying) return;
             camera = new GameObject("NPC portrait: " + image.name).AddComponent<Camera>();
             camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = Color.clear;
-            camera.cullingMask = 1 << Layer; camera.fieldOfView = 45; camera.nearClipPlane = .2f;
+            camera.cullingMask = 1 << Layer; camera.fieldOfView = 45;
+            camera.nearClipPlane = worldOrbit.HasValue ? .3f : .2f;
             camera.farClipPlane = 5; camera.depth = -20; camera.allowHDR = false;
             target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32) { name = image.name };
-            target.Create(); camera.targetTexture = target; image.image = target;
+            target.Create(); camera.targetTexture = target;
+            var shader = includeEffects ? Resources.Load<Shader>("StationPortraitComposite") : null;
+            if (shader)
+            {
+                compositor = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+                composite = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32) { name = image.name + " composite" };
+                composite.Create();
+            }
+            image.image = composite ? composite : target;
             RenderPipelineManager.beginCameraRendering += BeforeRender;
             RenderPipelineManager.endCameraRendering += AfterRender;
         }
@@ -58,7 +72,10 @@ namespace FFOne.UI
             var actor = resolve();
             if (!actor || !actor.gameObject.activeInHierarchy) return;
             var root = actor.transform;
-            Vector3 direction = root.rotation * Quaternion.Euler(0, angle, 0) * Vector3.forward;
+            Quaternion orbit = worldOrbit.HasValue
+                ? Quaternion.Euler(worldOrbit.Value)
+                : root.rotation * Quaternion.Euler(0, angle, 0);
+            Vector3 direction = orbit * Vector3.forward;
             float height=elevation;
             // A live HNPC's root is at its feet. Bind the head once its async rig is present.
             if (frameHead)
@@ -74,14 +91,23 @@ namespace FFOne.UI
             actor.GetComponentsInChildren(false, renderers);
             foreach (var renderer in renderers)
             {
-                if (!(renderer is MeshRenderer || renderer is SkinnedMeshRenderer) || !renderer.enabled) continue;
+                bool mesh = renderer is MeshRenderer or SkinnedMeshRenderer;
+                bool effect = includeEffects && (renderer is ParticleSystemRenderer or TrailRenderer or LineRenderer);
+                if ((!mesh && !effect) || !renderer.enabled) continue;
                 var go = renderer.gameObject;
                 if (originalLayers.TryAdd(go, go.layer)) go.layer = Layer;
             }
         }
 
         void AfterRender(ScriptableRenderContext context, Camera rendering)
-        { if (rendering == camera) RestoreLayers(); }
+        {
+            if (rendering != camera) return;
+            RestoreLayers();
+            if (!composite || !compositor) return;
+            var previousTarget = RenderTexture.active;
+            try { Graphics.Blit(target, composite, compositor); }
+            finally { RenderTexture.active = previousTarget; }
+        }
 
         void RestoreLayers()
         {
@@ -103,7 +129,9 @@ namespace FFOne.UI
             RestoreLayers(); image.image = null;
             if (camera) { camera.enabled = false; camera.targetTexture = null; UnityEngine.Object.Destroy(camera.gameObject); }
             if (target) { target.Release(); UnityEngine.Object.Destroy(target); }
-            camera = null; target = null;
+            if (composite) { composite.Release(); UnityEngine.Object.Destroy(composite); }
+            if (compositor) UnityEngine.Object.Destroy(compositor);
+            camera = null; target = null; composite = null; compositor = null;
         }
     }
 }

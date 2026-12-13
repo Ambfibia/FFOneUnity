@@ -11,12 +11,14 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        sealed class MissionLine { public int Npc, Text, Guide, FirstUse; public bool GuideLevel; }
+        sealed class MissionLine { public int Npc, Text, Guide, FirstUse, Nano; public bool GuideLevel; }
         internal Action<int> GuideComVoice;
         internal Action<string> FirstUseVoice;
         Func<int, System.Threading.Tasks.Task> recordFirstUse;
         readonly ulong[] seenFirstUse = new ulong[2];
+        const int SectorWelcomeFirstUse = 46;
         bool firstUseHintsEnabled = true;
+        VisualElement worldWelcome;
 
         internal void ConfigureFirstUse(WorldEntry entry, Func<int, System.Threading.Tasks.Task> record)
         {
@@ -62,13 +64,14 @@ namespace FFOne.UI
             if (item == null) return;
             playSound?.Invoke("nano_creation");
             if (session.Snapshot.Nanos.Any(nano => nano.Id == id && nano.SkillId == 0)) StartNanoReward(id);
-            if (showNpcMessagesInChat) AppendNpcChat("", T("Nano acquired: ", "Р В Р’В Р вЂ™Р’В Р В Р Р‹Р РЋРЎСџР В Р’В Р вЂ™Р’В Р В Р Р‹Р Р†Р вЂљРЎС›Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В»Р В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎС™Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р В Р вЂ№Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’ВµР В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В¦Р В Р’В Р вЂ™Р’В Р В Р Р‹Р Р†Р вЂљРЎС› Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В¦Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В°Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В¦Р В Р’В Р вЂ™Р’В Р В Р Р‹Р Р†Р вЂљРЎС›: ") + item.Name);
+            if (showNpcMessagesInChat) AppendNpcChat("", T("Nano acquired: ", "Получено нано: ") + item.Name);
         }
         readonly Queue<MissionLine> missionLines = new();
         VisualElement missionDialogue;
         VisualElement conversationFade;
         WorldEntity conversationNpc;
-        bool missionMessageVisible;
+        bool CanShowMissionMessage => (!Windows.IsOpen || Windows.Current == GameplayWindow.NanoCom) &&
+            conversationNpc == null && currentInvitation == null && !interactionSuspended && prompt == null && rewardView == null;
 
         void UpdateNpcConversation()
         {
@@ -97,11 +100,9 @@ namespace FFOne.UI
                         playSound?.Invoke("close_screen");
                     ServiceVoice?.Invoke(previous, "Farewell");
                 }
-                if (missionDialogue != null) missionDialogue.style.display = DisplayStyle.Flex;
                 ShowMissionLine();
                 return;
             }
-            if (missionDialogue != null) missionDialogue.style.display = DisplayStyle.None;
             if (Windows.Current != GameplayWindow.Service) playSound?.Invoke("open_screen");
             var rules = WorldMissionCatalog.Load();
             var state = session.Snapshot;
@@ -233,9 +234,12 @@ namespace FFOne.UI
             if (dialogue == null) return;
             // cnMissionNode.SetMissionMessage selects passive NanoCom with bit2.
             if (dialogue.MessageNpc > 0 && dialogue.MessageString > 0 && (dialogue.MessageType & 2) != 0)
-                Enqueue(dialogue.MessageNpc, dialogue.MessageString);
+                Enqueue(dialogue.MessageNpc, dialogue.MessageString,
+                    edge == GameplayMissionEdge.Start && definition.MissionType == 2 && definition.IsFirst ? definition.GrantedNanoId : 0);
             // Explicit bubble ownership is separate from the NanoCom speaker.
-            if (dialogue.BubbleNpc > 0 && dialogue.BubbleString > 0 && MissionSpeakerAvailable?.Invoke(dialogue.BubbleNpc) == true)
+            bool hasBubble = dialogue.BubbleNpc > 0 && dialogue.BubbleString > 0;
+            bool hasBubbleSpeaker = !hasBubble || MissionSpeakerAvailable?.Invoke(dialogue.BubbleNpc) == true;
+            if (hasBubble && hasBubbleSpeaker)
             {
                 var message = GameplayUiCatalog.Load().MissionLine(dialogue.BubbleString, language);
                 if (message.Length > 1)
@@ -244,36 +248,40 @@ namespace FFOne.UI
                     if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(dialogue.BubbleNpc), message);
                 }
             }
-            if (dialogue.BubbleNpc > 0 && dialogue.BubbleString > 0 && MissionSpeakerAvailable?.Invoke(dialogue.BubbleNpc) != true) return;
             int voiceNpc = edge == GameplayMissionEdge.Start ? definition.GiverNpc : edge == GameplayMissionEdge.Complete ? definition.EndNpc : 0;
-            if (voiceNpc > 0)
+            if (hasBubbleSpeaker && voiceNpc > 0)
             {
                 var actor = MissionVoiceSpeaker?.Invoke(voiceNpc);
                 if (actor != null) ServiceVoice?.Invoke(actor, edge == GameplayMissionEdge.Complete ? "NiceJob" : definition.Type == 6 ? "Laugh" : "GoodLuck");
             }
             ShowMissionLine();
         }
-        void Enqueue(int npc, int text)
+        void Enqueue(int npc, int text, int nano)
         {
             if (GameplayUiCatalog.Load().MissionLine(text, language).Length <= 1) return;
             if (missionLines.Count >= 128) missionLines.Dequeue();
-            missionLines.Enqueue(new MissionLine { Npc = npc, Text = text });
+            missionLines.Enqueue(new MissionLine { Npc = npc, Text = text, Nano = nano });
         }
         void ShowMissionLine()
         {
-            if (disposed || rewardView != null || conversationNpc != null || missionDialogue != null || missionLines.Count == 0 ||
-                currentInvitation != null || interactionSuspended || prompt != null) return;
+            if (disposed || !CanShowMissionMessage || missionDialogue != null || missionLines.Count == 0) return;
             var line = missionLines.Dequeue();
             var catalog = GameplayUiCatalog.Load();
             if (line.FirstUse > 0)
             {
                 var hint = catalog.FirstUseMessage(line.FirstUse, language);
                 if (!string.IsNullOrEmpty(hint.cue)) FirstUseVoice?.Invoke(hint.cue);
-                ShowMissionMessage(NpcSpeaker(line.Npc), hint.message, catalog.NpcPortrait(line.Npc), hint.duration);
+                if (line.FirstUse == SectorWelcomeFirstUse)
+                    ShowWorldWelcome(NpcSpeaker(line.Npc), hint.message, catalog.NpcPortrait(line.Npc));
+                else
+                    ShowMissionMessage(NpcSpeaker(line.Npc), hint.message, catalog.NpcPortrait(line.Npc), hint.duration);
                 return;
             }
             string message = line.Guide > 0 ? catalog.MentorMessage(line.Guide, line.GuideLevel, language) : catalog.MissionLine(line.Text, language);
-            ShowMissionMessage(NpcSpeaker(line.Npc), message, catalog.NpcPortrait(line.Npc));
+            bool nanoMission = line.Nano > 0;
+            string icon = (nanoMission ? catalog.Nano(line.Nano, language)?.IconAddress : null) ?? catalog.NpcPortrait(line.Npc);
+            ShowMissionMessage(nanoMission ? LocalizationCatalog.Lookup("ui.nanocom.nano_mission.title", language) : NpcSpeaker(line.Npc),
+                message, icon, nanoMission: nanoMission);
             if (line.Guide > 0) GuideComVoice?.Invoke(line.Npc);
         }
 
@@ -290,29 +298,62 @@ namespace FFOne.UI
             RefreshChat(chatView);
         }
 
-        void ShowMissionMessage(string speaker, string message, string icon, float duration = GameplayNanoComMessage.NpcLifetime)
+        void ShowWorldWelcome(string speaker, string message, string icon)
         {
-            missionMessageVisible = true;
-            var card = GameplayNanoComMessage.Create(layers.Host(UiLayer.Notification), speaker, message, GameplayNanoComMessage.NpcFrame, icon);
+            DismissWorldWelcome();
+            worldWelcome = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-world-welcome");
+            FFView.RequireClass<Image>(worldWelcome, "ff-world-welcome-portrait").image = FFWidgets.Texture(icon);
+            FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-heading").text = speaker;
+            FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-body").text = message;
+            var dismiss = FFView.RequireClass<Button>(worldWelcome, "ff-world-welcome-dismiss");
+            dismiss.text = T("Dismiss", "Закрыть");
+            dismiss.clicked += DismissWorldWelcome;
+            layers.Add(worldWelcome, UiLayer.Notification);
+            RefreshMissionNotificationVisibility();
+            if (showNpcMessagesInChat) AppendNpcChat(speaker, message);
+            ShowMissionLine();
+        }
+
+        void RefreshMissionNotificationVisibility()
+        {
+            if (worldWelcome != null)
+                worldWelcome.style.display = Windows.IsOpen ? DisplayStyle.None : DisplayStyle.Flex;
+            if (missionDialogue != null)
+                missionDialogue.style.display = CanShowMissionMessage ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void DismissWorldWelcome()
+        {
+            worldWelcome?.RemoveFromHierarchy();
+            worldWelcome = null;
+        }
+
+        void ShowMissionMessage(string speaker, string message, string icon, float duration = GameplayNanoComMessage.NpcLifetime, bool nanoMission = false)
+        {
+            var card = GameplayNanoComMessage.Create(minimap, speaker, message,
+                nanoMission ? GameplayNanoComMessage.NanoFrame : GameplayNanoComMessage.NpcFrame, icon);
             missionDialogue = card;
             card.name = "mission-nanocom-message";
             if (showNpcMessagesInChat) AppendNpcChat(speaker, message);
             playSound?.Invoke("comm_slidein");
             float opened = Time.unscaledTime, previousTick = opened;
-            GameplayNanoComMessage.Place(card, parent, 0);
+            GameplayNanoComMessage.Place(card, 0);
             card.schedule.Execute(() => {
                 if (missionDialogue != card) return;
                 float now = Time.unscaledTime;
-                if (rewardView != null) opened += now - previousTick;
+                bool visible = CanShowMissionMessage;
+                var display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+                if (card.style.display.value != display) card.style.display = display;
+                if (!visible) opened += now - previousTick;
                 previousTick = now;
-                if (rewardView != null) return;
+                if (!visible) return;
                 float age = now - opened;
                 if (age >= duration)
                 {
                     playSound?.Invoke("comm_slideout");
                     AdvanceMissionLine();
                 }
-                else GameplayNanoComMessage.Place(card, parent, age);
+                else GameplayNanoComMessage.Place(card, age);
             }).Every(16);
         }
 
@@ -320,17 +361,16 @@ namespace FFOne.UI
         {
             missionDialogue?.RemoveFromHierarchy();
             missionDialogue = null;
-            missionMessageVisible = false;
             ShowMissionLine();
         }
 
         void DisposeMissionDialogue()
         {
+            DismissWorldWelcome();
             conversationFade?.RemoveFromHierarchy();
             conversationFade = null;
             missionDialogue?.RemoveFromHierarchy();
             missionDialogue = null;
-            missionMessageVisible = false;
             missionLines.Clear();
             MissionSpeakerAvailable = null;
             MissionTimeRemaining = null;

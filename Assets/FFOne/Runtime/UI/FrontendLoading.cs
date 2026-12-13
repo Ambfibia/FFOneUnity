@@ -159,7 +159,7 @@ namespace FFOne.UI
         {
             SelectRosterSlot(slot);
             if (SelectedCharacter == null) throw new InvalidOperationException("Created character is missing from the accepted roster.");
-            await RunOperation(EnterSelectedWorldAsync, language == "ru" ? "ЗАГРУЗКА ОБУЧЕНИЯ..." : "LOADING TUTORIAL...");
+            await RunOperation(EnterSelectedWorldAsync);
         }
     }
 

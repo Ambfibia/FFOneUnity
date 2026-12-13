@@ -16,7 +16,7 @@ namespace FFOne.Runtime.World
         public static bool TutorialScope;
         struct Entry { public float FogDepth; public Color Fog, Sky, Light; }
         static readonly Dictionary<Vector2Int, Entry> Entries = new();
-        static readonly Dictionary<int, Vector4> CameraFogRestore = new();
+        static readonly Dictionary<EntityId, Vector4> CameraFogRestore = new();
         static int appliedFrame = -1;
         static int enabledEnvironments;
         static Camera fogCamera;
@@ -55,14 +55,14 @@ namespace FFOne.Runtime.World
             if (!fogCamera) return;
             // Portraits and other render-texture cameras share the character
             // shaders, but do not belong to cnPlayerCamera's world fog volume.
-            CameraFogRestore[camera.GetInstanceID()] = Shader.GetGlobalVector(FogId);
+            CameraFogRestore[camera.GetEntityId()] = Shader.GetGlobalVector(FogId);
             var value = frameFog;
             if (camera != fogCamera) value.w = 0;
             Shader.SetGlobalVector(FogId, value);
         }
         static void EndCamera(ScriptableRenderContext context, Camera camera)
         {
-            if (!CameraFogRestore.Remove(camera.GetInstanceID(), out var previous)) return;
+            if (!CameraFogRestore.Remove(camera.GetEntityId(), out var previous)) return;
             Shader.SetGlobalVector(FogId, previous);
         }
 

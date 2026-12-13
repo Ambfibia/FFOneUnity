@@ -1,0 +1,127 @@
+/* The native Scroller owns scrolling, thumb travel, arrow repeat and visibility. */
+.retro-scrollbar .unity-scroller--vertical {
+    width:17px;
+    min-width:17px;
+    flex-shrink:0;
+    margin:0;
+    padding:0;
+    border-width:0;
+    background-color:transparent;
+    background-image:none;
+    overflow:visible;
+}
+.retro-scrollbar-narrow .unity-scroller--vertical {
+    width:16px;
+    min-width:16px;
+}
+.retro-scrollbar .unity-scroller--vertical > .unity-scroller__low-button,
+.retro-scrollbar .unity-scroller--vertical > .unity-scroller__high-button {
+    display:flex;
+    position:absolute;
+    left:0;
+    right:0;
+    width:auto;
+    height:12px;
+    min-height:12px;
+    margin:0;
+    padding:0;
+    border-width:0;
+    border-radius:0;
+    background-color:transparent;
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-background-image-tint-color:white;
+    -unity-slice-left:0;
+    -unity-slice-right:0;
+    -unity-slice-top:0;
+    -unity-slice-bottom:0;
+}
+.retro-scrollbar .unity-scroller--vertical > .unity-scroller__low-button {
+    top:0;
+    bottom:auto;
+    background-image:url('../Artwork/en/shared/3ccd2870d512c5dd14837cc0.png');
+}
+.retro-scrollbar .unity-scroller--vertical > .unity-scroller__high-button {
+    top:auto;
+    bottom:0;
+    background-image:url('../Artwork/en/shared/d4cf475ab00136e4294ea12d.png');
+}
+.retro-scrollbar .unity-scroller--vertical > .unity-scroller__slider {
+    position:absolute;
+    left:0;
+    right:0;
+    top:12px;
+    bottom:12px;
+    width:auto;
+    height:auto;
+    min-width:0;
+    min-height:15px;
+    padding:0;
+    margin:0;
+    overflow:visible;
+}
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__input,
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__drag-container {
+    padding:0;
+    margin:0;
+    border-width:0;
+    min-width:0;
+    overflow:visible;
+    background-color:transparent;
+    background-image:none;
+}
+/* The track extends one pixel past the control. Both ends of the thumb are inset. */
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__drag-container {
+    margin-top:2px;
+    margin-bottom:2px;
+}
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__tracker,
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__dragger {
+    position:absolute;
+    margin:0;
+    padding:0;
+    border-width:0;
+    border-radius:0;
+    background-color:transparent;
+    -unity-background-image-tint-color:white;
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:2;
+    -unity-slice-right:2;
+    -unity-slice-top:4;
+    -unity-slice-bottom:4;
+}
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__tracker {
+    left:0;
+    right:-1px;
+    top:-2px;
+    bottom:-2px;
+    width:auto;
+    height:auto;
+    background-image:url('../Artwork/en/shared/6f0f2fe34c1ef6f15f32dc17.png');
+}
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__dragger {
+    left:2px;
+    top:0;
+    width:13px;
+    background-image:url('../Artwork/en/shared/a4b18a88b829b9300a4aea46.png');
+}
+.retro-scrollbar-narrow .unity-scroller--vertical .unity-base-slider__dragger {
+    width:12px;
+}
+.retro-scrollbar .unity-scroller--vertical .unity-base-slider__dragger-border {
+    display:none;
+}
+/* Chat keeps the scrollbar to the left of the message column, even while idle. */
+.retro-chat-scroll .unity-scroll-view__content-viewport {
+    margin-left:14px;
+}
+.retro-chat-scroll .unity-scroller--vertical {
+    opacity:0.6;
+    position:absolute;
+    left:0;
+    right:auto;
+    top:0;
+    bottom:0;
+}
+.ff-chat-root--active .retro-chat-scroll .unity-scroller--vertical {
+    opacity:1;
+}

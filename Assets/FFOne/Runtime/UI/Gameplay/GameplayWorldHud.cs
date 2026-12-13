@@ -78,9 +78,10 @@ namespace FFOne.UI
                         var character = actor.Entity.Character;
                         targetHud.Bind(actor, character.DisplayName, character.Level > 0 ? character.Level : null,
                             false, null, -1, null, null, language);
-                        if (actor == aim) targetHud.AimAt(view, actor.transform.position + Vector3.up * 1.44f, false);
                     }
-                    else BindNpcTarget(actor, aim, view, state);
+                    else BindNpcTarget(actor, state);
+                    if (actor == aim)
+                        targetHud.AimAt(view, actor.transform.position, actor.Definition?.Height ?? 1.8f, actor.Hostile);
                 }
             }
             if (!targetActor) targetHud.Hide();
@@ -88,7 +89,7 @@ namespace FFOne.UI
                 targetHud.Visible, false);
         }
 
-        void BindNpcTarget(NetworkEntityView actor, NetworkEntityView aim, Camera view, GameplayUiState state)
+        void BindNpcTarget(NetworkEntityView actor, GameplayUiState state)
         {
             var npc = actor.Definition;
             int type = actor.Entity.NpcType;
@@ -100,8 +101,6 @@ namespace FFOne.UI
                 ? catalog.Nano(state.NanoSlots[state.ActiveNanoSlot])?.NanoStyle : null;
             targetHud.Bind(actor, title == key ? npc.Name : title, catalog.NpcLevel(type), actor.Hostile,
                 hp, npc.Style, nanoStyle, FFWidgets.Texture(catalog.NpcPortrait(type)), language);
-            if (actor == aim)
-                targetHud.AimAt(view, actor.transform.position + Vector3.up * npc.Height * (actor.Hostile ? .5f : .8f), actor.Hostile);
         }
 
         static bool IsVisible(NetworkEntityView actor) => actor && actor.isActiveAndEnabled && actor.Entity != null &&

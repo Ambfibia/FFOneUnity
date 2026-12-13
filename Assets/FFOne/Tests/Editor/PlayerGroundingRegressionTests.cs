@@ -12,13 +12,24 @@ namespace FFOne.Tests
         [Test]
         public void ReleasedJumpIsLowerAndHeldJumpStillLandsAtDifferentFrameRates()
         {
-            foreach (float delta in new[] { 1f / 120, 1f / 60, 1f / 30, .1f })
+            foreach (float delta in new[] { 1f / 120, 1f / 60, 1f / 50, 1f / 30, .1f })
             {
                 float shortJump = JumpHeight(.05f, delta);
                 float longJump = JumpHeight(1, delta);
                 Assert.That(longJump, Is.GreaterThan(shortJump + 1), "Held versus tap at " + delta);
-                Assert.That(longJump, Is.InRange(2.4f, 3.3f));
+                Assert.That(longJump, Is.EqualTo(3.20f).Within(.06f), "Held apex at " + delta);
             }
+        }
+
+        [Test]
+        public void JumpGravityChangesInsideTheSweepAtTheHoldLimit()
+        {
+            Assert.That(NativePlayerMotor.AdvanceJump(4, true, .49f, .02f), Is.EqualTo(3.7f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(4, false, .49f, .02f), Is.EqualTo(.6f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(4, true, .49f, .02f, false), Is.EqualTo(3.8f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.85f, true, .51f, .01f), Is.EqualTo(.72f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.6f, true, .4f, .05f), Is.EqualTo(.45f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.6f, true, .4f, .05f, false), Is.EqualTo(.1f).Within(.0001f));
         }
 
         static float JumpHeight(float hold, float delta)

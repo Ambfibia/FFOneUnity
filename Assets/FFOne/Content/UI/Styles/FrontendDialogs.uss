@@ -3,9 +3,13 @@
     transform-origin:0 0;
     -unity-background-scale-mode:stretch-to-fill;
 }
+.frontend-modal.ff-frontend-dialog--registration {
+    background-color:rgba(0,0,0,0.94);
+}
 .ff-frontend-dialog--registration .ff-frontend-dialog-panel {
     width:510px; height:245px;
-    background-color:rgba(8,26,43,0.98);
+    background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
+    -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
 }
 .ff-frontend-dialog--delete .ff-frontend-dialog-panel {
     width:526px; height:164px;
@@ -16,10 +20,10 @@
 .ff-frontend-dialog--delete .ff-frontend-delete { display:flex; }
 .ff-frontend-registration-text, .ff-frontend-delete-prompt {
     position:absolute;
-    -unity-font-definition:url('../Fonts/chaletbook-regular-sdf.asset');
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
     -unity-text-align:middle-center;
 }
-.ff-frontend-registration-text { left:30px; top:30px; width:450px; height:145px; font-size:16px; }
+.ff-frontend-registration-text { left:30px; top:30px; width:450px; height:145px; font-size:16px; color:white; }
 .ff-frontend-registration-close { position:absolute; left:165px; top:190px; width:180px; height:30px; }
 .ff-frontend-registration-close:hover,
 .ff-frontend-registration-close:focus { color:rgb(0,49,82); }

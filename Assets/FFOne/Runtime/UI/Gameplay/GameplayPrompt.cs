@@ -39,6 +39,22 @@ namespace FFOne.UI
             yes.text = deleteMission ? (russian ? "УДАЛИТЬ ЗАДАНИЕ" : "DELETE MISSION") :
                 deleteItem ? (russian ? "УДАЛИТЬ" : "DELETE") : (russian ? "ОК" : "OKAY");
             no.text = russian ? "ОТМЕНА" : "CANCEL";
+            BindActions(parent, value, yes, no, confirm, cancel, error, sound, deleteMission);
+            if (initialValue != null) value.Focus(); else no.Focus();
+        }
+
+        internal GameplayPrompt(VisualElement parent, VisualElement view, Func<string, Task> confirm,
+            Action<string> error, Action<string> sound)
+        {
+            View = view;
+            BindActions(parent, FFView.RequireClass<TextField>(view, "gameplay-prompt-value"),
+                FFView.RequireClass<Button>(view, "gameplay-prompt-confirm"),
+                FFView.RequireClass<Button>(view, "gameplay-prompt-cancel"), confirm, null, error, sound, false);
+        }
+
+        void BindActions(VisualElement parent, TextField value, Button yes, Button no, Func<string, Task> confirm,
+            Func<Task> cancel, Action<string> error, Action<string> sound, bool deleteMission)
+        {
             async Task Run(Func<Task> action)
             {
                 if (running || disposed) return;
@@ -55,7 +71,6 @@ namespace FFOne.UI
             cancelAction = () => _ = Run(cancel);
             no.clicked += () => { sound?.Invoke("no_button"); cancelAction(); };
             parent.Add(View);
-            if (initialValue != null) value.Focus(); else no.Focus();
         }
         internal void EnableQuantityInput(int maximum)
         {

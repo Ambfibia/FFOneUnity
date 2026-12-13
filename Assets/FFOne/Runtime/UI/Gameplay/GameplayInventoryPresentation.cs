@@ -31,6 +31,9 @@ namespace FFOne.UI
         sealed class InventoryPreview
         {
             public GameplayNanoRenderStage Stage;
+#if UNITY_EDITOR
+            public IVisualElementScheduledItem EditorRender;
+#endif
             public readonly InventoryNanoCard[] Cards = new InventoryNanoCard[3];
             public readonly Label Name, Level, Health, Fusion, Vehicle, Guide;
             public readonly VisualElement HealthFill, FusionFill;
@@ -77,19 +80,37 @@ namespace FFOne.UI
             character.RegisterCallback<AttachToPanelEvent>(_ =>
             {
                 if (!Application.isPlaying || preview.Stage) return;
-                var owner = new GameObject("Inventory Nano render stage");
-                owner.transform.position = new Vector3(6000, 1000, 0);
-                preview.Stage = owner.AddComponent<GameplayNanoRenderStage>();
+                preview.Stage = GameplayNanoRenderStage.CreateInventoryStage();
                 RefreshInventoryPresentation(root);
             });
             character.RegisterCallback<DetachFromPanelEvent>(_ =>
             {
+#if UNITY_EDITOR
+                preview.EditorRender?.Pause();
+                preview.EditorRender = null;
+#endif
                 if (preview.Stage) preview.Stage.Dispose();
                 preview.Stage = null;
             });
             FFWidgets.Hold(FFView.RequireClass<Button>(character, "inventory-turn-left"), seconds => InventoryRotationRequested?.Invoke(-seconds * 90));
             FFWidgets.Hold(FFView.RequireClass<Button>(character, "inventory-turn-right"), seconds => InventoryRotationRequested?.Invoke(seconds * 90));
         }
+
+#if UNITY_EDITOR
+        void EnableInventoryNanoPreviewInEditor(VisualElement root)
+        {
+            if (Application.isPlaying) return;
+            var character = FFView.RequireClass<VisualElement>(root, "inventory-character");
+            var preview = (InventoryPreview)character.userData;
+            if (preview.Stage) return;
+            preview.Stage = GameplayNanoRenderStage.CreateInventoryStage();
+            RefreshInventoryPresentation(root);
+            preview.EditorRender = character.schedule.Execute(() =>
+            {
+                if (preview.Stage) preview.Stage.RenderEditorFrame();
+            }).Every(64);
+        }
+#endif
 
         void RefreshNanoCollection(VisualElement root)
         {
@@ -123,7 +144,7 @@ namespace FFOne.UI
                 if (label != null) label.text = value;
             }
             Text("inventory-taros", digits);
-            // Nine native cells; retain the least significant nine digits at the server's wider cap.
+            // The server caps Taros at 999,999,999, one digit for each cabinet cell.
             for (int i = 0; i < 9; i++) Text("inventory-taros-digit-" + i, digits[digits.Length - 9 + i].ToString());
             Text("boost-count", state.WeaponBattery.ToString());
             Text("potion-count", state.NanoBattery.ToString());

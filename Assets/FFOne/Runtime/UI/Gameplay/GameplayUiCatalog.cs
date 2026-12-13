@@ -30,6 +30,7 @@ namespace FFOne.UI
         public int BuyPrice { get; internal set; }
         public int Rarity { get; internal set; }
         public bool Sellable { get; internal set; }
+        public bool Tradable { get; internal set; }
         public int? NanoStyle { get; internal set; }
         public int? NanoMaxStamina { get; internal set; }
         public string NanoModelResource { get; internal set; }
@@ -51,7 +52,21 @@ namespace FFOne.UI
         public string ActiveDescription { get; internal set; }
         public string CompletionDescription { get; internal set; }
         public string CompletedSummary { get; internal set; }
-        public string RewardDescription { get; internal set; }
+        internal GameplayMissionRewards Rewards { get; set; }
+    }
+
+    internal sealed class GameplayMissionRewards
+    {
+        internal readonly int FusionMatter, Taros;
+        internal readonly IReadOnlyList<GameplayItemPresentation> Items;
+        internal bool HasAny => FusionMatter > 0 || Taros > 0 || Items.Count > 0;
+
+        internal GameplayMissionRewards(int fusionMatter, int taros, IReadOnlyList<GameplayItemPresentation> items)
+        {
+            FusionMatter = fusionMatter;
+            Taros = taros;
+            Items = items;
+        }
     }
 
     /// <summary>Compact typed lookups projected from exact XDT IDs/row references; never matches by display names.</summary>
@@ -61,7 +76,7 @@ namespace FFOne.UI
         {
             public int PointRating, GroupRating, DefenseRating;
             public int Type, Id, Level, Gender, Guide, Stack, SellPrice, BuyPrice, Rarity;
-            public bool Sellable;
+            public bool Sellable, Tradable;
             public int? NanoStyle, NanoMaxStamina;
             public string NameKey, Name, DescriptionKey, Description, Icon, NanoModel, NanoReadyIcon;
             public int NanoSortOrder;
@@ -99,7 +114,7 @@ namespace FFOne.UI
                 NanoStyle = row.NanoStyle, NanoMaxStamina = row.NanoMaxStamina, NanoModelResource = row.NanoModel,
                 NanoReadyIconAddress = row.NanoReadyIcon, NanoSortOrder = row.NanoSortOrder, AttackRange = row.AttackRange,
                 VehicleSpeed = row.VehicleSpeed, VehicleEquipType = row.VehicleEquipType, VehicleEngineSound = row.VehicleEngineSound,
-                SellPrice = row.SellPrice, BuyPrice = row.BuyPrice, Rarity = row.Rarity, Sellable = row.Sellable };
+                SellPrice = row.SellPrice, BuyPrice = row.BuyPrice, Rarity = row.Rarity, Sellable = row.Sellable, Tradable = row.Tradable };
         }
 
         public GameplayItemPresentation Nano(int id, string language = "en") => Item(19, id, language);
@@ -109,7 +124,10 @@ namespace FFOne.UI
         {
             public int Id, Skill, Item, Count, TextIndex;
             public string Description;
+            public int JournalTextIndex;
+            public string JournalName, JournalKind, JournalDescription;
         }
+        readonly Dictionary<int, (int index, string name, string attribute, string requirement)> journalNanoText = new();
         readonly Dictionary<int, List<NanoTune>> tunes = new();
         readonly Dictionary<int,int> tunePrices=new();
         internal int TuningPrice(int level) => tunePrices.TryGetValue(level,out var cost)?cost:0;
@@ -124,6 +142,23 @@ namespace FFOne.UI
             var tune = Tunes(nano).FirstOrDefault(row => row.Skill == skill);
             return tune == null ? "" : Localize("content.tabledata.nano.nano_tune_string." + tune.TextIndex + ".str_name", "", language);
         }
+        internal (string name, string attribute, string requirement) JournalNanoCopy(int nano, string fallbackName, string language)
+        {
+            if (!journalNanoText.TryGetValue(nano, out var copy)) return (fallbackName, "", "");
+            string key = "content.tabledata.nano.nano_string." + copy.index;
+            return (Localize(key + ".str_name", string.IsNullOrWhiteSpace(copy.name) ? fallbackName : copy.name, language),
+                Localize(key + ".str_comment1", copy.attribute, language),
+                Localize(key + ".str_comment", copy.requirement, language));
+        }
+
+        internal (string name, string kind, string description) JournalNanoPower(int nano, NanoTune tune, string language)
+        {
+            string key = "content.tabledata.nano.nano_tune_string." + tune.JournalTextIndex;
+            return (Localize(key + ".str_name", string.IsNullOrWhiteSpace(tune.JournalName) ? NanoPowerName(nano, tune.Skill, language) : tune.JournalName, language),
+                Localize(key + ".str_comment1", tune.JournalKind, language),
+                Localize(key + ".str_comment", tune.JournalDescription, language));
+        }
+
         public string NpcPortrait(int npcId) => npcPortraits.TryGetValue(npcId, out var icon) ? icon : null;
         public int? NpcLevel(int npcId) => npcLevels.TryGetValue(npcId, out var level) ? level : (int?)null;
 
@@ -133,21 +168,32 @@ namespace FFOne.UI
         public GameplayMissionPresentation Mission(int taskId, string language = "en")
         {
             if (!missions.TryGetValue(taskId, out var row)) return null;
+            missionRewards.TryGetValue(row.Reward, out var reward);
+            string title = Localize(row.TitleKey, row.Title, language);
+            // Tutorial instructions and voice captions use the task translation.
+            // The general table can give the same mission a different title.
+            if (taskId is >= 2248 and <= 2254)
+                title = Localize($"content.mission.task.{taskId}.title", title, language);
             return new GameplayMissionPresentation { TaskId = taskId, MissionId = row.Mission,
-                Title = Localize(row.TitleKey, row.Title, language), Objective = Localize(row.ObjectiveKey, row.Objective, language),
+                Title = title, Objective = Localize(row.ObjectiveKey, row.Objective, language),
                 OfferDescription = MissionLine(row.Offer, language), ActiveDescription = MissionLine(row.Active, language), CompletionDescription = MissionLine(row.Completion, language),
                 CompletedSummary = MissionLine(row.CompletedSummary, language),
-                RewardDescription = MissionRewardDescription(row.Reward, language) };
+                Rewards = MissionRewards(reward, language) };
         }
 
-        string MissionRewardDescription(int id, string language)
+        GameplayMissionRewards MissionRewards(MissionRewardRow row, string language)
         {
-            if (!missionRewards.TryGetValue(id, out var row)) return "";
-            var parts = new List<string>();
-            if (row.Taros > 0) parts.Add(row.Taros + " Taros");
-            if (row.FusionMatter > 0) parts.Add(row.FusionMatter + (language == "ru" ? " Фузионной материи" : " Fusion Matter"));
-            for (int i = 0; i < row.Items.Length; i++) if (row.Items[i] > 0) parts.Add(Item(row.Types[i], row.Items[i], language)?.Name ?? row.Items[i].ToString());
-            return parts.Count == 0 ? "" : (language == "ru" ? "НАГРАДА: " : "REWARD: ") + string.Join(", ", parts);
+            if (row == null) return null;
+            var rewards = new List<GameplayItemPresentation>();
+            for (int i = 0; i < row.Items.Length; i++)
+            {
+                int id = row.Items[i];
+                if (id <= 0) continue;
+                rewards.Add(Item(row.Types[i], id, language) ?? new GameplayItemPresentation {
+                    ItemType = row.Types[i], ItemId = id, Name = id.ToString(CultureInfo.InvariantCulture)
+                });
+            }
+            return new GameplayMissionRewards(row.FusionMatter, row.Taros, rewards);
         }
 
         public string MissionLine(int stringId, string language = "en") => stringId > 0 && missionStrings.TryGetValue(stringId, out string text)
@@ -176,18 +222,28 @@ namespace FFOne.UI
                 result.tunePrices[Number(document,growth,"m_iLevel")]=Number(document,growth,"m_iReqBlob_NanoTune");
             var tuning = Rows(document, Child(document, nt, "m_pNanoTuneData"));
             var tuneStrings = Rows(document, Child(document, nt, "m_pNanoTuneStringData"));
+            var nanoStrings = Rows(document, Child(document, nt, "m_pNanoStringData"));
             foreach (int row in Rows(document, Child(document, nt, "m_pNanoData")))
             {
+                int nano = Number(document, row, "m_iNanoNumber");
+                int nanoName = Number(document, row, "m_iNanoName");
+                int nanoText = At(nanoStrings, nanoName);
+                result.journalNanoText[nano] = (nanoName, Text(document, nanoText, "m_strName"),
+                    Text(document, nanoText, "m_strComment1"), Text(document, nanoText, "m_strComment"));
                 var options = new List<NanoTune>(3);
                 foreach (int cell in Rows(document, Child(document, row, "m_iTune")))
                 {
                     if (!int.TryParse(document.Nodes[cell].Value, out int id) || id <= 0 || id >= tuning.Length) continue;
                     int tune = tuning[id], comment = Number(document, tune, "m_iComment");
+                    int tuneName = Number(document, tune, "m_iTuneName");
+                    int journalText = At(tuneStrings, tuneName);
                     options.Add(new NanoTune { Id=id, Skill=Number(document,tune,"m_iSkillID"),
                         Item=Number(document,tune,"m_iReqItemID"), Count=Number(document,tune,"m_iReqItemCount"), TextIndex=comment,
-                        Description=Text(document,At(tuneStrings,comment),"m_strComment") });
+                        Description=Text(document,At(tuneStrings,comment),"m_strComment"), JournalTextIndex=tuneName,
+                        JournalName=Text(document,journalText,"m_strName"), JournalKind=Text(document,journalText,"m_strComment1"),
+                        JournalDescription=Text(document,journalText,"m_strComment") });
                 }
-                result.tunes[Number(document,row,"m_iNanoNumber")] = options;
+                result.tunes[nano] = options;
             }
             int npcTable = Child(document, 0, "m_pNpcTable");
             int[] npcIconRows = Rows(document, Child(document, npcTable, "m_pNpcIconData"));
@@ -275,6 +331,7 @@ namespace FFOne.UI
                     VehicleEquipType = type == 10 ? Number(document, row, "m_iEquipType") : 0,
                     VehicleEngineSound = type == 10 ? Text(document, At(sounds, Number(document, row, "m_iSound1")), "m_pstrSoundString1") : null,
                     SellPrice = Number(document, row, "m_iItemSellPrice"), BuyPrice = Number(document, row, "m_iItemPrice"), Rarity = Number(document, row, "m_iRarity"), Sellable = Number(document, row, "m_iSellAble") != 0,
+                    Tradable = Number(document, row, "m_iTradeAble") != 0,
                     Name = Text(document, At(strings, name), "m_strName"), Description = Text(document, At(strings, description), "m_strComment"),
                     NameKey = "content.tabledata." + localization + "." + (nano ? "nano_string." : "item_string.") + name + ".str_name",
                     DescriptionKey = "content.tabledata." + localization + "." + (nano ? "nano_string." : "item_string.") + description + ".str_comment",

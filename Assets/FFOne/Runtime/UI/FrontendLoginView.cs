@@ -38,9 +38,20 @@ namespace FFOne.UI
         Button BindLoginButton(string role, string text, Action clicked)
         {
             var button = FFView.RequireClass<Button>(loginPanel, role);
-            button.text = FFStyle.Caption(text); button.clicked += clicked;
+            button.text = FFStyle.Caption(text);
+            BindLoginClick(button, clicked);
             AutoFit(button);
             return button;
+        }
+
+        void BindLoginClick(Button button, Action action)
+        {
+            button.clicked += () =>
+            {
+                if (busy || modal != null) return;
+                PlayUiSound("button");
+                action();
+            };
         }
     }
 }

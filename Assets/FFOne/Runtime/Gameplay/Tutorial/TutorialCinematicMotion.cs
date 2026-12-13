@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using static FFOne.Tutorial.TutorialCinematicExpressions;
@@ -8,7 +8,8 @@ namespace FFOne.Tutorial
 {
     public sealed partial class TutorialCinematics
     {
-        sealed class Move { public Transform Actor; public Vector3 Target; public float Speed; }
+        sealed class Move { public Transform Actor; public TutorialActor Npc; public Vector3 Target; public float Speed; }
+        readonly List<int> completedMoves = new();
         internal sealed class Sequence
         {
             public readonly JToken Data;
@@ -59,12 +60,16 @@ namespace FFOne.Tutorial
         {
             owner.TickVoiceSubtitles(delta);
             owner.StepCinematicPlayer(delta);
-            foreach (var pair in moves.ToArray())
+            completedMoves.Clear();
+            foreach (var pair in moves)
             {
                 var motion = pair.Value;
-                if (!motion.Actor) { moves.Remove(pair.Key); continue; }
-                var actor = motion.Actor.GetComponent<TutorialActor>();
-                if (actor && (actor.ForceUpdate || actor.Class >= 100)) { moves.Remove(pair.Key); continue; }
+                var actor = motion.Npc;
+                if (!motion.Actor || actor && (actor.ForceUpdate || actor.Class >= 100))
+                {
+                    completedMoves.Add(pair.Key);
+                    continue;
+                }
                 var target = motion.Target;
                 target.y = motion.Actor.position.y;
                 var direction = target - motion.Actor.position;
@@ -76,12 +81,17 @@ namespace FFOne.Tutorial
                 }
                 if ((target - motion.Actor.position).sqrMagnitude < .0001f)
                 {
-                    moves.Remove(pair.Key);
+                    completedMoves.Add(pair.Key);
                     if (IsPlayingLocomotion(motion.Actor.gameObject))
                         AnimateLocomotionEnd(motion.Actor.gameObject, motion.Speed > 4);
                 }
             }
-            foreach (var clip in clips) if (clip.Fired) clip.Sample(sequenceSampleTime);
+            foreach (int id in completedMoves) moves.Remove(id);
+            foreach (var clip in clips)
+            {
+                if (!clip.Fired) break;
+                clip.Sample(sequenceSampleTime);
+            }
             float amount = Mathf.Clamp01(delta);
             if (cameraMode == "FromToCamera")
             {
@@ -152,8 +162,9 @@ namespace FFOne.Tutorial
                             break;
                         case "CameraShake":
                             float sampleTime = sequence.Start + frame * step * sequence.TimeScale;
-                            shakeStart = Shake(data["start_wave"], sampleTime, (float)data["amplitude"]);
-                            shakeTarget = Shake(data["target_wave"], sampleTime, (float)data["amplitude"]);
+                            bool ended = frame == count - 1;
+                            shakeStart = ended ? Vector3.zero : Shake(data["start_wave"], sampleTime, (float)data["amplitude"]);
+                            shakeTarget = ended ? Vector3.zero : Shake(data["target_wave"], sampleTime, (float)data["amplitude"]);
                             break;
                         case "PlayerPathAndFade":
                             owner.WarpPlayer(Vector(data["start"]) + Vector(data["translation_per_frame"]) * frame);

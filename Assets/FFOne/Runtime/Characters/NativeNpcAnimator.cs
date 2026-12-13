@@ -133,6 +133,20 @@ namespace FFOne.Content
             if (layer == 0 && name is "death" or "die" or "sleep" or "stun") ClearWorldActions();
             bool same = state == next && (layer == 0 || ActionPlaying(action));
             if (same && !restart) return true;
+            // These attacks start in combat stance. Playing the offsets on an expressive
+            // idle (or restarting the underlying loop on return) dislocates the limbs.
+            bool resumeBase = sourceDeltaActions && layer == 0 && currentLayer > 0 && !restart &&
+                BaseMotion() == next;
+            if (sourceDeltaActions && layer > 0 && action == AttackLayer &&
+                CurrentClip is not ("walk" or "run") && GetClip("ready", true))
+            {
+                int ready = UnityEngine.Animator.StringToHash(Layer + ".ready" + LoopSuffix);
+                if (BaseMotion() != ready)
+                {
+                    Animator.SetFloat(SpeedId, 1);
+                    Animator.CrossFadeInFixedTime(ready, Mathf.Min(.15f, fade), 0, 0);
+                }
+            }
             if (loopingActionLayer > 0 && loopingActionLayer != layer) ClearAction(loopingActionLayer);
             loopingActionLayer = loop ? layer : 0;
             if (layer > 0)
@@ -148,6 +162,7 @@ namespace FFOne.Content
             CurrentClip = name;
             CurrentMotion = clip;
             reachedEnd = false;
+            if (resumeBase) return true;
             if (immediate)
             {
                 Animator.Play(next, layer, 0);
@@ -156,6 +171,9 @@ namespace FFOne.Content
             else Animator.CrossFadeInFixedTime(next, fade, layer, 0);
             return true;
         }
+
+        int BaseMotion() => (Animator.IsInTransition(0)
+            ? Animator.GetNextAnimatorStateInfo(0) : Animator.GetCurrentAnimatorStateInfo(0)).fullPathHash;
 
         internal void ClearWorldActions()
         {

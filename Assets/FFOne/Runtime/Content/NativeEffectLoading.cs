@@ -21,6 +21,8 @@ namespace FFOne.Content
             foreach(var effect in skills["effects"])Add((int)effect["id"]);
             foreach(var npc in WorldNpcCatalog.Load().Definitions)Add(npc.Effect);
             Add(RecallPointPresentation.SelectedEffect);
+            Add(NativeCombatEffect.IdleSplash.Particle, true);
+            Add(NativeCombatEffect.IdleSplash.Impact);
             Add(10); Add(527); Add(528); Add(529);
             foreach(string style in new[]{"standard","board","cloud"})addresses.Add(NativeEffectDefinition.VehicleResource(style));
             await Task.WhenAll(addresses.Select(a=>ContentAssets.GetAsync<NativeEffectDefinition>(a,cancellation)));

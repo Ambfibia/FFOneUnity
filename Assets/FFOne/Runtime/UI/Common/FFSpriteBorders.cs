@@ -44,7 +44,7 @@ namespace FFOne.UI
             if (name == "CCBG") return new Vector4(10, 0, 10, 0);
             if (name == "CCLeftIn12BG") return new Vector4(5, 40, 40, 5);
             if (name == "CCNameTab1") return new Vector4(5, 10, 5, 21);
-            if (name == "CCNameTab2") return new Vector4(5, 10, 5, 20);
+            if (name == "CCNameTab2") return new Vector4(5, 8, 5, 21);
             if (name.StartsWith("CCNameTabButton", StringComparison.Ordinal)) return new Vector4(35, 0, 35, 20);
             if (name == "CCNameBG") return new Vector4(5, 0, 5, 0);
             if (name.StartsWith("CCCheckbox", StringComparison.Ordinal) || name == "CCSelectedColor") return Vector4.zero;

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using FFOne.Tutorial;
 using FFOne.UI;
+using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -11,6 +12,19 @@ namespace FFOne.Tests
 {
     public sealed class TutorialHudTests
     {
+        [TestCase(960, 440)]
+        [TestCase(1024, 550)]
+        [TestCase(1210, 550)]
+        [TestCase(1680, 550)]
+        public void RewardCountersClearChatAndNanoBelt(int width, int chatWidth)
+        {
+            var origin = GameplayRewardCounters.CounterOrigin(width, new Vector2(chatWidth, 162));
+            var rewards = new Rect(origin.x - 172, origin.y, 342, 40);
+            Assert.False(rewards.Overlaps(new Rect(0, 0, chatWidth, 162)));
+            Assert.False(rewards.Overlaps(new Rect(width - 243, 0, 243, 121)));
+            Assert.That(origin.y > 0, Is.EqualTo(width < chatWidth + 342 + 243 + 16));
+        }
+
         [Test]
         public void TutorialHudUsesLocalHealthAndTemporaryButtercupWithoutChangingEntry()
         {
@@ -47,14 +61,118 @@ namespace FFOne.Tests
                 Stage(3, 8); Assert.That(Flag("TutorialWindowCanClose"), Is.False, "Keep the journal visible through its guided tour.");
                 Stage(3, 11); Assert.That(Flag("TutorialWindowCanClose"), Is.False);
                 Stage(3, 12); Assert.That(Flag("TutorialWindowCanClose"), Is.True);
-                Stage(4, 2); Assert.That(Flag("TutorialMissionAccept"), Is.True);
+                Stage(4, 2);
+                Assert.That(Flag("TutorialMissionSelect"), Is.True);
+                typeof(TutorialController).GetField("missionSelected", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(tutorial, true);
+                Assert.That(Flag("TutorialMissionAccept"), Is.True);
                 Stage(4, 101); Assert.That(Flag("TutorialMissionAccept"), Is.False);
-                Stage(4, 109); Assert.That(Flag("TutorialMissionAccept"), Is.True);
+                Stage(4, 109);
+                Assert.That(Flag("TutorialMissionSelect"), Is.True);
+                Assert.That(Flag("TutorialMissionAccept"), Is.False, "Dexter continues the accepted mission.");
             }
             finally { Object.DestroyImmediate(owner); }
 
             void Stage(int chapter, int step) => typeof(TutorialController).GetProperty("Stage").SetValue(tutorial, TutorialStages.Get(chapter, step));
             bool Flag(string name) => (bool)typeof(TutorialController).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(tutorial);
+        }
+
+        [Test]
+        public void TutorialOnlyTargetsTheCurrentSpeakerAndKeepsWarpDialogsReopenable()
+        {
+            var owner = new GameObject("Tutorial dialogue targets");
+            var tutorial = owner.AddComponent<TutorialController>();
+            var actor = owner.AddComponent<TutorialActor>();
+            actor.Hp = 1;
+            try
+            {
+                Stage(3, 1);
+                actor.RuntimeId = 1005;
+                Assert.That(tutorial.CanTarget(actor), Is.True);
+                Stage(3, 4);
+                Assert.That(tutorial.CanTarget(actor), Is.False, "Reclicking the giver during combat would trap the player in the journal.");
+                actor.RuntimeId = 1100;
+                actor.Hostile = true;
+                Assert.That(tutorial.CanTarget(actor), Is.True);
+                actor.Hostile = false;
+                actor.RuntimeId = 1005;
+                Stage(3, 14);
+                Assert.That(tutorial.CanTarget(actor), Is.True, "Return to the giver to collect the reward.");
+                Stage(4, 0);
+                Assert.That(tutorial.CanTarget(actor), Is.False);
+                actor.RuntimeId = 1007;
+                Assert.That(tutorial.CanTarget(actor), Is.True);
+                foreach (var (step, npc) in new[] { (6, 1009), (201, 1012), (16, 4001) })
+                {
+                    Stage(4, step);
+                    actor.RuntimeId = npc;
+                    Assert.That(tutorial.CanTarget(actor), Is.True, $"Reopen the warp dialog at step {step}.");
+                }
+            }
+            finally { Object.DestroyImmediate(owner); }
+
+            void Stage(int chapter, int step) => typeof(TutorialController).GetProperty("Stage").SetValue(tutorial, TutorialStages.Get(chapter, step));
+        }
+
+        [Test]
+        public void OnlyWisdomToothBlocksPlayerMovement()
+        {
+            var definitions = WorldNpcCatalog.Load().Definitions;
+            Assert.That(definitions.Where(npc => npc.BlocksPlayer).Select(npc => npc.Type), Is.EqualTo(new[] { 3450 }));
+        }
+
+        [Test]
+        public void PlanetFusionUsesTheFutureSkyInTutorialAndTechSquare()
+        {
+            var world = FFOne.Content.ContentAssets.Load<WorldCatalog>("World/Catalog");
+            Assert.That(WorldStreamer.FutureSkyAt(TutorialController.StartPosition), Is.True);
+            Assert.That(WorldStreamer.FutureSkyAt(new Vector3(6319, -57, 1873)), Is.True);
+            Assert.That(WorldStreamer.FutureSkyAt(new Vector3(3500, 0, 3500)), Is.False);
+            var planet = world.FutureSky.GetTexture("_FusionStar");
+            Assert.That(planet, Is.Not.Null);
+            Assert.That(world.PastSky.GetTexture("_FusionStar"), Is.EqualTo(planet));
+            Assert.That(world.FutureSky.GetFloat("_FusionStarScale"), Is.EqualTo(1));
+            Assert.That(world.PastSky.GetFloat("_FusionStarScale"), Is.EqualTo(.5f));
+        }
+
+        [Test]
+        public void InfectionRequiresSurfaceContactAndCombatDefersAtMostOneHeal()
+        {
+            var attributes = new byte[129 * 129];
+            var point = new Vector3(520, -92, 516);
+            attributes[131] = 12;
+            Assert.That(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Water, attributes, point, Vector2Int.one), Is.True);
+            Assert.That(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Other, attributes, point, Vector2Int.one), Is.False);
+            attributes[131] = 72;
+            Assert.That(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Terrain, attributes, point, Vector2Int.one), Is.False);
+            float poison = 0, heal = 0;
+            int Tick(bool infected, bool combat, float seconds) =>
+                TutorialController.HealthTick(infected, combat, seconds, ref poison, ref heal);
+            Assert.That(Tick(true, false, 1), Is.Zero);
+            Assert.That(Tick(true, false, 1), Is.EqualTo(-150));
+            Assert.That(Tick(false, true, 10), Is.Zero);
+            Assert.That(Tick(false, false, .1f), Is.EqualTo(200));
+            Assert.That(Tick(false, false, 1), Is.Zero);
+            Assert.That(Tick(false, false, 3), Is.EqualTo(200));
+        }
+
+        [TestCase(0, 0, "swimidle")]
+        [TestCase(0, 1, "swim")]
+        [TestCase(0, -1, "swimback")]
+        [TestCase(1, 0, "swimright")]
+        [TestCase(-1, 0, "swimleft")]
+        public void WaterContactUsesSwimmingMotions(int side, int forward, string clip)
+        {
+            Assert.That(FFOne.Content.NativePlayerAnimator.SwimMotion(side, forward), Is.EqualTo(clip));
+        }
+
+        [TestCase(2675, false)]
+        [TestCase(2673, false)]
+        [TestCase(3355, false)]
+        [TestCase(3389, false)]
+        [TestCase(3450, true)]
+        public void ActorCollisionIsIndependentOfTargeting(int npcType, bool solid)
+        {
+            Assert.That(new World.WorldNpcDefinition { Type = npcType }.BlocksPlayer, Is.EqualTo(solid));
         }
 
         [Test]
@@ -70,16 +188,17 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void TargetReticlesKeepScreenPixelSizeAndCenterAcrossViewportChanges()
+        public void TargetReticlesScaleAroundProjectedCenterAcrossViewportChanges()
         {
             foreach (Vector2 center in new[] { new Vector2(512, 384), new Vector2(960, 540), new Vector2(1920, 1080) })
             {
-                var hostile = TutorialTargetHudLayout.Reticle(center, true);
-                var friendly = TutorialTargetHudLayout.Reticle(center, false);
+                float scale = center.y * 2 / 681f;
+                var hostile = TutorialTargetHudLayout.Reticle(center, true, scale);
+                var friendly = TutorialTargetHudLayout.Reticle(center, false, scale);
                 Assert.That(hostile.center, Is.EqualTo(center));
                 Assert.That(friendly.center, Is.EqualTo(center));
-                Assert.That(hostile.size, Is.EqualTo(new Vector2(100, 86)));
-                Assert.That(friendly.size, Is.EqualTo(new Vector2(42, 41)));
+                Assert.That(hostile.size, Is.EqualTo(new Vector2(100, 86) * scale));
+                Assert.That(friendly.size, Is.EqualTo(new Vector2(42, 41) * scale));
             }
         }
 
@@ -141,15 +260,36 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void TutorialJournalIncludesRealRewardCopyAndDoesNotDuplicateMissingDescriptionFallback()
+        public void TutorialJournalSeparatesMissionCopyRewardAndContact()
         {
+            var view = FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "ff-journal-root");
             var content = GameplayUiCatalog.Load().Mission(2249);
+            var rule = FFOne.World.WorldMissionCatalog.Load().Find(2249);
             Assert.That(content, Is.Not.Null);
             string text = TutorialController.TutorialMissionDescription(content, null);
-            Assert.That(text, Does.StartWith(content.Objective));
-            if (!string.IsNullOrEmpty(content.RewardDescription)) Assert.That(text, Does.Contain(content.RewardDescription));
+            Assert.That(text, Is.EqualTo(content.Objective));
+            GameplayJournalView.Localize(view, "en");
+            GameplayJournalView.ShowDetails(view, rule, content.Title, text, "en", rewards: content.Rewards);
+            GameplayJournalView.BindContact(view, rule.JournalNpc, "Tech Square", "en");
+            GameplayJournalView.AddRow(view, content.Title, content.Objective, rule: rule);
+            Assert.That(view.Q<Label>(className: "ff-mission-reward-name").text, Is.EqualTo("Fusion Matter"));
+            Assert.That(view.Q<Label>(className: "ff-mission-reward-detail").text, Is.EqualTo("75"));
+            Assert.That(view.Q<Image>(className: "ff-mission-reward-icon").image, Is.Not.Null);
+            Assert.That(view.Q<Image>(className: "ff-mission-detail-icon").image, Is.Not.Null);
+            Assert.That(view.Q<Image>(className: "ff-mission-row-icon").image, Is.Not.Null);
+            Assert.That(view.Q<Image>(className: "mission-contact-portrait").image, Is.Not.Null);
+            Assert.That(view.Q<Button>(className: "ff-track-mission").style.display.value, Is.EqualTo(DisplayStyle.None));
             Assert.That(TutorialController.TutorialMissionDescription(null, null), Is.Empty);
         }
+
+        [TestCase(2671, 0, 866)]
+        [TestCase(2671, 2248, 0)]
+        [TestCase(2671, 2249, 865)]
+        [TestCase(2672, 2250, 865)]
+        [TestCase(2673, 2253, 865)]
+        [TestCase(2374, 2248, 0)]
+        public void MissionSymbolsFollowTheTutorialNpcAndTask(int npc, int task, int effect)
+            => Assert.That(TutorialController.TutorialMissionSymbolEffect(npc, task), Is.EqualTo(effect));
 
         [Test]
         public void TutorialInstructionsKeepSourceQuarterScreenAnchorAndSeparateMouseIllustration()
@@ -157,13 +297,23 @@ namespace FFOne.Tests
             Assert.That(TutorialInstructionLayout.Text(1280, 720, false, 1), Is.EqualTo(new Rect(0, 180, 1280, 60)));
             Assert.That(TutorialInstructionLayout.Text(1280, 720, true, 1), Is.EqualTo(new Rect(0, 0, 1280, 60)));
             var mouse = TutorialInstructionLayout.Illustration("tut_mouse", new Vector2(116, 154), 720, 1);
-            Assert.That(mouse, Is.EqualTo(new Rect(80, 370, 116, 154)));
+            Assert.That(mouse, Is.EqualTo(new Rect(112, 300, 116, 154)));
             var jump = TutorialInstructionLayout.Illustration("tut_jump", new Vector2(298, 91), 720, 1);
             Assert.That(jump, Is.EqualTo(new Rect(0, 430, 298, 91)));
-            var arrow = TutorialInstructionLayout.Arrow(3, new Vector2(88, 69), 720, 0, 1);
-            Assert.That(arrow, Is.EqualTo(new Rect(176, 451, 88, 69)));
+            var arrow = TutorialInstructionLayout.Arrow(3, new Vector2(88, 69), mouse, 0, 1);
+            Assert.That(arrow.xMin, Is.GreaterThan(mouse.xMax));
+            Assert.That(arrow.center.y, Is.GreaterThan(mouse.center.y));
+            var left = TutorialInstructionLayout.Arrow(4, new Vector2(90, 69), mouse, .125f, 1);
+            Assert.That(left.xMin, Is.GreaterThanOrEqualTo(0));
+            Assert.That(left.xMax, Is.LessThan(mouse.xMin));
+            var up = TutorialInstructionLayout.Arrow(5, new Vector2(69, 89), mouse, 0, 1);
+            Assert.That(up.yMax, Is.LessThan(mouse.yMin));
+            Assert.That(up.center.x, Is.EqualTo(mouse.center.x));
+            var down = TutorialInstructionLayout.Arrow(6, new Vector2(69, 89), mouse, 0, 1);
+            Assert.That(down.yMin, Is.GreaterThan(mouse.yMax));
+            Assert.That(down.center.x, Is.EqualTo(mouse.center.x));
             var scaled = TutorialInstructionLayout.Illustration("tut_mouse", new Vector2(116, 154), 1080, 1.5f);
-            Assert.That(1080 - scaled.y, Is.EqualTo(350 * 1.5f));
+            Assert.That(1080 - scaled.y, Is.EqualTo(420 * 1.5f));
             Assert.That(scaled.size, Is.EqualTo(mouse.size * 1.5f));
         }
 

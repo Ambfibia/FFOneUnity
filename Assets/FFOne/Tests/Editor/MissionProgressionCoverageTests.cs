@@ -1,11 +1,15 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 
 namespace FFOne.Tests
@@ -72,8 +76,10 @@ namespace FFOne.Tests
             Assert.IsNotEmpty(catalog.Mission(5216).OfferDescription);
             Assert.IsNotEmpty(catalog.Mission(5216).ActiveDescription);
         }
-        [Test] public void CompletedJournalUsesAcceptedMissionFlagsAndOffersNoRepeatReward()
+        [UnityTest] public IEnumerator CompletedJournalUsesAcceptedMissionFlagsAndOffersNoRepeatReward()
         {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
             var rule = WorldMissionCatalog.Load().Tasks.First(task => task.IsFinal && task.NextTask == 0 &&
                 !string.IsNullOrEmpty(GameplayUiCatalog.Load().Mission(task.TaskId).CompletionDescription));
             var load = new byte[2700]; Protocol0104.Write32(load, 0, 51); Protocol0104.Write64(load, 8, 123);
@@ -81,20 +87,32 @@ namespace FFOne.Tests
             var state = new GameplayUiSession(_ => new GameplayLevelLimits(200, 1000));
             state.SetWorld(Protocol0104.DecodeWorldEntry(load, 123));
             var end = new byte[4]; Protocol0104.Write32(end, 0, rule.TaskId);
-            state.ApplyFrame(new ProtocolFrame(0x3100001e, end));
-            var root = new VisualElement(); using var ui = new GameplayUiController(root, state, "en", null, null);
-            ui.Windows.Open(GameplayWindow.Journal);
-            void Submit(Button button) { using var evt = NavigationSubmitEvent.GetPooled(); evt.target = button; button.SendEvent(evt); }
-            Assert.IsTrue(root.Q<Button>("tab-completed").enabledSelf);
-            Submit(root.Q<Button>("tab-completed"));
-            Assert.AreEqual(1, root.Query<Button>("select-mission").ToList().Count);
-            Submit(root.Q<Button>("select-mission"));
-            Assert.AreEqual(GameplayUiCatalog.Load().Mission(rule.TaskId).CompletionDescription,
-                root.Q<Label>("mission-description-label").text);
-            Assert.IsNull(root.Q("mission-actions"), "completed missions cannot pay rewards or be abandoned again");
-            Assert.IsFalse(root.Q<Button>("track-mission").enabledSelf);
-            Submit(root.Q<Button>("tab-active"));
-            Assert.AreEqual(0, root.Query<Button>("select-mission").ToList().Count);
+            Assert.IsTrue(state.ApplyFrame(new ProtocolFrame(0x3100001e, end)));
+            Assert.That(state.Snapshot.CompletedMissions, Does.Contain(rule.MissionId));
+            var window = ScriptableObject.CreateInstance<EditorWindow>();
+            window.Show();
+            try
+            {
+                var root = window.rootVisualElement;
+                using var ui = new GameplayUiController(root, state, "en", null, null);
+                ui.Windows.Open(GameplayWindow.Journal);
+                void Submit(Button button) { using var evt = NavigationSubmitEvent.GetPooled(); evt.target = button; button.SendEvent(evt); }
+                Assert.IsTrue(root.Q<Button>("tab-completed").enabledSelf);
+                Submit(root.Q<Button>("tab-completed"));
+                Assert.AreEqual(1, root.Query<Button>("select-mission").ToList().Count);
+                Submit(root.Q<Button>("select-mission"));
+                Assert.AreEqual(GameplayUiCatalog.Load().Mission(rule.TaskId).CompletionDescription,
+                    root.Q<Label>("mission-description-label").text);
+                Assert.AreEqual(DisplayStyle.None, root.Q<Button>(className: "mission-primary").style.display.value,
+                    "completed missions cannot pay rewards again");
+                Assert.AreEqual(DisplayStyle.None, root.Q<Button>(className: "ff-mission-abandon").style.display.value,
+                    "completed missions cannot be abandoned");
+                Assert.IsFalse(root.Q<Button>("track-mission").enabledSelf);
+                Submit(root.Q<Button>("tab-active"));
+                Assert.AreEqual(0, root.Query<Button>("select-mission").ToList().Count);
+            }
+            finally { window.Close(); }
+            yield return new ExitPlayMode();
         }
     }
 }

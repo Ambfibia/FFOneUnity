@@ -263,6 +263,8 @@ namespace FFOne.UI
             Require(ReferenceEquals(random, frontend.Root.Q<Button>("random-name")), "Random name replaced its button.");
             Submit("custom-name");
             frontend.Root.Q<TextField>("custom-character-name").value = "UiProbe T" + stamp;
+            await Frames(2);
+            Capture("custom-name");
             Submit("name-continue");
             await Wait(() => frontend.Root.Q<Button>("save-character")?.enabledInHierarchy == true && preview.DraftReady, "appearance after accepted name");
             Capture("appearance");
@@ -270,6 +272,7 @@ namespace FFOne.UI
             {
                 Submit("gender-girl");
                 await Wait(() => preview.DraftReady && preview.DraftGender == 2, "female appearance");
+                if (n == 0) Capture("appearance-girl");
                 Submit("gender-boy");
                 await Wait(() => preview.DraftReady && preview.DraftGender == 1, "male appearance");
             }
@@ -286,6 +289,7 @@ namespace FFOne.UI
                     "Changing clothing moved the preview camera pivot.");
             }
             Capture("appearance-after-clothes");
+            await VerifyCreationControls(camera, position);
             Require(audio.CreatorStarts == creatorStarts, "Name/appearance/clothing transitions restarted the creator soundtrack.");
             Submit("save-character");
             await WaitForCutscene("before-tutorial");
@@ -310,6 +314,15 @@ namespace FFOne.UI
             await Wait(HudShown, "tutorial HUD after the introduction");
             await Frames(2);
             Capture("tutorial-hud");
+            var chatHistory = frontend.Root.Q("tutorial-chat")?.Q<ScrollView>(className: "ff-chat-history");
+            var openingGuidance = new[] { 7, 8 }.Select(line => DexterShipTimeline.NormalizeSubtitle(
+                LocalizationCatalog.Lookup("content.tutorial.scene.2." + line, tutorial.Language))).ToArray();
+            await Wait(() => tutorial.Stage.Chapter == 0 && (tutorial.Stage.Step is 2 or 3) && chatHistory != null &&
+                chatHistory.contentContainer.Children().Any(row => openingGuidance.Contains(row.Q<Label>(className: "ff-chat-message")?.text)),
+                "localized Computress guidance in tutorial chat");
+            await Frames(2);
+            Capture("tutorial-guidance-chat");
+            Debug.Log("TUTORIAL GUIDANCE CHAT PASSED: localized Computress guidance after the opening cinematic.");
             Require(Physics.RaycastAll(tutorial.PlayerUnityPosition + Vector3.up * 20, Vector3.down, 50)
                 .Any(hit => tutorial.WorldStream.Owns(hit.collider)), "No authored floor beneath the tutorial spawn.");
             Require(tutorial.PlayerUnityPosition.y > -150, "Tutorial player fell through Tech Square.");
@@ -330,7 +343,7 @@ namespace FFOne.UI
             await Wait(() => frontend.Root.Q<Button>("save-character")?.enabledInHierarchy == true && preview.DraftReady, "second character draft");
             Submit("appearance-exit");
             await Wait(() => frontend.SelectionReady, "unfinished second roster portrait");
-            frontend.SelectRosterSlot(2);
+            Submit("character-slot-2");
             await Wait(() => frontend.SelectionReady, "selected unfinished second character");
             await Frames(3); CaptureSelection("selection-pending-second");
             Require(!frontend.SelectedCharacter.Style.AppearanceComplete && frontend.SelectedCharacter.Equipment[1].ItemId == 0,
@@ -350,7 +363,7 @@ namespace FFOne.UI
             Require(frontend.Session.Characters.Count(c => c.Style.AppearanceComplete) == 2,
                 "The roster lost a completed character after saving the second slot.");
             CaptureSelection("selection-second-saved");
-            frontend.SelectRosterSlot(1);
+            Submit("character-slot-1");
             await Wait(() => frontend.SelectionReady, "first character reselection");
             Submit("enter-world");
             await WaitForCutscene("reentry-intro");
@@ -429,6 +442,44 @@ namespace FFOne.UI
             finally { Destroy(root); }
             Debug.Log("FRONTEND RECOVERY HNPC PASSED: " + residents.Length + " live appearances; duplicate enter and leave/reenter");
         }
+        async Task VerifyCreationControls(Camera camera, Vector3 position)
+        {
+            var avatar = camera.transform.parent.GetComponentInChildren<NativeAvatarPreview>();
+            Require(avatar && avatar.IsReady, "Creator avatar was missing before checking camera controls.");
+            float yaw = avatar.transform.localEulerAngles.y;
+            Submit("rotate-left");
+            await Frames(3);
+            Require(Mathf.DeltaAngle(yaw, avatar.transform.localEulerAngles.y) > 1, "Rotate Left did not turn the model left.");
+            Capture("appearance-rotate-left");
+            Submit("rotate-right");
+            await Frames(3);
+            Require(Mathf.Abs(Mathf.DeltaAngle(yaw, avatar.transform.localEulerAngles.y)) < .01f,
+                "Rotate Right did not return the model.");
+            Capture("appearance-rotate-right");
+            Submit("zoom-in");
+            await Frames(3);
+            Require(Vector3.Distance(position, camera.transform.position) > .001f, "Zoom In did not move the preview camera.");
+            Capture("appearance-zoom-in");
+            Submit("zoom-out");
+            await Frames(3);
+            Require(Vector3.Distance(position, camera.transform.position) < .0001f, "Zoom Out did not return the preview camera.");
+            Capture("appearance-zoom-out");
+
+            string height = frontend.Root.Q<Label>("height-value").text;
+            var captions = new[] { "heavy", "medium", "light" };
+            for (int n = 0; n < captions.Length; n++)
+            {
+                var shape = Mathf.RoundToInt(avatar.PlayerAnimation.Animator.GetFloat("BodyShape") * 2);
+                string key = captions[shape];
+                Require(frontend.Root.Q<Label>("body-value").text == FFStyle.Caption(frontend.Text("ui.character_create.body." + key, key.ToUpperInvariant()))
+                    && frontend.Root.Q<Label>("height-value").text == height, "Body shape caption disagrees with its pose selector.");
+                Capture("appearance-build-" + key);
+                Submit("body-next");
+                await Wait(() => preview.DraftReady && Mathf.RoundToInt(avatar.PlayerAnimation.Animator.GetFloat("BodyShape") * 2) == (shape + 1) % 3,
+                    "body shape changed at fixed height");
+            }
+        }
+
         async Task WaitForCutscene(string name)
         {
             await Wait(() => FindFirstObjectByType<DexterShipCutscene>()?.IsPlaying == true, name);
@@ -457,6 +508,17 @@ namespace FFOne.UI
                     name + " returned from close-up");
                 Capture(name + "-returned");
                 Debug.Log("FRONTEND RECOVERY: " + name + " returned raw " + scene.CaptureSceneRender(Path.Combine(output, name + "-returned-scene.png")));
+            }
+            else if (name == "before-tutorial")
+            {
+                var error = frontend.Root.Q<Label>(className: "dexter-ship-error");
+                await Wait(() => error != null && !string.IsNullOrEmpty(error.text) && error.resolvedStyle.opacity > .75f,
+                    "red time jump error intertitle");
+                var area = frontend.Root.Q("dexter-ship-subtitle-area");
+                Require(string.IsNullOrEmpty(area.Q<Label>("dexter-ship-subtitle-speaker").text)
+                    && string.IsNullOrEmpty(area.Q<Label>("dexter-ship-subtitle-dialogue").text),
+                    "A subtitle remained visible during the time jump error.");
+                Capture("before-tutorial-time-jump-error");
             }
             // Validate natural transitions for both new-character scenes and the
             // skip path on reentry through the ordinary character selection.

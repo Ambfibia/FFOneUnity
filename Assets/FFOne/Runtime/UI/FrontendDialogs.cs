@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static FFOne.UI.FFWidgets;
@@ -53,7 +54,7 @@ namespace FFOne.UI
                 : "Create your account on the selected server's website. If the server allows registration at login, enter a new username and password.";
             var close = FFView.RequireClass<Button>(panel, "ff-frontend-registration-close");
             close.text = FFStyle.Caption(T("ui.common.close", "CLOSE"));
-            close.clicked += CloseModal;
+            close.clicked += () => { PlayUiSound("no_button"); CloseModal(); };
             AutoFit(close);
             close.Focus();
         }
@@ -77,14 +78,30 @@ namespace FFOne.UI
             confirm.text = FFStyle.Caption(T("ui.common.delete", "DELETE"));
             AutoFit(confirm);
             confirm.clicked += async () => {
-                if (!MatchesFirstName(confirmation.value)) return;
+                if (busy || panel != frontendDialogPanel || !MatchesFirstName(confirmation.value)) return;
                 PlayUiSound("yes_button");
                 CloseModal();
                 await RunOperation(async () => {
-                    await Session.DeleteCharacterAsync(character.Uid, lifetime.Token);
-                    RefreshRoster();
+                    var session = Session;
+                    // Start rendering the next avatar during the round trip. Only the
+                    // validated success packet may change the session's character list.
+                    try
+                    {
+                        PresentRoster(session.Characters.Where(c => c.Uid != character.Uid).ToArray());
+                        await session.DeleteCharacterAsync(character.Uid, lifetime.Token);
+                    }
+                    catch
+                    {
+                        if (this && Session == session && session.IsLoggedIn)
+                        {
+                            SelectedCharacter = character;
+                            RefreshRoster();
+                        }
+                        throw;
+                    }
+                    if (!this || Session != session) return;
                     SetStatus("");
-                }, language == "ru" ? "УДАЛЕНИЕ..." : "DELETING...");
+                });
             };
             confirm.SetEnabled(false);
             confirmation.RegisterValueChangedCallback(e => confirm.SetEnabled(MatchesFirstName(e.newValue)));

@@ -58,23 +58,16 @@ namespace FFOne.UI
             var guideTab = MailRole<Button>(layout, "mail-guide-tab");
             var playerTab = MailRole<Button>(layout, "mail-player-tab");
             var rim = MailRole<VisualElement>(layout, "mail-table-art");
-            void PlaceGuideTab(bool highlighted)
-            {
-                if (mailGuideFolder || highlighted) guideTab.PlaceInFront(rim);
-                else guideTab.PlaceBehind(playerTab);
-            }
-            bool pointerOverGuide = false;
-            guideTab.RegisterCallback<PointerEnterEvent>(_ => { pointerOverGuide = true; PlaceGuideTab(true); });
-            guideTab.RegisterCallback<PointerLeaveEvent>(_ => { pointerOverGuide = false; PlaceGuideTab(guideTab.focusController?.focusedElement == guideTab); });
-            guideTab.RegisterCallback<FocusInEvent>(_ => PlaceGuideTab(true));
-            guideTab.RegisterCallback<FocusOutEvent>(_ => PlaceGuideTab(pointerOverGuide));
-            PlaceGuideTab(false);
+            var inactiveTab = mailGuideFolder ? playerTab : guideTab;
+            var activeTab = mailGuideFolder ? guideTab : playerTab;
+            inactiveTab.PlaceInFront(rim);
+            activeTab.PlaceInFront(inactiveTab);
             Text("mail-heading-from", T("FROM", "ОТ"));
             Text("mail-heading-subject", T("SUBJECT", "ТЕМА"));
             Text("mail-heading-day", T("DAY", "ДЕНЬ"));
             Text("mail-empty-folder", T("There are no messages in this folder.", "В этой папке нет писем."));
-            Button("mail-previous", T("PREVIOUS 5", "ПРЕДЫДУЩИЕ 5"), () => ChangeMailPage(-1));
-            Button("mail-next", T("NEXT 5", "СЛЕДУЮЩИЕ 5"), () => ChangeMailPage(1));
+            Button("mail-previous", T("PREVIOUS 5", "НАЗАД"), () => ChangeMailPage(-1));
+            Button("mail-next", T("NEXT 5", "ДАЛЕЕ"), () => ChangeMailPage(1));
             Text("mail-no-selection", T("There is no message selected.", "Письмо не выбрано."));
             Text("mail-from-caption", T("FROM:", "ОТ:"));
             Text("mail-subject-caption", T("SUBJECT:", "ТЕМА:"));
@@ -128,7 +121,7 @@ namespace FFOne.UI
             recipient.label = T("To UID", "UID получателя");
             MailRole<TextField>(composer, "mail-subject").label = T("Subject", "Тема");
             var taros = MailRole<TextField>(composer, "mail-taros");
-            taros.label = "Taros";
+            taros.label = T("Taros", "Таро");
             taros.RegisterValueChangedCallback(_ => RefreshMailCost());
 
             var picker = MailRole<DropdownField>(composer, "mail-friend");
@@ -162,7 +155,10 @@ namespace FFOne.UI
                 new MailSummary { Index = mail.Index, Sender = mail.Sender, Subject = mail.Subject, Read = true }).ToArray() : mailSummaries.ToArray();
             int first = summaries.Length == 0 ? 0 : (mailGuideFolder ? guideMailPage : mailPage - 1) * 5 + 1;
             int last = summaries.Length == 0 ? 0 : first + summaries.Length - 1;
-            MailRole<Label>(root, "mail-page").text = first + " - " + last + T("   of   ", "   из   ") + (mailGuideFolder ? guideMails.Count : mailPage) + T("   Emails", "   писем");
+            string range = first == last ? first.ToString(CultureInfo.InvariantCulture) : first + "–" + last;
+            MailRole<Label>(root, "mail-page").text = mailGuideFolder
+                ? range + T(" of ", " из ") + guideMails.Count
+                : T("Page ", "Страница ") + mailPage + (first > 0 ? " · " + range : "");
             MailRole<Button>(root, "mail-previous").SetEnabled(ready && (mailGuideFolder ? guideMailPage > 0 : mailPage > 1));
             MailRole<Button>(root, "mail-next").SetEnabled(ready && (mailGuideFolder ? (guideMailPage + 1) * 5 < guideMails.Count : mailPage < 127 && mailSummaries.Count == 5));
             SetMailVisibility(MailRole<VisualElement>(root, "mail-empty-folder"), !mailCompose && summaries.Length == 0);

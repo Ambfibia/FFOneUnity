@@ -105,7 +105,7 @@ namespace FFOne.UI
             {
                 if (c.LooksSlot != looksSlot || c.StatsSlot != statsSlot) throw new ProtocolException("Croc Pot reply does not match the selected slots.");
                 travelPending = 0;
-                travelStatus = c.Failed ? T("Server rejected the combination.", "Сервер отклонил совмещение.") : c.Combined ? T("Combination succeeded.", "Совмещение удалось.") : T("Attempt failed. Both items returned; Taros spent.", "Попытка не удалась. Предметы возвращены; Taros списаны.");
+                travelStatus = c.Failed ? T("Server rejected the combination.", "Сервер отклонил совмещение.") : c.Combined ? T("Combination succeeded.", "Совмещение удалось.") : T("Attempt failed. Both items returned; Taros spent.", "Попытка не удалась. Оба предмета возвращены, таро списаны.");
                 if (c.Combined) { crocResult = looksSlot; looksSlot = statsSlot = -1; }
                 else if (!c.Failed) crocResult = -2;
                 RefreshTravel();

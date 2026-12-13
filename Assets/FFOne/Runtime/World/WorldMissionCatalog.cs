@@ -14,7 +14,7 @@ namespace FFOne.World
     public sealed class WorldMissionDefinition
     {
         public int TaskId, MissionId, Type, MissionType, GiverNpc, EndNpc, NextTask, FailureTask, EscortNpc, MinimumLevel, MapNumber, RequiredGuide;
-        public int RewardId, GrantTimer, CompletionTimer, WaypointNpc, JournalNpc, JournalRow, MissionNameString;
+        public int RewardId, GrantTimer, CompletionTimer, WaypointNpc, JournalNpc, JournalRow, MissionNameString, GrantedNanoId;
         public int MaximumLevel, StartLevel, StartTrigger, RepeatFlag;
         public WorldMissionDialogue StartDialogue, SuccessDialogue, FailureDialogue;
         public bool IsFinal, IsFirst;
@@ -43,6 +43,7 @@ namespace FFOne.World
                     RewardId = Number(d, row, "m_iSUReward"), GrantTimer = Number(d, row, "m_iSTGrantTimer"),
                     CompletionTimer = Number(d, row, "m_iCSUCheckTimer"), WaypointNpc = Number(d, row, "m_iSTGrantWayPoint"),
                     JournalRow = Number(d, row, "m_iSTJournalIDAdd"), MissionNameString = Number(d, row, "m_iHMissionName"),
+                    GrantedNanoId = Number(d, row, "m_iSTNanoID"),
                     MentorEmailIds = Array(d, row, "m_iMentorEmailID", 5), StartDialogue = Dialogue(d, row, "ST", "m_iSTMessageTextID"),
                     MaximumLevel = Number(d, row, "m_iCTRReqLvMax"), StartLevel = Number(d, row, "m_iKorStReqLvlMin"),
                     StartTrigger = Number(d, row, "m_iCSTTrigger"), RepeatFlag = Number(d, row, "m_iRepeatflag"),

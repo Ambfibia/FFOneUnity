@@ -87,6 +87,8 @@ namespace FFOne.Tests
             // Dee Dee's final interruption remains until the scene ends.
             Assert.That(DexterShipTimeline.SubtitleLine(false, 16), Is.Zero);
             Assert.That(DexterShipTimeline.SubtitleLine(false, 32), Is.EqualTo(10));
+            Assert.That(DexterShipTimeline.SubtitleLine(false, DexterShipTimeline.TimeJumpErrorStart), Is.Zero);
+            Assert.That(DexterShipTimeline.SubtitleLine(false, DexterShipTimeline.TutorialDuration), Is.Zero);
         }
 
         [Test]

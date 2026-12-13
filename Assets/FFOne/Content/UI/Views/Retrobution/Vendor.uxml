@@ -1,0 +1,49 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="VendorRow" src="VendorRow.uxml" />
+  <ui:Template name="VendorItem" src="VendorItem.uxml" />
+  <ui:VisualElement name="service-panel" class="retro-control vendor-panel">
+    <ui:VisualElement class="ff-artwork vendor-info" picking-mode="Ignore">
+      <ui:Label name="service-title" class="ff-label vendor-title" enable-rich-text="false" picking-mode="Ignore" />
+      <ui:Label class="ff-copy vendor-greeting" enable-rich-text="false" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:Image name="vendor-portrait" class="retro-control vendor-portrait" scale-mode="StretchToFill" picking-mode="Ignore" />
+    <ui:VisualElement class="retro-control vendor-dialog" picking-mode="Ignore">
+      <ui:VisualElement class="retro-control vendor-list-back retro-style-64e4af365158dd7d" picking-mode="Ignore">
+        <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Button name="service-tab-buy" class="retro-control retro-stateful vendor-tab vendor-buy">
+        <ui:VisualElement class="ff-artwork vendor-tab-art" picking-mode="Ignore" />
+      </ui:Button>
+      <ui:Button name="service-tab-restore" class="retro-control retro-stateful vendor-tab vendor-restore">
+        <ui:VisualElement class="ff-artwork vendor-tab-art" picking-mode="Ignore" />
+      </ui:Button>
+      <ui:VisualElement class="ff-artwork vendor-divider" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-artwork vendor-selected" picking-mode="Ignore" />
+      <ui:Label class="ff-label vendor-tab-label vendor-buy vendor-buy-label" picking-mode="Ignore" />
+      <ui:Label class="ff-label vendor-tab-label vendor-restore vendor-restore-label" picking-mode="Ignore" />
+      <ui:VisualElement class="retro-control vendor-table" picking-mode="Ignore">
+        <ui:ScrollView name="service-list" class="retro-control vendor-list retro-scrollbar" horizontal-scroller-visibility="Hidden" />
+        <ui:VisualElement class="retro-control vendor-shadow retro-style-3f9687c5ea00842c" picking-mode="Ignore">
+          <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:Label name="service-status" class="ff-copy vendor-status" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:Button name="service-weapon-battery" class="retro-control retro-stateful retro-style-08d1243537d25304 vendor-button vendor-boosts">
+      <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-artwork vendor-battery-icon" picking-mode="Ignore" />
+      <ui:Label class="retro-text" picking-mode="Ignore" />
+    </ui:Button>
+    <ui:Button name="service-nano-battery" class="retro-control retro-stateful retro-style-08d1243537d25304 vendor-button vendor-potions">
+      <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-artwork vendor-battery-icon" picking-mode="Ignore" />
+      <ui:Label class="retro-text" picking-mode="Ignore" />
+    </ui:Button>
+    <ui:Button name="service-inventory" class="retro-control retro-stateful retro-style-08d1243537d25304 vendor-button vendor-stuff">
+      <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+      <ui:Label class="retro-text" picking-mode="Ignore" />
+    </ui:Button>
+  </ui:VisualElement>
+  <ui:Instance template="VendorRow" class="vendor-row-template" picking-mode="Ignore" />
+  <ui:Instance template="VendorItem" class="vendor-item-template" picking-mode="Ignore" />
+</ui:UXML>

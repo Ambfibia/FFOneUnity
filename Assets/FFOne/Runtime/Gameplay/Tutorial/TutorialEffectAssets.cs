@@ -49,6 +49,24 @@ namespace FFOne.Tutorial
             return result;
         }
         internal Material ParticleMaterial(NativeParticleSettings plan)=>WorldShader?plan.WorldMaterial:plan.TutorialMaterial;
+
+        // A loaded definition can still contain lazy material and texture references.
+        // Resolve them under the loading screen, before the first particle cull or animation event.
+        internal void PrepareRendering()
+        {
+            foreach (var emitter in Emitters) PrepareTexture(ParticleMaterial(emitter));
+            PrepareTexture(TrailMaterial);
+            if (!Model) return;
+            foreach (var renderer in Model.GetComponentsInChildren<Renderer>(true))
+                foreach (var material in renderer.sharedMaterials)
+                    PrepareTexture(MeshMaterial(material));
+        }
+
+        static void PrepareTexture(Material material)
+        {
+            if (material && material.HasProperty("_MainTex")) _ = material.mainTexture;
+        }
+
         internal Material MeshMaterial(Material source)
         {
             if(!source)return source;

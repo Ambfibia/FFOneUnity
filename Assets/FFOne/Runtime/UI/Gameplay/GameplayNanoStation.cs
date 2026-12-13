@@ -19,94 +19,155 @@ namespace FFOne.UI
 
         void OpenNanoStation()
         {
-            Windows.Open(GameplayWindow.Nanos);
+            if (!Windows.Open(GameplayWindow.Nanos)) return;
             stationRoot = Windows.View;
+            stationRoot.AddToClassList("inventory-at-nano-station");
+#if UNITY_EDITOR
+            EnableInventoryNanoPreviewInEditor(stationRoot);
+#endif
+            int npcId = serviceMenuNpc?.Id ?? 0;
+            var projection = FFView.RequireClass<Image>(stationRoot, "nano-station-projection");
+            (projection.userData as GameplayNpcPortrait)?.Dispose();
+            projection.userData = npcId > 0
+                ? new GameplayNpcPortrait(projection, () => ResolveServiceNpc?.Invoke(npcId),
+                    500, 300, 2.5f, 3.6f, 0, worldOrbit: new Vector3(23, -110, 0), includeEffects: true)
+                : null;
         }
 
         void ShowNanoCard(VisualElement root, int id)
         {
-            root.Q("nano-card-modal")?.RemoveFromHierarchy();
-            var catalog=GameplayUiCatalog.Load();
-            var entry=catalog.Nano(id,language);
-            if (entry==null) return;
-            selectedStationNano=id;
+            root.Q(className: "nano-card-modal-live")?.RemoveFromHierarchy();
+            var catalog = GameplayUiCatalog.Load();
+            var entry = catalog.Nano(id, language);
+            if (entry == null) return;
+            selectedStationNano = id;
             detailOpener = root.Q<Button>("inventory-nano-" + id);
-            var state=session.Snapshot;
-            var nano=state.Nanos.FirstOrDefault(n=>n.Id==id);
-            int equipped=Array.IndexOf(state.NanoSlots.ToArray(),id);
-            var shell=root.Q("inventory-window");
-            var modal=Group(shell,"nano-card-modal");
-            Rect(modal,0,0,1036,653); modal.pickingMode=PickingMode.Position;
-            var panel=Group(modal,"nano-viewer");
-            var x=equipped>=0?115.5f:618f;
-            Rect(panel,x,nano.IsOwned?(equipped>=0?11.5f:16.5f):96.5f,equipped>=0?370:360,nano.IsOwned?(equipped>=0?640:620):460);
-            FFStyle.Background(panel,EquipArt+(equipped>=0?"nano-popup-equipped":nano.IsOwned?"nano-popup":"nano-popup-next"));
-            var content=Group(panel,"nano-card-content");
-            Rect(content,equipped>=0?2.5f:0,equipped>=0?18:0,360,620);
-            if(equipped>=0)
+
+            var shell = FFView.RequireClass<VisualElement>(root, "inventory-window");
+            var template = FFView.RequireClass<TemplateContainer>(root, "nano-station-template").templateSource;
+            var modal = FFView.RequireClass<VisualElement>(template.Instantiate(), "nano-card-modal");
+            modal.name = "nano-card-modal";
+            modal.AddToClassList("nano-card-modal-live");
+            var controlsInstance = FFView.RequireClass<TemplateContainer>(modal, "nano-station-controls-template");
+            var controls = controlsInstance.templateSource;
+            controlsInstance.RemoveFromHierarchy();
+
+            var state = session.Snapshot;
+            var nano = state.Nanos.FirstOrDefault(n => n.Id == id);
+            int equipped = Array.IndexOf(state.NanoSlots.ToArray(), id);
+            bool station = root == stationRoot && nano.IsOwned;
+            var panel = FFView.RequireClass<VisualElement>(modal, "nano-station-card");
+            panel.EnableInClassList("nano-station-card--equipped", equipped >= 0);
+            panel.EnableInClassList("nano-station-card--locked", !nano.IsOwned);
+            var summary = catalog.JournalNanoCopy(id, entry.Name, language);
+            SetLabel(panel, "nano-station-equipped", Localized("ui.inventory.equipped"));
+            SetLabel(panel, "nano-station-name", summary.name);
+            SetLabel(panel, "nano-station-affinity", summary.attribute);
+            SetLabel(panel, "nano-station-description", summary.requirement);
+            SetLabel(panel, "nano-station-current-caption", nano.IsOwned && nano.SkillId > 0
+                ? Localized("ui.inventory.nano.current_power") : "");
+            FFView.RequireClass<Image>(panel, "nano-station-portrait").image =
+                Texture(nano.IsOwned ? entry.IconAddress : entry.NanoReadyIconAddress);
+
+            var close = AttachControl(panel, "nano-station-close-host", "nano-station-close", "close-nano-card", "",
+                () => { playSound?.Invoke("button"); CloseInventoryDetail(); });
+            close.tooltip = T("Close", "Закрыть");
+            shell.Add(modal);
+
+            var tunes = catalog.Tunes(id).OrderByDescending(tune => tune.Skill == nano.SkillId).ToArray();
+            var rows = panel.Query<TemplateContainer>(className: "nano-station-power-row").ToList();
+            for (int i = 0; i < rows.Count; i++)
             {
-                FFStyle.Background(content,EquipArt+"nano-popup");
-                Label(panel,"equipped-caption",LocalizationCatalog.Lookup("ui.inventory.equipped",language),13.5f,3,130,30,false,16,false).style.color=new Color(0,.2f,.4f);
-            }
-            Button(panel,"close-nano-card","",327,0,32,32,MapArtRoot+"controls/close",MapArtRoot+"controls/closeover",
-                ()=> {playSound?.Invoke("button");CloseInventoryDetail();});
-            Image(content,"nano-card-icon",nano.IsOwned?entry.IconAddress:entry.NanoReadyIconAddress,17,15,62,62);
-            Label(content,"nano-name",entry.Name,88,15,200,20,false,14,false);
-            string affinity=entry.NanoStyle switch {0=>T("ADAPTIUM","АДАПТИУМ"),1=>T("BLASTONS","БЛАСТОН"),2=>T("COSMIX","КОСМИКС"),_=>""};
-            Label(content,"nano-affinity",affinity,88,47,180,20,false,14).style.color=Color.yellow;
-            var description=Label(content,"nano-description",entry.Description,17,85,335,27,false,8,false);
-            description.style.whiteSpace=WhiteSpace.Normal;description.style.color=Color.cyan;
-            if(nano.IsOwned)Label(content,"current-power",LocalizationCatalog.Lookup("ui.inventory.nano.current_power",language),20,120,100,10,false,8).style.color=new Color(0,.2f,.4f);
-            var tunes=catalog.Tunes(id).OrderByDescending(t=>t.Skill==nano.SkillId).ToArray();
-            bool station=root==stationRoot && nano.IsOwned;
-            for(int i=0;i<tunes.Length && i<3;i++)
-            {
-                var tune=tunes[i];
-                int y=i==0?133:i==1?222:383;
-                Image(content,"skill-"+i,catalog.SkillIcon(tune.Skill),18,y,35,35);
-                string powerName = catalog.NanoPowerName(id, tune.Skill, language);
-                Label(content,"skill-name-"+i,powerName,53,y+2,260,20,false,14,false);
-                string desc=LocalizationCatalog.Lookup("content.tabledata.nano.nano_tune_string."+tune.TextIndex+".str_comment",language);
-                if(desc.StartsWith("content.",StringComparison.Ordinal))desc=tune.Description;
-                var skillInfo=Label(content,"skill-desc-"+i,desc,20,i==0?173:i==1?268:430,310,i==0?27:40,false,8,false);
-                skillInfo.style.whiteSpace=WhiteSpace.Normal;skillInfo.style.color=Color.cyan;
-                if(!station || tune.Skill==nano.SkillId) continue;
-                var slots=new List<int>();
-                int available=0;
-                if(nano.SkillId>0)
-                    foreach(var item in state.Inventory.Where(item=>item.ItemType==7 && item.ItemId==tune.Item))
-                    { if(available>=tune.Count || slots.Count==10)break; slots.Add(item.Slot); available+=item.Quantity; }
-                bool free=nano.SkillId<=0;
-                int cost=free?0:catalog.TuningPrice(state.Level);
-                if(!free)
+                var row = rows[i];
+                row.EnableInClassList("nano-station-hidden", i >= tunes.Length);
+                if (i >= tunes.Length) continue;
+
+                var tune = tunes[i];
+                var text = catalog.JournalNanoPower(id, tune, language);
+                FFView.RequireClass<Image>(row, "nano-station-power-icon").image = Texture(catalog.SkillIcon(tune.Skill));
+                SetLabel(row, "nano-station-power-name", text.name);
+                SetLabel(row, "nano-station-power-kind", text.kind);
+                SetLabel(row, "nano-station-power-description", text.description);
+                bool alternative = nano.IsOwned && tune.Skill != nano.SkillId;
+                bool showCost = alternative && nano.SkillId > 0;
+                FFView.RequireClass<VisualElement>(row, "nano-station-power-requirements")
+                    .EnableInClassList("nano-station-hidden", !showCost);
+
+                int cost = showCost ? catalog.TuningPrice(state.Level) : 0;
+                int available = 0, usable = 0;
+                var slots = new List<int>();
+                if (showCost)
                 {
-                    int barY=i==1?331:492;
-                    for(int b=0;b<2;b++)
+                    foreach (var item in state.Inventory.Where(item => item.ItemType == 7 && item.ItemId == tune.Item))
                     {
-                        int yy=barY+b*17;
-                        Image(content,"tuning-bar-"+i+"-"+b,EquipArt+(b==0?"nano-popup-fm-bar":"nano-popup-item-bar"),176,yy,126,9);
-                        Label(content,"required-"+i+"-"+b,b==0?T("FUSION MATTER","МАТЕРИЯ ФЬЮЖН"):catalog.Item(7,tune.Item,language)?.Name??"",20,yy-3,140,13,false,8);
-                        Label(content,"progress-"+i+"-"+b,b==0?$"{state.FusionMatter} / {cost}":$"{available} / {tune.Count}",176,yy-3,126,13,false,8);
+                        available += item.Quantity;
+                        if (usable >= tune.Count || slots.Count == 10) continue;
+                        slots.Add(item.Slot);
+                        usable += item.Quantity;
                     }
+                    SetLabel(row, "nano-station-requirements-caption", Localized("ui.inventory.nano.requirements_prompt"));
+                    BindRequirement(row, "matter", Localized("ui.inventory.nano.fusion_matter"), state.FusionMatter, cost);
+                    BindRequirement(row, "item", catalog.Item(7, tune.Item, language)?.Name ?? "", available, tune.Count);
                 }
-                var action=Button(content,"tune-"+tune.Id,T("TUNE","НАСТРОИТЬ"),219,i==0?194:i==1?358:521,110,22,
-                    EquipArt+"button-normal",EquipArt+"button-hover",
-                    ()=> ShowPrompt(entry.Name,powerName+(free?"":$"   {cost} FM"),null,
-                        _=>StationSend(id,tune.Skill,0x31000029,()=>travelClient.TuneNanoAsync(id,tune.Id,slots.ToArray(),travelToken)), null));
-                action.SetEnabled(stationReply==0 && (free || state.FusionMatter>=cost && available>=tune.Count));
+
+                if (!station || !alternative) continue;
+                row.AddToClassList("nano-station-power--action");
+                var activate = AttachControl(row, "nano-station-power-action-host", "nano-station-power-activate",
+                    "tune-" + tune.Id, T("ACTIVATE", "АКТИВИРОВАТЬ"),
+                    () => _ = StationSend(id, tune.Skill, 0x31000029,
+                        () => travelClient.TuneNanoAsync(id, tune.Id, slots.ToArray(), travelToken)));
+                activate.SetEnabled(stationReply == 0 && (!showCost || state.FusionMatter >= cost && usable >= tune.Count));
             }
-            if(!station || nano.SkillId<=0) return;
-            if(equipped<0) Label(content,"equip-title",LocalizationCatalog.Lookup("ui.nano_station.equip",language),155,556,75,16,false,14);
-            for(int i=0;i<3;i++)
+
+            FFView.RequireClass<VisualElement>(panel, "nano-station-notice")
+                .EnableInClassList("nano-station-hidden", station || !nano.IsOwned);
+            SetLabel(panel, "nano-station-notice", Localized("ui.inventory.nano.station_notice"));
+            FFView.RequireClass<VisualElement>(panel, "nano-station-equip")
+                .EnableInClassList("nano-station-hidden", !station || nano.SkillId <= 0);
+            if (!station || nano.SkillId <= 0) return;
+
+            SetLabel(panel, "nano-station-equip-caption", equipped < 0 ? Localized("ui.nano_station.equip") : "");
+            for (int i = 0; i < 3; i++)
             {
-                int index=i;
-                if(equipped>=0 && equipped!=i)continue;
-                var label=LocalizationCatalog.Lookup(equipped>=0?"ui.nano_station.unequip":"ui.nano_station.slot",language).Replace("{slot}",(i+1).ToString());
-                Button(content,"station-slot-"+i,label,equipped>=0?220:25+i*105,574,equipped>=0?120:101,26,
-                    EquipArt+"button-normal",EquipArt+"button-hover",
-                    ()=> _=StationSend(id,index,equipped>=0?ProtocolGameplay.NanoUnequipSuccess:ProtocolGameplay.NanoEquipSuccess,
-                        ()=>equipped>=0?travelClient.UnequipNanoAsync(index,travelToken):travelClient.EquipNanoAsync(id,index,travelToken)))
-                    .SetEnabled(stationReply==0 && (equipped>=0 || state.ActiveNanoSlot!=i));
+                int index = i;
+                if (equipped >= 0 && equipped != i) continue;
+                string caption = Localized(equipped >= 0 ? "ui.nano_station.unequip" : "ui.nano_station.slot")
+                    .Replace("{slot}", (i + 1).ToString());
+                var slot = AttachControl(panel, "nano-station-slots", equipped >= 0 ? "nano-station-unequip" : "nano-station-slot",
+                    "station-slot-" + i, caption,
+                    () => _ = StationSend(id, index, equipped >= 0 ? ProtocolGameplay.NanoUnequipSuccess : ProtocolGameplay.NanoEquipSuccess,
+                        () => equipped >= 0 ? travelClient.UnequipNanoAsync(index, travelToken) : travelClient.EquipNanoAsync(id, index, travelToken)));
+                slot.SetEnabled(stationReply == 0 && (equipped >= 0 || state.ActiveNanoSlot != i));
+            }
+
+            Button AttachControl(VisualElement owner, string host, string role, string diagnosticName, string caption, Action click)
+            {
+                var control = FFView.RequireClass<Button>(controls.Instantiate(), role);
+                control.RemoveFromHierarchy();
+                control.name = diagnosticName;
+                SetLabel(control, "retro-text", caption);
+                control.clicked += click;
+                FFView.RequireClass<VisualElement>(owner, host).Add(control);
+                return control;
+            }
+
+            void BindRequirement(VisualElement row, string role, string caption, int current, int required)
+            {
+                string prefix = "nano-station-" + role;
+                SetLabel(row, prefix + "-name", caption);
+                SetLabel(row, prefix + "-value", Localized("ui.inventory.nano.requirement_ratio")
+                    .Replace("{current}", current.ToString()).Replace("{required}", required.ToString()));
+                var fill = FFView.RequireClass<VisualElement>(row, prefix + "-fill");
+                fill.style.width = Length.Percent(required <= 0 ? 100 : Mathf.Clamp01((float)current / required) * 100);
+            }
+
+            string Localized(string key) => LocalizationCatalog.Lookup(key, language);
+            static void SetLabel(VisualElement owner, string role, string value)
+            {
+                var label = FFView.RequireClass<Label>(owner, role);
+                label.text = value;
+                label.tooltip = value;
+                if (!string.IsNullOrEmpty(value)) AutoFit(label);
             }
         }
 

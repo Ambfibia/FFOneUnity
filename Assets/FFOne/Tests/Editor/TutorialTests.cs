@@ -176,7 +176,7 @@ namespace FFOne.Tests
             Assert.That(terrain.sharedMaterial.shader.name, Is.EqualTo("FFOne/WorldTerrain"));
             Assert.That(cell.Terrain.transform.localPosition, Is.EqualTo(new Vector3(512, -300, 512)));
             Assert.That(content.Skybox, Is.Not.Null, "The Retrobution six-sided tutorial sky must be published.");
-            Assert.That(content.Skybox.shader.name, Is.EqualTo("Skybox/6 Sided"));
+            Assert.That(content.Skybox.shader.name, Is.EqualTo("FFOne/TutorialSkybox"));
             foreach (string face in new[] { "Front", "Back", "Left", "Right", "Up", "Down" })
                 Assert.That(content.Skybox.GetTexture("_" + face + "Tex"), Is.Not.Null, face);
         }

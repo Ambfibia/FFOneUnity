@@ -96,6 +96,7 @@ namespace FFOne.Tests
 
             Submit(root.Q<Button>("tab-social")); yield return null;
             Assert.That(root.Q("page-social").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            AssertBlockedHelpBeforeList(root.Q("page-social"));
             Assert.That(root.Q<Button>("text-locale").resolvedStyle.unitySliceRight, Is.EqualTo(27),
                 "Narrow dropdowns must preserve the native arrow cap.");
             WritePreview("settings-en-social.png");
@@ -108,10 +109,7 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<string>("voice_locale"), Is.EqualTo("en"));
             Assert.That(root.Q<Button>("settings-save").text, Is.EqualTo(LocalizationCatalog.Lookup("ui.option.save_exit", "ru")));
             Assert.That(root.Q<Button>("voice-locale").text, Is.EqualTo(LocalizationCatalog.Lookup("ui.option.language.english", "ru")));
-            var blockedHelp = root.Q("page-social").Q<Label>(className:"option-description");
-            var helpSize = blockedHelp.MeasureTextSize(blockedHelp.text, blockedHelp.resolvedStyle.width,
-                VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined);
-            Assert.That(helpSize.y, Is.LessThanOrEqualTo(blockedHelp.resolvedStyle.height + 1), "Russian blocked-player help must fit before the list.");
+            AssertBlockedHelpBeforeList(root.Q("page-social"));
             var save = root.Q<Button>("settings-save");
             var saveSize = save.MeasureTextSize(save.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
             Assert.That(saveSize.x, Is.LessThanOrEqualTo(save.resolvedStyle.width - save.resolvedStyle.paddingLeft - save.resolvedStyle.paddingRight + 1), "Russian Save and Exit must fit its original button rectangle.");
@@ -148,9 +146,17 @@ namespace FFOne.Tests
             Assert.That(forward.bindings[0].effectivePath, Is.EqualTo("<Keyboard>/w"), "A draft must not change the live action.");
             Submit(root.Q<Button>("binding-Down-primary")); yield return Press(InputKey.T);
             Assert.That(preferences.Get<string>("input.bindings.Down.primary"), Is.EqualTo("<Keyboard>/s"));
-            Assert.That(root.Q("settings-popup-layer").childCount, Is.EqualTo(1), "Duplicate input must open a blocking message.");
+            var message = root.Q<VisualElement>(className: "option-popup-message");
+            Assert.That(message.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "Duplicate input must open a blocking message.");
+            Assert.That(message.Q<Label>(className: "option-message-text").resolvedStyle.color, Is.EqualTo(Color.white));
+            Assert.That(root.panel.Pick(new Vector2(4,4)), Is.SameAs(message), "The modal backdrop must also cover the area outside settings.");
+            Assert.That(forwardPrimary.enabledInHierarchy, Is.False, "Bindings beneath the modal must be inert.");
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(root.Q<Button>(className: "option-message-ok")));
             WritePreview("settings-ru-duplicate-binding.png");
-            Key(overlay,KeyCode.Escape); Key(overlay,KeyCode.Escape); yield return null;
+            Key(overlay, KeyCode.Escape); yield return null;
+            Assert.That(forwardPrimary.enabledInHierarchy, Is.True);
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(root.Q<Button>("binding-Down-primary")));
+            Key(overlay, KeyCode.Escape); yield return null;
             Assert.That(settings.Visible, Is.False);
             Assert.That((string)preferences.Committed["input"]["bindings"]["Up"]["primary"], Is.EqualTo("<Keyboard>/w"), "Closing discards uncommitted mapping edits.");
             Assert.That(root.panel.Pick(new Vector2(4,4)), Is.SameAs(worldButton), "Closing restores the world hit-test surface.");
@@ -175,6 +181,17 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("settings-apply"));
             Assert.That(forward.bindings[0].effectivePath, Is.EqualTo("<Keyboard>/t"));
             Assert.That(forward.bindings[2].effectivePath, Is.EqualTo("<Gamepad>/leftShoulder"));
+        }
+
+        static void AssertBlockedHelpBeforeList(VisualElement page)
+        {
+            var help = page.Q<Label>(className: "option-blocked-help");
+            var list = page.Q<ScrollView>(className: "option-role-blocked-players");
+            var measured = help.MeasureTextSize(help.text, help.resolvedStyle.width,
+                VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined);
+            Assert.That(measured.y, Is.LessThanOrEqualTo(help.resolvedStyle.height + 1), "All lines of the blocked-player help must fit.");
+            Assert.That(list.worldBound.yMin - help.worldBound.yMax, Is.GreaterThanOrEqualTo(4f),
+                "The blocked-player list must start below the help with visible spacing.");
         }
 
         [UnityTearDown]

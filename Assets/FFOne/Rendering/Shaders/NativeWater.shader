@@ -11,6 +11,7 @@ Shader "FFOne/NativeWater"
         _RefrColor("Retained refraction",Vector)=(1,1,1,1)
         WaveSpeed("Wave speed",Vector)=(1,1,1,1)
         _WaveScale("Wave scale",Float)=.1
+        _InfectionPulse("Infection pulse strength",Range(0,1))=0
         _ReflDistort("Retained reflection distortion",Float)=0
         _RefrDistort("Retained refraction distortion",Float)=0
     }
@@ -30,7 +31,7 @@ Shader "FFOne/NativeWater"
             TEXTURE2D(_ReflectiveColor); SAMPLER(sampler_ReflectiveColor);
             CBUFFER_START(UnityPerMaterial)
             float4 _Color,_HorizonColor,_FoamColor,_RefrColor,WaveSpeed;
-            float _WaveScale,_ReflDistort,_RefrDistort;
+            float _WaveScale,_ReflDistort,_RefrDistort,_InfectionPulse;
             CBUFFER_END
             float _FFWorldElapsedSeconds;
             struct Input { float4 position:POSITION; float3 normal:NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -51,7 +52,10 @@ Shader "FFOne/NativeWater"
                 half4 reflection=SAMPLE_TEXTURE2D(_ReflectiveColor,sampler_ReflectiveColor,float2(coordinate,.5));
                 half3 horizon=lerp(LinearToSRGB(reflection.rgb),_HorizonColor.rgb,reflection.a);
                 half3 foam=lerp(_FoamColor.rgb,horizon,value.normal.y);
-                return half4(SRGBToLinear(foam*_Color.rgb),reflection.a*_HorizonColor.a*2*_Color.a);
+                float pulse = .5 - .5 * cos(_FFWorldElapsedSeconds * 3.14159265);
+                half3 color = SRGBToLinear(foam * _Color.rgb);
+                color = lerp(color, color * 1.35, _InfectionPulse * pulse);
+                return half4(color, reflection.a * _HorizonColor.a * 2 * _Color.a);
             }
             ENDHLSL
         }

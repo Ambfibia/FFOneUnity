@@ -29,6 +29,26 @@ namespace FFOne.UI
         static readonly string[] PeriodKeys={"today","week","month","all_time"};
         string RankText(string key) => LocalizationCatalog.Lookup("ui.race.rank."+key,language);
 
+        string RankLocationName(JToken location) => SpeechText(
+            "content.tabledata.instance.warp_name." + (string)location["instance_name_id"] + ".str_name_string",
+            (string)location["name"]);
+
+        string RankRegionName(JToken location)
+        {
+            string area = (string)location["area_name"];
+            if (language != "ru") return area;
+            string region = area switch
+            {
+                "The Future" => "future",
+                "The Suburbs" => "suburbs",
+                "Downtown" => "downtown",
+                "The Wilds" => "wilds",
+                "The Darklands" => "darklands",
+                _ => null
+            };
+            return region == null ? area : SpeechText("content.transportation.region." + region, area);
+        }
+
         internal void ConfigureRankProvider(string host)
         {
             string custom=Environment.GetEnvironmentVariable("FFONE_RACE_RANK_URL");
@@ -101,7 +121,7 @@ namespace FFOne.UI
             var right=Group(shell,"rank-right"); Rect(right,511,7,472,632);
             Image(left,"rank-title",RankArt+"skin/title",0,0,481,87);
             Label(left,"rank-title-copy",RankText("title"),10,7,164,20,false,16,false);
-            Label(left,"rank-npc-name",raceNpc==null?"":WorldNpcCatalog.Load().Find(raceNpc.NpcType)?.Name,10,26,190,20,false,14,false);
+            Label(left,"rank-npc-name",raceNpc==null?"":NpcSpeaker(raceNpc.NpcType),10,26,190,20,false,14,false);
             var portrait=Image(left,"rank-portrait",null,230,0,200,150);
             new GameplayNpcPortrait(portrait,()=>raceNpc==null?null:ResolveServiceNpc?.Invoke(raceNpc.Id),200,150,.5f,1.2f,0);
             Image(left,"rank-locations-back",RankArt+"skin/location_back",0,137,477,492);
@@ -154,8 +174,8 @@ namespace FFOne.UI
                         Image(row,"selection-point",RankArt+"skin/selection_point",460,30,30,22);
                     }
                     Image(row,"icon",((string)loc["small_image"]).Replace(".png",""),5,5,68,68);
-                    Label(row,"name",(string)loc["name"],80,17,300,20,false,14,false).AddToClassList("ff-rank-location-copy");
-                    Label(row,"area",(string)loc["area_name"],80,42,300,20,true,12,false).AddToClassList("ff-rank-location-copy");
+                    Label(row,"name",RankLocationName(loc),80,17,300,20,false,14,false).AddToClassList("ff-rank-location-copy");
+                    Label(row,"area",RankRegionName(loc),80,42,300,20,true,12,false).AddToClassList("ff-rank-location-copy");
                 }
             }
             DrawLocations(); _=FetchRankings(right);
@@ -167,8 +187,8 @@ namespace FFOne.UI
             right.Clear(); var loc=rankLocations[rankIndex];
             Image(right,"rank-right-back",RankArt+"skin/right_back",0,0,472,632);
             Label(right,"location-label",RankText("location_label"),8,8,220,15,false,12,false);
-            Label(right,"location",(string)loc["name"],8,23,211,40,false,16,false);
-            Label(right,"area",(string)loc["area_name"],8,63,220,18,true,12,false);
+            Label(right,"location",RankLocationName(loc),8,23,211,40,false,16,false);
+            Label(right,"area",RankRegionName(loc),8,63,220,18,true,12,false);
             Image(right,"preview",((string)loc["big_image"]).Replace(".png",""),230,3,239,127);
             int[] tabX={0,68,188,310},hitX={16,103,214,350};
             for(int i=0;i<4;i++)

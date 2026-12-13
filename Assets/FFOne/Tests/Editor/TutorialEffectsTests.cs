@@ -1,5 +1,6 @@
 using ContentPaths = FFOne.Content.ContentPaths;
 using System.Linq;
+using System.Reflection;
 using FFOne.Tutorial;
 using NUnit.Framework;
 using UnityEditor;
@@ -9,6 +10,67 @@ namespace FFOne.Tests
 {
     public sealed class TutorialEffectsTests
     {
+        [Test]
+        public void FourthStandUsesBothPublishedPoisonEffects()
+        {
+            var shot = World.NativeCombatEffect.IdleSplash;
+            var table = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(
+                "Assets/FFOne/Content/VFX/Projectiles/Source/bullettable.closure.json"));
+            var row = table.SelectToken("$..m_pBulletData")[shot.Id];
+            Assert.AreEqual((int)row["m_iParticleScript"], shot.Particle);
+            Assert.AreEqual((int)row["m_iSuccScript"], shot.Impact);
+            Assert.AreEqual((float)row["m_fBulletModelScale"], shot.Scale);
+            Assert.AreEqual((float)row["m_fSuccModelScale"], shot.ImpactScale);
+            Assert.AreEqual((float)row["m_fMaxTimer"], shot.Lifetime);
+            using var projectile = TutorialEffectAssets.Load(shot.Particle, null, true, true);
+            using var splash = TutorialEffectAssets.Load(shot.Impact, null, false, true);
+            Assert.AreEqual(1, projectile.Definition.Emitters.Length);
+            Assert.AreEqual(3, splash.Definition.Emitters.Length);
+            Assert.True(splash.Definition.Emitters.All(p => p.WorldMaterial && p.WorldMaterial.mainTexture));
+        }
+
+        [TestCase(2674)]
+        [TestCase(2675)]
+        [TestCase(2676)]
+        public void CombatOffsetsRotateInParentSpaceOnTheReadyPose(int npcType)
+        {
+            var content = AssetDatabase.LoadAssetAtPath<TutorialContent>("Assets/FFOne/Worlds/Tutorial/Content/Content.asset");
+            var model = content.Actors.Single(actor => actor.NpcType == npcType).Model;
+            var rigs = Enumerable.Range(0, 3).Select(_ => Object.Instantiate(model)).ToArray();
+            try
+            {
+                var actors = rigs.Select(r => r.GetComponentInChildren<Content.NativeNpcAnimator>()).ToArray();
+                var animator = actors[0].Animator;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                var controller = (UnityEditor.Animations.AnimatorController)animator.runtimeAnimatorController;
+                AnimationClip Motion(string name) => (AnimationClip)controller.layers[0].stateMachine.states
+                    .Single(s => s.state.name == name).state.motion;
+                var ready = Motion("ready (Loop)");
+                ready.SampleAnimation(actors[1].gameObject, 0);
+                foreach (string name in new[] { "melee1", "melee2", "wound" })
+                {
+                    var delta = Motion(name);
+                    float sample = delta.length * .57f;
+                    delta.SampleAnimation(actors[2].gameObject, sample);
+                    animator.Rebind();
+                    Assert.True(actors[0].Play("ready", true, 0, true));
+                    Assert.True(actors[0].Play(name, false, 0, true));
+                    animator.Play("Motion.ready (Loop)", 0, 0);
+                    animator.Play(Content.NativeNpcAnimator.ActionLayer(name) + "." + name, name == "wound" ? 2 : 1, .57f);
+                    animator.Update(0);
+                    var paths = AnimationUtility.GetCurveBindings(delta).Where(b => b.propertyName == "m_LocalRotation.x");
+                    foreach (var binding in paths)
+                    {
+                        Quaternion Rotation(int i) => (binding.path.Length == 0 ? actors[i].transform :
+                            actors[i].transform.Find(binding.path)).localRotation;
+                        Assert.That(Quaternion.Angle(Rotation(0), Rotation(2) * Rotation(1)),
+                            Is.LessThan(.25f), name + " " + binding.path);
+                    }
+                }
+            }
+            finally { foreach (var rig in rigs) Object.DestroyImmediate(rig); }
+        }
+
         [Test]
         public void RequiredEffectAssetsHaveDistinctExactRoutes()
         {
@@ -46,5 +108,99 @@ namespace FFOne.Tests
             }
             finally { Object.DestroyImmediate(owner); }
         }
+
+        [Test]
+        public void ProjectileHeadsFaceTheViewAndCinematicCleanupRemovesTheTrails()
+        {
+            var owner = new GameObject("Tutorial projectile pair fixture");
+            var cameraObject = new GameObject("Tutorial projectile view");
+            try
+            {
+                var camera = cameraObject.AddComponent<Camera>();
+                camera.transform.rotation = Quaternion.Euler(27, 65, 8);
+                var effects = owner.AddComponent<TutorialCinematicEffects>();
+                effects.Initialize(null, null, camera);
+                effects.ProjectilePair(Vector3.zero, () => Vector3.forward, false);
+
+                var projectiles = owner.GetComponentsInChildren<TutorialOniProjectile>();
+                Assert.That(projectiles, Has.Length.EqualTo(2));
+                foreach (var projectile in projectiles)
+                {
+                    projectile.transform.rotation = Quaternion.Euler(90, 17, 12);
+                    Sample(projectile.GetComponent<TutorialEffectPlayback>());
+                    var billboard = projectile.GetComponentsInChildren<Transform>()
+                        .Single(node => node.name == "Plane01_BillboardCamera");
+                    Assert.That(Vector3.Angle(billboard.forward, -camera.transform.forward), Is.LessThan(.05f));
+                    Assert.That(projectile.GetComponentInChildren<LineRenderer>(), Is.Not.Null);
+                }
+
+                effects.ClearTracked();
+                Assert.That(owner.GetComponentsInChildren<TutorialOniProjectile>(), Is.Empty);
+            }
+            finally
+            {
+                Object.DestroyImmediate(owner);
+                Object.DestroyImmediate(cameraObject);
+            }
+        }
+
+        [Test]
+        public void PersistentWaypointCardFollowsItsAttachedActor()
+        {
+            var owner = new GameObject("Tutorial waypoint fixture");
+            var actor = new GameObject("Tutorial waypoint actor");
+            try
+            {
+                var effects = owner.AddComponent<TutorialCinematicEffects>();
+                var waypoint = effects.Spawn(668, actor.transform.position);
+                waypoint.transform.SetParent(actor.transform, true);
+                var playback = waypoint.GetComponent<TutorialEffectPlayback>();
+                Sample(playback);
+                var beacon = waypoint.GetComponentsInChildren<ParticleSystem>()
+                    .Single(system => system.name == "Authored waypoint4");
+                var particles = new ParticleSystem.Particle[1];
+                Assert.That(beacon.GetParticles(particles), Is.EqualTo(1));
+                var initial = particles[0].position;
+
+                actor.transform.position = new Vector3(4, 2, -3);
+                Sample(playback);
+                Assert.That(beacon.GetParticles(particles), Is.EqualTo(1));
+                Assert.That(Vector3.Distance(particles[0].position, initial + actor.transform.position), Is.LessThan(.001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(owner);
+                Object.DestroyImmediate(actor);
+            }
+        }
+
+        [Test]
+        public void NanoMissionPulseFollowsPlayerAndClearsWithTutorialEffects()
+        {
+            var owner = new GameObject("Tutorial mission completion fixture");
+            var player = new GameObject("Tutorial player");
+            try
+            {
+                player.transform.position = new Vector3(650, -82, 740);
+                var effects = owner.AddComponent<TutorialCinematicEffects>();
+                var effect = effects.PresentNanoMissionAccent(player.transform);
+                Assert.That(effect.transform.parent, Is.EqualTo(player.transform));
+                Assert.That(effect.transform.localPosition, Is.EqualTo(Vector3.zero));
+                var beams = effect.GetComponentsInChildren<LineRenderer>();
+                Assert.That(beams, Has.Length.EqualTo(2));
+                Assert.That(beams.All(line => !line.useWorldSpace && line.GetPosition(0).y < .1f &&
+                    line.GetPosition(1).y > 4), Is.True);
+                effects.ClearTracked();
+                Assert.That(effect == null, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(owner);
+                Object.DestroyImmediate(player);
+            }
+        }
+
+        static void Sample(TutorialEffectPlayback playback) => typeof(TutorialEffectPlayback)
+            .GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(playback, null);
     }
 }

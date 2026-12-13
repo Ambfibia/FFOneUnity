@@ -1,6 +1,7 @@
 .option-overlay { display:none; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.5); }
 .option-overlay--open { display:flex; }
-.option-window { position:absolute; width:1020px; height:638px; transform-origin:0 0; -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset"); color: white; }
+.option-overlay--message { background-color:transparent; }
+.option-window { position:absolute; width:1020px; height:638px; transform-origin:0 0; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); color: white; }
 .option-frame { -unity-background-scale-mode:stretch-to-fill; background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/outer-frame.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
 .option-flat { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/panel-flat.png"); }
 .option-sky { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/frame.png"); }
@@ -10,10 +11,10 @@
 VisualElement.option-small { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/panel-small.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
 .option-connector { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/panel-connector.png"); -unity-slice-left: 6; -unity-slice-right: 35; }
 .option-label { margin: 0; padding: 0; font-size: 12px; -unity-text-align: middle-right; white-space: nowrap; }
-.option-title, .option-cyan { margin: 0; padding: 0; font-size: 11px; -unity-font-definition: url("../Fonts/jeffe-sdf.asset"); -unity-text-align: middle-left; color: rgb(204,255,255); }
+.option-title, .option-cyan { margin: 0; padding: 0; font-size: 11px; -unity-font-definition: url("../../Fonts/jeffe-sdf.asset"); -unity-text-align: middle-left; color: rgb(204,255,255); }
 .option-title { color: rgb(15,55,65); }
 .option-description { margin: 0; padding: 0; font-size: 13px; white-space: normal; }
-.option-ru .option-page-social > .option-description { font-size: 9.5px; }
+
 .option-ru .option-button { font-size: 10px; }
 .option-button { -unity-background-scale-mode:stretch-to-fill; font-size: 11.3px; background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/button.png"); -unity-slice-left: 8; -unity-slice-right: 8; -unity-slice-top: 5; -unity-slice-bottom: 5; padding: 0 8px; }
 .option-button:hover, .option-button:focus { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/button-hover.png"); }
@@ -42,7 +43,7 @@ VisualElement.option-small { background-image: url("/Assets/FFOne/Content/UI/Art
 .option-radio { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/radio-empty.png"); }
 .option-radio.selected { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/radio-checked.png"); }
 .option-dropdown {
-    font-size:12px; -unity-font-definition:url("../Fonts/chaletbook-regular-sdf.asset");
+    font-size:12px; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
     padding-right:27px;
     background-image:url("../Artwork/en/option/pulldown.png");
     -unity-background-scale-mode:stretch-to-fill;
@@ -56,7 +57,7 @@ VisualElement.option-small { background-image: url("/Assets/FFOne/Content/UI/Art
     -unity-background-scale-mode:stretch-to-fill;
     -unity-slice-left:15; -unity-slice-right:15; -unity-slice-top:14; -unity-slice-bottom:14;
 }
-.option-choice { height: 23px; font-size: 12px; -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset"); }
+.option-choice { height: 23px; font-size: 12px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); }
 .option-choice:hover, .option-choice:focus { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/dropdown-item-hover.png"); color:rgb(0,49,82); }
 .option-slider { margin: 0; padding: 0; }
 .option-slider .unity-base-slider__input { margin: 0; padding: 0; }
@@ -64,32 +65,21 @@ VisualElement.option-small { background-image: url("/Assets/FFOne/Content/UI/Art
 .option-slider .unity-base-slider__dragger { width: 13px; height: 27px; top: 0; border-width: 0; border-radius: 0; background-color: transparent; background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/slider-thumb.png"); }
 .option-slider-range-start { -unity-text-align:middle-right; padding-bottom:1px; }
 .option-page-graphics .option-label,
-.option-page-graphics Label.option-small { padding-bottom:1px; }
+.option-page-graphics .unity-label.option-small { padding-bottom:1px; }
 .option-list { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/textfield.png"); -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2; }
-.option-list .unity-scroller--vertical,
-.option-choices-list .unity-scroller--vertical { width: 17px; }
-.option-list .unity-scroller--vertical .unity-base-slider__tracker,
-.option-choices-list .unity-scroller--vertical .unity-base-slider__tracker { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/scroll-bar.png"); border-width: 0; border-radius: 0; }
-.option-list .unity-scroller--vertical .unity-base-slider__dragger,
-.option-choices-list .unity-scroller--vertical .unity-base-slider__dragger { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/scroll-thumb.png"); border-width: 0; border-radius: 0; }
-.option-list .unity-scroller--vertical .unity-base-slider__tracker,
-.option-choices-list .unity-scroller--vertical .unity-base-slider__tracker,
-.option-list .unity-scroller--vertical .unity-base-slider__dragger,
-.option-choices-list .unity-scroller--vertical .unity-base-slider__dragger {
-    -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 4; -unity-slice-bottom: 4;
-}
-.option-list .unity-scroller--vertical .unity-scroller__low-button,
-.option-choices-list .unity-scroller--vertical .unity-scroller__low-button { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/scroll-up.png"); }
-.option-list .unity-scroller--vertical .unity-scroller__high-button,
-.option-choices-list .unity-scroller--vertical .unity-scroller__high-button { background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/scroll-down.png"); }
-.option-swatch { width: 20px; height: 20px; font-size: 10px; -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset"); background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/color-box.png"); }
+.option-swatch { width: 20px; height: 20px; font-size: 10px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); background-image: url("/Assets/FFOne/Content/UI/Artwork/en/option/color-box.png"); }
 /* The marker overflows the 20px swatch without changing its hit rectangle. */
 .option-swatch-marker { display:none; position:absolute; left:-2px; top:-2px; width:24px; height:24px; background-image:url('../Artwork/en/option/color-selected.png'); -unity-background-scale-mode:stretch-to-fill; }
 .option-swatch.selected .option-swatch-marker { display:flex; }
 .option-swatch-row { height:30px; flex-direction:row; }
 .option-swatch-slot { width:30px; height:30px; flex-shrink:0; }
-.option-binding { font-size: 12px; -unity-font-definition: url("../Fonts/chaletbook-regular-sdf.asset"); }
+.option-binding { font-size: 12px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); }
 
+
+.option-blocked-content { position:absolute; left:510px; top:60px; width:410px; height:380px; align-items:center; }
+.option-blocked-help { align-self:stretch; flex-shrink:0; margin-bottom:10px; }
+.option-blocked-list { width:300px; min-height:0; flex-grow:1; flex-basis:0; }
+.option-blocked-content > .option-role-unignore { margin-top:15px; width:290px; height:25px; flex-shrink:0; }
 
 .option-blocked-player--selected {
     background-image:url('../Artwork/en/option/row-selected.png');
@@ -99,10 +89,30 @@ VisualElement.option-small { background-image: url("/Assets/FFOne/Content/UI/Art
 .option-page--selected { display:flex; }
 .option-popup-layer, .option-modal-shield { position:absolute; left:0; top:0; right:0; bottom:0; }
 .option-popup-message { display:none; }
-.option-popup-message--open { display:flex; }
-.option-message-box { position:absolute; left:285px; top:210px; width:450px; height:210px; }
-.option-message-text { position:absolute; left:35px; top:35px; width:380px; height:100px; }
-.option-message-ok { position:absolute; left:135px; top:155px; width:180px; height:25px; }
+.option-popup-message--open {
+    display:flex; align-items:center; justify-content:center; background-color:rgba(0,0,0,.75);
+}
+.option-message-box {
+    width:600px; height:164px;
+    background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
+}
+.option-message-text {
+    position:absolute; left:140px; top:20px; width:420px; height:104px;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:14px; -unity-text-align:upper-left; color:white;
+}
+.option-message-ok {
+    position:absolute; left:454px; top:124px; width:110px; height:25px; font-size:12px;
+    background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.option-message-ok:focus { border-width:1px; border-radius:5px; border-color:rgb(105,220,246); }
+.option-message-ok:hover, .option-message-ok:active {
+    background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
+    color:rgb(0,49,82);
+}
 .option-choices-list { max-height:322px; }
 .option-choice { flex-shrink:0; }
 .option-blocked-player { height:16px; }

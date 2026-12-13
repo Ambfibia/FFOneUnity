@@ -170,7 +170,9 @@ namespace FFOne.UI
             FFWidgets.AutoFit(title);
             FFView.RequireClass<Image>(detail, "inventory-detail-icon").image = opener.Q<Image>(className: "inventory-item-image").image;
             FFView.RequireClass<Label>(detail, "inventory-detail-level").text = T("Level", "Уровень") + " " + content.RequiredLevel;
-            FFView.RequireClass<Label>(detail, "inventory-detail-description").text = content.Description;
+            var description = FFView.RequireClass<ScrollView>(detail, "inventory-detail-description-box");
+            FFView.RequireClass<Label>(description, "inventory-detail-description").text = content.Description;
+            description.scrollOffset = Vector2.zero;
             var ratings = FFView.RequireClass<VisualElement>(detail, "inventory-detail-ratings");
             ratings.style.display = item.ItemType is >= 0 and <= 3 ? DisplayStyle.Flex : DisplayStyle.None;
             if (item.ItemType is >= 0 and <= 3)

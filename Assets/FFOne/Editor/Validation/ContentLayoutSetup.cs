@@ -13,6 +13,8 @@ namespace FFOne.Editor
 {
     public static class ContentLayoutSetup
     {
+        const string UiArtwork = "Assets/FFOne/Content/UI/Artwork/";
+
         [MenuItem("FFOne/Content/Rebuild Addressable Catalog")]
         public static void Rebuild()
         {
@@ -93,36 +95,41 @@ namespace FFOne.Editor
                     registered.Add(guid);
                 }
             }
-            // Source-bound artwork added after the migration has a native semantic key,
-            // without inventing an entry in the legacy Resources migration manifest.
-            const string artwork = "Assets/FFOne/Content/UI/Artwork/en";
-            foreach (string file in Directory.GetFiles(artwork, "*.png", SearchOption.AllDirectories))
+            // Screen artwork uses locale-relative addresses. Conversion output keeps
+            // its GUID addresses or stays a dependency of the view that references it.
+            foreach (string locale in new[] { "en", "ru" })
             {
-                string path = file.Replace('\\', '/');
-                string guid = AssetDatabase.AssetPathToGUID(path);
-                if (registered.Contains(guid)) continue;
-                if (string.IsNullOrEmpty(guid)) throw new InvalidDataException("UI artwork has not imported: " + path);
-                string relative = path.Substring(artwork.Length + 1);
-                string key = "ui/en/" + relative.Substring(0, relative.LastIndexOf('.'));
-                if (!keys.Add(key)) throw new InvalidDataException("Duplicate UI artwork address: " + key);
-                settings.CreateOrMoveEntry(guid, GetGroup(Group(path)), false, false).SetAddress(key, false);
-                registered.Add(guid);
+                string directory = UiArtwork + locale;
+                foreach (string file in Directory.GetFiles(directory, "*.png", SearchOption.AllDirectories))
+                {
+                    string path = file.Replace('\\', '/');
+                    if (IsConvertedArtwork(path)) continue;
+                    string guid = AssetDatabase.AssetPathToGUID(path);
+                    if (registered.Contains(guid)) continue;
+                    if (string.IsNullOrEmpty(guid)) throw new InvalidDataException("UI artwork has not imported: " + path);
+                    string relative = path.Substring(directory.Length + 1);
+                    string key = "ui/" + locale + "/" + relative.Substring(0, relative.LastIndexOf('.'));
+                    if (!keys.Add(key)) throw new InvalidDataException("Duplicate UI artwork address: " + key);
+                    settings.CreateOrMoveEntry(guid, GetGroup(Group(path)), false, false).SetAddress(key, false);
+                    registered.Add(guid);
+                }
             }
-            // Publish newly authored native documents by the same identity used
-            // by NativeData.Load; GUID-only addresses cannot resolve those calls.
             // Source-bound USS and UXML can both reference the same native artwork.
             // Give those textures a single explicit owner instead of implicit copies
             // in UI-Styles and UI-Views bundles.
             foreach (string path in sharedUiArtwork)
             {
-                if (!path.StartsWith("Assets/FFOne/Content/UI/Artwork/Retrobution/", StringComparison.Ordinal) ||
-                    !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!path.StartsWith(UiArtwork + "en/shared/", StringComparison.Ordinal) ||
+                    !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !IsConvertedArtwork(path)) continue;
                 string guid = AssetDatabase.AssetPathToGUID(path);
                 if (registered.Contains(guid)) continue;
                 string key = "ffone/" + guid;
+                if (string.IsNullOrEmpty(guid) || !keys.Add(key))
+                    throw new InvalidDataException("Invalid shared UI artwork address: " + path);
                 settings.CreateOrMoveEntry(guid, GetGroup("UI-Artwork-Retrobution"), false, false).SetAddress(key, false);
-                registered.Add(guid); keys.Add(key);
+                registered.Add(guid);
             }
+            // Publish native documents by the same identity used by NativeData.Load.
             Debug.Log("CONTENT CATALOG: native UI complete; publishing native documents.");
             foreach(string guid in nativeDocuments)
             {
@@ -184,6 +191,12 @@ namespace FFOne.Editor
             settings.SetDirty(AddressableAssetSettings.ModificationEvent.BatchModification,null,true,true);
             EditorUtility.SetDirty(settings); AssetDatabase.SaveAssets();
             Debug.Log("CONTENT LAYOUT: "+keys.Count+" stable addresses; "+groups.Count+" local groups.");
+        }
+        static bool IsConvertedArtwork(string path)
+        {
+            // FusionForge names exported textures with the first 24 hex digits of their content digest.
+            string stem = Path.GetFileNameWithoutExtension(path);
+            return stem.Length == 24 && stem.All(Uri.IsHexDigit);
         }
         static void PublishAddressAliases(AddressableAssetSettings settings, HashSet<string> keys)
         {

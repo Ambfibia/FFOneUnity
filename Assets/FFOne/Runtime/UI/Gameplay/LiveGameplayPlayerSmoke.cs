@@ -154,6 +154,15 @@ namespace FFOne.UI
                 panel.scale = 1; panel.clearColor = true; panel.colorClearValue = Color.clear; document.panelSettings = panel;
                 worldTexture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32); worldTexture.Create();
                 frontend.LiveWorld.View.targetTexture = worldTexture;
+                if (Environment.GetCommandLineArgs().Contains("--live-services-smoke"))
+                {
+                    await Services();
+                    contentErrors.AddRange(frontend.LiveWorld.Replicas.ContentFailures);
+                    await peer.LeaveWorldAsync();
+                    await frontend.LiveExit();
+                    Write(true, null); Debug.Log("LIVE SERVICES SMOKE PASSED"); finished = true; Application.Quit(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--live-player-interaction-input"))
                 {
                     await PlayerInteractionInput(entry, remote);
@@ -184,6 +193,7 @@ namespace FFOne.UI
                 await Services();
                 await SocialAndMail(entry);
                 await RedeemCode();
+                await Barber();
                 await Travel();
                 await Sliders();
                 await PersonalVehicles();
@@ -348,31 +358,124 @@ namespace FFOne.UI
             await frontend.LiveMoveTo(npc.X, npc.Y, npc.Z);
             frontend.LiveUi.OpenNpcService(npc, WorldNpcCatalog.Load().Find(type));
         }
-        async Task Services()
+        async Task<int> Vendor()
         {
+            // A local server can acknowledge a transaction before the send continuation closes its dialog.
+            bool DialogClosed() => frontend.Root.Q("gameplay-prompt") == null;
             await OpenService(651);
             await Wait(() => frontend.LiveUi.Windows.View?.Q<Button>("vendor-row-0")?.enabledInHierarchy == true,
                 "native vendor window waits for the real server catalog");
             await Frames(8); Capture(uiTexture, "vendor");
+            var list = frontend.LiveUi.Windows.View.Q<ScrollView>("service-list");
+            var first = list.Q<Button>("vendor-row-0");
+            Check(first.panel.Pick(first.worldBound.center) == first && list.contentContainer.childCount > 5,
+                "first listing receives pointer hits through the scroll shadow");
+            list.scrollOffset = new Vector2(0, list.verticalScroller.highValue);
+            await Frames(5);
+            Check(list.scrollOffset.y > 0, "vendor scrolls beyond five visible listings");
+            Capture(uiTexture, "vendor-scroll");
+            string emptyBuyback = frontend.Language == "ru" ? "Нет предметов для выкупа." : "No items available for buyback.";
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("service-tab-restore"));
+            Check(frontend.LiveUi.Windows.View.Q<Label>("service-status").text == emptyBuyback,
+                "empty buyback explains why no rows are shown");
+            await Frames(2); Capture(uiTexture, "vendor-buyback-empty");
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("service-tab-buy"));
+            await Frames(3);
+            Check(list.scrollOffset.y == 0, "changing tabs resets the vendor scroll position");
             int money = frontend.LiveState.Snapshot.Taros;
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("vendor-row-0"));
+            await Frames(5); Capture(uiTexture, "vendor-inspect");
+            var details = frontend.Root.Q("gameplay-prompt");
+            var avatar = details.Q<Image>(className: "vendor-avatar");
+            var equipped = frontend.SelectedCharacter.Equipment.ToArray();
+            Submit(details.Q<Button>(className: "vendor-try"));
+            await Wait(() => avatar.image != null && avatar.resolvedStyle.opacity > .9f,
+                "try-on renders the catalog item even above the player's level");
+            await Frames(4); Capture(uiTexture, "vendor-try");
+            var turn = details.Q<Button>(className: "vendor-turn-right");
+            for (int step = 0; step < 5; step++) Submit(turn);
+            await Frames(4); Capture(uiTexture, "vendor-turned");
+            Submit(details.Q<Button>(className: "vendor-preview-close"));
+            await Frames(3);
+            Check(avatar.image == null && frontend.SelectedCharacter.Equipment.SequenceEqual(equipped) &&
+                frontend.LiveState.Snapshot.Taros == money, "closing try-on keeps accepted equipment and currency unchanged");
+            Submit(details.Q<Button>(className: "vendor-try"));
+            Submit(frontend.Root.Q<Button>("prompt-cancel"));
+            await Frames(3);
+            Check(frontend.Root.Q("gameplay-prompt") == null && frontend.LiveState.Snapshot.Taros == money,
+                "canceling item inspection leaves the wallet unchanged");
+            Capture(uiTexture, "vendor-cancel");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("vendor-row-0")); ConfirmQuantity();
-            await Wait(() => frontend.LiveState.Snapshot.Taros < money && frontend.LiveState.Snapshot.Inventory.Any(i => i.ItemType == 0 && i.ItemId == 366),
+            await Wait(() => frontend.LiveState.Snapshot.Taros < money && frontend.LiveState.Snapshot.Inventory.Any(i => i.ItemType == 0 && i.ItemId == 366) && DialogClosed(),
                 "native purchase confirmation applies the server item and currency");
             int slot = frontend.LiveState.Snapshot.Inventory.First(i => i.ItemType == 0 && i.ItemId == 366).Slot;
             int afterBuy = frontend.LiveState.Snapshot.Taros;
-            Submit(frontend.LiveUi.Windows.View.Q<Button>("inventory-slot-" + slot)); ConfirmQuantity();
-            await Wait(() => frontend.LiveState.Snapshot.Inventory[slot].IsEmpty && frontend.LiveState.Snapshot.Taros > afterBuy,
+            await Frames(4); Capture(uiTexture, "vendor-bought");
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("inventory-slot-" + slot));
+            await Frames(4); Capture(uiTexture, "vendor-sale"); ConfirmQuantity();
+            await Wait(() => frontend.LiveState.Snapshot.Inventory[slot].IsEmpty && frontend.LiveState.Snapshot.Taros > afterBuy && DialogClosed(),
                 "native sale confirmation applies ItemStay and server currency");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("service-tab-restore"));
-            Submit(frontend.LiveUi.Windows.View.Q<Button>("buyback-row-0")); ConfirmQuantity();
-            await Wait(() => frontend.LiveState.Snapshot.Taros == afterBuy && frontend.LiveState.Snapshot.Inventory[slot].ItemId == 366,
+            Check(list.Q<Button>("buyback-row-0")?.enabledInHierarchy == true, "sold item appears on the buyback tab");
+            await Frames(4); Capture(uiTexture, "vendor-buyback");
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("buyback-row-0"));
+            await Frames(4); Capture(uiTexture, "vendor-restore"); ConfirmQuantity();
+            await Wait(() => frontend.LiveState.Snapshot.Taros == afterBuy && frontend.LiveState.Snapshot.Inventory[slot].ItemId == 366 && DialogClosed(),
                 "native buyback restores the accepted item and original sale cost");
             int battery = frontend.LiveState.Snapshot.WeaponBattery;
-            Submit(frontend.LiveUi.Windows.View.Q<Button>("service-weapon-battery")); ConfirmQuantity();
-            await Wait(() => frontend.LiveState.Snapshot.Taros == afterBuy - 100 && frontend.LiveState.Snapshot.WeaponBattery == battery + 100,
+            await Frames(4); Capture(uiTexture, "vendor-restored");
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("service-weapon-battery"));
+            await Frames(3); Capture(uiTexture, "vendor-battery"); ConfirmQuantity();
+            await Wait(() => frontend.LiveState.Snapshot.Taros == afterBuy - 100 && frontend.LiveState.Snapshot.WeaponBattery == battery + 100 && DialogClosed(),
                 "native battery purchase applies both authoritative counters");
+            await Frames(4); Capture(uiTexture, "vendor-battery-bought");
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("service-nano-battery"));
+            await Frames(3); Capture(uiTexture, "vendor-nano-battery");
+            Submit(frontend.Root.Q<Button>("prompt-cancel"));
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("service-inventory"));
+            await Frames(6);
+            Check(frontend.LiveUi.Windows.Current == GameplayWindow.Inventory, "vendor opens My Stuff");
+            Capture(uiTexture, "vendor-inventory");
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("close"));
+            await OpenService(651);
+            await Wait(() => frontend.LiveUi.Windows.View?.Q<Button>("vendor-row-0")?.enabledInHierarchy == true,
+                "vendor reopens on the buy tab");
+            await Frames(4); Capture(uiTexture, "vendor-reopened");
+            if (Environment.GetCommandLineArgs().Contains("--live-services-smoke"))
+            {
+                var stack = frontend.LiveState.Snapshot.Inventory.First(i => i.ItemType == 7 && i.ItemId == 162 && i.Quantity >= 3);
+                var button = frontend.LiveUi.Windows.View.Q<Button>("inventory-slot-" + stack.Slot);
+                frontend.LiveUi.Windows.View.Q<ScrollView>("inventory-grid").ScrollTo(button);
+                await Frames(4); Capture(uiTexture, "vendor-stack");
+                Submit(button);
+                await Frames(4);
+                var modal = frontend.Root.Q("gameplay-prompt");
+                var accept = modal.Q<Button>("prompt-confirm");
+                Submit(modal.Q<Button>(className: "vendor-clear"));
+                Check(!accept.enabledInHierarchy, "empty quantity cannot be sent");
+                await Frames(4); Capture(uiTexture, "vendor-quantity-empty");
+                Submit(modal.Query<Button>(className: "vendor-digit").ToList().First(b => b.text == "2"));
+                Check(accept.enabledInHierarchy && modal.Q<TextField>("prompt-value").value == "2",
+                    "vendor keypad updates the requested stack size");
+                await Frames(4); Capture(uiTexture, "vendor-quantity");
+                Submit(accept);
+                await Wait(() => frontend.LiveState.Snapshot.Inventory[stack.Slot].Quantity == stack.Quantity - 2 && DialogClosed(),
+                    "partial sale removes only the confirmed amount");
+                Submit(frontend.LiveUi.Windows.View.Q<Button>("service-tab-restore"));
+                await Frames(5); Capture(uiTexture, "vendor-stack-buyback");
+                Submit(frontend.LiveUi.Windows.View.Q<Button>("buyback-row-0"));
+                await Frames(4);
+                Check(frontend.LiveUi.CloseWindow() && frontend.LiveUi.Windows.Current == GameplayWindow.Service &&
+                    frontend.Root.Q("gameplay-prompt") == null, "back cancels the topmost dialog, keeping the shop open");
+            }
             Submit(frontend.LiveUi.Windows.View.Q<Button>("close"));
             await Wait(() => !frontend.LiveUi.Windows.IsOpen, "native vendor close restores world input");
+            await Frames(4); Capture(uiTexture, "vendor-closed");
+            return slot;
+        }
+        async Task Services()
+        {
+            int slot = await Vendor();
             await OpenService(686);
             await Wait(() => frontend.LiveState.Snapshot.BankNumber == 0 && frontend.LiveUi.Windows.View?.Q<Button>("bank-slot-199")?.enabledInHierarchy == true,
                 "native main bank renders all two hundred accepted slots");
@@ -380,6 +483,16 @@ namespace FFOne.UI
             await Wait(() => frontend.LiveState.Snapshot.Bank[0].ItemId == 366 && frontend.LiveState.Snapshot.Inventory[slot].IsEmpty,
                 "native bank deposit commits both server post-states");
             await Frames(8); Capture(uiTexture, "bank");
+            var bankSearch = frontend.LiveUi.Windows.View.Q<TextField>(className: "ff-bank-query");
+            Check(bankSearch != null, "bank exposes its search field");
+            bankSearch.value = "no-bank-item-5caf0";
+            string noMatch = frontend.Language == "ru" ? "В банке нет предметов по этому запросу." : "No bank items match your search.";
+            Check(frontend.LiveUi.Windows.View.Q<Label>("service-status").text == noMatch,
+                "empty bank search explains that no items match");
+            await Frames(2); Capture(uiTexture, "bank-search-empty");
+            bankSearch.value = "";
+            Check(frontend.LiveUi.Windows.View.Q<Button>("bank-slot-0") != null,
+                "clearing bank search shows the deposited item again");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("bank-slot-0"));
             await Wait(() => frontend.LiveState.Snapshot.Bank[0].IsEmpty && frontend.LiveState.Snapshot.Inventory[slot].ItemId == 366,
                 "native bank withdrawal commits both server post-states");
@@ -396,8 +509,10 @@ namespace FFOne.UI
         }
         async Task SocialAndMail(WorldEntry peerEntry)
         {
-            frontend.LiveUi.OpenSocial();
+            await OpenContactsFromChat();
             await Wait(() => frontend.LiveUi.Social.Friends.Any(f => f?.Uid == peerEntry.CharacterUid), "native contacts list loads the persisted real friendship");
+            await Frames(4);
+            Capture(uiTexture, "contacts-from-chat");
             await frontend.LiveMoveTo(peerEntry.X, peerEntry.Y, peerEntry.Z);
             Submit(frontend.LiveUi.Windows.View.Q<Button>("social-refresh"));
             await Wait(() => frontend.LiveUi.Windows.View.Q<Button>("group-invite-" + peerEntry.PlayerId)?.enabledInHierarchy == true, "native social controls wait for the pending refresh write");
@@ -408,7 +523,7 @@ namespace FFOne.UI
             peerFrames.Clear(); Submit(frontend.LiveUi.Windows.View.Q<Button>("player-group"));
             await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolSocial.Invite), "native group invite button reaches the real peer");
             await peer.AnswerGroupAsync(frontend.LiveState.Snapshot.PlayerId, true);
-            frontend.LiveUi.OpenSocial();
+            await OpenContactsFromChat();
             await Wait(() => frontend.LiveUi.Social.Members.Count == 2 && frontend.LiveUi.Windows.View.Q<Label>("group-member-" + peerEntry.PlayerId) != null &&
                 frontend.LiveUi.Windows.View.Q<Button>("social-send").enabledInHierarchy,
                 "native group panel renders the authoritative roster");
@@ -430,7 +545,7 @@ namespace FFOne.UI
                 chat.Query<Label>(className: "ff-chat-message").ToList().Any(label => label.text.EndsWith(tabMessage, StringComparison.Ordinal)),
                 "main Group tab sends to the peer and displays authoritative echo");
             await Frames(8); Capture(uiTexture, "group-chat-tab-sent");
-            frontend.LiveUi.OpenSocial();
+            await OpenContactsFromChat();
             var buddy = frontend.LiveUi.Social.Friends.First(f => f?.Uid == peerEntry.CharacterUid);
             await Wait(() => frontend.LiveUi.Windows.View?.Q<Button>("friend-chat-" + buddy.Slot)?.enabledInHierarchy == true,
                 "native friend chat action is ready after reopening Contacts");
@@ -441,15 +556,26 @@ namespace FFOne.UI
             await Frames(8); Capture(uiTexture, "friends");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("group-leave"));
             await Wait(() => frontend.LiveUi.Social.Members.Count == 0 && peerSocial.Members.Count == 0, "native leave-group button clears both rosters");
+            frontend.LiveUi.Windows.Close();
+            frontend.LiveUi.QueueGuideMessage(4, false);
+            var guideMessage = frontend.Root.Q<NanoComMessageCard>("mission-nanocom-message");
+            await Wait(() => guideMessage?.resolvedStyle.display == DisplayStyle.Flex,
+                "the guide message is visible before a real group invitation");
             await peer.InviteGroupAsync(frontend.LiveState.Snapshot.PlayerId);
-            await Wait(() => frontend.Root.Q<Button>(className: "nanocom-message-open")?.resolvedStyle.display == DisplayStyle.Flex,
-                "group invitation appears on NanoCom");
+            Button InvitationButton() => frontend.Root.Q("nanocom-invitation")?.Q<Button>(className: "nanocom-message-open");
+            await Wait(() => InvitationButton()?.resolvedStyle.display == DisplayStyle.Flex && guideMessage.resolvedStyle.display == DisplayStyle.None,
+                "the real group invitation takes priority over the guide message");
             await Frames(6); Capture(uiTexture,"group-invitation");
-            Submit(frontend.Root.Q<Button>(className: "nanocom-message-open"));
+            Submit(InvitationButton());
             await Wait(() => frontend.Root.Q<Button>("prompt-confirm") != null, "native incoming group request opens a confirmation");
             await Frames(4); Capture(uiTexture,"group-invitation-open");
             Submit(frontend.Root.Q<Button>("prompt-confirm"));
             await Wait(() => frontend.LiveUi.Social.Members.Count == 2, "native group confirmation joins the peer group");
+            await Wait(() => guideMessage.panel != null && guideMessage.resolvedStyle.display == DisplayStyle.Flex,
+                "the original guide message resumes after the invitation closes");
+            await OpenContactsFromChat();
+            await Wait(() => frontend.LiveUi.Windows.View.Q<Button>("group-leave")?.enabledInHierarchy == true,
+                "the group controls are ready after reopening Contacts");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("group-leave"));
             await Wait(() => frontend.LiveUi.Social.Members.Count == 0 && peerSocial.Members.Count == 0, "native incoming group can be left through the same UI");
             await Wait(() => frontend.LiveUi.Windows.View.Q<Button>("friend-block-" + buddy.Slot)?.enabledInHierarchy == true, "native friend actions are ready after group exit");
@@ -466,9 +592,9 @@ namespace FFOne.UI
             Submit(frontend.Root.Q<Button>("settings-close"));
             frontend.LiveUi.Windows.Close();
             await peer.RequestFriendByNameAsync("Alice", "Unity");
-            await Wait(() => frontend.Root.Q<Button>(className: "nanocom-message-open")?.resolvedStyle.display == DisplayStyle.Flex,
+            await Wait(() => InvitationButton()?.resolvedStyle.display == DisplayStyle.Flex,
                 "named buddy request appears on NanoCom");
-            Submit(frontend.Root.Q<Button>(className: "nanocom-message-open"));
+            Submit(InvitationButton());
             await Wait(() => frontend.Root.Q<Button>("prompt-confirm") != null, "native named friend request opens its confirmation");
             Submit(frontend.Root.Q<Button>("prompt-confirm"));
             await Wait(() => frontend.LiveUi.Social.Friends.Any(f => f?.Uid == peerEntry.CharacterUid && !f.Blocked), "native friend confirmation restores the real friendship");
@@ -511,6 +637,72 @@ namespace FFOne.UI
             await Wait(() => !frontend.LiveUi.MailBusy && !frontend.LiveUi.Windows.View.Query<Button>().ToList().Any(b => b.name.StartsWith("mail-row-")), "native delete confirmation removes the acknowledged email from the inbox");
             frontend.LiveUi.Windows.Close();
         }
+
+        async Task OpenContactsFromChat()
+        {
+            Check(frontend.LiveUi.Windows.Open(GameplayWindow.NanoCom), "the player can open NanoCom");
+            var chat = FFView.RequireClass<VisualElement>(frontend.Root, "ff-chat-root");
+            await Frames(2);
+            Submit(FFView.RequireClass<Button>(chat, "ff-chat-group"));
+            var contacts = FFView.RequireClass<Button>(chat, "ff-chat-social");
+            await Wait(() => contacts.enabledInHierarchy && contacts.resolvedStyle.display == DisplayStyle.Flex,
+                "the Group tab offers Friends and Group management");
+            Submit(contacts);
+            await Wait(() => frontend.LiveUi.Windows.Current == GameplayWindow.Contacts,
+                "Friends and Group management opens from NanoCom");
+        }
+
+        async Task Barber()
+        {
+            var npc = frontend.LiveWorld.Replicas.Actors.FirstOrDefault(actor => actor.Entity.NpcType == 3470);
+            Check(npc != null, "the barber fixture is in the client's interest set");
+            await frontend.LiveMoveTo(npc.Entity.X, npc.Entity.Y, npc.Entity.Z);
+            VisualElement View() => frontend.LiveUi.Windows.View;
+            Button Continue() => View()?.Q<Button>(className: "barber-continue");
+            async Task OpenFeatures()
+            {
+                Check(frontend.LiveUi.OpenNpcTravel(npc.Entity, npc.Definition), "the barber service menu opens");
+                await Frames(4);
+                Submit(View().Q<Button>("npc-barber"));
+                await Wait(() => frontend.LiveUi.Windows.Current == GameplayWindow.Barber && Continue()?.enabledInHierarchy == true,
+                    "the barber opens and enables editing after a real quote");
+                if (View().Q(className: "barber-hair") == null) Submit(Continue());
+                await Wait(() => View().Q(className: "barber-hair") != null && View().Q<Image>(className: "barber-avatar").image,
+                    "the barber features page loads its appearance preview");
+            }
+            await OpenFeatures();
+            var hair = View().Q(className: "barber-hair");
+            string originalHair = hair.Q<Label>(className: "barber-value").text;
+            int wallet = frontend.LiveState.Snapshot.Taros;
+            Submit(hair.Q<Button>(className: "barber-next"));
+            Check(View().Q(className: "barber-hair").Q<Label>(className: "barber-value").text != originalHair,
+                "the barber next action changes the draft hair style");
+            await Frames(8); Capture(uiTexture, "barber-draft");
+            Submit(Continue());
+            Check(View().Q<Label>(className: "barber-step").text == FFOne.Content.LocalizationCatalog.Lookup("ui.barber.review", frontend.Language),
+                "the barber reviews the quoted draft before confirmation");
+            await Frames(4); Capture(uiTexture, "barber-review");
+            Submit(View().Q<Button>(className: "barber-reset"));
+            if (View().Q(className: "barber-hair") == null) Submit(Continue());
+            Check(View().Q(className: "barber-hair").Q<Label>(className: "barber-value").text == originalHair,
+                "reset restores the original appearance");
+            Submit(View().Q<Button>(className: "barber-back"));
+            if (frontend.LiveUi.Windows.Current == GameplayWindow.Barber)
+                Submit(View().Q<Button>(className: "barber-back"));
+            Check(!frontend.LiveUi.Windows.IsOpen && frontend.LiveState.Snapshot.Taros == wallet,
+                "leaving the barber without confirming preserves Taros");
+            await OpenFeatures();
+            Submit(View().Q(className: "barber-hair").Q<Button>(className: "barber-next"));
+            Submit(Continue());
+            string quote = View().Q(className: "barber-hair").Q<Label>(className: "barber-value").text;
+            Check(int.TryParse(quote, out int cost) && cost > 0 && cost <= wallet,
+                "the hairstyle review shows an affordable, nonzero server quote");
+            Submit(Continue());
+            await Wait(() => !frontend.LiveUi.Windows.IsOpen && received.Contains(ProtocolBarber.Result) &&
+                frontend.LiveState.Snapshot.Taros == wallet - cost, "the barber receipt confirms the change and deducts its quoted price");
+            await Frames(8); Capture(uiTexture, "barber-committed");
+        }
+
         async Task Combat()
         {
             var mob = frontend.LiveWorld.Replicas.Session.Entities.First(e => e.Kind == WorldEntityKind.Npc && e.NpcType == 1 && e.Hp > 0);

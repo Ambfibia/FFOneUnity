@@ -20,14 +20,11 @@ namespace FFOne.UI
             Image(panel, "cashmall-frame", vendor + "vendor-panel", 0, 0, 498, 653);
             Image(panel, "cash-info", vendor + "info", 3, 9, 481, 87);
             Label(panel, "cash-title", Copy("title"), 14, 10, 150, 20, false, 12);
-            Image(panel, "cash-meter", art + "cash", 300, 50, 147, 31);
-            for (int i = 0; i < 9; i++) Label(panel, "cash-digit-" + i, "0", 301+i*12, 53, 12, 20, false, 12).style.color = new Color(.79435f,1,1);
             var list = Group(panel, "cash-list"); Rect(list, 11, 132, 486, 528);
-            list.Add(FFView.InstantiateClass(inventoryView, "ff-cashmall-list-skin"));
+            var skin = FFView.InstantiateClass(inventoryView, "ff-cashmall-list-skin");
+            FFView.RequireClass<Label>(skin, "ff-cashmall-status").text = T("The shop is currently unavailable.", "Магазин сейчас недоступен.");
+            list.Add(skin);
             Image(list, "cash-divider", art + "back-bar", 0, 20, 486, 13);
-            Image(list, "cash-scroll", vendor + "scroll-track", 456, 54, 18, 364);
-            Image(list, "cash-up", vendor + "scroll-up", 456, 42, 17, 12);
-            Image(list, "cash-down", vendor + "scroll-down", 456, 418, 17, 12);
             string[] keys = { "new", "scroll", "potion", "equipment", "etc" };
             int[] x = {1,40,120,200,300}, w = {80,130,130,150,130}, hits = {10,76,156,236,336};
             var tabs = new Image[keys.Length];

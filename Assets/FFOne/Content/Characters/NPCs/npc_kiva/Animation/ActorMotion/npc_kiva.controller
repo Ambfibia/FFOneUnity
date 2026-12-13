@@ -1,0 +1,920 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1102 &-8001040822727242062
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: wound
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 59a283e1083990540bac6a2ebcefb38e, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-7489708632615001849
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Empty
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 0
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 0}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-7163186940566350681
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Empty
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 0
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 0}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &-6954902501478017272
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions: []
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -7489708632615001849}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.14
+  m_TransitionOffset: 0
+  m_ExitTime: 0.86
+  m_HasExitTime: 1
+  m_HasFixedDuration: 0
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 1
+--- !u!1102 &-6798083903358867340
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: ready (Loop)
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 9c9a52364e5478b4ea302c3b57cbbdc3, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-6529358445022417137
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: walk (Loop)
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 419450dd14493e540a0e666e7c970f41, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &-5290645801042342770
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions: []
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -7163186940566350681}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.14
+  m_TransitionOffset: 0
+  m_ExitTime: 0.86
+  m_HasExitTime: 1
+  m_HasFixedDuration: 0
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 1
+--- !u!1102 &-2909014989038100792
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: death
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 8166da72584149c4a92396e3a68fd425, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!319 &-2435223358906723033
+AvatarMask:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Combat coverage
+  m_Mask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000u
+  m_Elements:
+  - m_Path: 
+    m_Weight: 0
+  - m_Path: Sketchfab_model
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/IKHairTarget.R_05
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/IKHairTarget.R_05/IKHairTarget.R_end_06
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/IKHairTarget.L_07
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/IKHairTarget.L_07/IKHairTarget.L_end_08
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Thumb_1.L_013
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Thumb_1.L_013/Thumb_2.L_014
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Thumb_1.L_013/Thumb_2.L_014/Thumb_3.L_015
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Thumb_1.L_013/Thumb_2.L_014/Thumb_3.L_015/Thumb_3.L_end_016
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pointer_0.L_017
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pointer_0.L_017/Pointer_1.L_018
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pointer_0.L_017/Pointer_1.L_018/Pointer_2.L_019
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pointer_0.L_017/Pointer_1.L_018/Pointer_2.L_019/Pointer_3.L_020
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pointer_0.L_017/Pointer_1.L_018/Pointer_2.L_019/Pointer_3.L_020/Pointer_3.L_end_021
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pinky_0.L_022
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pinky_0.L_022/Pinky_1.L_023
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pinky_0.L_022/Pinky_1.L_023/Pinky_2.L_024
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pinky_0.L_022/Pinky_1.L_023/Pinky_2.L_024/Pinky_3.L_025
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Pinky_0.L_022/Pinky_1.L_023/Pinky_2.L_024/Pinky_3.L_025/Pinky_3.L_end_026
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Ring_0.L_027
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Ring_0.L_027/Ring_1.L_028
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Ring_0.L_027/Ring_1.L_028/Ring_2.L_029
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Ring_0.L_027/Ring_1.L_028/Ring_2.L_029/Ring_3.L_030
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Ring_0.L_027/Ring_1.L_028/Ring_2.L_029/Ring_3.L_030/Ring_3.L_end_031
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Middle_0.L_032
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Middle_0.L_032/Middle_1.L_033
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Middle_0.L_032/Middle_1.L_033/Middle_2.L_034
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Middle_0.L_032/Middle_1.L_033/Middle_2.L_034/Middle_3.L_035
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/UpperArm.L_010/Forearm.L_011/Hand.L_012/Middle_0.L_032/Middle_1.L_033/Middle_2.L_034/Middle_3.L_035/Middle_3.L_end_036
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/ShoulderPad.L_037
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.L_09/ShoulderPad.L_037/ShoulderPad.L_end_038
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Cap_Tip_041
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Cap_Tip_041/Cap_Tip_end_042
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Pupil.L_043
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Pupil.L_043/Pupil.L_end_044
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Mouth_Corner.L_045
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Mouth_Corner.L_045/Mouth_Corner.L_end_046
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.R_047
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.R_047/Eyebrow_2.R_048
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.R_047/Eyebrow_2.R_048/Eyebrow_3.R_049
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.R_047/Eyebrow_2.R_048/Eyebrow_3.R_049/Eyebrow_3.R_end_050
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Pupil.R_051
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Pupil.R_051/Pupil.R_end_052
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Mouth_Corner.R_053
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Mouth_Corner.R_053/Mouth_Corner.R_end_054
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eye.L_055
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eye.L_055/Eye.L_end_056
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eye.R_057
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eye.R_057/Eye.R_end_058
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.L_059
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.L_059/Rope_1.L_060
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.L_059/Rope_1.L_060/Rope_2.L_061
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.L_059/Rope_1.L_060/Rope_2.L_061/Rope_3.L_062
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.L_059/Rope_1.L_060/Rope_2.L_061/Rope_3.L_062/Rope_4.L_063
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.L_059/Rope_1.L_060/Rope_2.L_061/Rope_3.L_062/Rope_4.L_063/Rope_4.L_end_064
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.R_065
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.R_065/Rope_1.R_066
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.R_065/Rope_1.R_066/Rope_2.R_067
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.R_065/Rope_1.R_066/Rope_2.R_067/Rope_3.R_068
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.R_065/Rope_1.R_066/Rope_2.R_067/Rope_3.R_068/Rope_4.R_069
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Rope_Base.R_065/Rope_1.R_066/Rope_2.R_067/Rope_3.R_068/Rope_4.R_069/Rope_4.R_end_070
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.L_071
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.L_071/Eyebrow_2.L_072
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.L_071/Eyebrow_2.L_072/Eyebrow_3.L_073
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Neck_039/Head_040/Eyebrow_1.L_071/Eyebrow_2.L_072/Eyebrow_3.L_073/Eyebrow_3.L_end_074
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Thumb_1.R_079
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Thumb_1.R_079/Thumb_2.R_080
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Thumb_1.R_079/Thumb_2.R_080/Thumb_3.R_081
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Thumb_1.R_079/Thumb_2.R_080/Thumb_3.R_081/Thumb_3.R_end_082
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pointer_0.R_083
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pointer_0.R_083/Pointer_1.R_084
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pointer_0.R_083/Pointer_1.R_084/Pointer_2.R_085
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pointer_0.R_083/Pointer_1.R_084/Pointer_2.R_085/Pointer_3.R_086
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pointer_0.R_083/Pointer_1.R_084/Pointer_2.R_085/Pointer_3.R_086/Pointer_3.R_end_087
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pinky_0.R_088
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pinky_0.R_088/Pinky_1.R_089
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pinky_0.R_088/Pinky_1.R_089/Pinky_2.R_090
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pinky_0.R_088/Pinky_1.R_089/Pinky_2.R_090/Pinky_3.R_091
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Pinky_0.R_088/Pinky_1.R_089/Pinky_2.R_090/Pinky_3.R_091/Pinky_3.R_end_092
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Ring_0.R_093
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Ring_0.R_093/Ring_1.R_094
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Ring_0.R_093/Ring_1.R_094/Ring_2.R_095
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Ring_0.R_093/Ring_1.R_094/Ring_2.R_095/Ring_3.R_096
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Ring_0.R_093/Ring_1.R_094/Ring_2.R_095/Ring_3.R_096/Ring_3.R_end_097
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Middle_0.R_098
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Middle_0.R_098/Middle_1.R_099
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Middle_0.R_098/Middle_1.R_099/Middle_2.R_0100
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Middle_0.R_098/Middle_1.R_099/Middle_2.R_0100/Middle_3.R_0101
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/UpperArm.R_076/Forearm.R_077/Hand.R_078/Middle_0.R_098/Middle_1.R_099/Middle_2.R_0100/Middle_3.R_0101/Middle_3.R_end_0102
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/ShoulderPad.R_0103
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Belly_03/Torso_04/Shouder.R_075/ShoulderPad.R_0103/ShoulderPad.R_end_0104
+    m_Weight: 1
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/IK_Knee.L_0105
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/IK_Knee.L_0105/IK_Knee.L_end_0106
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.L_0107
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.L_0107/Calf.L_0108
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.L_0107/Calf.L_0108/Foot.L_0109
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.L_0107/Calf.L_0108/Foot.L_0109/Toe.L_0110
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.L_0107/Calf.L_0108/Foot.L_0109/Toe.L_0110/Toe.L_end_0111
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/IK_Knee.R_0112
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/IK_Knee.R_0112/IK_Knee.R_end_0113
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.R_0114
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.R_0114/Calf.R_0115
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.R_0114/Calf.R_0115/Foot.R_0116
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.R_0114/Calf.R_0115/Foot.R_0116/Toe.R_0117
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/Pelvis_Base_02/Leg.R_0114/Calf.R_0115/Foot.R_0116/Toe.R_0117/Toe.R_end_0118
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/IK_Target.L_0119
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/IK_Target.L_0119/IK_Target.L_end_0120
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/IK_Target.R_0121
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/_rootJoint/Root_00/Master_Rot_01/IK_Target.R_0121/IK_Target.R_end_0122
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/Object_130
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/Object_130/npc_kiva_mesh_Material.003_0_0
+    m_Weight: 0
+  - m_Path: Sketchfab_model/Npc Kiva.fbx/RootNode/Armature/Object_4/Object_129
+    m_Weight: 0
+--- !u!1102 &-627499282593915539
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: melee2
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 715b83423d368bf47b9a00c10f461880, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-459687617778712343
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: dodge
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: eed61c087200d704b9311041b9f69697, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1107 &-322355299082826864
+AnimatorStateMachine:
+  serializedVersion: 7
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Motion
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: 6042689513451510587}
+    m_Position: {x: 270, y: 70, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 8456429738772926126}
+    m_Position: {x: 270, y: 150, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 8427969900015628755}
+    m_Position: {x: 270, y: 230, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -6529358445022417137}
+    m_Position: {x: 540, y: 70, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 4345781130919425191}
+    m_Position: {x: 540, y: 150, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -6798083903358867340}
+    m_Position: {x: 540, y: 230, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 493734670566875696}
+    m_Position: {x: 540, y: 310, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -627499282593915539}
+    m_Position: {x: 810, y: 70, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -8001040822727242062}
+    m_Position: {x: 810, y: 150, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -459687617778712343}
+    m_Position: {x: 810, y: 230, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -2909014989038100792}
+    m_Position: {x: 810, y: 310, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 50, y: 20, z: 0}
+  m_EntryPosition: {x: 50, y: 120, z: 0}
+  m_ExitPosition: {x: 800, y: 120, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: 6042689513451510587}
+--- !u!91 &9100000
+AnimatorController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: npc_kiva
+  serializedVersion: 6
+  m_AnimatorParameters:
+  - m_Name: MotionSpeed
+    m_Type: 1
+    m_DefaultFloat: 1
+    m_DefaultInt: 0
+    m_DefaultBool: 0
+    m_Controller: {fileID: 9100000}
+  m_AnimatorLayers:
+  - serializedVersion: 5
+    m_Name: Motion
+    m_StateMachine: {fileID: -322355299082826864}
+    m_Mask: {fileID: 0}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+  - serializedVersion: 5
+    m_Name: Melee
+    m_StateMachine: {fileID: 3029988038771378260}
+    m_Mask: {fileID: -2435223358906723033}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+  - serializedVersion: 5
+    m_Name: Wound
+    m_StateMachine: {fileID: 9028096050482974241}
+    m_Mask: {fileID: -2435223358906723033}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+  m_EvaluateTransitionsOnStart: 1
+--- !u!1102 &493734670566875696
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: melee1
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: f1c73b9ea7a78d344a30c03bebcf09bb, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &795673680612463148
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: wound
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions:
+  - {fileID: -5290645801042342770}
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 0
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 59a283e1083990540bac6a2ebcefb38e, type: 2}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1107 &3029988038771378260
+AnimatorStateMachine:
+  serializedVersion: 7
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Melee
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: -7489708632615001849}
+    m_Position: {x: 200, y: 0, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 4564523069099322802}
+    m_Position: {x: 235, y: 65, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 7248290072478851507}
+    m_Position: {x: 270, y: 130, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 50, y: 20, z: 0}
+  m_EntryPosition: {x: 50, y: 120, z: 0}
+  m_ExitPosition: {x: 800, y: 120, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: -7489708632615001849}
+--- !u!1101 &3053266886711126684
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions: []
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -7489708632615001849}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.14
+  m_TransitionOffset: 0
+  m_ExitTime: 0.86
+  m_HasExitTime: 1
+  m_HasFixedDuration: 0
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 1
+--- !u!1102 &4345781130919425191
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: run (Loop)
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: ef20bc033f5e40b48ba066db1975ac2c, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &4564523069099322802
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: melee1
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions:
+  - {fileID: 3053266886711126684}
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 0
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: f1c73b9ea7a78d344a30c03bebcf09bb, type: 2}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &6042689513451510587
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: stand1 (Loop)
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 9b779303752fc854e8d1b787ad7bdcc0, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &7248290072478851507
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: melee2
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions:
+  - {fileID: -6954902501478017272}
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 0
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 715b83423d368bf47b9a00c10f461880, type: 2}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &8427969900015628755
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: stand3 (Loop)
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: b1f3d068b3023ba43853e6b49e458142, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &8456429738772926126
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: stand2 (Loop)
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 9037c1eb46b05e741a158ac88fe402d8, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1107 &9028096050482974241
+AnimatorStateMachine:
+  serializedVersion: 7
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Wound
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: -7163186940566350681}
+    m_Position: {x: 200, y: 0, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 795673680612463148}
+    m_Position: {x: 235, y: 65, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 50, y: 20, z: 0}
+  m_EntryPosition: {x: 50, y: 120, z: 0}
+  m_ExitPosition: {x: 800, y: 120, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: -7163186940566350681}

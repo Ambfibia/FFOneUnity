@@ -48,6 +48,8 @@ namespace FFOne.World
         readonly Dictionary<string, NativeParticleSettings> plans = new Dictionary<string, NativeParticleSettings>();
         readonly Dictionary<string, NativeParticleSettings> closures;
         Camera view;
+        Material barrierRingMaterial;
+        Texture2D barrierRingTexture;
         internal WorldBehaviourParticles(WorldBehaviour parent, NativeWorldParticleDefinition[] definitions, Camera camera)
         {
             owner = parent; view = camera;
@@ -75,7 +77,7 @@ namespace FFOne.World
                     var keys = scriptKeys.Select(k => new Key { Time = (float)k["time"], Translation = WorldBehaviour.Vector(k["translate"]), Emit = (int)k["genType"] != 0 }).ToArray();
                     child.transform.localPosition = keys[0].Translation;
                     float scale = (bool?)record["conformToScale"] == true ? Mathf.Abs(root.lossyScale.x) : 1;
-                    var native = new NativeParticleEmitter(child, plan.Material, plan.Lifetime, plan.InitialSize,
+                    var native = new NativeParticleEmitter(child, EmitterMaterial(record, plan), plan.Lifetime, plan.InitialSize,
                         plan.Width, plan.Height, plan.Rotation, plan.Force, scale, plan.RenderMode,
                         plan.XTiles, plan.YTiles, plan.Cycles, true, plan.AnimateColor, plan.Colors, MaximumStreamedParticles);
                     child.GetComponent<ParticleSystemRenderer>().enabled = plan.RendererEnabled;
@@ -87,6 +89,54 @@ namespace FFOne.World
                 catch (Exception error) { owner.Problem(error.Message, true); }
             }
             // Some named effects consist entirely of their separately published NIF meshes.
+        }
+
+        Material EmitterMaterial(JToken record, NativeParticleSettings plan)
+        {
+            // The barrier's luminous signal must remain visible around its generator.
+            // Black particle fog makes this ring disappear at typical viewing distance.
+            if ((string)record["effectName"] != "EPbarrier" || plan.Name != "ep_electric") return plan.Material;
+            if (barrierRingMaterial) return barrierRingMaterial;
+            var shader = ContentAssets.Load<Shader>("Tutorial/Particle");
+            if (!shader) return plan.Material;
+            barrierRingMaterial = new Material(plan.Material)
+            {
+                name = "Barrier ring additive",
+                shader = shader,
+                renderQueue = plan.Material.renderQueue
+            };
+            barrierRingTexture = CreateBarrierRingTexture();
+            barrierRingMaterial.mainTexture = barrierRingTexture;
+            barrierRingMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            barrierRingMaterial.SetFloat("_LegacyAccumulationGain", 2.6f);
+            return barrierRingMaterial;
+        }
+
+        static Texture2D CreateBarrierRingTexture()
+        {
+            const int size = 128;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "Barrier signal concentric bands",
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color[size * size];
+            for (int row = 0; row < size; row++)
+            {
+                float y = 2f * row / (size - 1) - 1;
+                for (int col = 0; col < size; col++)
+                {
+                    float x = 2f * col / (size - 1) - 1;
+                    float radius = Mathf.Sqrt(x * x + y * y);
+                    float inner = (radius - .57f) / .035f;
+                    float outer = (radius - .83f) / .028f;
+                    float alpha = Mathf.Max(.72f * Mathf.Exp(-inner * inner), Mathf.Exp(-outer * outer));
+                    pixels[row * size + col] = new Color(.62f, .92f, 1, alpha);
+                }
+            }
+            texture.SetPixels(pixels);
+            texture.Apply(true, true);
+            return texture;
         }
         internal void BindElement(NativeEffectDefinition definition, Transform root, string node)
         {
@@ -229,6 +279,8 @@ namespace FFOne.World
             owners.Remove(this); if (owners.Count == 0) updatedFrame = -1;
             budgetParticles = Math.Max(0,budgetParticles-ParticleCount-RetainedExpiredParticles); ParticleCount = 0; RetainedExpiredParticles = 0;
             foreach (var emitter in emitters) emitter.Native.Dispose();
+            WorldBehaviour.Release(barrierRingMaterial);
+            WorldBehaviour.Release(barrierRingTexture);
             foreach (var plan in plans.Values) WorldBehaviourEffectAssets.Release(plan);
             plans.Clear(); emitters.Clear(); closures.Clear();
         }

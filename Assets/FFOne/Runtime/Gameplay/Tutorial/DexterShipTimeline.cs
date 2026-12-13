@@ -7,6 +7,7 @@ namespace FFOne.Tutorial
     public static class DexterShipTimeline
     {
         public const float TutorialDuration = 36;
+        public const float TimeJumpErrorStart = 33;
         public const int DefaultCaptionLength = 56;
         public const float BlackBarRatio = .15673982f;
         public const string Background = "ui/en/character/creation/background/CharCreationBG";
@@ -61,7 +62,8 @@ namespace FFOne.Tutorial
         public static string ComputressClip(bool creation, float t) => creation || t < 5.5f ? "stand1" : t < 10.5f ? "event1" : t < 27.4f ? "event2" : "stand2";
         public static int SubtitleLine(bool creation, float t, int captionLength = DefaultCaptionLength) => creation
             ? t < CreationReveal(captionLength) || t >= CreationVoiceClear(captionLength) ? 0 : t < CreationInput(captionLength) ? 2 : 3
-            : t < 5.5f ? 4 : t < 11.8f ? 5 : t < 15.8f ? 6 : t < 18.8f ? 0 : t < 23.8f ? 7 : t < 24.9f ? 8 : t < 27.4f ? 9 : 10;
+            : t < 5.5f ? 4 : t < 11.8f ? 5 : t < 15.8f ? 6 : t < 18.8f ? 0 : t < 23.8f ? 7 : t < 24.9f ? 8 : t < 27.4f ? 9
+                : t < TimeJumpErrorStart ? 10 : 0;
         public static float Fade(bool creation, float t, int captionLength = DefaultCaptionLength) => creation
             ? Mathf.Clamp01(1 - Mathf.Floor(Mathf.Max(0, t - CreationReveal(captionLength)) / .1f + .00001f) / 9)
             : Mathf.Clamp01((t - 31.9f) / .6f);

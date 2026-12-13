@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using FFOne.Content;
+using FFOne.World;
 using UnityEngine;
 
 namespace FFOne.Tutorial
@@ -12,22 +13,44 @@ namespace FFOne.Tutorial
         public TutorialCinematicEffects Effects;
         public TutorialController Owner;
         public TutorialActorDefinition Definition;
-        internal enum Completion { Loop, Replay, Hold, Ready }
+        internal enum Completion { Loop, Replay, Hold, Ready, Despawn }
+        TutorialActor dying;
+        int idleCycles;
+        bool deathEffectPlayed;
+        internal bool FinishingDeath => completion == Completion.Despawn && dying;
         NativeNpcAnimator animation;
         bool paused;
         Completion completion;
+        internal bool Attacking => completion == Completion.Ready && animation.CurrentClip is "melee1" or "melee2" && !animation.ReachedEnd;
+
+        internal static void PlayMeleeAttack(TutorialActor actor)
+        {
+            string clip = UnityEngine.Random.Range(0, 2) == 0 ? "melee1" : "melee2";
+            foreach (var receiver in actor.Animations)
+                if (receiver.PlayNpc(clip, Completion.Ready, .15f) ||
+                    clip == "melee2" && receiver.PlayNpc("melee1", Completion.Ready, .15f)) return;
+        }
 
         internal bool PlayNpc(string clip, Completion after, float fade = .3f,
             TutorialNpcPose pose = TutorialNpcPose.Forced)
         {
             float speed = clip == "walk" ? Definition?.WalkAnimationSpeed ?? 1
                 : clip == "run" ? Definition?.RunAnimationSpeed ?? 1 : 1;
+            bool changed = animation.CurrentClip != clip;
             if (!animation.Play(clip, after == Completion.Loop, fade, after != Completion.Loop, speed)) return false;
             if (paused) animation.Animator.speed = 1;
             paused = false;
             completion = after;
             var actor = GetComponentInParent<TutorialActor>();
             if (actor) actor.AnimationPose = pose;
+            if (changed)
+            {
+                idleCycles = 0;
+                if (actor && actor.Hostile && pose == TutorialNpcPose.Rest && clip == "stand4" && Effects)
+                    NativeCombatEffect.PresentIdleSplash(Effects.transform, actor.transform, actor.Radius, actor.Height, Owner.ViewCamera);
+            }
+            dying = after == Completion.Despawn ? actor : null;
+            deathEffectPlayed = false;
             return true;
         }
 
@@ -39,6 +62,33 @@ namespace FFOne.Tutorial
 
         internal void LateUpdate()
         {
+            // Re-evaluate ambient stands at each loop boundary. Forced Timeline poses
+            // and the combat ready loop must never start another idle or fire its cue.
+            if (completion == Completion.Loop && !paused && animation.CurrentMotion &&
+                animation.CurrentClip is "stand1" or "stand2" or "stand3" or "stand4")
+            {
+                int cycles = Mathf.FloorToInt(animation.MotionTime / animation.CurrentMotion.length);
+                if (cycles <= idleCycles) return;
+                idleCycles = cycles;
+                var actor = GetComponentInParent<TutorialActor>();
+                if (!actor || !actor.Hostile || actor.AnimationPose != TutorialNpcPose.Rest) return;
+                string stand = NativeNpcAnimator.SelectStand(UnityEngine.Random.Range(0, 100), animation.CurrentClip);
+                if (!PlayNpc(stand, Completion.Loop, .3f, TutorialNpcPose.Rest))
+                    PlayNpc("stand1", Completion.Loop, .3f, TutorialNpcPose.Rest);
+                return;
+            }
+            // DeadMotion runs only for a kill. Scripted deaths have their own Timeline cues.
+            if (FinishingDeath)
+            {
+                if (paused || !animation.CurrentMotion) return;
+                if (!deathEffectPlayed && (animation.ReachedEnd || animation.MotionTime >= animation.CurrentMotion.length - 1))
+                {
+                    deathEffectPlayed = true;
+                    Effects.PresentSpawnDeath(dying, Owner.Player);
+                }
+                if (animation.ReachedEnd) Owner.RemoveActor(dying.RuntimeId);
+                return;
+            }
             if (completion != Completion.Replay && completion != Completion.Ready) return;
             if (paused || animation.Animator.speed == 0 || !animation.ReachedEnd) return;
             if (completion == Completion.Replay)

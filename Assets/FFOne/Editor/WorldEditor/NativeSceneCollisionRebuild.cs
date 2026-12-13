@@ -98,7 +98,7 @@ namespace FFOne.Editor
                     .ToDictionary(g => g.Key, g => g.First().SourceNode);
                 var definitions = content.Colliders.ToDictionary(c => c.SourceNode);
                 var byName = content.Colliders.ToDictionary(c => c.Name);
-                var meshes = new Dictionary<string, Mesh>();
+                var meshes = new Dictionary<(EntityId Source, bool Reverse), Mesh>();
                 var records = new List<Record>();
                 var matched = new HashSet<WorldCollider>();
                 foreach (var collider in colliders)
@@ -113,7 +113,7 @@ namespace FFOne.Editor
                     bool reverse = definition != null && !sourcePath.StartsWith(NativeWorldColliderImport.Root + "/", StringComparison.Ordinal);
                     if (water) reverse = HorizontalArea(source) < 0;
                     if (definition != null) matched.Add(definition);
-                    string key = source.GetInstanceID() + "/" + reverse;
+                    var key = (source.GetEntityId(), reverse);
                     if (!meshes.TryGetValue(key, out var mesh))
                     {
                         // Only the position/index streams participate in physics.

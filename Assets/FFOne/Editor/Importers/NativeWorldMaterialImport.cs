@@ -15,6 +15,22 @@ namespace FFOne.Editor
     // unlike animated NPC GLBs whose normalized metadata is under extras.ffone.
     public static class NativeWorldMaterialImport
     {
+        const string NativeWorldShaderGuid = "9313a38e461f5e448b11fa1f512b6a82";
+        const string NativeWaterShaderGuid = "ad80a2137fdde2245a360ebfa6218105";
+
+        internal static Shader LoadShaderAsset(AssetImportContext context, string guid, string name)
+        {
+            var path = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(path))
+                throw new InvalidDataException("Missing shader asset: " + name);
+            // A cold import worker can use the artifact before Shader.Find can resolve the name.
+            context.DependsOnArtifact(path);
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+            if (!shader)
+                throw new InvalidDataException("Shader asset is not imported: " + path);
+            return shader;
+        }
+
         public static void Apply(AssetImportContext context, JObject document, JToken definition, Material material)
         {
             var data = definition["extras"];
@@ -29,9 +45,9 @@ namespace FFOne.Editor
             }
             string shaderName = (string)data?["shaderName"];
             if (string.IsNullOrEmpty(shaderName)) return;
-            var shader = Shader.Find(shaderName == "ffWater" ? "FFOne/NativeWater" : "FFOne/NativeWorld");
-            if (!shader) throw new InvalidDataException("Missing accepted static-world shader: " + shaderName);
-            material.shader = shader;
+            material.shader = shaderName == "ffWater"
+                ? LoadShaderAsset(context, NativeWaterShaderGuid, "FFOne/NativeWater")
+                : LoadShaderAsset(context, NativeWorldShaderGuid, "FFOne/NativeWorld");
             var fallback = definition["pbrMetallicRoughness"]?["baseColorFactor"];
             Vector4 diffuse = fallback == null ? Vector4.one : new Vector4((float)fallback[0], (float)fallback[1], (float)fallback[2], (float)fallback[3]);
             foreach (var color in data["colors"] ?? new JArray())
@@ -116,7 +132,7 @@ namespace FFOne.Editor
             string name = (string)data["declaredShaderName"] ?? "";
             if ((string)data["nativeSurfaceStyle"] == "cel" || !(name == "normal" || name.StartsWith("normal_",StringComparison.Ordinal))
                 || !WorldModelTextureAssets.IsWorld(context.assetPath, document)) return;
-            material.shader = Shader.Find("FFOne/NativeWorld") ?? throw new InvalidDataException("Missing FFOne/NativeWorld shader");
+            material.shader = LoadShaderAsset(context, NativeWorldShaderGuid, "FFOne/NativeWorld");
             foreach (var entry in data["colors"] ?? new JArray())
             {
                 string property = (string)entry["name"]; var c = entry["value"];

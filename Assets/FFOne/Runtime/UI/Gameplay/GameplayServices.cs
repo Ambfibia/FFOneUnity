@@ -110,6 +110,8 @@ namespace FFOne.UI
                 if (expected == ProtocolServices.Restored)
                 { int index = buyback.FindIndex(item => item.Equals(servicePendingItem)); if (index >= 0) buyback.RemoveAt(index); }
                 if (expected == ProtocolServices.BankClosed) { FinishService(); return; }
+                if (expected == ProtocolServices.Listed || (serviceBuyback && (expected == ProtocolServices.Sold || expected == ProtocolServices.Restored)))
+                    PopulateVendorRows();
             }
             RefreshService();
             if (serviceClosing) _ = CloseService();
@@ -129,21 +131,27 @@ namespace FFOne.UI
         }
         void FinishService()
         {
-            serviceNpc = null; serviceDefinition = null; serviceClosing = false; servicePending = 0;
+            vendorView = null; serviceNpc = null; serviceDefinition = null; serviceClosing = false; servicePending = 0;
             if (Windows.Current == GameplayWindow.Service) Windows.Close();
         }
         void DisposeServices()
-        { serviceNpc = null; serviceClient = null; servicePending = 0; buyback.Clear(); nearbyServiceButton?.RemoveFromHierarchy(); nearbyServiceButton = null; }
+        { vendorView = null; serviceNpc = null; serviceClient = null; servicePending = 0; buyback.Clear(); nearbyServiceButton?.RemoveFromHierarchy(); nearbyServiceButton = null; }
 
         VisualElement BuildServiceView()
         {
-            var root = FFView.InstantiateClass("ui/views/Retrobution/Inventory", "inventory-screen");
+            TemplateContainer vendor = null;
+            var root = FFView.Instantiate("ui/views/Retrobution/Inventory", tree =>
+            {
+                if (!serviceBank) vendor = FFView.RequireClass<TemplateContainer>(tree, "vendor-template");
+                return FFView.RequireClass<VisualElement>(tree, "inventory-screen");
+            });
             BindInventory(root, false, () => _ = CloseService());
             FFView.RequireClass<VisualElement>(root, "inventory-character").RemoveFromHierarchy();
             FFView.RequireClass<Button>(root, "inventory-nanos-tab").SetEnabled(false);
-            var panel = new VisualElement { name = "service-panel" };
+            var shell = FFView.RequireClass<VisualElement>(root, "inventory-window");
             if (serviceBank)
             {
+                var panel = new VisualElement { name = "service-panel" };
                 panel.AddToClassList("ff-bank-panel");
                 var info = new VisualElement { pickingMode = PickingMode.Ignore };
                 info.AddToClassList("ff-bank-info"); panel.Add(info);
@@ -163,24 +171,14 @@ namespace FFOne.UI
                         if (viewport != null) viewport.scrollOffset = Vector2.zero;
                     });
                 }
+                shell.Add(panel);
+                FFWidgets.Label(panel, "service-title", LocalizationCatalog.Lookup("ui.bank.title", language), 17, 19, 420, 24, true, 16, false);
+                FFWidgets.Label(panel, "service-status", "", 18, 42, 450, 44, true, 12, false);
+                var list = new ScrollView { name = "service-list", horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                list.AddToClassList("ff-bank-viewport");
+                panel.Add(list);
             }
-            else { FFWidgets.Rect(panel, 0, 0, 498, 638); FFStyle.Background(panel, "ui/en/vendor/vendor-panel"); }
-            FFView.RequireClass<VisualElement>(root, "inventory-window").Add(panel);
-            string title = serviceBank ? LocalizationCatalog.Lookup("ui.bank.title", language) : serviceDefinition?.Name ?? "";
-            FFWidgets.Label(panel, "service-title", title, serviceBank ? 17 : 18, serviceBank ? 19 : 12, 420, 24, true, 16, false);
-            FFWidgets.Label(panel, "service-status", "", 18, 42, 450, 44, true, 12, false);
-            var list = new ScrollView { name = "service-list", horizontalScrollerVisibility = ScrollerVisibility.Hidden };
-            if (serviceBank) list.AddToClassList("ff-bank-viewport");
-            else FFWidgets.Rect(list, 28, 110, 450, 438);
-            panel.Add(list);
-            if (!serviceBank) FFWidgets.Label(panel, "service-balance", "", 18, 554, 460, 25, true, 14, false);
-            if (!serviceBank)
-            {
-                ServiceButton(panel, "service-tab-buy", language == "ru" ? "КУПИТЬ" : "BUY", 20, 85, 210, () => { if (serviceBuyback) playSound?.Invoke("tab_click01"); serviceBuyback = false; RefreshService(); });
-                ServiceButton(panel, "service-tab-restore", language == "ru" ? "ВЫКУПИТЬ" : "BUY BACK", 246, 85, 210, () => { if (!serviceBuyback) playSound?.Invoke("tab_click01"); serviceBuyback = true; RefreshService(); });
-                ServiceButton(panel, "service-weapon-battery", language == "ru" ? "БОЕВАЯ БАТАРЕЯ +100" : "WEAPON BATTERY +100", 18, 588, 218, () => PromptBattery(false));
-                ServiceButton(panel, "service-nano-battery", language == "ru" ? "НАНО-БАТАРЕЯ +100" : "NANO BATTERY +100", 250, 588, 218, () => PromptBattery(true));
-            }
+            else BindVendor(root, shell, vendor);
             for (int i = 0; i < 50; i++)
             {
                 int slot = i; InventoryBagSlot(root, slot).clicked += () => ServiceInventoryClick(slot);
@@ -195,21 +193,23 @@ namespace FFOne.UI
         void RefreshService()
         {
             if (Windows.Current != GameplayWindow.Service || Windows.View == null) return;
-            var root = Windows.View; var list = root.Q<ScrollView>("service-list"); if (list == null) return;
             bool ready = servicePending == 0 && !serviceClosing && !serviceFaulted && !inventoryPending && session.Snapshot.Hp > 0;
-            root.Q<Label>("service-status").text = serviceMessage.Length > 0 ? serviceMessage : servicePending != 0
-                ? language == "ru" ? "Ожидание сервера…" : "Waiting for server…" : serviceBank
-                ? language == "ru" ? "Щелчок переносит предмет. Можно перетаскивать." : "Click an item to transfer it, or drag between slots."
-                : language == "ru" ? "Выберите товар или предмет для продажи." : "Choose goods or an inventory item to sell.";
-            if (!serviceBank) root.Q<Label>("service-balance").text = $"Taros: {session.Snapshot.Taros:N0}   {session.Snapshot.WeaponBattery} / {session.Snapshot.NanoBattery}";
-            foreach (var button in root.Query<Button>().ToList())
-                if (button.name.StartsWith("service-")) button.SetEnabled(ready);
+            if (!serviceBank)
+            {
+                RefreshVendor(ready);
+                return;
+            }
+            var root = Windows.View;
+            var list = root.Q<ScrollView>(className: "ff-bank-viewport");
+            var status = root.Q<Label>("service-status");
+            status.text = serviceMessage.Length > 0 ? serviceMessage
+                : servicePending != 0 ? T("Waiting for server…", "Ожидание сервера…")
+                : T("Click an item to transfer it, or drag between slots.", "Щелчок переносит предмет. Можно перетаскивать.");
             // Remove previous bank button bindings as their visual lifetime ends on refresh.
             foreach (var old in itemSlots.Keys.Where(slot => list.Contains(slot)).ToArray()) itemSlots.Remove(old);
             list.Clear();
-            if (serviceBank)
+            if (session.Snapshot.BankNumber >= 0)
             {
-                if (session.Snapshot.BankNumber < 0) return;
                 var grid = new VisualElement { name = "bank-slots" }; grid.AddToClassList("ff-bank-grid"); list.Add(grid);
                 string query = root.Q<TextField>(className: "ff-bank-query")?.value ?? "";
                 grid.EnableInClassList("ff-bank-grid--filtered", query.Length > 0);
@@ -226,18 +226,9 @@ namespace FFOne.UI
                     button.AddToClassList("ff-bank-slot");
                     PaintServiceItem(button, item); BindItemDrag(button, ItemContainer.Bank, slot); button.SetEnabled(ready); grid.Add(button);
                 }
+                if (ready && serviceMessage.Length == 0 && query.Length > 0 && grid.childCount == 0)
+                    status.text = T("No bank items match your search.", "В банке нет предметов по этому запросу.");
             }
-            else if (serviceBuyback)
-            {
-                for (int i = 0; i < buyback.Count; i++)
-                {
-                    int index = i; var item = buyback[i]; var content = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language);
-                    AddVendorRow(list, "buyback-row-" + i, item, (content?.SellPrice ?? 0) * Math.Max(1, item.Option & 0xffff),
-                        () => PromptRestore(index), ready);
-                }
-            }
-            else foreach (var row in vendorListings)
-                AddVendorRow(list, "vendor-row-" + row.SourceSlot, row.Item, row.Price, () => PromptBuy(row), ready);
         }
         void PaintServiceItem(Button button, GameplayItemState item)
         {
@@ -248,33 +239,23 @@ namespace FFOne.UI
             FFWidgets.Rect(image, 8, 2, 48, 48); button.Add(image);
             if (item.Quantity > 1) FFWidgets.Label(button, "count", item.Quantity.ToString(), 32, 32, 40, 20, false, 12);
         }
-        void AddVendorRow(ScrollView list, string name, EquipmentItem item, float price, Action action, bool ready)
-        {
-            var button = new Button(() => { playSound?.Invoke("button"); action(); }) { name = name }; button.style.height = 75; button.style.flexShrink = 0;
-            FFStyle.Background(button, "ui/en/vendor/item-row");
-            var content = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language);
-            if (content?.UnavailableTo(session.Snapshot) == true)
-            {
-                var frame = new VisualElement { pickingMode = PickingMode.Ignore };
-                frame.AddToClassList("vendor-item-restricted");
-                button.Add(frame);
-            }
-            PaintServiceItem(button, new GameplayItemState(0, item.ItemType, item.ItemId, item.Option, item.TimeLimit));
-            FFWidgets.Label(button, "name", content?.Name ?? $"{item.ItemType}:{item.ItemId}", 76, 7, 310, 34, true, 14, false);
-            FFWidgets.Label(button, "price", price.ToString("N0", CultureInfo.CurrentCulture) + " Taros", 76, 43, 310, 24, true, 12, false);
-            button.SetEnabled(ready); list.Add(button);
-        }
         int FreeSlot() => session.Snapshot.Inventory.Where(item => item.IsEmpty).Select(item => item.Slot).DefaultIfEmpty(-1).First();
         bool ServiceCanAct => ServiceActive && !disposed && !interactionSuspended && !serviceFaulted && !serviceClosing && servicePending == 0 && !inventoryPending && session.Snapshot.Hp > 0;
-        void PromptBuy(VendorListing row)
+        void PromptBuy(VendorListing row, GameplayItemPresentation content)
         {
             if (!ServiceCanAct) return;
-            var content = GameplayUiCatalog.Load().Item(row.Item.ItemType, row.Item.ItemId, language);
-            ShowPrompt(content?.Name ?? "BUY", row.Price.ToString("N0") + " Taros / 1", "1", async text => {
-                int quantity = Quantity(text, Math.Max(1, content?.MaxStack ?? 1)); int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException("Inventory is full.");
+            if (content == null)
+            {
+                serviceMessage = T("Item details are unavailable.", "Сведения о товаре недоступны.");
+                RefreshService();
+                return;
+            }
+            ShowVendorItem(content, VendorAction.Buy, row.Price, Math.Max(1, content.MaxStack), async quantity =>
+            {
+                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("Inventory is full.", "Инвентарь заполнен."));
                 var item = row.Item; item.Option = quantity; item.TimeLimit = 0; servicePendingItem = item; servicePendingSlot = slot;
                 await BeginService(ProtocolServices.Bought, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, row.SourceSlot, item, slot, token: serviceToken));
-            }, null);
+            });
         }
         void ServiceInventoryClick(int slot)
         {
@@ -288,24 +269,34 @@ namespace FFOne.UI
             var item = session.Snapshot.Inventory[slot]; if (item.IsEmpty) return;
             var content = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language);
             if (content?.Sellable != true || (item.Option & unchecked((int)0xffff0000)) != 0) return;
-            ShowPrompt(content.Name, (language == "ru" ? "Продать: " : "Sell: ") + content.SellPrice + " Taros / 1", "1",
-                text => { int quantity = Quantity(text, item.Quantity); return BeginService(ProtocolServices.Sold, () => serviceClient.SellVendorItemAsync(slot, quantity, serviceToken)); }, null);
+            ShowVendorItem(content, VendorAction.Sell, content.SellPrice, item.Quantity,
+                quantity => BeginService(ProtocolServices.Sold, () => serviceClient.SellVendorItemAsync(slot, quantity, serviceToken)));
         }
         async Task WithdrawBank(int slot)
         { if (!ServiceCanAct) return; int destination = FreeSlot(); if (destination >= 0) await RequestItemMove(ItemContainer.Bank, slot, ItemContainer.Inventory, destination); }
         void PromptRestore(int index)
         {
             if (!ServiceCanAct) return; var item = buyback[index];
-            ShowPrompt(language == "ru" ? "ОБРАТНЫЙ ВЫКУП" : "BUY BACK", GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.Name ?? "", null,
-                async _ => { int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException("Inventory is full.");
-                    servicePendingItem = item; servicePendingSlot = slot;
-                    await BeginService(ProtocolServices.Restored, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, index + 1, item, slot, true, serviceToken)); }, null);
+            var content = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language);
+            if (content == null) return;
+            int count = item.ItemType == 7 ? Math.Max(1, item.Option & 0xffff) : 1;
+            ShowVendorItem(content, VendorAction.Buyback, content.SellPrice * count, 1, async _ =>
+            {
+                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("Inventory is full.", "Инвентарь заполнен."));
+                servicePendingItem = item; servicePendingSlot = slot;
+                await BeginService(ProtocolServices.Restored, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, index + 1, item, slot, true, serviceToken));
+            });
         }
         void PromptBattery(bool nano)
         {
             if (!ServiceCanAct) return;
-            ShowPrompt(language == "ru" ? "БАТАРЕЯ" : "BATTERY", "100 Taros / +100", "1",
-                text => { int packs = Quantity(text, 100); return BeginService(ProtocolServices.BatteryBought, () => serviceClient.BuyBatteryAsync(serviceNpc.Id, serviceNpc.NpcType, nano, packs, serviceToken)); }, null);
+            string title = nano ? T("NANO BATTERY", "НАНО-БАТАРЕЯ") : T("WEAPON BATTERY", "БОЕВАЯ БАТАРЕЯ");
+            ShowPrompt(title, T("100 Taros per pack of 100", "100 таро за 100 единиц заряда"), "1", text =>
+            {
+                int packs = Quantity(text, 100);
+                return BeginService(ProtocolServices.BatteryBought,
+                    () => serviceClient.BuyBatteryAsync(serviceNpc.Id, serviceNpc.NpcType, nano, packs, serviceToken));
+            }, null, icon: EquipArt + (nano ? "potion-icon" : "boost-icon"));
             prompt?.EnableQuantityInput(100);
         }
         static int Quantity(string text, int maximum)

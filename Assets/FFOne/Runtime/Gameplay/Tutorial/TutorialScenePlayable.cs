@@ -26,26 +26,33 @@ namespace FFOne.Tutorial
         TutorialCinematics runtime;
         TutorialCinematics.Sequence sequence;
         double nativeSceneTime = double.NaN, nativeLocalTime;
-        bool nativeActive;
+        bool nativeActive, isSequence;
         internal int EvaluatedFrames { get; private set; }
         public override void ProcessFrame(Playable playable, FrameData info, object playerData)
         {
             if (runtime == null) return;
+            EvaluatedFrames++;
+            if (!isSequence) return;
             nativeSceneTime = runtime.TimelineTime;
             nativeLocalTime = playable.GetTime();
             nativeActive = info.effectiveWeight > 0;
-            EvaluatedFrames++;
         }
         internal void Configure(TutorialCinematics owner, TimelineClip clip, int order)
         {
             if (Action == null) throw new System.InvalidOperationException("Assign a tutorial Timeline action: " + clip.displayName);
-            runtime = owner; Start = clip.start; Duration = clip.duration; Order = order;
+            runtime = owner;
+            // Command times were exported as floats, fixed durations as doubles.
+            // InfectionC's final PopShow at 47.9000015 belongs to the 47.9 s boundary.
+            Start = (float)clip.start == owner.Duration ? owner.TimelineDuration : clip.start;
+            Duration = clip.duration;
+            Order = order;
+            isSequence = TutorialCinematicExpressions.Kind(Action) == "Sequence";
             runtime.Register(this);
         }
         internal void Execute()
         {
             Fired = true;
-            if (TutorialCinematicExpressions.Kind(Action) == "Sequence")
+            if (isSequence)
             {
                 double sourceDuration = TutorialTimelineScene.ActionDuration(Action);
                 sequence = new TutorialCinematics.Sequence(TutorialCinematicExpressions.Arg(Action), (float)Start) {

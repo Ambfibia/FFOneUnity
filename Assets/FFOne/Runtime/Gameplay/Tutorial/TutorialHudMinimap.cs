@@ -14,10 +14,12 @@ namespace FFOne.Tutorial
         Image tutorialMapWaypoint;
         GameplayMinimap minimapDisk;
         float tutorialMapRatio = 8;
+        VisualElement TutorialTrackerHint => Stage.Chapter == 3 && Stage.Step == 4 && currentTask > 0 &&
+            !mainMenu && !journal && interacting == 0 ? minimapDisk?.ObjectiveHint : null;
 
         void CreateTutorialMinimap()
         {
-            minimapDisk = new GameplayMinimap(tutorialHudRoot, "tutorial", Russian ? "СКВЕР ТЕХНОЛОГИЙ" : "TECH SQUARE");
+            minimapDisk = new GameplayMinimap(tutorialHudRoot, "tutorial", Russian ? "Сквер технологий" : "Tech Square");
             tutorialMinimap = minimapDisk.View;
             tutorialMapWaypoint = FFWidgets.Image(minimapDisk.Overlay, "tutorial-minimap-waypoint", TutorialMinimapArt + "map_icon_02", 91.5f, 82.5f, 17, 17);
             var menu = new VisualElement { name = "tutorial-minimap-menu" };

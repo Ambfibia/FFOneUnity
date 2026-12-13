@@ -332,7 +332,7 @@ namespace FFOne.UI
             var session = Session;
             long uid = SelectedCharacter.Uid;
             SetBusy(true);
-            SetStatus(language == "ru" ? "СОХРАНЕНИЕ ОБУЧЕНИЯ..." : "SAVING TUTORIAL...");
+            SetStatus("");
             try
             {
                 await movementTask;

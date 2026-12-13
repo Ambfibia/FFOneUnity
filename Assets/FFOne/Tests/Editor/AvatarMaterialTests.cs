@@ -78,6 +78,9 @@ namespace FFOne.Tests
                 var decal = copies.Single(m => m.name.Contains("main"));
                 Assert.That(skin.renderQueue, Is.LessThan(decal.renderQueue),
                     "Separate renderer bounds must not choose the face layer order.");
+                Assert.That((ColorWriteMask)skin.GetFloat("_ColorMask"), Is.EqualTo(ColorWriteMask.All));
+                Assert.That((ColorWriteMask)decal.GetFloat("_ColorMask"),
+                    Is.EqualTo(ColorWriteMask.Red | ColorWriteMask.Green | ColorWriteMask.Blue));
             }
             finally
             {

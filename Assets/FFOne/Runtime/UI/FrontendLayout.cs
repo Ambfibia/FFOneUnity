@@ -31,10 +31,22 @@ namespace FFOne.UI
             new Vector2Int(1920, displayWidth > 0 && displayHeight > 0 &&
                 Mathf.Abs((float)displayWidth / displayHeight - 1.6f) < .04f ? 1200 : 1080);
 
+        public const int BackgroundCount = 10;
+        public const int BackgroundWidth = 542;
+        const int BackgroundSpeed = 100;
+        public const double BackgroundPeriod = BackgroundWidth * BackgroundCount / (double)BackgroundSpeed;
+
+        public static (int first, float offset) Panorama(float seconds)
+        {
+            float distance = Mathf.Repeat(Mathf.Max(0, seconds) * BackgroundSpeed, BackgroundWidth * BackgroundCount);
+            int first = Mathf.FloorToInt(distance / BackgroundWidth);
+            return (first, first * BackgroundWidth - distance);
+        }
+
         public static float BackgroundX(int frame, float seconds)
         {
-            float x = frame * 542 - Mathf.Repeat(Mathf.Max(0, seconds) * 100, 5420);
-            return x + 542 <= 0 ? x + 5420 : x;
+            var (first, offset) = Panorama(seconds);
+            return (frame - first + BackgroundCount) % BackgroundCount * BackgroundWidth + offset;
         }
     }
 }

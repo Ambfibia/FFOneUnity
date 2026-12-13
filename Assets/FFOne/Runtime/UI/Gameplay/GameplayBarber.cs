@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Creation;
-using FFOne.Integration;
 using FFOne.Network;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -14,9 +13,8 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        CharacterInfo barberCharacter, barberDraft;
+        CharacterInfo barberDraft;
         WorldEntity barberNpc;
-        PreviewStage barberPreview;
         Action barberCommitted;
         CreationCatalog barberCatalog;
         int[] barberPrices;
@@ -26,14 +24,11 @@ namespace FFOne.UI
         string barberStatus;
         static readonly string[] BarberFields = { "gender", "height", "body", "skin", "hair", "hair_color", "face", "eye" };
 
-        internal void ConfigureBarber(CharacterInfo character, PreviewStage preview, Action committed)
-        { barberCharacter = character; barberPreview = preview; barberCommitted = committed; }
-
         void OpenBarber(WorldEntity npc)
         {
-            if (barberCharacter == null || barberPending != 0) return;
+            if (previewCharacter == null || barberPending != 0) return;
             barberNpc = npc;
-            barberDraft = NativeAvatarPreview.Snapshot(barberCharacter);
+            barberDraft = NativeAvatarPreview.Snapshot(previewCharacter);
             barberPrices = null;
             barberStatus = BarberText("waiting");
             barberPage = 0;
@@ -85,8 +80,8 @@ namespace FFOne.UI
                 return;
             }
             var state = session.Snapshot.WithBarber(barberDraft.Style.Gender, data);
-            barberCharacter.Style = barberDraft.Style;
-            GameplayEquipmentAppearance.Apply(barberCharacter, state);
+            previewCharacter.Style = barberDraft.Style;
+            GameplayEquipmentAppearance.Apply(previewCharacter, state);
             session.AcceptBarber(state);
             barberCommitted?.Invoke();
             if (Windows.Current == GameplayWindow.Barber) Windows.Close();
@@ -97,7 +92,7 @@ namespace FFOne.UI
 
         IEnumerable<(int field, int price)> Charges()
         {
-            var a = barberCharacter.Style;
+            var a = previewCharacter.Style;
             var b = barberDraft.Style;
             bool gender = a.Gender != b.Gender;
             var changes = new[] { gender, a.Height != b.Height || a.Body != b.Body, a.SkinColor != b.SkinColor,
@@ -126,7 +121,7 @@ namespace FFOne.UI
             {
                 case 0:
                     int Corresponding(int f) {
-                        var a = barberCharacter.Style;
+                        var a = previewCharacter.Style;
                         var candidates = BarberChoices(f, next);
                         return candidates[Mathf.Clamp(Array.IndexOf(BarberChoices(f, a.Gender), BarberValue(a, f)), 0, candidates.Length - 1)];
                     }
@@ -148,7 +143,7 @@ namespace FFOne.UI
         {
             var root = FFView.InstantiateClass(NpcMissionTree, "ff-barber-screen");
             var image = FFView.RequireClass<Image>(root, "barber-avatar");
-            if (barberPreview)
+            if (appearancePreview)
             {
                 var visible = NativeAvatarPreview.Snapshot(barberDraft);
                 for (int slot = 1; slot <= 3; slot++)
@@ -157,7 +152,7 @@ namespace FFOne.UI
                     int required = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId)?.RequiredGender ?? 0;
                     if (required > 0 && required != visible.Style.Gender) visible.Equipment[slot] = default;
                 }
-                barberPreview.ShowDraft(visible, image);
+                appearancePreview.ShowDraft(visible, image);
             }
             FFView.RequireClass<Label>(root, "barber-title").text = BarberText("title");
             FFView.RequireClass<Label>(root, "barber-status").text = barberStatus;
@@ -172,7 +167,7 @@ namespace FFOne.UI
             previous.clicked += () => { if (barberPage <= firstPage || barberPrices == null) Windows.Close(); else { barberPage--; RefreshBarber(); } };
             reset.text = BarberText("reset");
             reset.SetEnabled(!locked);
-            reset.clicked += () => { barberDraft = NativeAvatarPreview.Snapshot(barberCharacter); barberStatus = ""; barberPage = firstPage; RefreshBarber(); };
+            reset.clicked += () => { barberDraft = NativeAvatarPreview.Snapshot(previewCharacter); barberStatus = ""; barberPage = firstPage; RefreshBarber(); };
             proceed.text = barberPage < 2 ? BarberText("continue") : T("Confirm", "Подтвердить");
             proceed.SetEnabled(!locked);
             proceed.clicked += () => {

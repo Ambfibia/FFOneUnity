@@ -33,12 +33,12 @@ namespace FFOne.UI
                 "equipped Nano card exposes its station action");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("close-nano-card"));
             Submit(frontend.LiveUi.Windows.View.Q<Button>("inventory-nano-2"));
-            Submit(frontend.LiveUi.Windows.View.Q<Button>("tune-4"));Submit(frontend.Root.Q<Button>("prompt-confirm"));
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("tune-4"));
             await Wait(()=>frontend.LiveState.Snapshot.Nanos.Any(n=>n.Id==2 && n.SkillId==4),"station first tune installs the selected power");
             int fm=frontend.LiveState.Snapshot.FusionMatter;
-            Submit(frontend.LiveUi.Windows.View.Q<Button>("tune-5"));Submit(frontend.Root.Q<Button>("prompt-confirm"));
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("tune-5"));
             await Wait(()=>frontend.LiveState.Snapshot.Nanos.Any(n=>n.Id==2 && n.SkillId==5) && frontend.LiveState.Snapshot.FusionMatter<fm && frontend.LiveState.Snapshot.Inventory[46].IsEmpty,
-                "station retune consumes the confirmed catalyst stack and level-based FM");
+                "station retune consumes the catalyst stack and level-based FM");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("station-slot-2"));
             await Wait(()=>frontend.LiveState.Snapshot.NanoSlots[2]==2,"station equips Nano in chosen slot");
             Submit(frontend.LiveUi.Windows.View.Q<Button>("station-slot-2"));
@@ -93,10 +93,20 @@ namespace FFOne.UI
                 await Open(pair.Item1); Submit(frontend.LiveUi.Windows.View.Q<Button>("transport-register-1-" + pair.Item2));
                 await Wait(() => !frontend.LiveUi.TravelBusy, "native SCAMPER registration acknowledged"); frontend.LiveUi.Windows.Close();
             }
-            await Open(967); await Frames(4); Capture(uiTexture, "transport");
-            int wallet = frontend.LiveState.Snapshot.Taros; Submit(frontend.LiveUi.Windows.View.Q<Button>("transport-trip-5"));
+            var welcome = frontend.Root.Q(className: "ff-world-welcome");
+            Check(welcome?.resolvedStyle.display == DisplayStyle.Flex, "the world welcome is visible before opening the route");
+            await Open(967); await Frames(4);
+            var route = frontend.LiveUi.Windows.View.Q<Button>("transport-trip-5");
+            var hit = route?.panel?.Pick(route.worldBound.center);
+            Check(welcome.resolvedStyle.display == DisplayStyle.None && hit != null && (hit == route || route.Contains(hit)),
+                "the welcome leaves the transport row accessible to the pointer");
+            Capture(uiTexture, "transport");
+            int wallet = frontend.LiveState.Snapshot.Taros; Submit(route);
             Submit(frontend.LiveUi.Windows.View.Q<Button>("transport-go"));
             await Wait(() => frontend.LiveState.Snapshot.Taros == wallet - 93 && !frontend.LiveUi.Windows.IsOpen, "native SCAMPER trip applies its fare and closes the route window");
+            await Frames(4);
+            Check(welcome.panel != null && welcome.resolvedStyle.display == DisplayStyle.Flex,
+                "the original welcome returns after the transport window closes");
             var stop = WorldTravelCatalog.Load().Locations.Single(l => l.Type == 1 && l.Id == 5);
             Check(Vector3.Distance(frontend.LiveWorld.Player.position, WorldCoordinates.FromServer(stop.X, stop.Y, stop.Z)) < .2f, "native route reaches its exact authored destination");
             await frontend.LiveMoveTo(632032, 187177, -5500); await Wait(() => frontend.LiveWorld.IsReady, "overworld returns to the acceptance NPC area");

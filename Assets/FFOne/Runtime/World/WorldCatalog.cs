@@ -5,6 +5,7 @@ namespace FFOne.World
 {
     public sealed class WorldCatalog : ScriptableObject
     {
+        public Material FutureSky, PastSky;
         public WorldTileReference[] Tiles = Array.Empty<WorldTileReference>();
         public string SourceCatalogSha256;
         public long SourceBytes;

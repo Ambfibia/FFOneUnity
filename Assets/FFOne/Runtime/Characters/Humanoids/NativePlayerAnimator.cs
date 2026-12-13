@@ -9,6 +9,9 @@ namespace FFOne.Content
     {
         public const string BaseLayer = "Base Motion";
         public const string UpperLayer = "Upper Body";
+        public const string DamageLayer = "Damage";
+        public const string DamageClip = "woundupper";
+        int damageLayer;
         public const string LeftTurnLayer = "Left Turn";
         public const string RightTurnLayer = "Right Turn";
         readonly Dictionary<string, int> ids = new(StringComparer.Ordinal);
@@ -43,6 +46,7 @@ namespace FFOne.Content
             for (int i = 0; i < profile.ClipNames.Length; i++) ids.Add(profile.ClipNames[i], i);
             foreach (var clip in profile.Controller.animationClips) clips[clip.name] = clip;
             animator.Rebind();
+            damageLayer = animator.GetLayerIndex(DamageLayer);
             SetBodyShape(height, body);
             animator.Play(BaseLayer + ".stand1", 0, 0);
             animator.Update(0);
@@ -80,8 +84,14 @@ namespace FFOne.Content
             => UpdateLocomotion(side, forward, grounded, launched, armed ? "rifle" : "", false, delta);
 
         public void UpdateLocomotion(float side, float forward, bool grounded, bool launched, string prefix, bool ready,
-            float delta, float vertical = float.NegativeInfinity)
+            float delta, float vertical = float.NegativeInfinity, bool inWater = false)
         {
+            if (inWater && grounded && !launched)
+            {
+                ResetLocomotion();
+                Play(SwimMotion(side, forward));
+                return;
+            }
             bool moving = side != 0 || forward != 0;
             // The legacy motor treats an unsupported edge as a fall only after
             // descending past half gravity, then dispatches the usual jump entry.
@@ -102,6 +112,10 @@ namespace FFOne.Content
             airborneMotion = airborne;
         }
 
+        internal static string SwimMotion(float side, float forward) =>
+            forward > 0 ? "swim" : forward < 0 ? "swimback" :
+            side > 0 ? "swimright" : side < 0 ? "swimleft" : "swimidle";
+
         internal void ResetLocomotion()
         {
             airborneMotion = false;
@@ -111,6 +125,12 @@ namespace FFOne.Content
         internal void CancelUpperMotion()
         {
             if (!animator || animator.layerCount < 2) return;
+            if (damageLayer >= 0)
+            {
+                animator.ResetTrigger("TakeDamage");
+                animator.Play(DamageLayer + ".Empty", damageLayer, 0);
+                animator.SetLayerWeight(damageLayer, 0);
+            }
             pendingFrames[1] = -1;
             animator.ResetTrigger("PlayUpperMotion");
             animator.Play(UpperLayer + ".Empty", 1, 0);
@@ -130,6 +150,16 @@ namespace FFOne.Content
         public bool Play(string clip, bool restart = false)
         {
             if (!ids.TryGetValue(clip, out int id) || clip is "height" or "height_Add" or "shape" or "shape_Add" || IsDirectionalPose(clip)) return false;
+            if (clip == DamageClip)
+            {
+                if (damageLayer < 0) return false;
+                if (!animator.GetCurrentAnimatorStateInfo(damageLayer).IsName(DamageLayer + "." + DamageClip))
+                {
+                    animator.SetLayerWeight(damageLayer, 1);
+                    animator.SetTrigger("TakeDamage");
+                }
+                return true;
+            }
             int layer = clip.EndsWith("upper", StringComparison.Ordinal) ? 1 : 0;
             if (layer == 0)
             {
@@ -170,6 +200,13 @@ namespace FFOne.Content
         {
             if (!animator || animator.layerCount < 2) return;
             TickVehicleSound();
+            if (damageLayer >= 0)
+            {
+                float weight = animator.GetCurrentAnimatorStateInfo(damageLayer).IsName(DamageLayer + ".Empty") ? 0 : 1;
+                if (animator.IsInTransition(damageLayer))
+                    weight = 1 - Mathf.Clamp01(animator.GetAnimatorTransitionInfo(damageLayer).normalizedTime);
+                animator.SetLayerWeight(damageLayer, weight);
+            }
             for (int layer = 0; layer < pendingFrames.Length; layer++)
                 if (pendingFrames[layer] >= 0 && StateIs(layer, pendingStates[layer])) pendingFrames[layer] = -1;
             int emptyHash = UnityEngine.Animator.StringToHash(UpperLayer + ".Empty");

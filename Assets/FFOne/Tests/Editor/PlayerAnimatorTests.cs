@@ -38,7 +38,15 @@ namespace FFOne.Tests
             Assert.That(accepted.Length, Is.EqualTo(143));
             Assert.That(accepted.Count(c => (string)c["playback"] == "loop"), Is.EqualTo(58));
             Assert.That(accepted.Count(c => (string)c["playback"] == "clamp"), Is.EqualTo(85));
-            Assert.That(profile.ClipNames, Is.EqualTo(accepted.Select(c => (string)c["name"]).ToArray()));
+            // The profile also publishes the HNPC idle and dodge motions after the accepted rig.
+            var supplemental = new[]
+            {
+                "foldedarms", "observe", "report", "rifleguard", "rocketstand3", "rocketstand4", "scratch",
+                "stand2", "stand3", "stun", "swordguard", "talk", "talkexclamation", "talkquestion", "usestanding",
+                "stickdash", "rifledash", "rifletumbling", "rocketsomersault", "rifledodgeupper", "stickdodgeupper", "stand4"
+            };
+            Assert.That(profile.ClipNames.Take(accepted.Length), Is.EqualTo(accepted.Select(c => (string)c["name"])));
+            Assert.That(profile.ClipNames.Skip(accepted.Length), Is.EquivalentTo(supplemental));
             var clips = controller.animationClips.GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
             var legacy = Prefab(gender).GetComponent<Animation>();
             foreach (var row in accepted)
@@ -54,6 +62,7 @@ namespace FFOne.Tests
                 Assert.That(AnimationUtility.GetAnimationClipSettings(clip).loopTime, Is.EqualTo(loop), name);
                 Assert.That(clip.wrapMode, Is.EqualTo(loop ? WrapMode.Loop : WrapMode.ClampForever), name);
                 var layer = controller.layers.Single(l => l.name == (ShapeClips.Contains(name) ? name
+                    : name == NativePlayerAnimator.DamageClip ? NativePlayerAnimator.DamageLayer
                     : name.EndsWith("turnleft", StringComparison.Ordinal) ? NativePlayerAnimator.LeftTurnLayer
                     : name.EndsWith("turnright", StringComparison.Ordinal) ? NativePlayerAnimator.RightTurnLayer
                     : name.EndsWith("upper", StringComparison.Ordinal) ? NativePlayerAnimator.UpperLayer : NativePlayerAnimator.BaseLayer));
@@ -116,8 +125,10 @@ namespace FFOne.Tests
                     Assert.That(rig.Motion.Play(name), Is.False, name + " is an additive pose, not a full-body motion.");
                     continue;
                 }
-                int layer = name.EndsWith("upper", StringComparison.Ordinal) ? 1 : 0;
-                string layerName = layer == 0 ? NativePlayerAnimator.BaseLayer : NativePlayerAnimator.UpperLayer;
+                string layerName = name == NativePlayerAnimator.DamageClip ? NativePlayerAnimator.DamageLayer
+                    : name.EndsWith("upper", StringComparison.Ordinal) ? NativePlayerAnimator.UpperLayer : NativePlayerAnimator.BaseLayer;
+                int layer = rig.Animator.GetLayerIndex(layerName);
+                if (name == NativePlayerAnimator.DamageClip) rig.Animator.SetLayerWeight(layer, 1);
                 rig.Animator.SetLayerWeight(1, layer == 1 ? 1 : 0);
                 rig.Animator.Play(layerName + "." + name, layer, .2f);
                 rig.Animator.Update(0);
@@ -433,6 +444,38 @@ namespace FFOne.Tests
             Assert.That(rig.Animator.IsInTransition(0), Is.False, clip);
             Assert.That(rig.Animator.GetCurrentAnimatorStateInfo(0).IsName(NativePlayerAnimator.BaseLayer + "." + successor), Is.True, clip);
             Assert.That(rig.Animator.GetCurrentAnimatorStateInfo(0).loop, Is.True, successor);
+        }
+
+        [TestCase("male")]
+        [TestCase("female")]
+        public void WoundAddsRecoilWithoutInterruptingTheAttack(string gender)
+        {
+            using var hit = new AnimatedRig(gender, false);
+            using var control = new AnimatedRig(gender, false);
+            foreach (var rig in new[] { hit, control })
+            {
+                rig.Motion.Play("rifleready", true);
+                rig.Motion.Play("rifleattack1upper", true);
+                rig.Advance(.05f);
+            }
+            int layer = hit.Animator.GetLayerIndex(NativePlayerAnimator.DamageLayer);
+            Assert.That(layer, Is.GreaterThan(1));
+            Assert.That(hit.Motion.Play(NativePlayerAnimator.DamageClip, true), Is.True);
+            hit.Step(0);
+            AssertPoseEqual(control.Pose(), hit.Pose(), .25f, .001f, "The first wound sample must be neutral");
+            hit.Advance(.1f);
+            control.Advance(.1f);
+            Assert.That(hit.Animator.GetCurrentAnimatorStateInfo(1).fullPathHash, Is.EqualTo(control.Animator.GetCurrentAnimatorStateInfo(1).fullPathHash));
+            var arms = hit.Paths.Select((path, i) => (path, i)).Where(p => p.path.Contains(" UpperArm", StringComparison.Ordinal)).Select(p => p.i).ToArray();
+            Assert.That(MaxAngle(control.Pose(), hit.Pose(), arms), Is.GreaterThan(1));
+            hit.Motion.Play(NativePlayerAnimator.DamageClip, true);
+            hit.Advance(.08f);
+            Assert.That(hit.Animator.GetCurrentAnimatorStateInfo(layer).normalizedTime, Is.GreaterThan(.25f));
+            hit.Advance(.8f);
+            control.Advance(.08f);
+            control.Advance(.8f);
+            Assert.That(hit.Animator.GetLayerWeight(layer), Is.Zero);
+            AssertPoseEqual(control.Pose(), hit.Pose(), .1f, 1e-4f, "Damage must release the underlying pose");
         }
 
         [TestCase("male")]
