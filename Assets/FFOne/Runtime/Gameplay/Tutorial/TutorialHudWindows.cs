@@ -13,7 +13,6 @@ namespace FFOne.Tutorial
         VisualElement tutorialWindowHintTarget;
         TutorialPointerDirection tutorialWindowHintDirection;
         bool tutorialJournalArchive;
-        float briefingWorldUntil;
         internal VisualElement GamepadWindow => tutorialWindow;
         bool TutorialMissionSelect => Stage.Chapter == 3 && Stage.Step is 3 or 16 ||
             Stage.Chapter == 4 && (Stage.Step == 109 || Stage.Step == 2 && !missionSelected);
@@ -21,7 +20,7 @@ namespace FFOne.Tutorial
             Stage.Chapter == 4 && Stage.Step == 2 && missionSelected;
         bool TutorialMissionReward => Stage.Chapter == 3 && Stage.Step == 17;
         bool TutorialWarpOpen => interacting is 1009 or 1012 or 4001;
-        bool TutorialBriefingOpen => interacting == 1005 && Stage.Chapter == 3 && Stage.Step == 102 ||
+        bool TutorialBriefingOpen => interacting == 1005 && Stage.Chapter == 3 && Stage.Step is 102 or 18 ||
             interacting == 1007 && Stage.Chapter == 4 && Stage.Step is 101 or 102;
         bool TutorialServiceOpen => TutorialWarpOpen || TutorialBriefingOpen;
         bool TutorialServiceCanClose => TutorialWarpOpen ? pendingWarp < 0 : TutorialBriefingOpen && TutorialWindowCanClose;
@@ -136,15 +135,11 @@ namespace FFOne.Tutorial
         void CloseTutorialService()
         {
             if (!TutorialServiceCanClose) return;
+            if (TutorialWarpOpen) PlayServiceVoice("Farewell");
             if (TutorialBriefingOpen)
             {
                 instruction = "";
                 voiceSubtitles.Clear();
-                if (Stage.Chapter == 4 && tutorialBalloons && missionBubble != null)
-                {
-                    briefingWorldUntil = Time.unscaledTime + 1;
-                    bubbleUntil = Mathf.Max(bubbleUntil, briefingWorldUntil);
-                }
             }
             interacting = 0;
         }
@@ -158,13 +153,12 @@ namespace FFOne.Tutorial
             var content = catalog.Mission(TutorialMissionTask, Language);
             GameplayJournalView.Localize(tutorialWindow, Language);
             bool offering = npc && (TutorialMissionAccept || Stage.Chapter == 3 && Stage.Step == 100);
-            bool rewardView = npc && Stage.Chapter == 3 && Stage.Step is 17 or 18;
-            bool closedTask = Stage.Chapter == 3 && Stage.Step == 18;
+            bool rewardView = npc && TutorialMissionReward;
             var rules = WorldMissionCatalog.Load();
             var rule = rules.Find(TutorialMissionTask);
             bool archived = !npc && tutorialJournalArchive;
             var listed = archived ? Stage.Chapter >= 4 ? rules.Find(2249) : null
-                : closedTask || currentTask <= 0 ? null : rules.Find(currentTask);
+                : currentTask <= 0 ? null : rules.Find(currentTask);
             var listedContent = listed == null ? null : catalog.Mission(listed.TaskId, Language);
             if (!archived && (npc || listed != null)) ShowDetails(rule, content, offering, rewardView, false);
             else if (listed != null) ShowDetails(listed, listedContent, false, false, true);
@@ -209,7 +203,7 @@ namespace FFOne.Tutorial
                     9 => tutorialWindow.Q(className: "ff-mission-title-label"),
                     10 => tutorialWindow.Q(className: "mission-description-copy"),
                     11 => tutorialWindow.Q(className: "ff-mission-reward"),
-                    12 or 18 or 102 => close,
+                    12 => close,
                     _ => null
                 };
                 tutorialWindowHintDirection = Stage.Step == 8 ? TutorialPointerDirection.Up : TutorialPointerDirection.Left;
@@ -233,11 +227,6 @@ namespace FFOne.Tutorial
                         // Keep the offer's Nano power descriptions unobstructed.
                         tutorialWindowHintDirection = offering ? TutorialPointerDirection.Right : TutorialPointerDirection.Down;
                     }
-                }
-                else if (Stage.Chapter == 4 && Stage.Step == 102)
-                {
-                    tutorialWindowHintTarget = close;
-                    tutorialWindowHintDirection = TutorialPointerDirection.Left;
                 }
             }
 

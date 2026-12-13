@@ -14,7 +14,7 @@ namespace FFOne.UI
         internal const string Art = "ui/en/gameplay/shared/";
         internal const string AffinityArt = "ui/en/gameplay/nano/affinity/";
         readonly VisualElement info, hpBar, damage, hostileDisk, friendlyDisk;
-        readonly Image frame, portraitImage, affinityBack, affinityFront, affinityIcon, matchup, reticle;
+        readonly Image frame, portraitImage, affinityBack, affinityFront, affinityIcon, matchup, reticle, nanoReticle;
         readonly Label name, levelLabel;
         readonly VisualElement root;
         object owner;
@@ -45,6 +45,7 @@ namespace FFOne.UI
             friendlyDisk = Bind<VisualElement>("friendly-disk");
             matchup = Bind<Image>("matchup");
             reticle = Bind<Image>("reticle");
+            nanoReticle = Bind<Image>("nano-reticle");
             T Bind<T>(string role) where T : VisualElement
             {
                 var control = FFView.RequireClass<T>(template, "ff-target-" + role);
@@ -55,7 +56,7 @@ namespace FFOne.UI
 
         internal void Hide()
         {
-            info.style.display = reticle.style.display = DisplayStyle.None;
+            info.style.display = reticle.style.display = nanoReticle.style.display = DisplayStyle.None;
             owner = null;
             SetPlayerPortrait(null);
         }
@@ -64,7 +65,7 @@ namespace FFOne.UI
             int? nanoStyle, Texture portrait, string locale)
         {
             info.style.display = DisplayStyle.Flex;
-            reticle.style.display = DisplayStyle.None;
+            reticle.style.display = nanoReticle.style.display = DisplayStyle.None;
 
             float health = hp ?? 0;
             if (!ReferenceEquals(owner, actor) || language != locale)
@@ -125,7 +126,7 @@ namespace FFOne.UI
             playerPortrait ??= new GameplayNpcPortrait(portraitImage, () => playerActor, 128, 128, 1.4f, 1.4f, 0, true);
         }
 
-        internal void AimAt(Camera camera, Vector3 feet, float actorHeight, bool hostile)
+        internal void AimAt(Camera camera, Vector3 feet, float actorHeight, bool hostile, bool nanoReady = false)
         {
             if (!Visible || !camera) return;
             // PrintName projects the attack and conversation icons at different heights.
@@ -139,6 +140,11 @@ namespace FFOne.UI
             float pulse = .5f + (Mathf.Sin(Time.time * 5) + 1) * .25f;
             reticle.tintColor = new Color(pulse, pulse, pulse, pulse);
             reticle.style.display = DisplayStyle.Flex;
+            if (!nanoReady) return;
+            nanoReticle.image = FFWidgets.Texture(Art + "nano_skill_target");
+            var size = new Vector2(74, 80) * RetrobutionLayout.Scale(height);
+            FFWidgets.Rect(nanoReticle, new Rect(new Vector2(point.x * width, (1 - point.y) * height) - size / 2, size));
+            nanoReticle.style.display = DisplayStyle.Flex;
         }
 
         internal void Layout()

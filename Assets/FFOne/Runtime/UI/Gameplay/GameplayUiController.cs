@@ -30,7 +30,8 @@ namespace FFOne.UI
         string minimapLanguage;
         string objectiveLanguage;
         int objectiveMissionId;
-        object objectiveQuests;
+        object objectiveQuests, objectiveInventory;
+        string trackedProgress;
         GameplayMissionPresentation trackedObjective;
         float cameraHeading;
         readonly EventCallback<GeometryChangedEvent> geometry;
@@ -430,17 +431,20 @@ namespace FFOne.UI
                 minimapLanguage = language;
                 minimap.PlaceName.text = CharacterLocations.District(location, language);
             }
-            if (objectiveMissionId != state.CurrentMissionId || !ReferenceEquals(objectiveQuests, state.RunningQuests) || objectiveLanguage != language)
+            if (objectiveMissionId != state.CurrentMissionId || !ReferenceEquals(objectiveQuests, state.RunningQuests) ||
+                !ReferenceEquals(objectiveInventory, state.QuestInventory) || objectiveLanguage != language)
             {
                 objectiveMissionId = state.CurrentMissionId;
                 objectiveQuests = state.RunningQuests;
+                objectiveInventory = state.QuestInventory;
                 objectiveLanguage = language;
                 var quest = objectiveMissionId > 0
                     ? state.RunningQuests.FirstOrDefault(q => FFOne.World.WorldMissionCatalog.Load().Find(q.TaskId)?.MissionId == objectiveMissionId)
                     : null;
                 trackedObjective = quest == null ? null : GameplayUiCatalog.Load().Mission(quest.TaskId, language);
+                trackedProgress = GameplayMissionProgression.TrackerText(trackedObjective, language, quest, state.QuestInventory);
             }
-            minimap.SetObjective(trackedObjective, !Windows.IsOpen);
+            minimap.SetObjective(trackedObjective, !Windows.IsOpen, trackedProgress);
             mailAlarm.style.display = Time.unscaledTime < mailAlarmUntil && Windows.Current != GameplayWindow.NanoCom ? DisplayStyle.Flex : DisplayStyle.None;
             if (Time.unscaledTime < mailAlarmUntil) mailAlarm.tintColor = new Color(1, 1, 1, Mathf.Abs(Mathf.Cos(Time.time * Mathf.PI * 2)));
         }

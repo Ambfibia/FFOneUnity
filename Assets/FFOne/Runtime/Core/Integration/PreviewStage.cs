@@ -268,13 +268,16 @@ namespace FFOne.Integration
         {
             View view = main?.Camera == camera ? main : slots.Find(item => item.Camera == camera);
             if (view != null && view.PendingKey == null && view.HasFrame && !view.NeedsFraming && view.Texture && view.Avatar.IsReady)
-            {
-                var previous = view.PresentedTexture;
-                view.PresentedTexture = view.Texture;
-                if (view.Target != null && view.Target.image != view.Texture) view.Target.image = view.Texture;
-                view.PresentedKey = view.AppearanceKey;
-                if (previous && previous != view.Texture) ReleaseTexture(previous);
-            }
+                PublishRenderedFrame(view);
+        }
+
+        static void PublishRenderedFrame(View view)
+        {
+            var previous = view.PresentedTexture;
+            view.PresentedTexture = view.Texture;
+            if (view.Target != null && view.Target.image != view.Texture) view.Target.image = view.Texture;
+            view.PresentedKey = view.AppearanceKey;
+            if (previous && previous != view.Texture) ReleaseTexture(previous);
         }
         void LateUpdate()
         {

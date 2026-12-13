@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
+using FFOne.UI;
 using FFOne.Runtime.World;
 using FFOne.World;
 using UnityEngine;
@@ -67,6 +68,8 @@ namespace FFOne.Tutorial
                 TutorialCinematicEffects.PreloadAllAsync(cancellation),
                 ContentAssets.GetAsync<WorldCatalog>("World/Catalog", cancellation),
                 ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", cancellation),
+                ContentAssets.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", cancellation),
+                ContentAssets.GetAsync<Texture2D>(GameplayTargetHud.Art + "nano_skill_target", cancellation),
                 NativeAvatarPreview.PreloadAsync(character, cancellation),
                 ContentAssets.GetAsync<NativeModelCatalog>(NativeModelAssets.EditableRoot + "/Index", cancellation),
                 NativeModelAssets.PreloadAsync("characters/nanos/nano_buttercup/nano_buttercup", cancellation),
@@ -177,7 +180,8 @@ namespace FFOne.Tutorial
                 tutorialWeapon = WorldWeaponCatalog.Load().Find(TutorialPlayerEquipment.ItemId);
                 playerHp = 1000;
                 infectionTime = regenerationTime = 0;
-                var ambientClip = await ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", token);
+                outdoorLoop = await ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", token);
+                lairLoop = await ContentAssets.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", token);
                 token.ThrowIfCancellationRequested();
 
                 oldAmbient = RenderSettings.ambientLight; ambientCaptured = true;
@@ -189,9 +193,9 @@ namespace FFOne.Tutorial
                     if (listener.enabled) { previousListeners.Add(listener); listener.enabled = false; }
                 cameraRoot = new GameObject("Tutorial camera"); cameraRoot.tag = "MainCamera";
                 ViewCamera = cameraRoot.AddComponent<Camera>(); cameraRoot.AddComponent<AudioListener>();
-                // Keep the accepted native horizon; the fog density floor also
-                // depends on this distance. An 1800 m clip exposes the tile edge.
-                ViewCamera.nearClipPlane = .15f; ViewCamera.farClipPlane = 340; ViewCamera.fieldOfView = 45;
+                ViewCamera.nearClipPlane = .15f;
+                ViewCamera.farClipPlane = WorldObjectRange.DefaultHorizon;
+                ViewCamera.fieldOfView = 45;
                 ViewCamera.backgroundColor = new Color(.34f, .42f, .42f);
                 if (content.Skybox)
                 {
@@ -202,7 +206,7 @@ namespace FFOne.Tutorial
                 else ViewCamera.clearFlags = CameraClearFlags.SolidColor;
 
                 playerRoot = new GameObject("Tutorial player"); Player = playerRoot.transform;
-                yaw = WorldCoordinates.FromServerHeading(270); pitch = 12;
+                yaw = WorldCoordinates.FromServerHeading(270); pitch = LegacyGameplayCameraInput.DefaultPitch;
                 Player.SetPositionAndRotation(StartPosition, Quaternion.Euler(0, yaw, 0));
                 WorldTerrainEnvironment.SamplingTarget = Player;
                 WorldTerrainEnvironment.ViewOverride = ViewCamera;
@@ -237,9 +241,16 @@ namespace FFOne.Tutorial
                     FFOne.World.NativeNanoFaceTrack.Attach(nano, FFOne.World.NanoPresentationCatalog.Find("nano_buttercup"));
                     nano.name = "Buttercup Nano"; nano.SetActive(false);
                 }
+                companion = playerRoot.AddComponent<WorldNanoCompanion>();
+                companion.Initialize(ViewCamera, false, message => Debug.LogError(message, this), () => Player,
+                    () => AvatarVoiceLocale, isVoice => isVoice ? avatarVoiceGain : sound.volume);
+                nanoSkill = WorldSkillCatalog.Load().Find(1);
+                nanoMaxStamina = GameplayUiCatalog.Load().Nano(1)?.NanoMaxStamina ?? 150;
+                nanoStamina = nanoMaxStamina;
                 voice = cameraRoot.AddComponent<AudioSource>(); sound = cameraRoot.AddComponent<AudioSource>();
-                ambient = cameraRoot.AddComponent<AudioSource>(); music = cameraRoot.AddComponent<AudioSource>();
-                ambient.clip = ambientClip; ambient.loop = true; ambient.volume = .35f; ambient.Play();
+                ambient = new RetrobutionAudioChannel(cameraRoot.AddComponent<AudioSource>(), true, token);
+                music = new RetrobutionAudioChannel(cameraRoot.AddComponent<AudioSource>(), false, token);
+                SetAmbient(outdoorLoop);
                 RenderSettings.ambientLight = new Color(.65f, .65f, .7f);
                 PanPlayer = new TutorialPanPlayer(); cinematics = new TutorialCinematics(this);
                 effects = worldRoot.AddComponent<TutorialCinematicEffects>();
@@ -251,7 +262,7 @@ namespace FFOne.Tutorial
                 SpawnActor(2, 2968, new Vector3(973, -76, 702), 268);
                 // The first Timeline shot holds this camera while the player is lying down.
                 // Keep both the floor and the standing pose within the cinematic bars.
-                UpdateCamera(.65f, 4.5f);
+                PositionCamera(.65f, new Vector3(0, .2f, -4.5f));
                 // Prepare the opening Timeline pose and blackout behind the loading screen.
                 SetStage(0, 1);
                 IsReady = true;

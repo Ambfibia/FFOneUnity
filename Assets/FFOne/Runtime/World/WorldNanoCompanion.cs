@@ -25,7 +25,10 @@ namespace FFOne.World
         internal int NanoId { get; private set; }
         internal GameObject Model { get; private set; }
         NativeModelAssets.Request request;
-        NetworkWorldEntities replicas;
+        Action<string> contentFailure;
+        Func<string> voiceLocale;
+        Func<bool, float> audioGain;
+        Func<Transform> listener;
         Camera view;
         Animation animationPlayer;
         Vector3 position;
@@ -38,8 +41,19 @@ namespace FFOne.World
 
         internal void Initialize(NetworkWorldEntities entities, Camera worldCamera, bool leftSide)
         {
-            replicas = entities;
-            world = entities.GetComponentInParent<NetworkWorldController>();
+            var world = entities.GetComponentInParent<NetworkWorldController>();
+            Initialize(worldCamera, leftSide, entities.ContentFailure, () => world ? world.Player : null,
+                () => world ? (string)world.Preferences["voice_locale"] : "en",
+                voice => world ? FrontendController.AudioGain(world.Preferences, voice ? "voice" : "effects") : 0);
+        }
+
+        internal void Initialize(Camera worldCamera, bool leftSide, Action<string> failure, Func<Transform> audioListener,
+            Func<string> locale, Func<bool, float> gain)
+        {
+            contentFailure = failure;
+            listener = audioListener;
+            voiceLocale = locale;
+            audioGain = gain;
             view = worldCamera;
             side = leftSide ? -1 : 1;
         }
@@ -87,7 +101,7 @@ namespace FFOne.World
             var content = GameplayUiCatalog.Load().Nano(id);
             if (string.IsNullOrEmpty(content?.NanoModelResource))
             {
-                replicas.ContentFailure($"Nano {id}: accepted model route is missing.");
+                contentFailure($"Nano {id}: accepted model route is missing.");
                 return;
             }
             presentation = NanoPresentationCatalog.Find(content.NanoModelResource);
@@ -108,7 +122,7 @@ namespace FFOne.World
                 if (request == null || !request.isDone) return;
                 if (!(request.asset is GameObject prefab))
                 {
-                    replicas.ContentFailure($"Nano {NanoId}: accepted model failed to load.");
+                    contentFailure($"Nano {NanoId}: accepted model failed to load.");
                     request.Dispose(); request = null;
                     return;
                 }

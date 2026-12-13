@@ -14,7 +14,7 @@ namespace FFOne.Tutorial
         void AttachTutorialOverlay(VisualElement parent)
         {
             tutorialOverlay = new TutorialOverlayView(this);
-            UiLayers.For(parent).Add(tutorialOverlay.Root, UiLayer.Cinematic);
+            UiLayers.For(parent).Add(tutorialOverlay.Root, UiLayer.Guide);
             tutorialOverlay.Refresh();
         }
 
@@ -36,12 +36,12 @@ namespace FFOne.Tutorial
             const string ViewAddress = "ui/views/Retrobution/GameplayHud";
             readonly TutorialController owner;
             internal VisualElement Root { get; }
-            readonly VisualElement scene, instructions, pause, topBar, bottomBar, blackout, jumpKey;
+            readonly VisualElement instructions, topBar, bottomBar, blackout, jumpKey;
             readonly Image hint, arrow, scenePicture, auxiliaryPicture, auxiliaryPointer;
             readonly Label instruction, instructionShadow, secondary, secondaryShadow;
-            readonly Label location, locationShadow, pauseTitle;
+            readonly Label location, locationShadow;
             readonly Dialogue scripted, voice;
-            readonly Button skip, resume, exit;
+            readonly Button skip;
             int hintChapter = -1, hintStep = -1;
             JToken displayedPicture;
 
@@ -49,7 +49,6 @@ namespace FFOne.Tutorial
             {
                 this.owner = owner;
                 Root = FFView.InstantiateClass(ViewAddress, "tutorial-overlay");
-                scene = Role<VisualElement>("tutorial-presentation");
                 instructions = Role<VisualElement>("tutorial-instructions");
                 hint = Role<Image>("tutorial-hint-image");
                 arrow = Role<Image>("tutorial-hint-arrow");
@@ -80,10 +79,6 @@ namespace FFOne.Tutorial
                 {
                     if (owner.IsCinematic && !owner.ExternalInputBlocked) owner.SkipScene();
                 };
-                pause = Role<VisualElement>("tutorial-pause");
-                pauseTitle = Role<Label>("tutorial-pause-title");
-                resume = BindPauseButton("tutorial-resume", () => owner.paused = false);
-                exit = BindPauseButton("tutorial-exit", owner.Cancel);
             }
 
             T Role<T>(string name) where T : VisualElement => FFView.RequireClass<T>(Root, name);
@@ -96,18 +91,6 @@ namespace FFOne.Tutorial
                 strip.uv = new Rect(x / 298, 1 - (y + height) / 91, width / 298, height / 91);
             }
 
-            Button BindPauseButton(string role, System.Action action)
-            {
-                var button = Role<Button>(role);
-                button.clicked += () =>
-                {
-                    if (!owner.paused || owner.ExternalInputBlocked) return;
-                    owner.hudInputFrame = Time.frameCount;
-                    action();
-                };
-                return button;
-            }
-
             internal void Refresh()
             {
                 bool ready = owner.IsReady && !owner.ending && Root.parent != null;
@@ -117,16 +100,6 @@ namespace FFOne.Tutorial
                 float height = Root.parent.resolvedStyle.height;
                 if (!float.IsFinite(width) || width <= 0) width = Screen.width;
                 if (!float.IsFinite(height) || height <= 0) height = Screen.height;
-                Show(pause, owner.paused);
-                Show(scene, !owner.paused);
-                if (owner.paused)
-                {
-                    pauseTitle.text = owner.Russian ? "ПАУЗА" : "PAUSED";
-                    resume.text = owner.Russian ? "Продолжить" : "Continue";
-                    exit.text = owner.Russian ? "Выбор персонажа" : "Character selection";
-                    return;
-                }
-
                 float scale = RetrobutionLayout.Scale(height);
                 bool cinematic = owner.IsCinematic;
                 bool showHints = !cinematic && owner.hiddenHud == 0 && owner.showComputressHints;
@@ -286,7 +259,7 @@ namespace FFOne.Tutorial
                             _ => "tut_right"
                         });
                     }
-                    else if (owner.Stage.Chapter == 3 && owner.Stage.Step == 1 && owner.interacting == 0 &&
+                    else if (owner.Stage.Chapter == 3 && owner.Stage.Step is 1 or 14 && owner.interacting == 0 &&
                         !owner.mainMenu && !owner.journal && owner.missionSymbol && owner.ViewCamera)
                     {
                         var point = owner.ViewCamera.WorldToViewportPoint(owner.missionSymbol.transform.position + Vector3.up * .35f);

@@ -94,7 +94,12 @@ namespace FFOne.UI
             float previousScale = Time.timeScale;
             bool audible = Environment.GetCommandLineArgs().Contains("--recovery-audio");
             TutorialAudioProbe probe = audible ? tutorial.ViewCamera.gameObject.AddComponent<TutorialAudioProbe>() : null;
-            var backgrounds = new[] { "voice", "music", "ambient" }.Select(name => (AudioSource)type.GetField(name, flags).GetValue(tutorial)).ToArray();
+            var backgrounds = new[]
+            {
+                (AudioSource)type.GetField("voice", flags).GetValue(tutorial),
+                ((RetrobutionAudioChannel)type.GetField("music", flags).GetValue(tutorial)).Source,
+                ((RetrobutionAudioChannel)type.GetField("ambient", flags).GetValue(tutorial)).Source
+            };
             var previousMute = backgrounds.Select(source => source.mute).ToArray();
             // Isolate actor/scene SFX so background music cannot satisfy the
             // listener's non-silence check when animation audio is missing.
@@ -477,17 +482,15 @@ namespace FFOne.UI
             type.GetField("eventScene", flags).SetValue(tutorial, false);
             type.GetField("picture", flags).SetValue(tutorial, null);
             foreach (var renderer in tutorial.Player.GetComponentsInChildren<Renderer>(true)) renderer.enabled = true;
-            var paused = type.GetField("paused", flags);
-            paused.SetValue(tutorial, true);
-            await Frames(2);
-            Require(frontend.Root.Q("tutorial-pause")?.resolvedStyle.display == DisplayStyle.Flex &&
-                frontend.Root.Q("tutorial-presentation")?.resolvedStyle.display == DisplayStyle.None,
-                "Pause did not replace the native tutorial presentation.");
-            Capture("tutorial-pause");
             tutorial.ExternalInputBlocked = false;
-            Submit("tutorial-resume");
+            ((Action)type.GetField("MenuRequested", flags).GetValue(tutorial))();
+            await Frames(2);
+            Require(frontend.Root.Q("quit-dialog") != null && tutorial.ExternalInputBlocked,
+                "The tutorial did not open the shared quit menu.");
+            Capture("tutorial-pause");
+            Submit("cancel");
+            Require(frontend.Root.Q("quit-dialog") == null, "Cancel did not dismiss the quit menu.");
             tutorial.ExternalInputBlocked = true;
-            Require(!(bool)paused.GetValue(tutorial), "The native pause button did not resume the tutorial.");
             tutorial.WarpPlayer(new Vector3(566, -100, 665)); tutorial.FacePlayer(Quaternion.identity);
             type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
             void Stage(int chapter, int step) => type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { chapter, step, false });
@@ -530,7 +533,7 @@ namespace FFOne.UI
             Settle();
             var targetActor = hostile.GetComponent<TutorialActor>();
             Stage(1, 2); type.GetField("target", flags).SetValue(tutorial, targetActor);
-            TutorialPlayerEquipment.Equip(tutorial.Player);
+            type.GetField("equipment", flags).SetValue(tutorial, TutorialPlayerEquipment.Equip(tutorial.Player));
             var equipment = tutorial.Player.GetComponent<TutorialPlayerEquipment>();
             var weapon = WorldWeaponCatalog.Load().Find(TutorialPlayerEquipment.ItemId);
             var muzzle = equipment.FindFireLink("Gtag01");
@@ -578,9 +581,9 @@ namespace FFOne.UI
                 "The current tutorial mission did not render beneath NanoCom.");
 
             Stage(5, 4); type.GetField("target", flags).SetValue(tutorial, null);
-            type.GetField("nanoActive", flags).SetValue(tutorial, true);
-            tutorial.NanoTransform.position = tutorial.Player.position + Vector3.right * 1.3f + Vector3.up * 1.6f;
-            tutorial.NanoTransform.gameObject.SetActive(true);
+            type.GetMethod("ToggleNano", flags).Invoke(tutorial, null);
+            var companion = tutorial.Player.GetComponent<WorldNanoCompanion>();
+            await Wait(() => companion && companion.Model, "tutorial Nano summon");
             await Frames(4); Capture("hud-active-nano");
             Require(frontend.Root.Q("tutorial-active-nano-info")?.resolvedStyle.display == DisplayStyle.Flex,
                 "The active Nano info did not render.");

@@ -53,6 +53,15 @@ namespace FFOne.World
         WorldNeighborWater neighborWater;
         public int NeighborWaterVisuals => neighborWater ? neighborWater.VisualCount : 0;
         public int PresentedVersion { get; private set; }
+        internal void SetResidentHorizon(float distance)
+        {
+            distance = Mathf.Max(WorldObjectRange.DefaultHorizon, distance);
+            if (!View || View.farClipPlane == distance) return;
+            View.farClipPlane = distance;
+            foreach (var tile in tiles.Values)
+                if (tile.Ready && !tile.Retiring && tile.Root) WorldObjectRange.SetHorizon(tile.Root.transform, distance);
+        }
+
         public bool TilePresented(string id) => tiles.TryGetValue(id, out var tile) && tile.Ready && !tile.Retiring;
         public bool Owns(Collider collider) => collider && tiles.Values.Any(tile => tile.Ready && !tile.Retiring && tile.Root && collider.transform.IsChildOf(tile.Root.transform));
         readonly Dictionary<string, Tile> tiles = new Dictionary<string, Tile>();

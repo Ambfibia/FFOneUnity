@@ -65,6 +65,13 @@ namespace FFOne.UI
                 tutorial = gameObject.AddComponent<TutorialController>();
                 tutorial.enabled = false;
                 tutorial.Moved += QueueTutorialMovement;
+                tutorial.MenuRequested += ToggleWorldMenu;
+                tutorial.ServiceVoiceRequested += (owner, cue, speaker) =>
+                {
+                    if (audio && CurrentWorldOperation(operation))
+                        _ = audio.PlayServiceVoice(owner, cue, VoiceLanguage, AudioGain(preferences.Committed, "voice"),
+                            operation.Token, speaker);
+                };
                 await tutorial.BeginAsync(character, language == "ru", FinishTutorial, CancelTutorial,
                     (string)preferences.Committed["voice_locale"] == "ru", operation.Token);
                 ApplyOptions();

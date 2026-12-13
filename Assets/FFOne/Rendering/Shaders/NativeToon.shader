@@ -17,6 +17,9 @@ Shader "FFOne/NativeToon"
         [HideInInspector] _ParticleCard("Unlit texture card", Float) = 0
         [HideInInspector] _ParticleTint("Texture card tint", Vector) = (.5,.5,.5,.5)
         [PerRendererData] _AvatarVisibility("Avatar visibility", Range(0,1)) = 1
+        _FusionEffect("Animated Fusion surface", Float) = 0
+        _Speed("Fusion scroll speed", Float) = 0
+        _BumpMap("Fusion bubbles", 2D) = "black" {}
         _FusionMatter("Packed Fusion Matter masks", Float) = 0
         _FusionTint("Encoded Fusion tint", Vector) = (0,1,0,1)
         _BubblesTint("Encoded bubbles tint", Vector) = (1,.976,.208,1)
@@ -43,6 +46,7 @@ Shader "FFOne/NativeToon"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
+        TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
         TEXTURE2D(_ShaderMap); SAMPLER(sampler_ShaderMap);
         float _FFOneDisableToon;
         CBUFFER_START(UnityPerMaterial)
@@ -51,13 +55,13 @@ Shader "FFOne/NativeToon"
         float _MainTexRotation, _VertexColorAD, _AmbientEnabled;
         half4 _Color, _Emission, _AmbColor, _OutlineColor;
         half4 _RimColor, _FusionTint, _BubblesTint, _ElectricityTint;
-        float _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
+        float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
         float4 _ParticleTint;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode;
         CBUFFER_END
         float4 _FFWorldFog;
         struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; };
-        struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; };
+        struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; float2 fusionUV : TEXCOORD4; };
         Varyings Vertex(Attributes input)
         {
             Varyings output;
@@ -75,6 +79,12 @@ Shader "FFOne/NativeToon"
             float3 view = normalize(GetWorldSpaceViewDir(output.positionWS));
             float ramp = clamp(ndotl + saturate(ndotl + (1 - dot(output.normalWS, view)) * dot(view, -light)), .01, .99);
             output.primary = float4(_Color.rgb * max(ndotl, 0) + _Emission.rgb + _AmbColor.rgb * (.2 * _AmbientEnabled), ramp);
+            output.fusionUV = 0;
+            if (_FusionEffect > .5)
+            {
+                output.fusionUV = TransformWorldToHClip(output.normalWS).xy;
+                output.primary.a = _Color.r + max(ndotl, 0) * _Color.a;
+            }
             if (_FusionMatter > .5)
                 output.primary.rgb = _Color.rgb * max(ndotl, 0) + _ElectricityTint.rgb;
             // Original ColorMaterial AmbientAndDiffuse replaces material diffuse/ambient
@@ -117,7 +127,8 @@ Shader "FFOne/NativeToon"
         half4 Fragment(Varyings input) : SV_Target
         {
             ApplyAvatarVisibility(input.positionCS.xy);
-            half4 baseColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
+            float scroll = _Time.x * _Speed * _FusionEffect;
+            half4 baseColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(0, scroll));
             Light light = GetMainLight();
             float3 normal = normalize(input.normalWS);
             float ndotl = dot(normal, normalize(light.direction));
@@ -127,6 +138,14 @@ Shader "FFOne/NativeToon"
             float3 color;
             if (_ParticleCard > .5)
                 color = encoded * _ParticleTint.rgb * 2;
+            else if (_FusionEffect > .5)
+            {
+                // Both secondary maps are additive colour stages in the D3D9 gamma combiner.
+                float3 bubbles = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, input.uv - float2(0, scroll)).rgb;
+                float3 glow = SAMPLE_TEXTURE2D(_ShaderMap, sampler_ShaderMap, input.fusionUV + float2(scroll, 0)).rgb;
+                color = saturate(encoded * input.primary.rgb * 2) + LinearToSRGB(bubbles) + LinearToSRGB(glow);
+                baseColor.a = saturate(baseColor.a * input.primary.a * 2);
+            }
             else if (_FusionMatter > .5)
             {
                 // Accepted Retrobution/FFOneClient FusionMatterLightDir program.

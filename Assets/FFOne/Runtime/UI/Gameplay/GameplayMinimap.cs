@@ -19,7 +19,7 @@ namespace FFOne.UI
         public VisualElement View { get; }
         public VisualElement Overlay { get; }
         public Label PlaceName { get; }
-        internal VisualElement ObjectiveHint => objectiveTitle;
+        internal VisualElement ObjectiveHint => objectiveBody;
         readonly TutorialFusionMeter meter;
         readonly Label clock;
         int displayedMinute = -1;
@@ -52,7 +52,7 @@ namespace FFOne.UI
             camera = FFWidgets.Image(View, prefix + "-minimap-camera", Art + "camera", 26, 17, 148, 148);
             player = FFWidgets.Image(View, prefix + "-minimap-player", Art + "map_icon_00", 91, 82, 18, 18);
             FFWidgets.Image(View, prefix + "-minimap-line", Art + "line_minimap", 26, 17, 148, 148);
-            PlaceName = FFWidgets.Label(View, prefix + "-minimap-name", title, 42, 121, 120, 60, true, 12);
+            PlaceName = FFWidgets.Label(View, prefix + "-minimap-name", title, 44, 119, 112, 26, true, 12);
             PlaceName.style.color = Color.yellow;
 
             objective = FFWidgets.Group(View, prefix + "-current-objective");
@@ -60,6 +60,7 @@ namespace FFOne.UI
             objective.style.overflow = Overflow.Hidden;
             objectiveTitle = ObjectiveLabel(prefix + "-objective-title", 14);
             objectiveTitle.style.marginBottom = 10;
+            objectiveTitle.style.color = Color.yellow;
             objectiveBody = ObjectiveLabel(prefix + "-objective-body", 12);
             SetObjective(null, false);
         }
@@ -78,11 +79,11 @@ namespace FFOne.UI
             return label;
         }
 
-        public void SetObjective(GameplayMissionPresentation mission, bool visible)
+        public void SetObjective(GameplayMissionPresentation mission, bool visible, string progress = null)
         {
             objective.style.display = visible && mission != null ? DisplayStyle.Flex : DisplayStyle.None;
             objectiveTitle.text = mission?.Title ?? "";
-            objectiveBody.text = mission?.Objective ?? "";
+            objectiveBody.text = progress ?? mission?.Objective ?? "";
         }
 
         public static void Layout(VisualElement view, float width, float height)

@@ -106,6 +106,32 @@ namespace FFOne.UI
                 (Axis(GameplayAction.CameraUp) - Axis(GameplayAction.CameraDown)) * (invert ? 60 : -60) * scale);
         }
 
+        internal static float CameraDistance(float distance, float delta)
+        {
+            float steps = 0;
+            int held = 0;
+            Read(GameplayAction.ZoomIn, -1);
+            Read(GameplayAction.ZoomOut, 1);
+            return World.LegacyGameplayCameraInput.Zoom(distance, steps, held, delta);
+
+            void Read(GameplayAction action, int direction)
+            {
+                var input = Action(action);
+                if (!input.enabled) return;
+                foreach (var control in input.controls)
+                {
+                    if (!IsAvailable(control)) continue;
+                    // Scroll directions are synthetic axes. Buttons and triggers stay held across frames.
+                    if (control is AxisControl axis && control.device is Mouse mouse && control.parent == mouse.scroll)
+                    {
+                        float value = axis.ReadValue();
+                        if (value > 0) steps += direction * (value >= 120 ? value / 120 : value);
+                    }
+                    else if (control is ButtonControl button && button.isPressed) held += direction;
+                }
+            }
+        }
+
         internal static bool Held(GameplayAction action)
         {
             var input = Action(action);

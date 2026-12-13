@@ -11,10 +11,11 @@ namespace FFOne.Tutorial
         VisualElement tutorialMinimap, tutorialMinimapMenu;
         int tutorialObjectiveTask = -1;
         GameplayMissionPresentation tutorialObjective;
+        string tutorialObjectiveLanguage, tutorialProgress;
         Image tutorialMapWaypoint;
         GameplayMinimap minimapDisk;
         float tutorialMapRatio = 8;
-        VisualElement TutorialTrackerHint => Stage.Chapter == 3 && Stage.Step == 4 && currentTask > 0 &&
+        VisualElement TutorialTrackerHint => Stage.Chapter == 3 && Stage.Step is 4 or 13 && currentTask > 0 &&
             !mainMenu && !journal && interacting == 0 ? minimapDisk?.ObjectiveHint : null;
 
         void CreateTutorialMinimap()
@@ -43,22 +44,27 @@ namespace FFOne.Tutorial
             tutorialMinimapMenu.style.display = mainMenu ? DisplayStyle.None : DisplayStyle.Flex;
             tutorialMinimapMenu.pickingMode = Stage.Allows(8) ? PickingMode.Position : PickingMode.Ignore;
             if (!Player) return;
-            if (tutorialObjectiveTask != currentTask)
+            if (tutorialObjectiveTask != currentTask || tutorialObjectiveLanguage != Language)
             {
                 tutorialObjectiveTask = currentTask;
+                tutorialObjectiveLanguage = Language;
+                minimapDisk.PlaceName.text = Russian ? "Сквер технологий" : "Tech Square";
                 tutorialObjective = GameplayUiCatalog.Load().Mission(currentTask, Language);
+                tutorialProgress = GameplayMissionProgression.TrackerText(tutorialObjective, Language);
             }
-            minimapDisk.SetObjective(tutorialObjective, currentTask > 0 && !mainMenu && !journal && interacting == 0);
+            minimapDisk.SetObjective(tutorialObjective, currentTask > 0 && !mainMenu && !journal && interacting == 0, tutorialProgress);
             float fusion = auxiliarySequence == TutorialAuxiliarySequence.TalkButtercup1 ? auxiliaryFusionMatter / 220f
                 : Stage.Chapter == 5 && Stage.Step >= 4 ? 0
                 : Mathf.Clamp01(((tutorialHudEntry.FusionMatterFraction ?? 0) * 220 + tutorialEarnedFusionMatter) / 220);
             minimapDisk.Update(Player.position, tutorialMapRatio, fusion, Player.eulerAngles.y,
                 ViewCamera ? ViewCamera.transform.eulerAngles.y : yaw, auxiliaryMyPoint ? Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI)) : 1);
             tutorialMapWaypoint.tintColor = new Color(1, 1, 1, auxiliaryWaypointFlash ? Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI)) : 1);
-            var objective = Actor(ObjectiveNpc);
+            // The authored map point may be a hidden marker separate from the combat NPC.
+            actors.TryGetValue(ObjectiveNpc, out var npc);
+            var objective = missionGoal ? missionGoal.transform : npc && npc.Hp > 0 ? npc.transform : null;
             tutorialMapWaypoint.style.display = objective ? DisplayStyle.Flex : DisplayStyle.None;
             if (!objective) return;
-            Vector3 delta = objective.transform.position - Player.position;
+            Vector3 delta = objective.position - Player.position;
             Vector2 offset = new(delta.x, -delta.z);
             offset *= 148 / (tutorialMapRatio * 32);
             offset = Vector2.ClampMagnitude(offset, 65);

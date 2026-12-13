@@ -26,8 +26,8 @@ namespace FFOne.Tutorial
             avatarVoiceGain = FrontendController.AudioGain(options, "voice");
             if (voice) voice.volume = avatarVoiceGain;
             if (sound) sound.volume = FrontendController.AudioGain(options, "effects");
-            if (ambient) ambient.volume = FrontendController.AudioGain(options, "ambient");
-            if (music) music.volume = musicEnabled ? FrontendController.AudioGain(options, "music") : 0;
+            ambientGain = FrontendController.AudioGain(options, "ambient");
+            musicGain = musicEnabled ? FrontendController.AudioGain(options, "music") : 0;
             foreach (var loop in loops) if (loop) loop.volume = FrontendController.AudioGain(options, "effects");
             LayoutTutorialHud();
         }

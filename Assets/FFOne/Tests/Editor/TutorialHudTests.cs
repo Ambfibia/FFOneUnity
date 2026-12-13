@@ -58,6 +58,12 @@ namespace FFOne.Tests
                 Stage(3, 100); Assert.That(Flag("TutorialMissionAccept"), Is.False, "Do not accept during Computress's explanation.");
                 Stage(3, 101); Assert.That(Flag("TutorialMissionAccept"), Is.True);
                 Stage(3, 17); Assert.That(Flag("TutorialMissionReward"), Is.True);
+                typeof(TutorialController).GetField("interacting", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(tutorial, 1005);
+                Stage(3, 18);
+                Assert.That(Flag("TutorialMissionReward"), Is.False);
+                Assert.That(Flag("TutorialBriefingOpen"), Is.True);
+                Assert.That(Flag("TutorialServiceCanClose"), Is.True);
+                typeof(TutorialController).GetField("interacting", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(tutorial, 0);
                 Stage(3, 8); Assert.That(Flag("TutorialWindowCanClose"), Is.False, "Keep the journal visible through its guided tour.");
                 Stage(3, 11); Assert.That(Flag("TutorialWindowCanClose"), Is.False);
                 Stage(3, 12); Assert.That(Flag("TutorialWindowCanClose"), Is.True);
@@ -111,6 +117,49 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(owner); }
 
             void Stage(int chapter, int step) => typeof(TutorialController).GetProperty("Stage").SetValue(tutorial, TutorialStages.Get(chapter, step));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NanoLessonRequiresSummonAndALivingTargetWithinSkillRange(bool russian)
+        {
+            var owner = new GameObject("Nano lesson");
+            var tutorial = owner.AddComponent<TutorialController>();
+            var enemy = new GameObject("Techwing");
+            var actor = enemy.AddComponent<TutorialActor>();
+            try
+            {
+                var skill = WorldSkillCatalog.Load().Find(1);
+                Assert.That(skill.Duration, Is.EqualTo(3));
+                Assert.That(skill.Cooldown, Is.EqualTo(8));
+                typeof(TutorialController).GetProperty("Russian").SetValue(tutorial, russian);
+                typeof(TutorialController).GetProperty("Player").SetValue(tutorial, owner.transform);
+                typeof(TutorialController).GetProperty("Stage").SetValue(tutorial, TutorialStages.Get(5, 6));
+                Set("nanoSkill", skill);
+                actor.Hostile = actor.Invulnerable = true;
+                actor.Hp = 1;
+                actor.Radius = .75f;
+                enemy.transform.position = Vector3.forward * (skill.Range + actor.Radius);
+                Assert.That(tutorial.CanStun(actor), Is.False);
+                Set("nanoActive", true);
+                Assert.That(tutorial.CanStun(actor), Is.True);
+                Assert.That(TutorialController.VirtualDamage(1, actor.Style, actor.Invulnerable), Is.Zero);
+                enemy.transform.position += Vector3.forward;
+                Assert.That(tutorial.CanStun(actor), Is.False);
+                enemy.transform.position = Vector3.forward;
+                Set("nanoReadyAt", Time.time + skill.Cooldown);
+                Assert.That(tutorial.CanStun(actor), Is.False);
+                Set("nanoReadyAt", 0f);
+                actor.Hp = 0;
+                Assert.That(tutorial.CanStun(actor), Is.False);
+            }
+            finally
+            {
+                Object.DestroyImmediate(enemy);
+                Object.DestroyImmediate(owner);
+            }
+
+            void Set(string name, object value) => typeof(TutorialController).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(tutorial, value);
         }
 
         [Test]

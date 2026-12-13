@@ -50,10 +50,10 @@ namespace FFOne.World
         float lastPlayerCombatResult = float.NegativeInfinity;
         float playerAttackUntil;
         string error;
-        float yaw, pitch = 12, vertical, jumpCooldown, jumpAge;
+        float yaw, pitch = LegacyGameplayCameraInput.DefaultPitch, vertical, jumpCooldown, jumpAge;
         readonly LegacyGameplayCameraInput cameraInput = new();
         bool freeCamera;
-        float cameraDistance = 6;
+        float cameraDistance = LegacyGameplayCameraInput.InitialDistance;
         bool autoRun, playerDead;
         internal bool InventoryOpen { get; set; }
         internal bool MenuAutoRun { get; set; }
@@ -139,12 +139,7 @@ namespace FFOne.World
             float delta = Mathf.Min(Time.deltaTime, .1f);
             bool canMove = !playerDead && !BuffMovementBlocked && Application.isFocused;
             bool canInput = canMove && !InputBlocked;
-            if (canInput)
-            {
-                int zoom = (GameplayInput.Held(GameplayAction.ZoomOut) ? 1 : 0) -
-                    (GameplayInput.Held(GameplayAction.ZoomIn) ? 1 : 0);
-                cameraDistance = Mathf.Clamp(cameraDistance + zoom * 3 * delta, 4, 12);
-            }
+            if (canInput) cameraDistance = GameplayInput.CameraDistance(cameraDistance, delta);
             freeCamera = canInput && GameplayInput.Held(GameplayAction.FreeCamera) &&
                 !GameplayInput.Held(GameplayAction.RightTurn) && !GameplayInput.Held(GameplayAction.LeftTurn);
             float forward = canInput ? (GameplayInput.Held(GameplayAction.Up) ? 1 : 0) - (GameplayInput.Held(GameplayAction.Down) ? 1 : 0) : 0;
@@ -156,14 +151,14 @@ namespace FFOne.World
             if (canInput && readMouse && mouse != null)
             {
                 var look = LegacyGameplayCameraInput.Look(mouse.delta.ReadValue(), MouseSensitivity, InvertMouseY);
-                yaw += look.x; pitch = Mathf.Clamp(pitch + look.y, -30, 70);
+                yaw += look.x; pitch = LegacyGameplayCameraInput.ClampPitch(pitch + look.y);
             }
             if (canInput && Gamepad.current != null)
             {
                 var pad = GameplayInput.PadLook(delta, (float?)Preferences?["input"]?["pad_sensitivity"] ?? 5,
                     (bool?)Preferences?["input"]?["pad_invert_y"] ?? false);
                 yaw += pad.x;
-                pitch = Mathf.Clamp(pitch + pad.y, -30, 70);
+                pitch = LegacyGameplayCameraInput.ClampPitch(pitch + pad.y);
             }
             if (canInput && keys != null)
                 yaw += ((GameplayInput.Held(GameplayAction.RightTurn) ? 1 : 0) - (GameplayInput.Held(GameplayAction.LeftTurn) ? 1 : 0)) * 100 * delta;
@@ -274,9 +269,9 @@ namespace FFOne.World
         void UpdateCamera()
         {
             if (RewardCamera) return;
-            var focus = Player.position + Vector3.up * 1.6f;
+            var focus = Player.position + Vector3.up * LegacyGameplayCameraInput.FocusHeight;
             var rotation = Quaternion.Euler(pitch, yaw, 0);
-            var offset = rotation * new Vector3(0, .2f, -cameraDistance);
+            var offset = rotation * (Vector3.back * cameraDistance);
             offset = NativePlayerCamera.ResolveOffset(View, Player, focus, offset);
             View.transform.SetPositionAndRotation(focus + offset, rotation);
         }

@@ -111,7 +111,7 @@ namespace FFOne.Tutorial
                 }
                 // The explosion and combat sheets start on the upper row. Starting
                 // on the smoke frames loses the flash while the particles are brightest.
-                bool sourceParticles = assets.Id is 767 or 743 or 800 or 653 or 372;
+                bool sourceParticles = assets.Id is 4 or 366 or 710 or 774 or 767 or 743 or 800 or 653 or 372;
                 var native = new FFOne.World.NativeParticleEmitter(child, material, plan.Lifetime, plan.InitialSize,
                     plan.Width, plan.Height, plan.Rotation, plan.Force, scale, plan.RenderMode, plan.XTiles, plan.YTiles,
                     plan.Cycles, sourceParticles, plan.AnimateColor, plan.Colors, capacity, useSourceTint: sourceParticles);

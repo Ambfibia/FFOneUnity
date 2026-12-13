@@ -49,7 +49,6 @@ namespace FFOne.World
     {
         internal event Action<string, AudioSource> AudioStarted;
         internal event Action<int, GameObject> EffectSpawned;
-        NetworkWorldController world;
         NanoPresentationCatalog.ModelData presentation;
         NanoPresentationCatalog.Cue[] events;
         string activeClip, activeAssetClip, pendingSkill;
@@ -128,7 +127,7 @@ namespace FFOne.World
                     ? await ContentAssets.GetAsync<NativeEffectDefinition>(address, destroyCancellationToken)
                     : WorldNanoEffectLibrary.Find(id);
                 if (!this || generation != sceneGeneration || !anchor || !anchor.gameObject.activeInHierarchy) return;
-                if (!definition) { replicas.ContentFailure($"Nano effect ES{id} has no published definition."); return; }
+                if (!definition) { contentFailure($"Nano effect ES{id} has no published definition."); return; }
                 var instance = NativeCombatEffect.Spawn(anchor, definition, view, attached ? (Vector3?)null : at);
                 if (attached) instance.transform.localRotation = facing;
                 else instance.transform.rotation = facing;
@@ -139,7 +138,7 @@ namespace FFOne.World
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
-                if (this && generation == sceneGeneration) replicas.ContentFailure($"Nano effect ES{id}: {error.Message}");
+                if (this && generation == sceneGeneration) contentFailure($"Nano effect ES{id}: {error.Message}");
             }
         }
 
@@ -170,8 +169,8 @@ namespace FFOne.World
 
         void QueueVoice(string owner, string[] takes, bool farewell)
         {
-            if (string.IsNullOrEmpty(owner) || takes == null || takes.Length == 0 || !world) return;
-            string locale = (string)world.Preferences["voice_locale"] ?? "en";
+            if (string.IsNullOrEmpty(owner) || takes == null || takes.Length == 0 || voiceLocale == null) return;
+            string locale = voiceLocale() ?? "en";
             int start = Random.Range(0, takes.Length);
             string Choose(string language)
             {
@@ -189,10 +188,10 @@ namespace FFOne.World
 
         void QueueSound(string address, bool voice, bool farewell)
         {
-            if (string.IsNullOrEmpty(address) || !world || !ContentAssets.Known(address)) return;
-            Transform listener = world.Player;
+            if (string.IsNullOrEmpty(address) || this.listener == null || !ContentAssets.Known(address)) return;
+            Transform listener = this.listener();
             bool playerPresent = listener;
-            if (!listener && Camera.main) listener = Camera.main.transform;
+            if (!listener && view) listener = view.transform;
             if (!listener) return;
             float range = playingSources < 10 ? (playerPresent ? 18 : 40) : (playerPresent ? 16 : 30);
             Vector3 origin = farewell ? transform.position : position;
@@ -202,7 +201,7 @@ namespace FFOne.World
                 Request = ContentAssets.AcquireAsync<AudioClip>(address) });
         }
 
-        float Gain(bool voice) => FrontendController.AudioGain(world.Preferences, voice ? "voice" : "effects");
+        float Gain(bool voice) => audioGain(voice);
 
         void UpdateSounds()
         {

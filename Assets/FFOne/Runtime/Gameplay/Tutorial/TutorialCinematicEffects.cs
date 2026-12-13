@@ -12,7 +12,7 @@ namespace FFOne.Tutorial
     {
         static readonly int[] EffectIds = { 3, 4, 10, 21, 38, 50, 372, 503, 530, 566, 592, 593,
             547, 548, 668, 705, 734, 736, 737, 739, 740, 741, 742, 750, 751, 767, 768, 769, 771 };
-        static readonly int[] PreparedEffectIds = EffectIds.Concat(new[] { 15, 391, 865, 866 }).ToArray();
+        static readonly int[] PreparedEffectIds = EffectIds.Concat(new[] { 15, 391, 366, 710, 865, 866 }).ToArray();
         static readonly int[] AnimationEffectIds = { 3, 4, 21, 38, 50, 503, 530, 547, 548, 566, 592, 593, 734, 736, 737, 751, 768, 769 };
         public int RootAnimationEffectsPlayed { get; private set; }
         public int NativeProjectileTrailsSpawned { get; private set; }
@@ -99,7 +99,7 @@ namespace FFOne.Tutorial
         {
             bool animationEffect = AnimationEffectIds.Contains(id);
             if (!assets.ContainsKey(id)) assets.Add(id, TutorialEffectAssets.Load(id, ModelPath(id), id == 15 || id == 391,
-                worldShader: animationEffect, defaultModel: id is 865 or 866));
+                worldShader: animationEffect, defaultModel: id is 710 or 865 or 866));
         }
         public GameObject Spawn(int id, Vector3 location, float scale = 1, bool track = false, string instanceName = null)
         {
@@ -200,12 +200,9 @@ namespace FFOne.Tutorial
         }
         internal GameObject PresentNanoMissionAccent(Transform player)
         {
-            var instance = new GameObject("Nano mission pulse");
+            var instance = Spawn(710, player.position, track: true);
             instance.transform.SetParent(player, false);
-            instance.AddComponent<TutorialNanoMissionAccent>().Initialize(
-                FFOne.Content.ContentAssets.Load<Shader>("Tutorial/Particle"));
-            instances.Add(instance);
-            tracked.Add(instance);
+            instance.transform.localPosition = Vector3.zero;
             return instance;
         }
         internal void PresentSpawnDeath(TutorialActor actor, Transform player)
@@ -231,84 +228,6 @@ namespace FFOne.Tutorial
             ClearAll();
             foreach (var asset in assets.Values) asset.Dispose();
             assets.Clear();
-        }
-    }
-
-    sealed class TutorialNanoMissionAccent : MonoBehaviour
-    {
-        const float Lifetime = 1.5f;
-        static readonly Color BeamColor = new Color(.42f, .95f, .85f);
-        Material material;
-        Texture2D falloff;
-        LineRenderer beam, aura;
-        float age;
-
-        internal void Initialize(Shader shader)
-        {
-            if (!shader) throw new InvalidOperationException("Missing tutorial pulse shader.");
-            material = new Material(shader) { name = "Nano mission pulse additive" };
-            material.SetColor("_TintColor", new Color(.5f, .5f, .5f, .5f));
-            material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            material.SetFloat("_LegacyAccumulationGain", 3f);
-            falloff = new Texture2D(1, 32, TextureFormat.RGBA32, false, true)
-            {
-                name = "Nano mission pulse falloff",
-                wrapMode = TextureWrapMode.Clamp
-            };
-            var pixels = new Color[falloff.height];
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                float crossSection = i / (float)(pixels.Length - 1) * 2 - 1;
-                pixels[i] = WithAlpha(Color.white, Mathf.Pow(1 - crossSection * crossSection, 2));
-            }
-            falloff.SetPixels(pixels);
-            falloff.Apply(false, true);
-            material.mainTexture = falloff;
-            beam = CreateBeam("Vertical core");
-            aura = CreateBeam("Vertical halo");
-            Apply(0);
-        }
-
-        LineRenderer CreateBeam(string label)
-        {
-            var node = new GameObject(label);
-            node.transform.SetParent(transform, false);
-            var line = node.AddComponent<LineRenderer>();
-            line.useWorldSpace = false;
-            line.sharedMaterial = material;
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            line.receiveShadows = false;
-            line.positionCount = 2;
-            line.SetPosition(0, Vector3.up * .08f);
-            line.SetPosition(1, Vector3.up * 4.8f);
-            return line;
-        }
-
-        void Update()
-        {
-            age += Time.deltaTime;
-            if (age >= Lifetime) { Destroy(gameObject); return; }
-            Apply(age / Lifetime);
-        }
-
-        void Apply(float progress)
-        {
-            float opacity = Mathf.Clamp01(progress * 20) * (1 - Mathf.SmoothStep(0, 1, (progress - .2f) / .8f));
-            beam.startWidth = .26f * (1 - .55f * progress);
-            beam.endWidth = .13f;
-            beam.startColor = WithAlpha(Color.white, opacity);
-            beam.endColor = WithAlpha(BeamColor, opacity * .33f);
-            aura.startWidth = 1.05f * (1 - .30f * progress);
-            aura.endWidth = .22f;
-            aura.startColor = WithAlpha(BeamColor, opacity * .56f);
-            aura.endColor = WithAlpha(BeamColor, opacity * .18f);
-        }
-
-        static Color WithAlpha(Color color, float alpha) => new Color(color.r, color.g, color.b, alpha);
-        void OnDestroy()
-        {
-            TutorialEffectAssets.Release(material);
-            TutorialEffectAssets.Release(falloff);
         }
     }
 

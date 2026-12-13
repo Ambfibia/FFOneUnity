@@ -7,6 +7,18 @@ namespace FFOne.World
     // camera sensitivity 5 and fMouseSensivity 6: .36/.18 degrees per pixel.
     public sealed class LegacyGameplayCameraInput
     {
+        // cnPlayerCamera starts at Distance 5. DefaultDistance 7 is the recenter target.
+        internal const float InitialDistance = 5, FocusHeight = 2, DefaultPitch = 11.5f;
+        internal static float ClampPitch(float angle) => Mathf.Clamp(angle, -60, 75);
+
+        internal static float Zoom(float distance, float steps, int held, float delta)
+        {
+            // One wheel detent is 0.1 on the old scroll axis. Held controls
+            // advanced by 0.06 per frame at 60 Hz.
+            float change = steps != 0 ? steps * .6f : held * 3.6f * delta;
+            return Mathf.Clamp(distance + change, 1, 15);
+        }
+
         bool captured;
         public bool Capture(bool gameplay)
         {

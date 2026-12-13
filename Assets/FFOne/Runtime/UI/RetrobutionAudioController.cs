@@ -111,7 +111,7 @@ namespace FFOne.UI
                 serviceVoice.maxDistance = 30;
                 serviceVoice.dopplerLevel = 0;
             }
-            if (string.IsNullOrWhiteSpace(owner) || gain <= 0 || AudioListener.volume <= 0 || CurrentMode != Mode.World) return;
+            if (string.IsNullOrWhiteSpace(owner) || gain <= 0 || AudioListener.volume <= 0 || CurrentMode is not (Mode.World or Mode.Tutorial)) return;
             string folder = owner.Trim().ToLowerInvariant();
             // Echo Echo's XDT owner and the retained desktop voice folder have different names.
             if (folder == "echoecho") folder = "echo";
@@ -148,7 +148,7 @@ namespace FFOne.UI
             try
             {
                 var clip = await ContentAssets.GetAsync<AudioClip>(address,cancellation);
-                if (!clip || request != voiceRequest || !serviceVoice || CurrentMode != Mode.World) return;
+                if (!clip || request != voiceRequest || !serviceVoice || CurrentMode is not (Mode.World or Mode.Tutorial)) return;
                 serviceVoice.Stop();
                 serviceVoice.volume = gain;
                 serviceVoice.clip = clip;
@@ -168,7 +168,7 @@ namespace FFOne.UI
             if (modeSelected && CurrentMode == mode) return;
             modeSelected = true;
             CurrentMode = mode; nextScan = 0; Ambient.ResetZone();
-            if (mode != Mode.World) { ++voiceRequest; serviceVoice.Stop(); }
+            ++voiceRequest; serviceVoice.Stop();
             if (mode != Mode.Creation) StopCreator();
             if (mode == Mode.Creation || mode == Mode.Tutorial)
             { Bgm.Select(null); Ambient.Select(null); }
@@ -371,6 +371,13 @@ namespace FFOne.UI
             catch (OperationCanceledException) { }
             catch (Exception error) { if (request == version) { Debug.LogException(error); Queue(null); } }
         }
+        public void SelectClip(AudioClip clip)
+        {
+            ++version;
+            TargetAddress = clip ? clip.name : null;
+            Queue(clip);
+        }
+
         void Queue(AudioClip clip)
         {
             pending = clip; ready = true; loading = false;

@@ -53,6 +53,9 @@ namespace FFOne.World
                     BarkerTextIds = Array(d, row, "m_iHBarkerTextID", 4), KillTypes = Array(d, row, "m_iCSUEnemyID", 3), KillCounts = Array(d, row, "m_iCSUNumToKill", 3),
                     ItemIds = Array(d, row, "m_iCSUItemID", 3), ItemCounts = Array(d, row, "m_iCSUItemNumNeeded", 3),
                     RequiredMissions = Array(d, row, "m_iCSTReqMission", 2), RequiredNanos = Array(d, row, "m_iCSTRReqNano", 5) };
+                // A vacant XDT slot can carry a leftover count (e.g. task 2705).
+                for (int i = 0; i < value.ItemIds.Length; i++)
+                    if (value.ItemIds[i] <= 0) value.ItemCounts[i] = 0;
                 value.IsFirst = first.Add(value.MissionId);
                 result.tasks.Add(id, value); final[value.MissionId] = value;
             }

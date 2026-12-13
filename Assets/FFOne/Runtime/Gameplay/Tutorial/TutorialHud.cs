@@ -19,7 +19,7 @@ namespace FFOne.Tutorial
         GameplayUiState tutorialHudEntry;
         PreviewStage tutorialPortraitStage;
         EventCallback<GeometryChangedEvent> tutorialHudGeometry;
-        int hudInputFrame = -1, hudHp = -1, hudAnimationFrame = -1;
+        int hudNanoStamina = -1, hudInputFrame = -1, hudHp = -1, hudAnimationFrame = -1;
         bool hudNanoEquipped, hudNanoActive;
         string hudWindowKey;
         public Image GameplayHudPortrait => tutorialHud?.Portrait;
@@ -71,14 +71,14 @@ namespace FFOne.Tutorial
             catch { DetachHud(); throw; }
         }
 
-        bool TutorialHudCanInteract => IsReady && !ending && !paused && !IsCinematic && hiddenHud == 0 && !ExternalInputBlocked;
+        bool TutorialHudCanInteract => IsReady && !ending && !IsCinematic && hiddenHud == 0 && !ExternalInputBlocked;
 
         void TickHud()
         {
             if (tutorialHudRoot == null) return;
             TickTutorialMovementMarker();
             // Timeline returns the HUD during the FM and Nano lessons while it still owns input.
-            bool visible = IsReady && !ending && !paused && hiddenHud == 0 && (!IsCinematic || !cinematicScreen);
+            bool visible = IsReady && !ending && hiddenHud == 0 && (!IsCinematic || !cinematicScreen);
             tutorialHudRoot.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             // TutorialUiAction gates input without changing presentation.
             // Disabling the root also applies UI Toolkit's disabled tint to
@@ -86,14 +86,14 @@ namespace FFOne.Tutorial
             if (!visible) return;
             // Equip/call in NanoPowerA2 is temporary. Do not publish it into the server session.
             bool equipped = Stage.Chapter == 5 && Stage.Step >= 3 || Stage.Scene == TutorialScene.InfectionC;
-            if (hudHp != playerHp || equipped != hudNanoEquipped || hudNanoActive != nanoActive)
+            if (hudNanoStamina != nanoStamina || hudHp != playerHp || equipped != hudNanoEquipped || hudNanoActive != nanoActive)
             {
                 hudHp = playerHp; hudNanoEquipped = equipped; hudNanoActive = nanoActive;
-                int stamina = GameplayUiCatalog.Load().Nano(1)?.NanoMaxStamina ?? 150;
-                var state = ProjectTutorialHud(tutorialHudEntry, playerHp, equipped, nanoActive, stamina);
+                hudNanoStamina = nanoStamina;
+                var state = ProjectTutorialHud(tutorialHudEntry, playerHp, equipped, nanoActive, nanoStamina);
                 tutorialHud.Bind(state); tutorialNanoHud.Bind(state);
             }
-            // UpdateTutorial binds before input and again after combat/progression.
+            // Attaching the HUD and running the first update can occur in the same frame.
             // CnGuiCharacter_info.Update advances the damage trail only once.
             if (hudAnimationFrame != Time.frameCount)
             {
@@ -101,9 +101,9 @@ namespace FFOne.Tutorial
                 tutorialHud.Tick(Time.unscaledDeltaTime);
                 tutorialRewards?.Tick(Time.unscaledDeltaTime, !mainMenu && !journal && interacting == 0);
             }
-            TickTutorialMinimap();
             TickTutorialTargetHud();
             TickTutorialChrome(equipped);
+            TickTutorialMinimap();
             TickTutorialMissionDialogue();
             string key = $"{Stage.Chapter}:{Stage.Step}:{interacting}:{journal}:{mainMenu}:{currentTask}:{pendingWarp >= 0}";
             if (hudWindowKey != key) { hudWindowKey = key; RebuildTutorialWindow(); }

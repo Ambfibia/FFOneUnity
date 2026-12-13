@@ -26,6 +26,23 @@ namespace FFOne.Tests
             => new(0, rule.TaskId, rule.KillTypes, rule.KillCounts.Select(count => count > 0 ? remaining : 0).ToArray(), rule.ItemIds, rule.ItemCounts);
         static GameplayItemState[] Items(WorldMissionDefinition rule)
             => rule.ItemIds.Select((id, index) => new GameplayItemState(index, 8, id, rule.ItemCounts[index], 0)).ToArray();
+        [TestCase(2248, "ru")]
+        [TestCase(2248, "en")]
+        [TestCase(2254, "ru")]
+        [TestCase(2254, "en")]
+        public void TutorialTrackerKeepsLocalizedProgressForDropsAndKills(int task, string language)
+        {
+            var rule = WorldMissionCatalog.Load().Find(task);
+            var mission = GameplayUiCatalog.Load().Mission(task, language);
+            int total = rule.KillCounts.Concat(rule.ItemCounts).First(count => count > 0);
+            string start = GameplayMissionProgression.TrackerText(mission, language);
+            StringAssert.Contains($": 0/{total}", start);
+            StringAssert.DoesNotContain("content.", start);
+            Assert.IsFalse(start.Contains("\n: "));
+            string complete = GameplayMissionProgression.TrackerText(mission, language, Quest(rule), Items(rule));
+            StringAssert.Contains($": {total}/{total}", complete);
+        }
+
         [Test] public void EveryAuthoredTaskUsesItsObjectiveAndNpcCompletionContract()
         {
             var rules = WorldMissionCatalog.Load().Tasks.ToArray(); var counts = new Dictionary<int, int>();

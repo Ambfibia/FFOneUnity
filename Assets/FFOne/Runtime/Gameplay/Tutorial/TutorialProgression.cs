@@ -68,6 +68,9 @@ namespace FFOne.Tutorial
         void SetStage(int chapter, int step, bool preserveEvents = false)
         {
             Stage = TutorialStages.Get(chapter, step);
+            // The one resident cell and its surrounding poison sea cover a full 512 m shot.
+            if (worldStream) worldStream.SetResidentHorizon(Stage.Scene == TutorialScene.None
+                ? WorldObjectRange.DefaultHorizon : 512);
             stageTime = 0; audioCursor = 0;
             stageOrigin = Player.position; stageOriginYaw = yaw;
             if (!preserveEvents) { deaths = damageNpc = damageUser = 0; jumped = nanoPowerUsed = false; }
@@ -99,7 +102,7 @@ namespace FFOne.Tutorial
                     10 => LedgeApproach + Vector3.up,
                     11 => LedgeLanding, _ => null
                 };
-                if (step == 7) { yaw = 90; pitch = 12; }
+                if (step == 7) { yaw = 90; pitch = LegacyGameplayCameraInput.DefaultPitch; }
             }
             SyncAuxiliary();
         }
@@ -133,7 +136,7 @@ namespace FFOne.Tutorial
                     _ => BridgeGuide
                 };
                 FacePlayer(TutorialCinematicExpressions.Heading(warpTarget, destinationFocus, Player.rotation));
-                pitch = 12;
+                pitch = LegacyGameplayCameraInput.DefaultPitch;
                 WarpPlayer(warpTarget);
                 // Present the destination camera before lifting the overlay.
                 // NanoPowerA owns the cave exit's subsequent fade-in.
@@ -273,7 +276,7 @@ namespace FFOne.Tutorial
                     break;
                 case 101: if (stageTime >= 6.3f && GuidanceVoiceFinished) SetStage(4, 102); break;
                 case 102:
-                    if (interacting == 0 && Time.unscaledTime >= briefingWorldUntil)
+                    if (interacting == 0)
                     { SpawnActor(1009, 2694, new Vector3(596, -82, 784), WorldCoordinates.FromServerHeading(291)); SetStage(4, 3); }
                     break;
                 case 3: if (SceneDone) { RemoveActor(1012); SetStage(4, 4); } break;
@@ -296,6 +299,7 @@ namespace FFOne.Tutorial
                 case 201:
                     if (warped)
                     {
+                        SetAmbient(lairLoop);
                         SpawnActor(3001, 2378, LairDexter);
                         SpawnActor(3000, 2673, LairDexter, WorldCoordinates.FromServerHeading(262)); AdvanceTutorialTask(2253); SetStage(4, 9);
                     }
@@ -323,7 +327,7 @@ namespace FFOne.Tutorial
                     }
                     break;
                 case 15: if (interacting == 4001) SetStage(4, 16); break;
-                case 16: if (warped) { StopLoops(); SetStage(5, 0); } break;
+                case 16: if (warped) { StopLoops(); SetAmbient(outdoorLoop); SetStage(5, 0); } break;
             }
         }
         void NanoProgress()
@@ -338,14 +342,11 @@ namespace FFOne.Tutorial
                 case 3:
                     if (SceneDone)
                     {
-                        actors[5000].Invulnerable = !Russian; SetStage(5, 4);
+                        SetStage(5, 4);
                     }
                     break;
-                case 4:
-                    if (Russian && deaths > 0) SetStage(5, 7);
-                    else if (nanoActive) SetStage(5, 6);
-                    break;
-                case 6: if (deaths > 0 || nanoPowerUsed) SetStage(5, 7); break;
+                case 4: if (nanoActive) SetStage(5, 6); break;
+                case 6: if (nanoPowerUsed) SetStage(5, 7); break;
                 case 7: if (interacting == 5100) SetStage(5, 8); break;
                 case 8: if (SceneDone) SetStage(5, 9); break;
                 case 9: Finish(); break;
@@ -361,6 +362,7 @@ namespace FFOne.Tutorial
                 4001 => new Vector3(907.65f, 10.43f, 715.58f),
                 _ => throw new InvalidOperationException("No tutorial warp owned by this actor.")
             };
+            PlayServiceVoice("ClickWarp");
             pendingWarp = 0;
             var departure = effects.Spawn(394, Player.position);
             departure.transform.rotation = Player.rotation;

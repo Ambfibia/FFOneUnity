@@ -92,13 +92,19 @@ namespace FFOne.Tests
         {
             object view = PreviewView();
             var type = view.GetType();
-            var resize = typeof(PreviewStage).GetMethod("ResizeTexture", BindingFlags.Static | BindingFlags.NonPublic);
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var resize = typeof(PreviewStage).GetMethod("ResizeTexture", flags);
+            var present = typeof(PreviewStage).GetMethod("PublishRenderedFrame", flags);
+            var request = typeof(PreviewStage).GetMethod("RequestFrame", flags);
             try
             {
                 resize.Invoke(null, new object[] { view, new Vector2Int(550, 583) });
                 var texture = (RenderTexture)type.GetField("Texture").GetValue(view);
                 var image = (Image)type.GetField("Target").GetValue(view);
                 var camera = (Camera)type.GetField("Camera").GetValue(view);
+                Assert.That(image.image, Is.Null, "Unrendered textures must not replace the first frame.");
+                present.Invoke(null, new[] { view });
+                request.Invoke(null, new object[] { view, 2 });
                 foreach (var size in new[] { new Vector2Int(551, 584), new Vector2Int(550, 583), new Vector2Int(650, 683), new Vector2Int(660, 693) })
                 {
                     resize.Invoke(null, new object[] { view, size });
@@ -113,6 +119,9 @@ namespace FFOne.Tests
                 var resized = (RenderTexture)type.GetField("Texture").GetValue(view);
                 Assert.That(resized.width, Is.EqualTo(660));
                 Assert.That(resized.height, Is.EqualTo(693));
+                Assert.That(image.image, Is.SameAs(texture), "Retain the previous frame until the new size is rendered.");
+                Assert.That(texture.IsCreated(), Is.True);
+                present.Invoke(null, new[] { view });
                 Assert.That(image.image, Is.SameAs(resized));
                 Assert.That(camera.targetTexture, Is.SameAs(resized));
                 Assert.That(type.GetField("FrameDelay").GetValue(view), Is.EqualTo(2));

@@ -228,7 +228,8 @@ namespace FFOne.Tutorial
                 lastTutorialInstruction = null;
             bool combat = interacting == 0 && playerHp > 0 && TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
             tutorialHudStatus.ShowCombat(combat, tutorialTargetHud?.Visible == true, eventScene);
-            tutorialHudStatus.BindNano(equipped && nanoActive ? 1 : 0, 1, 1);
+            tutorialHudStatus.BindNano(equipped && nanoActive ? 1 : 0, 1,
+                nanoMaxStamina > 0 ? (float)nanoStamina / nanoMaxStamina : 0, Time.time < nanoReadyAt);
             // cntutorialscript's Social lock keeps chat read-only, including when
             // Enter opens the NanoCom during the journal lesson.
             tutorialChat.style.display = interacting == 0 && !journal ? DisplayStyle.Flex : DisplayStyle.None;
@@ -268,7 +269,7 @@ namespace FFOne.Tutorial
 
         void TickTutorialMovementMarker()
         {
-            bool worldVisible = effects && IsReady && !ending && !paused && !IsCinematic && hiddenHud == 0;
+            bool worldVisible = effects && IsReady && !ending && !IsCinematic && hiddenHud == 0;
             TickTutorialMissionMarkers(worldVisible);
             if (!marker.HasValue || !worldVisible)
             {
@@ -313,7 +314,9 @@ namespace FFOne.Tutorial
                     if (markerActor) goal = markerActor.transform;
                 }
             }
-            BindTutorialMarker(TutorialMissionGoal, ref missionGoal, goal, 668, 2);
+            bool returnToGuide = worldVisible && Stage.Chapter == 5 && Stage.Step == 7;
+            if (returnToGuide && Actor(ObjectiveNpc)) goal = Actor(ObjectiveNpc).transform;
+            BindTutorialMarker(TutorialMissionGoal, ref missionGoal, goal, 668, returnToGuide ? 1 : 2, returnToGuide ? -1 : 0);
         }
 
         internal static int TutorialMissionSymbolEffect(int npcType, int task)

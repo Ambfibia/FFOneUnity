@@ -184,6 +184,7 @@ namespace FFOne.Editor
         // definitions come from the same Effects bundle as the combat effects.
         internal static void PublishIdleEffects()
         {
+            PublishNanoMissionEffect();
             foreach (var (id, projectile) in new[] { (743, true), (800, false) })
             {
                 string folder = projectile ? "Projectiles" : "World";
@@ -193,6 +194,16 @@ namespace FFOne.Editor
                 var effect = PublishEffect(id, projectile, identity, document, null, false);
                 AssetDatabase.SaveAssetIfDirty(effect);
             }
+        }
+
+        public static void PublishNanoMissionEffect()
+        {
+            const string folder = "Assets/FFOne/Content/VFX/World/Source/";
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/FFOne/Content/VFX/NanoModels/ES710/LevelUP.glb");
+            if (!model) throw new InvalidDataException("Missing Nano mission LevelUP model.");
+            var closure = JObject.Parse(File.ReadAllText(folder + "es710.closure.json"));
+            var effect = PublishEffect(710, false, "vfx/effects/es710", closure, model, true);
+            AssetDatabase.SaveAssetIfDirty(effect);
         }
 
         internal static NativeEffectDefinition PublishNanoEffect(int id, JObject closure, GameObject model)

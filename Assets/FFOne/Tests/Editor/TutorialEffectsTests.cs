@@ -186,10 +186,14 @@ namespace FFOne.Tests
                 var effect = effects.PresentNanoMissionAccent(player.transform);
                 Assert.That(effect.transform.parent, Is.EqualTo(player.transform));
                 Assert.That(effect.transform.localPosition, Is.EqualTo(Vector3.zero));
-                var beams = effect.GetComponentsInChildren<LineRenderer>();
-                Assert.That(beams, Has.Length.EqualTo(2));
-                Assert.That(beams.All(line => !line.useWorldSpace && line.GetPosition(0).y < .1f &&
-                    line.GetPosition(1).y > 4), Is.True);
+                Assert.That(effect.GetComponent<TutorialEffectPlayback>(), Is.Not.Null);
+                var emitters = effect.GetComponentsInChildren<Transform>().Where(child =>
+                    child.name.StartsWith("Authored ")).ToArray();
+                Assert.That(emitters, Has.Length.EqualTo(6));
+                Assert.That(effect.GetComponentsInChildren<MeshFilter>(true), Has.Length.EqualTo(4));
+                Assert.That(effect.GetComponentInChildren<Animation>(true).clip.name, Is.EqualTo("nif-default"));
+                player.transform.position += Vector3.forward;
+                Assert.That(effect.transform.position, Is.EqualTo(player.transform.position));
                 effects.ClearTracked();
                 Assert.That(effect == null, Is.True);
             }

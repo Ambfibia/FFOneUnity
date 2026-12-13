@@ -9,7 +9,7 @@ namespace FFOne.World
     public sealed class WorldSkillDefinition
     {
         public int Id, Type, TargetType, TargetingType, TargetCount, TargetEffect;
-        public float Range, Area, Angle, Cooldown;
+        public float Range, Area, Angle, Cooldown, Duration;
         public bool Passive;
         public int[] MovementPower;
     }
@@ -31,6 +31,9 @@ namespace FFOne.World
                     Angle = Number(d, row, "m_iEffectAngle"), Cooldown = Number(d, row, "m_iCoolTime") / 10f,
                     Passive = Number(d, row, "m_iBatteryDrainType") == 2 };
                 var definition = result.skills[id];
+                int durations = Child(d, row, "m_iDurationTime");
+                if (durations >= 0)
+                    definition.Duration = d.Children(durations).Select(i => int.TryParse(d.Nodes[i].Value, out int ticks) ? ticks / 10f : 0).FirstOrDefault();
                 int values = Child(d, row, "m_iValueA");
                 if (definition.Type is 29 or 40 && definition.TargetType == 2 && Number(d, row, "m_iEffectType") == 1 && values >= 0)
                     definition.MovementPower = d.Children(values).Select(i => int.TryParse(d.Nodes[i].Value, out int power) ? power : 0).ToArray();

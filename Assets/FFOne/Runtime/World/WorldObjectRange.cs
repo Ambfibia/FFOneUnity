@@ -8,6 +8,8 @@ namespace FFOne.World
     // center/end, and bypasses every group whose bounds contain its fade band.
     public sealed class WorldObjectRange : MonoBehaviour
     {
+        internal const float DefaultHorizon = 340;
+
         sealed class Group
         {
             internal Transform Tile;
@@ -63,7 +65,6 @@ namespace FFOne.World
             {
                 if (group.Tile != tile.transform) continue;
                 group.Finalized = true;
-                group.ResidencyPending = true;
                 if (!group.Unbounded)
                 {
                     bool hasBounds = false; Vector3 minimum = Vector3.positiveInfinity, maximum = Vector3.negativeInfinity;
@@ -86,20 +87,39 @@ namespace FFOne.World
                     }
                     if (!hasBounds || !TryContract(minimum, maximum, out group.CenterEnd)) group.Unbounded = true;
                 }
-                foreach (var member in group.Members)
-                {
-                    if (!member) continue;
-                    foreach (var renderer in member.renderers)
-                    {
-                        if (!renderer) continue;
-                        if (group.Unbounded && !group.Applied) continue;
-                        renderer.GetPropertyBlock(Block);
-                        Block.SetVector(RangeId, group.Unbounded ? Vector4.zero : group.CenterEnd);
-                        renderer.SetPropertyBlock(Block);
-                    }
-                }
-                group.Applied = !group.Unbounded; contractsChanged = true;
+                ApplyRange(group);
             }
+        }
+
+        // Only scenery already in the outermost distance band moves with the horizon.
+        // Small props keep their authored fade distance during camera flyovers.
+        internal static void SetHorizon(Transform cell, float distance)
+        {
+            foreach (var group in Groups.Values)
+            {
+                if (!group.Finalized || group.Unbounded || !group.Tile || !group.Tile.IsChildOf(cell) ||
+                    group.CenterEnd.w < DefaultHorizon || group.CenterEnd.w == distance) continue;
+                group.CenterEnd.w = distance;
+                ApplyRange(group);
+            }
+        }
+
+        static void ApplyRange(Group group)
+        {
+            foreach (var member in group.Members)
+            {
+                if (!member) continue;
+                foreach (var renderer in member.renderers)
+                {
+                    if (!renderer || group.Unbounded && !group.Applied) continue;
+                    renderer.GetPropertyBlock(Block);
+                    Block.SetVector(RangeId, group.Unbounded ? Vector4.zero : group.CenterEnd);
+                    renderer.SetPropertyBlock(Block);
+                }
+            }
+            group.ResidencyPending = true;
+            group.Applied = !group.Unbounded;
+            contractsChanged = true;
         }
 
         public static void MarkDynamic(Transform target)
@@ -164,7 +184,7 @@ namespace FFOne.World
             float radius = (maximum - minimum).magnitude * .5f;
             if (!Quantize(-center.x, -8192, 16, 512, out int x) || !Quantize(center.z, 0, 16, 512, out int z) ||
                 !Quantize(center.y, -18000, 20, 1024, out int y) || float.IsNaN(radius) || float.IsInfinity(radius)) return false;
-            int code = Mathf.Min(15, (int)Mathf.Floor((Mathf.Clamp(radius * 35, 75, 340) - 75) / 265 * 15 + .5f));
+            int code = Mathf.Min(15, (int)Mathf.Floor((Mathf.Clamp(radius * 35, 75, DefaultHorizon) - 75) / 265 * 15 + .5f));
             Vector3 decoded = new(8192 - (x + .5f) * 16, -18000 + (y + .5f) * 20, (z + .5f) * 16);
             float end = 75 + code / 15f * 265;
             Vector3 low = Abs(minimum - decoded), high = Abs(maximum - decoded);

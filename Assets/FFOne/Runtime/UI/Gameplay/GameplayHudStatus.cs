@@ -43,7 +43,7 @@ namespace FFOne.UI
             combatDanger.style.display = combat && !targetVisible ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        internal void BindNano(int id, int skill, float fraction)
+        internal void BindNano(int id, int skill, float fraction, bool coolingDown = false)
         {
             activeNanoInfo.style.display = id > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             if (id <= 0) return;
@@ -54,6 +54,7 @@ namespace FFOne.UI
                 activeNanoName.text = catalog.Nano(id, language)?.Name ?? "";
                 activeNanoSkill.image = FFWidgets.Texture(catalog.SkillIcon(skill));
             }
+            activeNanoSkill.tintColor = coolingDown ? Color.gray : Color.white;
             stamina.style.width = 104 * Mathf.Clamp01(fraction);
         }
 

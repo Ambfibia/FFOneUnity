@@ -149,6 +149,7 @@ namespace FFOne.Editor
                     shaderName.EndsWith("_vertexColorAD", StringComparison.Ordinal) ? 1 : 0);
                 bool toon = shaderName.Contains("ToonShading", StringComparison.Ordinal);
                 material.SetFloat("_Toon", toon ? 1 : 0);
+                material.SetFloat("_FusionEffect", shaderName.StartsWith("Skin_FusionEffect", StringComparison.Ordinal) ? 1 : 0);
                 material.SetFloat("_FusionMatter", shaderName.Contains("FusionMatterLightDir", StringComparison.Ordinal) ? 1 : 0);
                 material.SetFloat("_Comic", toon || (string)native?["nativeSurfaceStyle"] == "cel" ? 1 : 0);
                 material.SetFloat("_InkRim", (bool?)native?["nativeInkRim"] == true ? 1 : 0);

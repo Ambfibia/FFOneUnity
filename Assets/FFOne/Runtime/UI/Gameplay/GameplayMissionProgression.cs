@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.Content;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
@@ -16,6 +17,32 @@ namespace FFOne.UI
     /// <summary>Client completion intent. Normal TASK_END remains the authority for every gate.</summary>
     public static class GameplayMissionProgression
     {
+        internal static string TrackerText(GameplayMissionPresentation mission, string language,
+            GameplayQuestState quest = null, IReadOnlyList<GameplayItemState> inventory = null)
+        {
+            if (mission == null) return "";
+            var rule = WorldMissionCatalog.Load().Find(mission.TaskId);
+            string text = mission.Objective;
+            if (rule == null) return text;
+            for (int i = 0; i < rule.KillCounts.Length; i++)
+            {
+                int total = rule.KillCounts[i];
+                if (total <= 0) continue;
+                int remaining = quest?.RemainingKillCounts[i] ?? total;
+                string name = LocalizationCatalog.Lookup("content.npc." + rule.KillTypes[i] + ".name", language);
+                text += $"\n{name}: {Mathf.Clamp(total - remaining, 0, total)}/{total}";
+            }
+            for (int i = 0; i < rule.ItemIds.Length; i++)
+            {
+                int id = rule.ItemIds[i], total = rule.ItemCounts[i];
+                if (id <= 0 || total <= 0) continue;
+                int collected = inventory?.Where(item => item.ItemType == 8 && item.ItemId == id).Sum(item => item.Quantity) ?? 0;
+                string name = GameplayUiCatalog.Load().Item(8, id, language)?.Name;
+                text += $"\n{name}: {Mathf.Clamp(collected, 0, total)}/{total}";
+            }
+            return text;
+        }
+
         public static bool ObjectivesReady(GameplayQuestState quest, IReadOnlyList<GameplayItemState> inventory)
             => quest != null && quest.RemainingKillCounts.All(count => count <= 0) && Enumerable.Range(0, 3).All(i =>
                 quest.NeededItemIds[i] <= 0 || inventory.Where(item => item.ItemId == quest.NeededItemIds[i]).Sum(item => item.Quantity) >= quest.NeededItemCounts[i]);
