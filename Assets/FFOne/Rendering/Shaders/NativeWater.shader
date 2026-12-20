@@ -12,6 +12,7 @@ Shader "FFOne/NativeWater"
         WaveSpeed("Wave speed",Vector)=(1,1,1,1)
         _WaveScale("Wave scale",Float)=.1
         _InfectionPulse("Infection pulse strength",Range(0,1))=0
+        _AerialTint("Aerial tint and opacity",Vector)=(1,1,1,0)
         _ReflDistort("Retained reflection distortion",Float)=0
         _RefrDistort("Retained refraction distortion",Float)=0
     }
@@ -30,7 +31,7 @@ Shader "FFOne/NativeWater"
             TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
             TEXTURE2D(_ReflectiveColor); SAMPLER(sampler_ReflectiveColor);
             CBUFFER_START(UnityPerMaterial)
-            float4 _Color,_HorizonColor,_FoamColor,_RefrColor,WaveSpeed;
+            float4 _Color,_HorizonColor,_FoamColor,_RefrColor,WaveSpeed,_AerialTint;
             float _WaveScale,_ReflDistort,_RefrDistort,_InfectionPulse;
             CBUFFER_END
             float _FFWorldElapsedSeconds;
@@ -55,7 +56,11 @@ Shader "FFOne/NativeWater"
                 float pulse = .5 - .5 * cos(_FFWorldElapsedSeconds * 3.14159265);
                 half3 color = SRGBToLinear(foam * _Color.rgb);
                 color = lerp(color, color * 1.35, _InfectionPulse * pulse);
-                return half4(color, reflection.a * _HorizonColor.a * 2 * _Color.a);
+                // In the bridge flyover, the high view sees a deep pool below the skyline.
+                // Keep the near-surface wave treatment as the camera descends.
+                half aerial = smoothstep(60, 110, GetCameraPositionWS().y - value.world.y) * _AerialTint.a;
+                half alpha = saturate(reflection.a * _HorizonColor.a * 2 * _Color.a);
+                return half4(lerp(color, color * _AerialTint.rgb, aerial), lerp(alpha, 1, aerial));
             }
             ENDHLSL
         }

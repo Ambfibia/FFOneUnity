@@ -43,7 +43,7 @@ namespace FFOne.Editor
                         if (!string.IsNullOrEmpty(effect.ModelPath))
                         {
                             string model = effect.ModelPath.Substring("effects/".Length);
-                            string prefab = Root + "/Prefabs/" + Path.ChangeExtension(model, null) + "/model.prefab";
+                            string prefab = Root + "/Prefabs/" + Path.ChangeExtension(Path.GetFileName(model), ".prefab");
                             effect.Model = AssetDatabase.LoadAssetAtPath<GameObject>(prefab);
                             if (!effect.Model) throw new FileNotFoundException("Missing native effect model", prefab);
                         }
@@ -56,6 +56,15 @@ namespace FFOne.Editor
                     }
                     effects.Add(effect);
                 }
+            }
+            // Skill impacts also use the existing jump and regeneration effects.
+            foreach (int id in new[] { 429, 431 })
+            {
+                if (effects.Any(effect => effect.Id == id)) continue;
+                string path = $"{Root}/Published/Effects/ES{id}.asset";
+                var definition = AssetDatabase.LoadAssetAtPath<NativeEffectDefinition>(path);
+                if (!definition || definition.Id != id) throw new InvalidDataException(path);
+                effects.Add(definition);
             }
             var index = Asset<WorldNanoEffectLibrary>(Root + "/Resources/WorldCombatEffects.asset");
             index.Effects = effects.OrderBy(e => e.Id).ToArray();

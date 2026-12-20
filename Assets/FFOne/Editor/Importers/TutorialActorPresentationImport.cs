@@ -48,8 +48,8 @@ namespace FFOne.Editor
             {
                 string resource = ContentPaths.Resource(AssetDatabase.GetAssetPath(actor.Model));
                 var binding = catalog.Bindings.Single(b => b.EditableResource == resource || b.OriginalResource == resource);
-                var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(
-                    ContentPaths.Resolve(NativeAssetPublisher.ManifestRoot + "/" + binding.OriginalResource + "/publication.json")));
+                var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(
+                    ContentPaths.Resolve(GlbPrefabAuthoring.ManifestRoot + "/" + binding.OriginalResource + "/publication.json")));
                 var doc = NativeGlbDocument.Read(AssetDatabase.GUIDToAssetPath(manifest.SourceGuid)).Json;
                 var row = xdt["m_pNpcTable"]["m_pNpcData"][actor.NpcType];
                 var meshRow = xdt["m_pNpcTable"]["m_pNpcMeshData"][(int)row["m_iMesh"]];

@@ -7,6 +7,14 @@ namespace FFOne.Network
 {
     public sealed partial class FusionClient
     {
+        internal Task SetCombatAsync(bool active, CancellationToken token)
+        {
+            int player = World?.PlayerId ?? 0;
+            if (player <= 0) throw new InvalidOperationException("No active player for combat.");
+            return SendGameplayAsync(active ? ProtocolGameplay.CombatBegin : ProtocolGameplay.CombatEnd,
+                ProtocolTravel.Words(player), token);
+        }
+
         public Task SetOwnOperatorValueAsync(int kind, int value, CancellationToken token)
             => SendGameplayAsync(0x1300006b, ProtocolTravel.Words(World.PlayerId, kind, value), token);
 

@@ -113,12 +113,12 @@ namespace FFOne.Editor
             if (pending.Count == 0) { Stop(); AssetDatabase.Refresh(); Debug.Log("ENVIRONMENT ORGANIZED: " + moved); }
         }
         static string CurrentDirectory(EnvironmentLibrary.Entry entry) => Path.GetDirectoryName(ContentPaths.Legacy(AssetDatabase.GUIDToAssetPath(entry.PrefabGuid))).Replace('\\', '/');
-        static string ManifestPath(EnvironmentLibrary.Entry entry) => NativeAssetPublisher.ManifestRoot + "/" + entry.Identity + "/publication.json";
+        static string ManifestPath(EnvironmentLibrary.Entry entry) => GlbPrefabAuthoring.ManifestRoot + "/" + entry.Identity + "/publication.json";
         static void CheckMove(EnvironmentLibrary.Entry entry, string target)
         {
             if (!EnvironmentAssetRules.IsEnvironment(entry.Identity)) throw new InvalidDataException("Character assets are excluded.");
             string current = CurrentDirectory(entry);
-            if (!current.StartsWith(NativeAssetPublisher.DefaultDestination + "/objects/", StringComparison.Ordinal) && !current.StartsWith(EnvironmentAssetRules.Root + "/", StringComparison.Ordinal))
+            if (!current.StartsWith(GlbPrefabAuthoring.DefaultDestination + "/objects/", StringComparison.Ordinal) && !current.StartsWith(EnvironmentAssetRules.Root + "/", StringComparison.Ordinal))
                 throw new InvalidDataException("Unexpected environment asset owner: " + current);
             if (current != target && (ContentPaths.DirectoryExists(target) || File.Exists(ContentPaths.FilePath(target + ".meta")))) throw new IOException("Destination occupied: " + target);
             if (!File.Exists(ContentPaths.FilePath(ManifestPath(entry)))) throw new FileNotFoundException("Publication metadata missing", ManifestPath(entry));
@@ -128,7 +128,7 @@ namespace FFOne.Editor
             string target = EnvironmentAssetRules.DirectoryFor(entry.Identity, entry.Category);
             CheckMove(entry, target);
             string current = CurrentDirectory(entry), file = ManifestPath(entry);
-            var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
+            var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
             if (manifest.PrefabGuid != entry.PrefabGuid) throw new InvalidDataException("Publication GUID mismatch.");
             if (current != target)
             {

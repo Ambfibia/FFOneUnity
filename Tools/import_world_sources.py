@@ -91,7 +91,7 @@ def main():
             shutil.copy2(guarded(source, relative), target)
             if (index + 1) % 2000 == 0:
                 print(f"Copied {index + 1}/{len(fresh)}", flush=True)
-        print(f"Copied {len(fresh)} files; Unity derived tiles still need WorldContentImport.", flush=True)
+        print(f"Copied {len(fresh)} files; Authored Unity scenes and prefab placements were not regenerated.", flush=True)
 
 
 if __name__ == "__main__":

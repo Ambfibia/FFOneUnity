@@ -22,13 +22,49 @@ namespace FFOne.UI
         internal VisualElement ObjectiveHint => objectiveBody;
         readonly TutorialFusionMeter meter;
         readonly Label clock;
-        int displayedMinute = -1;
+        readonly VisualElement clockPanel, signal;
+        int clockMode, displayedValue = -1, roundTrip = -1;
+        int lastClockInput = -1;
+
+        internal void SetRoundTrip(int milliseconds)
+        {
+            if (roundTrip == milliseconds) return;
+            roundTrip = milliseconds;
+            signal.EnableInClassList("ff-clock-slow", roundTrip >= 250);
+            signal.EnableInClassList("ff-clock-fair", roundTrip is >= 125 and < 250);
+        }
+
+        internal void UpdateClockInput()
+        {
+            if (lastClockInput == Time.frameCount || UnityEngine.InputSystem.Keyboard.current?.f8Key.wasPressedThisFrame != true) return;
+            lastClockInput = Time.frameCount;
+            clockMode = (clockMode + 1) % 3;
+            displayedValue = int.MinValue;
+            clockPanel.style.display = clockMode == 2 ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        void RefreshClock()
+        {
+            if (clockMode == 2) return;
+            var now = DateTime.Now;
+            int value = clockMode == 0 ? now.Hour * 60 + now.Minute : roundTrip;
+            if (displayedValue == value) return;
+            displayedValue = value;
+            clock.text = clockMode == 0 ? now.ToString("HH:mm", CultureInfo.InvariantCulture)
+                : value < 0 ? "-- ms" : value.ToString(CultureInfo.InvariantCulture) + " ms";
+        }
+
         readonly VisualElement objective;
         readonly Label objectiveTitle, objectiveBody;
+        string displayedTitle;
         readonly Image[] tiles = new Image[4];
         readonly int[] tileIds = new int[4];
         readonly List<TutorialMinimapLayout.Sample> samples = new(4);
         readonly Image camera, player;
+        readonly VisualElement viewport;
+        readonly List<Image> markers = new();
+        int visibleMarkers;
+        bool interior;
         Vector3 lastPosition = Vector3.positiveInfinity;
         float lastRatio;
 
@@ -36,14 +72,18 @@ namespace FFOne.UI
         {
             View = FFWidgets.Group(parent, prefix + "-minimap");
             FFWidgets.Rect(View, 0, -4, 187, 183);
-            var clockPanel = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-clock");
+            clockPanel = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-clock");
             clock = FFView.RequireClass<Label>(clockPanel, "ff-clock-time");
+            signal = FFView.RequireClass<VisualElement>(clockPanel, "ff-clock-signal");
             View.Add(clockPanel);
             meter = new TutorialFusionMeter(FFWidgets.Texture(Art + "fusionmeter/regular"), FFWidgets.Texture(Art + "fusionmeter/regular_right"));
             meter.name = prefix + "-fusion-matter-meter";
-            FFWidgets.Rect(meter, 12, 3, 176, 176); View.Add(meter);
+            var track = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-fusion-meter-track");
+            meter.AddToClassList("ff-fusion-meter-fill");
+            track.Add(meter);
+            View.Add(track);
             FFWidgets.Image(View, prefix + "-minimap-frame", Art + "fusionmatter_us", 7, -4, 187, 183);
-            var viewport = FFWidgets.Group(View, prefix + "-minimap-viewport");
+            viewport = FFWidgets.Group(View, prefix + "-minimap-viewport");
             FFWidgets.Rect(viewport, 26, 17, 148, 148); viewport.style.overflow = Overflow.Hidden;
             viewport.style.borderTopLeftRadius = viewport.style.borderTopRightRadius = viewport.style.borderBottomLeftRadius = viewport.style.borderBottomRightRadius = 74;
             for (int i = 0; i < tiles.Length; i++) tiles[i] = FFWidgets.Image(viewport, prefix + "-minimap-tile-" + i, null, 0, 0, 148, 148);
@@ -55,41 +95,37 @@ namespace FFOne.UI
             PlaceName = FFWidgets.Label(View, prefix + "-minimap-name", title, 44, 119, 112, 26, true, 12);
             PlaceName.style.color = Color.yellow;
 
-            objective = FFWidgets.Group(View, prefix + "-current-objective");
-            FFWidgets.Rect(objective, 29, 186, 148, 264);
-            objective.style.overflow = Overflow.Hidden;
-            objectiveTitle = ObjectiveLabel(prefix + "-objective-title", 14);
-            objectiveTitle.style.marginBottom = 10;
-            objectiveTitle.style.color = Color.yellow;
-            objectiveBody = ObjectiveLabel(prefix + "-objective-body", 12);
+            objective = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-current-objective");
+            objective.name = prefix + "-current-objective";
+            objectiveTitle = FFView.RequireClass<Label>(objective, "ff-objective-title");
+            objectiveBody = FFView.RequireClass<Label>(objective, "ff-objective-body");
+            objectiveTitle.name = prefix + "-objective-title";
+            objectiveBody.name = prefix + "-objective-body";
+            FFWidgets.AutoFit(objectiveTitle);
+            FFWidgets.AutoFit(objectiveBody);
+            View.Add(objective);
             SetObjective(null, false);
-        }
-
-        Label ObjectiveLabel(string name, int size)
-        {
-            var label = new Label { name = name, pickingMode = PickingMode.Ignore, enableRichText = false };
-            label.AddToClassList("ff-label");
-            label.AddToClassList("ff-copy");
-            FFWidgets.Font(label, false, size);
-            label.style.whiteSpace = WhiteSpace.Normal;
-            label.style.unityTextAlign = TextAnchor.UpperLeft;
-            label.style.color = Color.white;
-            label.style.flexShrink = 0;
-            objective.Add(label);
-            return label;
         }
 
         public void SetObjective(GameplayMissionPresentation mission, bool visible, string progress = null)
         {
             objective.style.display = visible && mission != null ? DisplayStyle.Flex : DisplayStyle.None;
-            objectiveTitle.text = mission?.Title ?? "";
+            string title = mission?.Title ?? "";
+            if (displayedTitle != title)
+            {
+                displayedTitle = title;
+                int part = title.LastIndexOf(" (", StringComparison.Ordinal);
+                objectiveTitle.text = part > 0 && title.EndsWith(")", StringComparison.Ordinal)
+                    ? title.Substring(0, part) + "\n" + title.Substring(part + 1)
+                    : title;
+            }
             objectiveBody.text = progress ?? mission?.Objective ?? "";
         }
 
         public static void Layout(VisualElement view, float width, float height)
         {
             if (view == null || !(width > 0 && height > 0)) return;
-            float scale = RetrobutionLayout.Scale(height);
+            float scale = RetrobutionLayout.HudScale(height);
             view.style.left = width - 187 * scale; view.style.top = -4 * scale;
             view.style.transformOrigin = new TransformOrigin(0, 0);
             view.style.scale = new Scale(new Vector3(scale, scale, 1));
@@ -119,6 +155,37 @@ namespace FFOne.UI
             }
         }
 
+        internal static Vector2 Project(Vector3 delta, float ratio)
+        {
+            return new Vector2(delta.x, -delta.z) * (148f / (32 * Mathf.Clamp(ratio, 4, 16)));
+        }
+
+        internal static (Vector2 offset, float angle, bool edge) Waypoint(Vector2 offset)
+        {
+            const float radius = 65;
+            if (offset.sqrMagnitude <= radius * radius) return (offset, 0, false);
+            return (offset.normalized * radius, Mathf.Atan2(offset.x, -offset.y) * Mathf.Rad2Deg, true);
+        }
+
+        internal void AddMarker(Vector2 offset, Texture2D texture, float angle = 0)
+        {
+            if (!texture) return;
+            if (visibleMarkers == markers.Count)
+                markers.Add(FFWidgets.Image(Overlay, "minimap-marker-" + visibleMarkers, null, 0, 0, 17, 17));
+            var marker = markers[visibleMarkers++];
+            marker.image = texture;
+            marker.style.display = DisplayStyle.Flex;
+            marker.style.left = 91.5f + offset.x;
+            marker.style.top = 82.5f + offset.y;
+            marker.style.rotate = new Rotate(new Angle(angle));
+        }
+
+        internal void FinishMarkers()
+        {
+            for (int i = visibleMarkers; i < markers.Count; i++) markers[i].style.display = DisplayStyle.None;
+            visibleMarkers = 0;
+        }
+
         readonly List<Image> groupMarkers = new();
         public void SetGroup(IReadOnlyList<(int id, string name, Vector3 position)> members, Vector3 playerPosition, float ratio)
         {
@@ -140,20 +207,21 @@ namespace FFOne.UI
             for (int i = members.Count; i < groupMarkers.Count; i++) groupMarkers[i].style.display = DisplayStyle.None;
         }
 
-        public void Update(Vector3 position, float ratio, float fusion, float heading, float cameraHeading, float alpha = 1)
+        public void Update(Vector3 position, float ratio, float fusion, float heading, float cameraHeading, float alpha = 1, bool inside = false)
         {
-            var now = DateTime.Now;
-            int minute = now.Hour * 60 + now.Minute;
-            if (minute != displayedMinute)
-            {
-                displayedMinute = minute;
-                clock.text = now.ToString("HH:mm", CultureInfo.InvariantCulture);
-            }
+            RefreshClock();
             meter.SetFraction(fusion);
             player.style.rotate = new Rotate(new Angle(heading));
             camera.style.rotate = new Rotate(new Angle(cameraHeading));
             player.tintColor = new Color(1, 1, 1, alpha);
-            if (position == lastPosition && ratio == lastRatio) return;
+            if (interior != inside)
+            {
+                interior = inside;
+                viewport.style.backgroundColor = inside ? Color.black : Color.clear;
+                foreach (var tile in tiles) tile.style.display = DisplayStyle.None;
+                lastPosition = Vector3.positiveInfinity;
+            }
+            if (inside || position == lastPosition && ratio == lastRatio) return;
             lastPosition = position; lastRatio = ratio;
             TutorialMinimapLayout.Tiles(position, ratio, samples);
             for (int i = 0; i < tiles.Length; i++)

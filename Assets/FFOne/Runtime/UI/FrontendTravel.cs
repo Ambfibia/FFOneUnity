@@ -15,7 +15,7 @@ namespace FFOne.UI
         {
             await movementTask;
             cancellation.ThrowIfCancellationRequested();
-            if (!networkWorld || !networkWorld.Player || networkWorld.Riding || networkWorld.Ziplining || !Session.IsWorldLoaded) return false;
+            if (!networkWorld || !networkWorld.Player || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || !Session.IsWorldLoaded) return false;
             var position = networkWorld.Player.position;
             var point = WorldCoordinates.ToServer(position);
             var delta = new Vector3(point.x - npc.X, point.y - npc.Y, point.z - npc.Z);

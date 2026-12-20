@@ -40,7 +40,7 @@ namespace FFOne.Editor
             {
                 if (id == 843 || id == 846)
                 {
-                    string path = Directory.GetFiles($"Assets/FFOne/Content/VFX/NanoModels/ES{id}", "*.glb").Single().Replace('\\', '/');
+                    string path = Directory.GetFiles($"Assets/FFOne/Content/VFX/NanoModels/ES{id}", "*.prefab").Single().Replace('\\', '/');
                     var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                     if (!model) throw new InvalidDataException($"ES{id} mesh was not imported.");
                     var instance = (GameObject)PrefabUtility.InstantiatePrefab(model, root.transform);

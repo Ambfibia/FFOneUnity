@@ -75,9 +75,13 @@ namespace FFOne.UI
         async Task SendAutomaticMissionEnd(GameplayMissionCompletion intent)
         {
             var operation = worldLifetime;
+            var state = gameplayState;
             try { await Session.CompleteTaskAsync(intent.Task, intent.Npc, escortId: intent.Escort, cancellationToken: operation.Token); }
-            catch (OperationCanceledException) { }
-            catch (Exception error) { if (CurrentWorldOperation(operation)) ShowError(error.Message); }
+            catch (Exception error)
+            {
+                state.CancelMissionEnd(intent.Task);
+                if (error is not OperationCanceledException && CurrentWorldOperation(operation)) ShowError(error.Message);
+            }
         }
     }
 }

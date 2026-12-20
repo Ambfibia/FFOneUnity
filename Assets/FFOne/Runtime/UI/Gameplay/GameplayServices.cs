@@ -26,27 +26,9 @@ namespace FFOne.UI
         readonly List<EquipmentItem> buyback = new();
         IReadOnlyList<VendorListing> vendorListings = Array.Empty<VendorListing>();
         string serviceMessage = "";
-        Button nearbyServiceButton;
-        WorldEntity nearbyServiceNpc;
-        WorldNpcDefinition nearbyServiceDefinition;
         bool ServiceActive => serviceNpc != null;
         public void ConfigureServices(FusionClient client, CancellationToken token)
         { serviceClient = client; serviceToken = token; }
-        public void SetNearbyService(WorldEntity npc, WorldNpcDefinition definition)
-        {
-            nearbyServiceNpc = npc; nearbyServiceDefinition = definition;
-            if (nearbyServiceButton == null && npc != null)
-            {
-                nearbyServiceButton = ServiceButton(layers.Host(UiLayer.Hud), "nearby-bank", "", 0, 0, 260,
-                    () => OpenNpcService(nearbyServiceNpc, nearbyServiceDefinition));
-                nearbyServiceButton.style.left = new Length(50, LengthUnit.Percent); nearbyServiceButton.style.marginLeft = -130;
-                nearbyServiceButton.style.top = StyleKeyword.Auto; nearbyServiceButton.style.bottom = 140;
-            }
-            if (nearbyServiceButton == null) return;
-            nearbyServiceButton.text = language == "ru" ? "ОТКРЫТЬ БАНК" : "OPEN BANK";
-            nearbyServiceButton.style.display = npc != null && session.Snapshot.Hp > 0 && !Windows.IsOpen && !interactionSuspended && prompt == null
-                ? DisplayStyle.Flex : DisplayStyle.None;
-        }
         public void OpenNpcService(WorldEntity npc, WorldNpcDefinition definition)
         {
             if (serviceClient == null || ServiceActive || serviceFaulted || MailBusy || TravelBusy || inventoryPending || TradeWindowActive ||
@@ -135,7 +117,7 @@ namespace FFOne.UI
             if (Windows.Current == GameplayWindow.Service) Windows.Close();
         }
         void DisposeServices()
-        { vendorView = null; serviceNpc = null; serviceClient = null; servicePending = 0; buyback.Clear(); nearbyServiceButton?.RemoveFromHierarchy(); nearbyServiceButton = null; }
+        { vendorView = null; serviceNpc = null; serviceClient = null; servicePending = 0; buyback.Clear(); }
 
         VisualElement BuildServiceView()
         {

@@ -29,16 +29,17 @@ namespace FFOne.Tests
         {
             string root = Path.Combine(Path.GetTempPath(), "ffone-import-test-" + Guid.NewGuid().ToString("N"));
             string relative = "test-" + Guid.NewGuid().ToString("N") + ".txt";
-            string destination = NativeContentImport.ResolveSafe(NativeContentImport.Destination, relative);
+            string output = Path.Combine(root, "output");
+            string destination = NativeContentImport.ResolveSafe(output, relative);
             try
             {
                 Directory.CreateDirectory(ContentPaths.FilePath(root));
                 File.WriteAllText(ContentPaths.FilePath(Path.Combine(root, relative)), "accepted");
-                Directory.CreateDirectory(ContentPaths.FilePath(Path.GetDirectoryName(destination)!));
+                Directory.CreateDirectory(Path.GetDirectoryName(ContentPaths.FilePath(destination))!);
                 File.WriteAllText(ContentPaths.FilePath(destination), "accepted");
-                Assert.That(NativeContentImport.Preflight(root, new[] { relative }), Does.Contain("1 identical"));
+                Assert.That(NativeContentImport.Preflight(root, new[] { relative }, output), Does.Contain("1 identical"));
                 File.WriteAllText(ContentPaths.FilePath(destination), "local edit");
-                Assert.Throws<IOException>(() => NativeContentImport.Preflight(root, new[] { relative }));
+                Assert.Throws<IOException>(() => NativeContentImport.Preflight(root, new[] { relative }, output));
                 Assert.That(File.ReadAllText(ContentPaths.FilePath(destination)), Is.EqualTo("local edit"));
                 Assert.That(File.ReadAllText(ContentPaths.FilePath(Path.Combine(root, relative))), Is.EqualTo("accepted"));
             }

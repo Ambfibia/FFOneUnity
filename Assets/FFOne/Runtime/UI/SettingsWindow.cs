@@ -40,7 +40,11 @@ namespace FFOne.UI
             messageOk.clicked += DismissPopup;
             host.Add(overlay);
             overlay.Query<SettingsLocalizedLabel>().ForEach(label => captions.Add((label, label.LocalizationKey, label.text)));
-            overlay.Query<SettingsLocalizedButton>().ForEach(button => captions.Add((button, button.LocalizationKey, button.text)));
+            overlay.Query<SettingsLocalizedButton>().ForEach(button =>
+            {
+                captions.Add((button, button.LocalizationKey, button.text));
+                FFWidgets.AutoFit(button);
+            });
             for (int i = 0; i < tabs.Length; ++i)
             {
                 int tab = i;
@@ -248,8 +252,11 @@ namespace FFOne.UI
         void Execute(Action action) { try { action(); } catch (Exception e) { Message(e.Message); Debug.LogException(e); } }
         void Refresh()
         {
-            overlay.EnableInClassList("option-ru", Preferences.Get<string>("text_locale") == "ru");
+            bool russian = Preferences.Get<string>("text_locale") == "ru";
+            bool languageChanged = overlay.ClassListContains("option-ru") != russian;
+            overlay.EnableInClassList("option-ru", russian);
             foreach (var (element, key, fallback) in captions) element.text = T(key, fallback);
+            if (languageChanged) FFWidgets.FitTree(overlay);
             foreach (var refresh in refreshers) refresh();
             B("settings-apply").SetEnabled(!Preferences.Clean);
         }

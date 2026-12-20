@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -56,7 +56,7 @@ namespace FFOne.UI
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Expected isolated loopback fixture.");
                 var warp = JsonConvert.DeserializeObject<Warp>(Environment.GetEnvironmentVariable("FFONE_NANO_WARP"));
                 Application.runInBackground = true;
-                await Until(() => (frontend = FindFirstObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
+                await Until(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
                 await frontend.LiveWeaponLogin(endpoint.Port, owner ? "unityweapa" : "unityweapb");
                 await Until(() => World && World.IsReady && World.MovementEnabled, "world admission");
                 int localPlayer = frontend.LiveState.Snapshot.PlayerId;
@@ -186,7 +186,7 @@ namespace FFOne.UI
             throw new InvalidOperationException("World movement keys could not walk seven metres from the initial position.");
         }
 
-        static bool AnyVisibleCompanion() => FindObjectsByType<WorldNanoCompanion>(FindObjectsSortMode.None)
+        static bool AnyVisibleCompanion() => FindObjectsByType<WorldNanoCompanion>()
             .Any(c => c.Model && c.Model.activeInHierarchy);
 
         async Task UseWarp(Warp warp)
@@ -220,7 +220,7 @@ namespace FFOne.UI
             var animationPlayer = model.GetComponentInChildren<Animation>(true);
             await Until(() => model && (!animationPlayer || !animationPlayer.IsPlaying("call")),
                 phase + " summon presentation settled before capture");
-            Check(FindObjectsByType<WorldNanoCompanion>(FindObjectsSortMode.None).Count(c => c.Model && c.Model.activeInHierarchy) == 1,
+            Check(FindObjectsByType<WorldNanoCompanion>().Count(c => c.Model && c.Model.activeInHierarchy) == 1,
                 phase + " one active world companion across player replicas");
             Capture(phase, id, model);
             return model;

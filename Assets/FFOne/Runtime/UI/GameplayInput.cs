@@ -22,8 +22,11 @@ namespace FFOne.UI
         static readonly HashSet<Gamepad> waitingForNeutral = new();
         static readonly HashSet<Gamepad> reportedState = new();
 
+        static int trackingOwners;
+
         internal static void TrackGamepads()
         {
+            if (++trackingOwners != 1) return;
             waitingForNeutral.Clear();
             reportedState.Clear();
             InputSystem.onDeviceChange -= GamepadChanged;
@@ -32,6 +35,16 @@ namespace FFOne.UI
             InputSystem.onEvent += GamepadStateReported;
             InputSystem.onAfterUpdate -= ArmNeutralGamepads;
             InputSystem.onAfterUpdate += ArmNeutralGamepads;
+        }
+
+        internal static void StopTrackingGamepads()
+        {
+            if (trackingOwners == 0 || --trackingOwners != 0) return;
+            InputSystem.onDeviceChange -= GamepadChanged;
+            InputSystem.onEvent -= GamepadStateReported;
+            InputSystem.onAfterUpdate -= ArmNeutralGamepads;
+            waitingForNeutral.Clear();
+            reportedState.Clear();
         }
 
         static void GamepadChanged(InputDevice device, InputDeviceChange change)
@@ -125,11 +138,22 @@ namespace FFOne.UI
                     if (control is AxisControl axis && control.device is Mouse mouse && control.parent == mouse.scroll)
                     {
                         float value = axis.ReadValue();
-                        if (value > 0) steps += direction * (value >= 120 ? value / 120 : value);
+                        if (value > 0) steps += direction * WheelSteps(value);
                     }
                     else if (control is ButtonControl button && button.isPressed) held += direction;
                 }
             }
+        }
+
+        static float WheelSteps(float value)
+        {
+            // Mouse.scroll normally reports detents. Windows can also deliver raw
+            // WHEEL_DELTA units, including partial detents (15, 30, 60).
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+            if (InputSystem.settings.scrollDeltaBehavior == InputSettings.ScrollDeltaBehavior.KeepPlatformSpecificInputRange)
+                return value / 120f;
+#endif
+            return value >= 15 ? value / 120f : value;
         }
 
         internal static bool Held(GameplayAction action)

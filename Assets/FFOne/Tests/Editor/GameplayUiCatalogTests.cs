@@ -39,16 +39,18 @@ namespace FFOne.Tests
             Assert.That(GameplayUiCatalog.IconAddress(5, 0), Is.EqualTo("icons/entities/nanos/ready/nanoready_samurai-jack"));
         }
 
-        [TestCase(41, "holo-nano", "nano_holonano")]
-        [TestCase(49, "rex", "nano_rex")]
-        [TestCase(50, "alien-x", "nano_alienx")]
-        [TestCase(53, "rigby", "nano_rigby")]
-        [TestCase(54, "jake", "nano_jake")]
-        [TestCase(56, "johnny-test", "nano_johnnytest")]
-        [TestCase(59, "ice-king", "nano_iceking")]
-        [TestCase(61, "ampfibian", "nano_ampfibian")]
-        [TestCase(69, "ghostfreak", "nano_ghostfreak")]
-        [TestCase(70, "upgrade", "nano_upgrade")]
+        // GameplayUiCatalog.Nano takes m_iNanoNumber. Mesh and atlas indices
+        // are independent, and the same model can occupy several mesh rows.
+        [TestCase(39, "holo-nano", "nano_holonano")]
+        [TestCase(46, "rex", "nano_rex")]
+        [TestCase(47, "alien-x", "nano_alienx")]
+        [TestCase(49, "rigby", "nano_rigby")]
+        [TestCase(50, "jake", "nano_jake")]
+        [TestCase(52, "johnny-test", "nano_johnnytest")]
+        [TestCase(55, "ice-king", "nano_iceking")]
+        [TestCase(57, "ampfibian", "nano_ampfibian")]
+        [TestCase(65, "ghostfreak", "nano_ghostfreak")]
+        [TestCase(66, "upgrade", "nano_upgrade")]
         public void AcceptedNanoExtensionsUseTheirOwnAuthoredArtDespiteLegacyAtlasCollisions(int id, string slug, string model)
         {
             var catalog = GameplayUiCatalog.Load();

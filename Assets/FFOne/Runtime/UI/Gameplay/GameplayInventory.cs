@@ -72,6 +72,7 @@ namespace FFOne.UI
                 var slot = slots.Equipment[index] = new InventorySlotView(slotTemplate, id, "inventory-equipment-slot");
                 slot.Button.AddToClassList(id);
                 slot.Caption.text = captions[i];
+                FFWidgets.AutoFit(slot.Caption);
                 // Match the original draw order: the battery panels sit over equipment.
                 equipment.Insert(i + 1, slot.Button);
                 if (index < session.Snapshot.Equipment.Count)
@@ -117,6 +118,8 @@ namespace FFOne.UI
             var detail = root.Q(className: "inventory-item-detail");
             if (detail != null)
             {
+                var window = FFView.RequireClass<VisualElement>(detail, "inventory-detail-window");
+                detail.RegisterCallback<GeometryChangedEvent>(evt => ScaleServiceMenu(window, evt.newRect.width, evt.newRect.height));
                 FFView.RequireClass<Button>(detail, "inventory-detail-close").clicked += () => CloseInventoryDetail();
                 FFView.RequireClass<Button>(detail, "inventory-detail-action").clicked += () => (detail.userData as Action)?.Invoke();
             }
@@ -230,7 +233,7 @@ namespace FFOne.UI
             if (item.IsEmpty) return;
             if (content == null) { slot.tooltip = $"{item.ItemType}:{item.ItemId}"; return; }
             slot.tooltip = content.Name + "\n" + content.Description;
-            view.Icon.image = string.IsNullOrEmpty(content.IconAddress) ? null : ContentAssets.Load<Texture2D>(content.IconAddress);
+            view.Icon.image = CrocAppearanceIcon(catalog, item) ?? FFWidgets.Texture(content.IconAddress);
             if (content.MaxStack > 1 && item.Quantity > 1) view.Count.text = item.Quantity.ToString();
         }
     }

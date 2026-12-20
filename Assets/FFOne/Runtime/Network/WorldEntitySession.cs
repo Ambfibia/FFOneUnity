@@ -61,6 +61,7 @@ namespace FFOne.Network
                     if (value.ServerTime != 0 && old.ServerTime > value.ServerTime) return;
                     next.X = value.X; next.Y = value.Y; next.Z = value.Z; next.Speed = value.Speed; next.Jumping = value.Jumping;
                     next.Ziplining = value.Ziplining;
+                    next.SlopeId = value.SlopeId;
                     next.NpcRunning = value.NpcRunning;
                     next.TransportId = value.TransportId; next.LocalX = value.LocalX; next.LocalY = value.LocalY; next.LocalZ = value.LocalZ;
                     if (value.ServerTime != 0) next.ServerTime = value.ServerTime;

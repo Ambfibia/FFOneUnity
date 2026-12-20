@@ -7,7 +7,7 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT.parent / 'FFOneClient/assets/game'
-OUTPUT = ROOT / 'Assets/FFOne/Data/Gameplay/Resources/WorldNanoPresentation.json'
+OUTPUT = ROOT / 'Assets/FFOne/Data/Gameplay/Resources/WorldNanoPresentation.asset'
 
 
 def gltf(path):
@@ -25,6 +25,47 @@ def takes(payload):
         return [name.casefold()]
     return [choice for take in range(int(match[1]), int(match[2]) + 1)
             for choice in takes(name[:match.start()] + str(take) + name[match.end():])]
+
+
+def write_catalog(models):
+    script = ROOT / 'Assets/FFOne/Runtime/World/NanoPresentationCatalog.cs.meta'
+    guid = re.search(r'^guid: (\w+)', script.read_text(), re.M)[1]
+    lines = f"""%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {{fileID: 0}}
+  m_PrefabInstance: {{fileID: 0}}
+  m_PrefabAsset: {{fileID: 0}}
+  m_GameObject: {{fileID: 0}}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {{fileID: 11500000, guid: {guid}, type: 3}}
+  m_Name: WorldNanoPresentation
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.NanoPresentationCatalog
+  models:""".splitlines()
+
+    def strings(indent, field, values):
+        lines.append(' ' * indent + field + (':' if values else ': []'))
+        lines.extend(' ' * indent + '- ' + json.dumps(value) for value in values)
+
+    for name, model in models.items():
+        lines.append('  - name: ' + json.dumps(name))
+        lines.append('    voiceOwner: ' + json.dumps(model['voiceOwner']))
+        strings(4, 'dismiss', model['dismiss'])
+        lines.append('    clips:' if model['clips'] else '    clips: []')
+        for clip, cues in model['clips'].items():
+            lines.append('    - name: ' + json.dumps(clip))
+            lines.append('      cues:')
+            for cue in cues:
+                lines.append('      - time: ' + json.dumps(cue['time'], allow_nan=False))
+                for field in ('function', 'payload', 'voiceOwner'):
+                    lines.append('        ' + field + ': ' + json.dumps(cue.get(field, '')))
+                for field in ('voices', 'sfx'):
+                    strings(8, field, cue.get(field, []))
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 def publish():
@@ -105,20 +146,7 @@ def publish():
             if cues:
                 clips[clip['name']] = sorted(cues, key=lambda cue: cue['time'])
         models[owner] = dict(voiceOwner=voice_directories.get(owner, owner), dismiss=sorted(dismiss[owner]), clips=clips)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    # One cue per line keeps event timing and its routes together in source review.
-    lines = ['{"models": {']
-    for index, (model, data) in enumerate(models.items()):
-        lines.append('  ' + json.dumps(model) + ': {"voiceOwner": ' + json.dumps(data['voiceOwner']) +
-                     ', "dismiss": ' + json.dumps(data['dismiss']) + ', "clips": {')
-        for i, (name, cues) in enumerate(data['clips'].items()):
-            lines.append('    ' + json.dumps(name) + ': [')
-            lines.extend('      ' + json.dumps(c, ensure_ascii=False) + (',' if j + 1 < len(cues) else '')
-                         for j, c in enumerate(cues))
-            lines.append('    ]' + (',' if i + 1 < len(data['clips']) else ''))
-        lines.append('  }}' + (',' if index + 1 < len(models) else ''))
-    OUTPUT.write_text('\n'.join(lines + ['}}', '']), encoding='utf-8')
-    assert json.loads(OUTPUT.read_text(encoding='utf-8'))['models'] == models
+    write_catalog(models)
     print(f'{len(models)} models. Unresolved model/cue pairs: {len(unresolved)}')
     for model, cue in sorted(unresolved):
         print(model, cue)

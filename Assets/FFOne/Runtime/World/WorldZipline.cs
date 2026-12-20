@@ -22,10 +22,11 @@ namespace FFOne.World
             View = view;
             var placement = owner.transform.localToWorldMatrix * WorldBehaviour.NativeMatrix(route["worldMatrix"]);
             worldToTrigger = placement.inverse;
-            Start = placement.MultiplyPoint3x4(WorldBehaviour.NativeVector(route["from"]));
-            End = placement.MultiplyPoint3x4(WorldBehaviour.NativeVector(route["to"]));
+            // The publisher converts the placement matrix but keeps trigger fields in Unity local space.
+            Start = placement.MultiplyPoint3x4(WorldBehaviour.Vector(route["from"]));
+            End = placement.MultiplyPoint3x4(WorldBehaviour.Vector(route["to"]));
             Speed = Mathf.Abs((float?)route["velocity"] ?? 0);
-            center = WorldBehaviour.NativeVector(volume["center"]);
+            center = WorldBehaviour.Vector(volume["center"]);
             size = WorldBehaviour.Vector(volume["size"]);
             radius = Mathf.Max(0, (float?)volume["radius"] ?? 0);
             halfSegment = Mathf.Max(0, Mathf.Abs((float?)volume["height"] ?? 0) * .5f - radius);

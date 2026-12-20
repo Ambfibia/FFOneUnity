@@ -12,17 +12,20 @@ namespace FFOne.Tutorial
         int tutorialObjectiveTask = -1;
         GameplayMissionPresentation tutorialObjective;
         string tutorialObjectiveLanguage, tutorialProgress;
-        Image tutorialMapWaypoint;
+        Texture2D waypointDot, waypointArrow;
         GameplayMinimap minimapDisk;
+        internal int RoundTrip { get; set; } = -1;
         float tutorialMapRatio = 8;
-        VisualElement TutorialTrackerHint => Stage.Chapter == 3 && Stage.Step is 4 or 13 && currentTask > 0 &&
+        VisualElement TutorialTrackerHint => (Stage.Chapter == 3 && Stage.Step is 4 or 13 ||
+            Stage.Chapter == 4 && Stage.Step is 0 or 4 && auxiliaryPointer == null) && currentTask > 0 &&
             !mainMenu && !journal && interacting == 0 ? minimapDisk?.ObjectiveHint : null;
 
         void CreateTutorialMinimap()
         {
             minimapDisk = new GameplayMinimap(tutorialHudRoot, "tutorial", Russian ? "Сквер технологий" : "Tech Square");
             tutorialMinimap = minimapDisk.View;
-            tutorialMapWaypoint = FFWidgets.Image(minimapDisk.Overlay, "tutorial-minimap-waypoint", TutorialMinimapArt + "map_icon_02", 91.5f, 82.5f, 17, 17);
+            waypointDot = FFWidgets.Texture(TutorialMinimapArt + "map_icon_02");
+            waypointArrow = FFWidgets.Texture(TutorialMinimapArt + "map_icon_03");
             var menu = new VisualElement { name = "tutorial-minimap-menu" };
             tutorialMinimapMenu = menu;
             FFWidgets.Rect(menu, 151, 0, 36, 30); tutorialMinimap.Add(menu);
@@ -40,6 +43,8 @@ namespace FFOne.Tutorial
         void TickTutorialMinimap()
         {
             if (tutorialMinimap == null) return;
+            minimapDisk.SetRoundTrip(RoundTrip);
+            if (!mainMenu && !journal && interacting == 0 && !eventScene) minimapDisk.UpdateClockInput();
             // The disk is part of the shared HUD. The lesson controls when its menu can open.
             tutorialMinimapMenu.style.display = mainMenu ? DisplayStyle.None : DisplayStyle.Flex;
             tutorialMinimapMenu.pickingMode = Stage.Allows(8) ? PickingMode.Position : PickingMode.Ignore;
@@ -57,24 +62,23 @@ namespace FFOne.Tutorial
                 : Stage.Chapter == 5 && Stage.Step >= 4 ? 0
                 : Mathf.Clamp01(((tutorialHudEntry.FusionMatterFraction ?? 0) * 220 + tutorialEarnedFusionMatter) / 220);
             minimapDisk.Update(Player.position, tutorialMapRatio, fusion, Player.eulerAngles.y,
-                ViewCamera ? ViewCamera.transform.eulerAngles.y : yaw, auxiliaryMyPoint ? Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI)) : 1);
-            tutorialMapWaypoint.tintColor = new Color(1, 1, 1, auxiliaryWaypointFlash ? Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI)) : 1);
+                ViewCamera ? ViewCamera.transform.eulerAngles.y : yaw, auxiliaryMyPoint ? Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI)) : 1,
+                Stage.Chapter == 4 && Stage.Step is >= 9 and <= 16 or 109 or 210);
             // The authored map point may be a hidden marker separate from the combat NPC.
             actors.TryGetValue(ObjectiveNpc, out var npc);
             var objective = missionGoal ? missionGoal.transform : npc && npc.Hp > 0 ? npc.transform : null;
-            tutorialMapWaypoint.style.display = objective ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!objective) return;
-            Vector3 delta = objective.position - Player.position;
-            Vector2 offset = new(delta.x, -delta.z);
-            offset *= 148 / (tutorialMapRatio * 32);
-            offset = Vector2.ClampMagnitude(offset, 65);
-            tutorialMapWaypoint.style.left = 26 + 74 + offset.x - 8.5f;
-            tutorialMapWaypoint.style.top = 17 + 74 + offset.y - 8.5f;
+            if (objective)
+            {
+                var point = GameplayMinimap.Waypoint(GameplayMinimap.Project(objective.position - Player.position, tutorialMapRatio));
+                minimapDisk.AddMarker(point.offset, point.edge ? waypointArrow : waypointDot, point.angle);
+            }
+            minimapDisk.Overlay.style.opacity = auxiliaryWaypointFlash ? Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI)) : 1;
+            minimapDisk.FinishMarkers();
         }
 
         void ReleaseTutorialMinimap()
         {
-            tutorialMinimap = tutorialMinimapMenu = null; minimapDisk = null; tutorialMapWaypoint = null;
+            tutorialMinimap = tutorialMinimapMenu = null; minimapDisk = null; waypointDot = waypointArrow = null;
             tutorialObjective = null; tutorialObjectiveTask = -1;
 
         }
@@ -105,7 +109,7 @@ namespace FFOne.Tutorial
             Vector2 pivot = new(87, 88);
             Vertex Point(Vector2 point) => new() {
                 position = new Vector3(point.x, point.y, Vertex.nearZ), tint = Color.white,
-                uv = mesh.uvRegion.position + Vector2.Scale(mesh.uvRegion.size, new Vector2(point.x / 176, 1 - point.y / 176))
+                uv = new Vector2(point.x / 176, 1 - point.y / 176)
             };
             mesh.SetNextVertex(Point(pivot));
             for (int i = 0; i <= segments; i++)

@@ -28,18 +28,32 @@ namespace FFOne.Network
         public TimeSpan ReplyTimeout { get; set; } = TimeSpan.FromSeconds(30);
         public IReadOnlyList<CharacterInfo> Characters => characters;
         public bool IsLoggedIn => login != null && login.IsConnected;
+        internal int LastRoundTrip => shard?.LastRoundTrip ?? -1;
         public bool IsInWorld => world != null && shard != null && shard.IsConnected;
         private bool worldLoaded;
         public bool IsWorldLoaded { get => worldLoaded && IsInWorld; private set => worldLoaded = value; }
         public int SelectedSlot { get; private set; }
         public int PaymentFlag { get; private set; }
         public WorldEntry World => IsInWorld ? world : null;
-        public bool TryDequeueEvent(out NetworkEvent value)
+        // Count discarded packets from previous shard connections against the same budget.
+        internal bool TryDequeueEvent(out NetworkEvent value, ref int remaining)
         {
-            while (events.TryDequeue(out value))
-                if (!value.IsShard || value.ShardGeneration == Interlocked.Read(ref shardGeneration)) return true;
+            while (remaining > 0 && events.TryDequeue(out value))
+            {
+                remaining--;
+                if (IsCurrent(value)) return true;
+            }
             value = null;
             return false;
+        }
+
+        internal bool IsCurrent(NetworkEvent value)
+            => !value.IsShard || value.ShardGeneration == Interlocked.Read(ref shardGeneration);
+
+        public bool TryDequeueEvent(out NetworkEvent value)
+        {
+            int remaining = int.MaxValue;
+            return TryDequeueEvent(out value, ref remaining);
         }
 
         public Task<IReadOnlyList<CharacterInfo>> LoginAsync(string host, int port, string username, string password, CancellationToken cancellationToken = default)
@@ -293,6 +307,12 @@ namespace FFOne.Network
             await shard.SendAsync(PacketId.Jump, payload, cancellationToken).ConfigureAwait(false);
         }
 
+        internal Task SendJumpPadAsync(byte[] payload, CancellationToken cancellationToken)
+        {
+            Protocol0104.RequireSize(payload, 40);
+            return SendGameplayAsync(PacketId.JumpPad, payload, cancellationToken);
+        }
+
         private static byte[] UidPayload(long uid) { byte[] p = new byte[8]; Protocol0104.Write64(p, 0, uid); return p; }
         private static void Expect(ProtocolFrame frame, uint type, int size)
         { if (frame.PacketType != type) throw new ProtocolException($"Unexpected packet 0x{frame.PacketType:x8}; expected 0x{type:x8}."); Protocol0104.RequireSize(frame.Payload, size); }
@@ -306,7 +326,7 @@ namespace FFOne.Network
         private void ThrowIfDisposed() { if (disposed) throw new ObjectDisposedException(nameof(FusionClient)); }
         private void Enqueue(NetworkEvent value)
         {
-            if (events.Count >= 4096) throw new ProtocolException("Network event queue is full; the client must drain it every frame.");
+            if (value.Kind != NetworkEventKind.Disconnected && events.Count >= 4096) throw new ProtocolException("Network event queue is full; the client must drain it every frame.");
             events.Enqueue(value);
         }
         private void DisconnectSockets() { Interlocked.Increment(ref shardGeneration); shard?.Dispose(); login?.Dispose(); shard = null; login = null; world = null; IsWorldLoaded = false; }

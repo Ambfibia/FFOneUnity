@@ -66,7 +66,9 @@ namespace FFOne.Editor
                         var renderer = filter.GetComponent<Renderer>();
                         if (!renderer || !renderer.enabled || filter.GetComponent<Collider>()) continue;
                         if (Enumerable.Range(0, filter.sharedMesh.subMeshCount).Any(i => filter.sharedMesh.GetTopology(i) != MeshTopology.Triangles)) continue;
-                        var collider = filter.gameObject.AddComponent<MeshCollider>(); collider.sharedMesh = filter.sharedMesh; count++;
+                        var collider = filter.gameObject.AddComponent<MeshCollider>();
+                        collider.sharedMesh = NativeGltfCollisionImport.ForCollider(filter.sharedMesh);
+                        count++;
                     }
                     metadata.CollisionNotes = count == 0 ? "РќРµС‚ РїРѕРґС…РѕРґСЏС‰РµР№ СЃС‚Р°С‚РёС‡РµСЃРєРѕР№ РіРµРѕРјРµС‚СЂРёРё РґР»СЏ РєРѕР»Р»РёР·РёРё." :
                         "РЎС‚Р°С‚РёС‡РµСЃРєРёР№ MeshCollider РїРѕ РІРёР·СѓР°Р»СЊРЅРѕР№ РіРµРѕРјРµС‚СЂРёРё. Р­С‚Рѕ Р°РІС‚РѕСЂСЃРєР°СЏ РєРѕР»Р»РёР·РёСЏ, РЅРµ РІРѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРЅР°СЏ РєРѕР»Р»РёР·РёСЏ РєР°СЂС‚С‹; РґР»СЏ РјРѕР±РёР»СЊРЅРѕР№ РІРµСЂСЃРёРё РјРѕР¶РЅРѕ Р·Р°РјРµРЅРёС‚СЊ РїСЂРёРјРёС‚РёРІР°РјРё.";

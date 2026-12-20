@@ -252,14 +252,14 @@ namespace FFOne.Editor
             int count = 0;
             foreach (string path in models)
             {
-                NativeAssetPublisher.Preflight(path);
+                GlbPrefabAuthoring.Preflight(path);
                 if (++count % 50 == 0) { EditorUtility.UnloadUnusedAssetsImmediate(); GC.Collect(); Debug.Log("Model preflight " + count + "/" + models.Length); }
             }
             count = 0;
             for (int start = 0; start < models.Length; start += 25)
             {
-                var plans = models.Skip(start).Take(25).Select(path => { var plan = NativeAssetPublisher.Preflight(path); plan.RegisterRuntime = false; return plan; }).ToArray();
-                NativeAssetPublisher.PublishBatch(plans);
+                var plans = models.Skip(start).Take(25).Select(path => { var plan = GlbPrefabAuthoring.Preflight(path); plan.RegisterRuntime = false; return plan; }).ToArray();
+                GlbPrefabAuthoring.PublishBatch(plans);
                 count = Math.Min(start + 25, models.Length);
                 AssetDatabase.SaveAssets(); EditorUtility.UnloadUnusedAssetsImmediate(); GC.Collect(); Debug.Log("Models published " + count + "/" + models.Length);
             }
@@ -271,8 +271,8 @@ namespace FFOne.Editor
                 string resource = NativeModelPublicationIndex.Resource(path);
                 if (!existing.ContainsKey(resource))
                 {
-                    string manifestPath = NativeAssetPublisher.ManifestRoot + "/" + resource + "/publication.json";
-                    var manifest = Newtonsoft.Json.JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(ContentPaths.FilePath(manifestPath)));
+                    string manifestPath = GlbPrefabAuthoring.ManifestRoot + "/" + resource + "/publication.json";
+                    var manifest = Newtonsoft.Json.JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(ContentPaths.FilePath(manifestPath)));
                     existing.Add(resource, new NativeModelCatalog.Binding { OriginalResource = resource, EditableResource = NativeModelPublicationIndex.Resource(manifest.PrefabPath) });
                 }
             }
@@ -371,7 +371,12 @@ namespace FFOne.Editor
                 if (entry.Kind == NativeContentCatalog.AssetKind.Model)
                 {
                     if (!(asset is GameObject)) throw new InvalidDataException("Invalid prefab: " + entry.Identity);
-                    if (ContentPaths.Legacy(AssetDatabase.GetDependencies(ContentPaths.Resolve(path + extension), true)).Any(p => p.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException("Prefab still depends on GLB: " + entry.Identity);
+                    foreach (string dependency in AssetDatabase.GetDependencies(ContentPaths.Resolve(path + extension), true))
+                    {
+                        if (dependency.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) &&
+                            !AssetDatabase.LoadAssetAtPath<GameObject>(dependency))
+                            throw new InvalidDataException("Invalid GLB dependency: " + dependency);
+                    }
                 }
                 if (asset is NativeDataDocument document)
                 {

@@ -12,7 +12,8 @@ namespace FFOne.World
         readonly PersonalVehicleMotion vehicleMotion = new();
         AudioSource vehicleEngine;
         AudioSource vehicleSounds;
-        int engineVehicleId;
+        float engineGain;
+        bool fixedEnginePitch;
         public void SetPersonalVehicle(int id)
         {
             if (!avatar) return;
@@ -21,6 +22,7 @@ namespace FFOne.World
             if (!avatar.SetPersonalVehicle(id)) { error = avatar.LastError; MovementEnabled = false; }
             if (changed)
             {
+                StopSlope();
                 vehicleMotion.Reset();
                 avatar.PlayerAnimation?.ResetLocomotion();
                 ConfigureVehicleEngine(id);
@@ -32,16 +34,15 @@ namespace FFOne.World
             if (!PersonalVehicleMounted) return Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized * GroundSpeed(forward);
             var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, motor.isGrounded, delta);
             if ((side != 0 || forward != 0) && movement.sqrMagnitude > .001f)
-                foreach (var hit in Physics.RaycastAll(Player.position + Vector3.up, movement.normalized, .5f, ~(1 << 31), QueryTriggerInteraction.Ignore))
+                foreach (var hit in worldHits.Ray(new Ray(Player.position + Vector3.up, movement.normalized), .5f, QueryTriggerInteraction.Ignore))
                 {
                     if (hit.collider.transform.IsChildOf(Player)) continue;
                     movement = vehicleMotion.Bounce(); PlayVehicleSound("vehicle_jumplnd"); break;
                 }
             if (vehicleEngine)
             {
-                vehicleEngine.volume = VehicleEngineGain(engineVehicleId);
-                string cue = GameplayUiCatalog.Load().Item(10, engineVehicleId)?.VehicleEngineSound ?? "";
-                vehicleEngine.pitch = cue.StartsWith("Vehicle_TimeSquad", System.StringComparison.OrdinalIgnoreCase) ? 1 : Mathf.Max(1, movement.magnitude / (PersonalVehicleSpeed * 1.5f) * 2);
+                vehicleEngine.volume = VehicleEngineGain();
+                vehicleEngine.pitch = fixedEnginePitch ? 1 : Mathf.Max(1, movement.magnitude / (PersonalVehicleSpeed * 1.5f) * 2);
             }
             if (vehicleSounds) vehicleSounds.volume = FrontendController.AudioGain(Preferences, "effects");
             return movement;
@@ -52,20 +53,23 @@ namespace FFOne.World
             { avatar.PlayerAnimation.SourceSound -= PlayVehicleAnimationSound; if (id > 0) avatar.PlayerAnimation.SourceSound += PlayVehicleAnimationSound; }
             if (vehicleEngine) { vehicleEngine.Stop(); Destroy(vehicleEngine); vehicleEngine = null; }
             if (vehicleSounds) { vehicleSounds.Stop(); Destroy(vehicleSounds); vehicleSounds = null; }
-            engineVehicleId = id; if (id <= 0 || !Player) return;
+            if (id <= 0 || !Player) return;
             // Jump/collision cues use the ordinary SFX gain independently of the
             // accepted board engine gain and the engine's speed-dependent pitch.
             vehicleSounds = Player.gameObject.AddComponent<AudioSource>(); vehicleSounds.playOnAwake = false;
             vehicleSounds.spatialBlend = 0; vehicleSounds.volume = FrontendController.AudioGain(Preferences, "effects");
-            string cue = GameplayUiCatalog.Load().Item(10, id)?.VehicleEngineSound;
+            var item = GameplayUiCatalog.Load().Item(10, id);
+            engineGain = item?.VehicleEquipType == 1 ? .5f : 1;
+            string cue = item?.VehicleEngineSound;
+            fixedEnginePitch = cue?.StartsWith("Vehicle_TimeSquad", System.StringComparison.OrdinalIgnoreCase) == true;
             if (string.IsNullOrWhiteSpace(cue)) return;
             var clip = ContentAssets.Load<AudioClip>("audio/sfx/vehicles/" + System.IO.Path.GetFileNameWithoutExtension(cue).ToLowerInvariant());
             if (!clip) { Debug.LogWarning("Missing accepted personal vehicle engine audio: " + cue); return; }
             vehicleEngine = Player.gameObject.AddComponent<AudioSource>(); vehicleEngine.playOnAwake = false;
             vehicleEngine.clip = clip; vehicleEngine.loop = true; vehicleEngine.spatialBlend = 0;
-            vehicleEngine.volume = VehicleEngineGain(id); vehicleEngine.Play();
+            vehicleEngine.volume = VehicleEngineGain(); vehicleEngine.Play();
         }
-        float VehicleEngineGain(int id) => FrontendController.AudioGain(Preferences, "effects") * (GameplayUiCatalog.Load().Item(10, id)?.VehicleEquipType == 1 ? .5f : 1);
+        float VehicleEngineGain() => FrontendController.AudioGain(Preferences, "effects") * engineGain;
         void PlayVehicleSound(string cue)
         {
             var clip = ContentAssets.Load<AudioClip>("audio/sfx/vehicles/" + cue);
@@ -76,7 +80,7 @@ namespace FFOne.World
             var clip = ContentAssets.Load<AudioClip>("audio/sfx/vehicles/" + System.IO.Path.GetFileNameWithoutExtension(cue).ToLowerInvariant());
             if (vehicleSounds && clip) vehicleSounds.PlayOneShot(clip);
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
         // Live acceptance drives the production momentum resolver and CharacterController. It
         // bypasses OS focus only; collision, authored scene geometry and network movement remain active.
         internal Vector3 AcceptVehicleMotorStep(float side, float forward, float delta)

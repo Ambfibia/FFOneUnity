@@ -40,9 +40,9 @@ namespace FFOne.UI
 
         GameplayResurrection revivePrompt;
 
-        readonly Dictionary<int, float> nanoCooldowns = new();
+        readonly NanoCooldown[] nanoCooldowns = new NanoCooldown[3];
 
-        readonly List<NetworkEvent> deferredGameplayEvents = new();
+        readonly Queue<NetworkEvent> deferredGameplayEvents = new();
 
         readonly HashSet<int> pendingMissionFollowUps = new();
 
@@ -70,7 +70,7 @@ namespace FFOne.UI
 
             }
 
-            deferredGameplayEvents.Add(value); return true;
+            deferredGameplayEvents.Enqueue(value); return true;
 
         }
 
@@ -154,13 +154,11 @@ namespace FFOne.UI
 
             var activeSession = Session;
 
-            gameplayState.FollowUpTask += task => _ = StartFollowUpMission(task, activeSession, operation);
-
-            gameplayState.ServerError += ShowError;
+            gameplayState.FollowUpTask += (task, completed) => _ = StartFollowUpMission(task, completed, activeSession, operation);
 
             ConfigureMissionProgression();
 
-            gameplayState.Changed += SyncWorldNano;
+            gameplayState.ContentChanged += SyncWorldNano;
 
             gameplayState.SetWorld(entry, character);
 
@@ -208,7 +206,9 @@ namespace FFOne.UI
 
                 const string prefix = "Computress_";
 
-                if (audio && cue.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (!audio) return;
+                if (cue == null) audio.StopFirstUseVoice();
+                else if (cue.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
 
                     _ = audio.PlayServiceVoice("computress", cue.Substring(prefix.Length), VoiceLanguage,
 
@@ -216,15 +216,13 @@ namespace FFOne.UI
 
             };
 
-            if (entry.Level <= 1 && entry.MapNumber == 0) gameplayUi.CheckFirstUse(46);
-
             gameplayUi.InputGateChanged += ApplyWorldInputGate;
 
             var preview = rosterPreview;
 
             networkWorld.CanInteractWithMissionMarker = type => gameplayState != null && gameplayState.Snapshot.RunningQuests.Any(
 
-                q => WorldMissionCatalog.Load().Find(q.TaskId) is { Type: 3 } task && task.EndNpc == type);
+                q => GameplayMissionProgression.CanInteractWithMarker(WorldMissionCatalog.Load().Find(q.TaskId), type));
 
             gameplayUi.ConfigureAppearancePreview(character, preview, () => {
 
@@ -252,7 +250,7 @@ namespace FFOne.UI
 
             gameplayUi.ResolveServiceNpc = id => networkWorld && networkWorld.Replicas ?
 
-                networkWorld.Replicas.Actors.FirstOrDefault(a => a.Entity.Kind == WorldEntityKind.Npc && a.Entity.Id == id) : null;
+                networkWorld.Replicas.FindNpc(id) : null;
 
             gameplayUi.ConfigureTravel(activeSession, operation.Token, entry);
 
@@ -272,7 +270,8 @@ namespace FFOne.UI
 
             gameplayUi.RequestMenuChat = (text, emote) => activeSession.SendMenuChatAsync(text, emote, operation.Token);
 
-            gameplayUi.RequestEmote = emote => activeSession.SendAvatarEmoteAsync(entry.PlayerId, emote, operation.Token);
+            gameplayUi.RequestEmote = emote => networkWorld.SendAvatarEmoteAsync(emote, false,
+                code => activeSession.SendAvatarEmoteAsync(entry.PlayerId, code, operation.Token));
 
             gameplayUi.SetItemMover((from, fromSlot, to, toSlot) => activeSession.SendItemMoveAsync(from, fromSlot, to, toSlot, operation.Token));
 
@@ -305,20 +304,6 @@ namespace FFOne.UI
             gameplayUi.Error += ShowError;
 
             NetworkEventReceived += HandleGameplayEvent;
-
-            var deferred = deferredGameplayEvents.ToArray(); deferredGameplayEvents.Clear();
-
-            foreach (var value in deferred)
-
-            {
-
-                NetworkEventReceived?.Invoke(value);
-
-                if (value.PlayerPosition != null)
-
-                    ApplyServerRelocation(gameplayState.Snapshot.MapNumber, value.PlayerPosition.X, value.PlayerPosition.Y, value.PlayerPosition.Z);
-
-            }
 
             rosterPreview?.SetGameplayPortrait(gameplayUi.Hud.Portrait);
 
@@ -356,24 +341,14 @@ namespace FFOne.UI
 
             if (gameplayUi == null) return;
 
+            TickCombatMode();
             TickBuffEffects();
 
             TickMissionProgression();
 
-            var nearbyBank = networkWorld?.Replicas?.Actors
-
-                .Where(v => v.Definition?.IsBank == true && v.Definition.HiddenMarker && !v.Entity.Hidden && v.Entity.Interactable &&
-
-                    Vector3.Distance(v.transform.position, networkWorld.Player.position) <= 8)
-
-                .OrderBy(v => Vector3.Distance(v.transform.position, networkWorld.Player.position)).FirstOrDefault();
-
-            gameplayUi.SetNearbyService(nearbyBank?.Entity, nearbyBank?.Definition);
-
-            if (networkWorld && networkWorld.View) gameplayUi.SetCameraHeading(networkWorld.View.transform.eulerAngles.y);
-
             gameplayUi.SetLanguage(language);
 
+            UpdateNanoCooldowns();
             gameplayUi.Tick(Time.deltaTime, preferences.Committed, worldMenu != null || settings?.Visible == true || busy || gameplayState.Snapshot.Hp == 0);
 
             if (networkWorld && !worldTransition && !busy && !gameplayCommandSending && Application.isFocused &&
@@ -387,22 +362,6 @@ namespace FFOne.UI
                 !networkWorld.UsingLauncher && (networkWorld.TryStartZipline() || networkWorld.TryStartLauncher()))
 
                 CancelProjectileInput();
-
-            gameplayUi.ShowLauncher(networkWorld && networkWorld.AimingLauncher, networkWorld ? networkWorld.LauncherGauge : 0);
-
-            bool targetBlocked = !networkWorld || !networkWorld.IsReady || networkWorld.Riding || networkWorld.Ziplining || networkWorld.UsingLauncher || worldTransition ||
-
-                worldMenu != null || settings?.Visible == true || busy || !Application.isFocused || gameplayUi.InputBlocked;
-
-            var aimTarget = targetBlocked ? null : networkWorld.Target();
-
-            gameplayUi.UpdateTarget(aimTarget, networkWorld?.Player, networkWorld?.View, targetBlocked,
-
-                !targetBlocked && (networkWorld.HasZiplineTarget || networkWorld.HasLauncherTarget));
-
-            gameplayUi.UpdateWorldAnnotations(networkWorld, targetBlocked);
-
-            if (!targetBlocked) gameplayUi.TickAmbientBarks(networkWorld);
 
             if (gameplayState.Snapshot.Hp == 0)
 
@@ -434,27 +393,51 @@ namespace FFOne.UI
 
             else if (revivePrompt != null) { revivePrompt.Dispose(); revivePrompt = null; ApplyWorldInputGate(); }
 
-            if (!networkWorld || networkWorld.Riding || networkWorld.Ziplining || networkWorld.UsingLauncher || gameplayUi.InputBlocked || revivePrompt != null ||
-
-                worldMenu != null || settings?.Visible == true || busy || !Application.isFocused || gameplayState.Snapshot.Hp <= 0)
-
-            {
-
-                CancelProjectileInput();
-
-                return;
-
-            }
-
-            bool projectileBlocked = targetBlocked || gameplayUi.WeaponChangePending || networkWorld.SliderId != 0;
-            if (!projectileBlocked && Gamepad.current?.buttonSouth.wasPressedThisFrame == true &&
-                GameplayInput.Pressed(GameplayAction.Jump) && TryTalkToNpc(aimTarget))
+            // South doubles as Jump. Consume an interaction with the displayed NPC
+            // before the motor and gamepad navigation can use the same press.
+            if (Gamepad.current?.buttonSouth.wasPressedThisFrame == true && GameplayInput.Pressed(GameplayAction.Jump) &&
+                !WorldActionsBlocked() && networkWorld.IsReady && !worldTransition &&
+                !gameplayUi.WeaponChangePending && networkWorld.SliderId == 0 && TryTalkToNpc(networkWorld.Target()))
             {
                 padWorldInteractFrame = Time.frameCount;
                 CancelProjectileInput();
+            }
+        }
+
+        bool WorldActionsBlocked() =>
+            !networkWorld || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || networkWorld.UsingLauncher ||
+            gameplayUi.InputBlocked || revivePrompt != null || worldMenu != null || settings?.Visible == true ||
+            busy || !Application.isFocused || gameplayState.Snapshot.Hp <= 0;
+
+        void PresentGameplayFrame()
+        {
+            if (gameplayUi == null) return;
+            gameplayUi.PresentMap(networkWorld && networkWorld.View ? networkWorld.View.transform.eulerAngles.y : 0);
+            gameplayUi.ShowLauncher(networkWorld && networkWorld.AimingLauncher, networkWorld ? networkWorld.LauncherGauge : 0);
+
+            bool annotationsBlocked = !networkWorld || !networkWorld.IsReady || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || networkWorld.UsingLauncher || worldTransition ||
+
+                worldMenu != null || settings?.Visible == true || busy || gameplayUi.InputBlocked;
+            bool targetBlocked = annotationsBlocked || !Application.isFocused;
+
+            Vector3? contact = null;
+            var aimTarget = targetBlocked ? null : networkWorld.Target(out contact);
+
+            gameplayUi.UpdateTarget(aimTarget, networkWorld?.Player, networkWorld?.View, targetBlocked,
+
+                !targetBlocked && (networkWorld.HasZiplineTarget || networkWorld.HasLauncherTarget));
+
+            gameplayUi.UpdateWorldAnnotations(networkWorld, annotationsBlocked);
+
+            if (!targetBlocked) gameplayUi.TickAmbientBarks(networkWorld);
+
+            if (WorldActionsBlocked() || padWorldInteractFrame == Time.frameCount)
+            {
+                CancelProjectileInput();
                 return;
             }
 
+            bool projectileBlocked = targetBlocked || gameplayUi.WeaponChangePending || networkWorld.SliderId != 0;
             if (projectileBlocked) CancelProjectileInput();
 
             if (GameplayInput.Pressed(GameplayAction.VehicleToggle) && !gameplayCommandSending)
@@ -573,27 +556,14 @@ namespace FFOne.UI
 
             }
 
-            else if (!projectileBlocked && TickProjectileInput()) return;
-
-            else if (GameplayInput.Held(GameplayAction.Fire1) && !gameplayUi.WeaponChangePending)
-
+            else if (!projectileBlocked && aimTarget && !aimTarget.Hostile && aimTarget.Entity.Kind == WorldEntityKind.Npc)
             {
-
-                var target = aimTarget ?? networkWorld.Target();
-
-                if (TryFireWeapon(target)) return;
-
-                if (!GameplayInput.Pressed(GameplayAction.Fire1)) return;
-
-                if (!target && nearbyBank) { gameplayUi.OpenNpcService(nearbyBank.Entity, nearbyBank.Definition); return; }
-
-                TryTalkToNpc(target);
-
+                CancelProjectileInput();
+                if (GameplayInput.Pressed(GameplayAction.Fire1)) TryTalkToNpc(aimTarget);
             }
-
+            else if (!projectileBlocked && !TickProjectileInput() && GameplayInput.Held(GameplayAction.Fire1))
+                TryFireWeapon(aimTarget, contact: contact);
         }
-
-
 
         internal bool TryTalkToNpc(NetworkEntityView target)
 
@@ -631,6 +601,19 @@ namespace FFOne.UI
 
 
 
+        void UpdateNanoCooldowns()
+        {
+            var state = gameplayState.Snapshot;
+            for (int i = 0; i < nanoCooldowns.Length; i++)
+            {
+                int id = i < state.NanoSlots.Count ? state.NanoSlots[i] : 0;
+                int skill = 0;
+                for (int n = 0; id > 0 && n < state.Nanos.Count; n++)
+                    if (state.Nanos[n].Id == id) { skill = state.Nanos[n].SkillId; break; }
+                gameplayUi.ShowNanoCooldown(i, nanoCooldowns[i].Remaining(id, skill, Time.unscaledTime));
+            }
+        }
+
         void UseActiveNanoSkill()
 
         {
@@ -645,7 +628,8 @@ namespace FFOne.UI
 
             var skill = WorldSkillCatalog.Load().Find(nano.SkillId);
 
-            if (skill == null || skill.Passive || nano.Stamina <= 0 || nanoCooldowns.TryGetValue(skill.Id, out float ready) && Time.unscaledTime < ready) return;
+            if (skill == null || !skill.CanActivate(nano.Stamina, state.HasBuff(21 + slot)) ||
+                nanoCooldowns[slot].Remaining(nano.Id, skill.Id, Time.unscaledTime) > 0) return;
 
             int[] targets; int focus;
 
@@ -661,7 +645,11 @@ namespace FFOne.UI
 
             else if (skill.TargetType == 3) { focus = 0; targets = Array.Empty<int>(); }
 
-            else { focus = state.PlayerId; targets = new[] { focus }; }
+            else
+            {
+                focus = state.PlayerId;
+                targets = FriendlyNanoTargets(skill, focus, networkWorld.Player.position, networkWorld.Replicas.Actors);
+            }
 
             var session = Session;
 
@@ -669,17 +657,36 @@ namespace FFOne.UI
 
             _ = SendGameplayCommand(async () => {
 
+                float requested = Time.unscaledTime;
                 await session.UseNanoSkillAsync(targets, focus, operation.Token);
-
-                if (CurrentWorldOperation(operation) && skill.MovementPower != null && networkWorld.LaunchNanoMovement(skill, slot))
-
-                    nanoCooldowns[skill.Id] = Time.unscaledTime + skill.Cooldown;
+                if (!CurrentWorldOperation(operation)) return;
+                nanoCooldowns[slot].Start(nano.Id, skill.Id, skill.Cooldown, requested);
+                // Movement skills launch locally and have no Nano skill success trailer.
+                if (skill.MovementPower != null && networkWorld.LaunchNanoMovement(skill, slot))
+                    networkWorld.LocalNano?.ShowSkill(nano.Id, skill.Id);
 
             });
 
         }
 
 
+
+        internal static int[] FriendlyNanoTargets(WorldSkillDefinition skill, int casterId,
+            Vector3 origin, IEnumerable<NetworkEntityView> actors)
+        {
+            const int HealHp = 2, FriendlyPlayers = 2, SelfArea = 5;
+            if (skill.Type != HealHp || skill.TargetType != FriendlyPlayers || skill.TargetingType != SelfArea)
+                return new[] { casterId };
+
+            // Group skills are resolved by the shard. Local heals require explicit player IDs, including the caster.
+            float radiusSquared = skill.Area * skill.Area;
+            return actors.Where(actor => actor && actor.Entity is { Kind: WorldEntityKind.Player, Hidden: false, Hp: > 0, Id: > 0 })
+                .Where(actor => (actor.transform.position - origin).sqrMagnitude <= radiusSquared)
+                .OrderBy(actor => (actor.transform.position - origin).sqrMagnitude)
+                .ThenBy(actor => actor.Entity.Id)
+                .Select(actor => actor.Entity.Id).Prepend(casterId).Distinct()
+                .Take(Mathf.Clamp(skill.TargetCount, 1, ProtocolNanoSkill.MaxTargets)).ToArray();
+        }
 
         bool TrySelectNanoTargets(WorldSkillDefinition skill, out int focus, out int[] targets)
 
@@ -735,7 +742,7 @@ namespace FFOne.UI
 
             if (primary) enemies = enemies.Prepend(primary);
 
-            targets = enemies.Take(Mathf.Min(3, skill.TargetCount)).Select(actor => actor.Entity.Id).ToArray();
+            targets = enemies.Take(Mathf.Min(ProtocolNanoSkill.MaxTargets, skill.TargetCount)).Select(actor => actor.Entity.Id).ToArray();
 
             return targets.Length != 0;
 
@@ -769,7 +776,8 @@ namespace FFOne.UI
 
 
 
-        async Task StartFollowUpMission(int task, FusionClient activeSession, System.Threading.CancellationTokenSource operation)
+        async Task StartFollowUpMission(int task, WorldMissionDefinition completed, FusionClient activeSession,
+            System.Threading.CancellationTokenSource operation)
 
         {
 
@@ -783,6 +791,7 @@ namespace FFOne.UI
 
                 if (definition == null) throw new ProtocolException("Unknown outgoing mission task: " + task);
 
+                float escortRange = GameplayMissionProgression.FollowUpEscortRange(definition, completed);
                 float deadline = Time.realtimeSinceStartup + 120;
 
                 int escort = 0, giver = 0;
@@ -819,7 +828,7 @@ namespace FFOne.UI
 
                             a.Entity.NpcType == definition.EscortNpc && a.Entity.Hp > 0 && !a.Entity.Hidden &&
 
-                            Vector3.Distance(a.transform.position, networkWorld.Player.position) <= 8);
+                            Vector3.Distance(a.transform.position, networkWorld.Player.position) <= escortRange);
 
                         escort = actor?.Entity.Id ?? 0; ready = escort > 0;
 
@@ -861,7 +870,7 @@ namespace FFOne.UI
 
             StopBuffEffects();
 
-            revivePrompt?.Dispose(); revivePrompt = null; gameplayCommandSending = false; nanoCooldowns.Clear(); pendingMissionFollowUps.Clear();
+            revivePrompt?.Dispose(); revivePrompt = null; gameplayCommandSending = false; Array.Clear(nanoCooldowns, 0, nanoCooldowns.Length); pendingMissionFollowUps.Clear();
 
             NetworkEventReceived -= HandleGameplayEvent;
 
@@ -873,13 +882,14 @@ namespace FFOne.UI
 
             {
 
+                if (networkWorld) networkWorld.ConversationNpcId = null;
                 gameplayUi.InputGateChanged -= ApplyWorldInputGate;
 
                 gameplayUi.Dispose(); gameplayUi = null;
 
             }
 
-            if (gameplayState != null) { gameplayState.Changed -= SyncWorldNano; gameplayState.Clear(); gameplayState = null; }
+            if (gameplayState != null) { gameplayState.ContentChanged -= SyncWorldNano; gameplayState.Clear(); gameplayState = null; }
 
         }
 
@@ -906,6 +916,9 @@ namespace FFOne.UI
                     gameplayState.ApplyFrame(value.Frame);
 
                 var after = gameplayState.Snapshot;
+
+                if (value.Frame.PacketType == ProtocolGameplay.Reward && after.FusionMatter > before.FusionMatter)
+                    networkWorld?.Replicas?.ReceiveFusionMatter(ProtocolGameplay.I(value.Frame.Payload, 28));
 
                 if (value.Frame.PacketType == ProtocolGameplay.NanoCreate)
 
@@ -961,10 +974,6 @@ namespace FFOne.UI
 
                 {
 
-                    if (nanoSkill.CasterId == gameplayState.Snapshot.PlayerId && value.Frame.PacketType == ProtocolNanoSkill.Success)
-
-                        nanoCooldowns[nanoSkill.SkillId] = Time.unscaledTime + (WorldSkillCatalog.Load().Find(nanoSkill.SkillId)?.Cooldown ?? 0);
-
                     foreach (var effect in nanoSkill.Effects)
 
                         if (effect.Kind == WorldEntityKind.Player && effect.Id == gameplayState.Snapshot.PlayerId && effect.Map.HasValue)
@@ -1015,9 +1024,15 @@ namespace FFOne.UI
 
                     int local = gameplayState.Snapshot.PlayerId;
 
-                    if (code > 0 && networkWorld) networkWorld.PlayAvatarEmote(Protocol0104.Read32(value.Frame.Payload, 0), local, code,
-
-                        next => _ = SendGameplayCommand(() => Session.SendAvatarEmoteAsync(local, next, worldLifetime.Token)));
+                    if (code > 0 && networkWorld)
+                    {
+                        var owner = networkWorld;
+                        var client = Session;
+                        var token = worldLifetime.Token;
+                        owner.PlayAvatarEmote(Protocol0104.Read32(value.Frame.Payload, 0), local, code,
+                            next => _ = SendGameplayCommand(() => owner.SendAvatarEmoteAsync(next, true,
+                                repeat => client.SendAvatarEmoteAsync(local, repeat, token))), standalone);
+                    }
 
                 }
 

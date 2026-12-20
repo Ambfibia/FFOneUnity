@@ -11,13 +11,14 @@ namespace FFOne.Content
     {
         public static async Task PrepareWorldAsync(CancellationToken cancellation)
         {
-            await Task.WhenAll(NativeData.ObjectAsync("map/shared/projectiles/catalog",cancellation),NativeData.ObjectAsync("effects/skills/catalog",cancellation),
+            var skillCatalog = NativeData.ObjectAsync("effects/skills/catalog", cancellation);
+            await Task.WhenAll(NativeData.ObjectAsync("map/shared/projectiles/catalog",cancellation), skillCatalog,
                 WorldNanoEffectLibrary.PrepareAsync(cancellation));
             var addresses=new HashSet<string>();
             void Add(int id,bool projectile=false){if(id>0)addresses.Add(NativeEffectDefinition.Resource(id,projectile));}
             foreach(var bullet in WorldWeaponCatalog.Load().Bullets){Add(bullet.Particle,true);Add(bullet.Impact);}
             var ui=GameplayUiCatalog.Load();for(int i=1;i<=25;i++){Add(ui.BuffEffect(i));Add(ui.BuffEffect(i,true));}
-            var skills=await NativeData.ObjectAsync("effects/skills/catalog",cancellation);
+            var skills = await skillCatalog;
             foreach(var effect in skills["effects"])Add((int)effect["id"]);
             foreach(var npc in WorldNpcCatalog.Load().Definitions)Add(npc.Effect);
             Add(RecallPointPresentation.SelectedEffect);

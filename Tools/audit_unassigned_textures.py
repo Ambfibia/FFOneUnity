@@ -41,7 +41,7 @@ def main():
                 if isinstance(x,(list,dict)):scan(x,source,trail+'/'+k,scalars or context)
         elif isinstance(v,list):
             for i,x in enumerate(v):scan(x,source,trail+'/'+str(i),context)
-    sources=[ROOT/'Assets/FFOne/Data/Gameplay/Source/tables/xdt.json']
+    sources=[ROOT/'Tools/SourceData/data/tables/xdt.json']
     sources += [ROOT/e['path'] for e in entries if e['path'].endswith('.json') and
         (e['path'].startswith('Assets/FFOne/Content/VFX/') or e['path'].endswith('/npc_texture_overrides.json')) and not e['path'].endswith('.closure.json')]
     for p in sources:scan(read(p),p.relative_to(ROOT).as_posix())

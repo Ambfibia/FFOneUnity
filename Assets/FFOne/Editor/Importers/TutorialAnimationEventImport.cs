@@ -35,14 +35,17 @@ namespace FFOne.Editor
             foreach (var prefab in tutorial.Actors.Select(a => a.Model).Distinct())
             {
                 var binding = catalog.Bindings.Single(b => b.EditableResource == ContentPaths.Resource(AssetDatabase.GetAssetPath(prefab)));
-                var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(
-                    ContentPaths.Resolve(NativeAssetPublisher.ManifestRoot + "/" + binding.OriginalResource + "/publication.json")));
+                var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(
+                    ContentPaths.Resolve(GlbPrefabAuthoring.ManifestRoot + "/" + binding.OriginalResource + "/publication.json")));
+                // Only the original publications have separately editable animation clips.
+                if (manifest.Version != 1) continue;
                 var document = NativeGlbDocument.Read(AssetDatabase.GUIDToAssetPath(manifest.SourceGuid));
                 foreach (var animation in document.Json["animations"] ?? new JArray())
                 {
                     var cues = AttachedEffects(animation);
                     if (cues.Length == 0) continue;
                     var entry = manifest.Assets.Single(e => e.Type == typeof(AnimationClip).FullName && e.Name == (string)animation["name"]);
+                    if (entry.Guid == manifest.SourceGuid) continue;
                     var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(entry.Guid));
                     if (!clip) throw new InvalidDataException("Missing published animation: " + entry.Path);
                     var previous = AnimationUtility.GetAnimationEvents(clip);

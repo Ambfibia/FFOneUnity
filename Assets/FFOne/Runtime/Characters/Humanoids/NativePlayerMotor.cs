@@ -4,6 +4,7 @@ namespace FFOne
 {
     public static class NativePlayerMotor
     {
+        static readonly WorldCastBuffer groundHits = new();
         public const float Gravity = 10;
         public const float JumpMultiplier = 1.45f;
         const float JumpHoldTime = .5f;
@@ -115,8 +116,8 @@ namespace FFOne
             Vector3 foot = motor.transform.TransformPoint(motor.center) - Vector3.up * (motor.height * .5f);
             const float lift = .1f;
             float nearest = float.PositiveInfinity;
-            foreach (var hit in Physics.SphereCastAll(foot + Vector3.up * (radius + lift), radius,
-                Vector3.down, distance + lift, ~(1 << 31), QueryTriggerInteraction.Ignore))
+            foreach (var hit in groundHits.Sphere(foot + Vector3.up * (radius + lift), radius,
+                Vector3.down, distance + lift))
             {
                 // Sphere casts starting inside a wall report distance zero and
                 // a synthetic up normal. That overlap is not floor support.

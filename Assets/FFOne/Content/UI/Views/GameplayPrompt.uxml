@@ -3,13 +3,10 @@
   <Style src="../Styles/Gameplay.uss" />
   <Style src="../Styles/GameplayResurrection.uss" />
   <Style src="../Styles/GameplayWelcome.uss" />
-  <ui:VisualElement class="ff-world-welcome">
-    <ui:Image class="ff-world-welcome-portrait" picking-mode="Ignore" scale-mode="ScaleToFit" />
-    <ui:VisualElement class="ff-world-welcome-copy" picking-mode="Ignore">
-      <ui:Label class="ff-label ff-world-welcome-heading" picking-mode="Ignore" enable-rich-text="false" />
-      <ui:Label class="ff-copy ff-world-welcome-body" picking-mode="Ignore" enable-rich-text="false" />
-      <ui:Button class="ff-button ff-world-welcome-dismiss" />
-    </ui:VisualElement>
+  <ui:VisualElement class="ff-world-welcome" picking-mode="Ignore">
+    <ui:Label class="ff-label ff-bubble-copy ff-world-welcome-body" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:VisualElement class="ff-world-welcome-portrait" picking-mode="Ignore" />
+    <ui:Button class="ff-world-welcome-dismiss" />
   </ui:VisualElement>
   <ui:VisualElement name="gameplay-prompt" class="gameplay-prompt">
     <ui:VisualElement class="gameplay-prompt-panel">

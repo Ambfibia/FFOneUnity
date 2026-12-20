@@ -19,6 +19,32 @@ namespace FFOne.Tests
             return new ProtocolFrame(ProtocolNpcSkill.Hit, payload);
         }
 
+        [TestCase(4, 0, 1, "Win")]
+        [TestCase(8, 1, 1, "Tie")]
+        [TestCase(16, 2, 1, "Lose")]
+        [TestCase(8, -1, 0, "None")]
+        [TestCase(4, -1, 1, "None")]
+        [TestCase(4, 0, 0, "None")]
+        [TestCase(1, 0, 1, "None")]
+        public void CorruptionReadsTheActiveNanoOutcome(int flag, int slot, int nano, string expected)
+        {
+            var payload = new byte[64];
+            Protocol0104.Write32(payload, 0, 10);
+            Protocol0104.Write16(payload, 4, 118);
+            Protocol0104.Write32(payload, 20, 1);
+            Protocol0104.Write32(payload, 24, 1);
+            Protocol0104.Write32(payload, 28, 51);
+            Protocol0104.Write32(payload, 40, 100);
+            payload[44] = (byte)flag;
+            Protocol0104.Write16(payload, 46, (short)slot);
+            Protocol0104.Write16(payload, 52, (short)nano);
+            var frame = new ProtocolFrame(ProtocolNpcSkill.Corruption, payload);
+            Assert.IsTrue(ProtocolNpcSkill.TryDecode(frame, out var effects));
+            Assert.AreEqual(expected, effects[0].Corruption.ToString());
+            Assert.AreEqual(nano, effects[0].NanoId);
+            Assert.AreEqual(100, effects[0].Hp);
+        }
+
         [Test] public void AvoidedOriginalBossMegaAcceptsExactEmptyNpcHit()
         {
             Assert.IsTrue(ProtocolNpcSkill.TryDecode(Miss(), out var effects));

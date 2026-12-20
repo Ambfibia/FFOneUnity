@@ -11,20 +11,30 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        sealed class MissionLine { public int Npc, Text, Guide, FirstUse, Nano; public bool GuideLevel; }
+        sealed class MissionLine { public int Npc, Text, Guide, Nano; public bool GuideLevel; }
         internal Action<int> GuideComVoice;
         internal Action<string> FirstUseVoice;
         Func<int, System.Threading.Tasks.Task> recordFirstUse;
         readonly ulong[] seenFirstUse = new ulong[2];
-        const int SectorWelcomeFirstUse = 46;
+        readonly Queue<int> firstUseHints = new();
+        float hintRemaining;
         bool firstUseHintsEnabled = true;
         VisualElement worldWelcome;
 
         internal void ConfigureFirstUse(WorldEntry entry, Func<int, System.Threading.Tasks.Task> record)
         {
+            firstUseHints.Clear();
+            DismissWorldWelcome();
             seenFirstUse[0] = unchecked((ulong)Protocol0104.Read64(entry.RawLoadData, 2540));
             seenFirstUse[1] = unchecked((ulong)Protocol0104.Read64(entry.RawLoadData, 2548));
             recordFirstUse = record;
+        }
+
+        void CheckRewardHints(GameplayUiState previous, GameplayUiState reward)
+        {
+            // Only a server reward adds loot. Moving existing items between slots is not a pickup.
+            if (reward.Inventory.Any(item => item.IsGainOver(previous.Inventory[item.Slot])))
+                CheckFirstUse(2);
         }
 
         internal void CheckFirstUse(int condition)
@@ -35,8 +45,7 @@ namespace FFOne.UI
             if ((seenFirstUse[index] & mask) != 0 || string.IsNullOrEmpty(GameplayUiCatalog.Load().FirstUseMessage(condition, language).message)) return;
             seenFirstUse[index] |= mask;
             _ = RecordFirstUse(condition, index, mask);
-            missionLines.Enqueue(new MissionLine { Npc = 730, FirstUse = condition });
-            ShowMissionLine();
+            firstUseHints.Enqueue(condition);
         }
 
         async System.Threading.Tasks.Task RecordFirstUse(int condition, int index, ulong mask)
@@ -70,6 +79,12 @@ namespace FFOne.UI
         VisualElement missionDialogue;
         VisualElement conversationFade;
         WorldEntity conversationNpc;
+
+        // Only the letterboxed menus own the world view. Vendor, barber and
+        // transport screens use their own portraits and preview cameras.
+        internal int? ConversationNpcId => (Windows.Current is GameplayWindow.NpcMissions or GameplayWindow.Journal ||
+            Windows.View?.ClassListContains("npc-service-root") == true) ? conversationNpc?.Id : null;
+
         bool CanShowMissionMessage => (!Windows.IsOpen || Windows.Current == GameplayWindow.NanoCom) &&
             conversationNpc == null && currentInvitation == null && !interactionSuspended && prompt == null && rewardView == null;
 
@@ -96,19 +111,17 @@ namespace FFOne.UI
             {
                 if (previous != null)
                 {
-                    if (previousWindow is not (GameplayWindow.Service or GameplayWindow.Travel))
+                    if (previousWindow is not (GameplayWindow.Service or GameplayWindow.Travel or GameplayWindow.Journal))
                         playSound?.Invoke("close_screen");
                     ServiceVoice?.Invoke(previous, "Farewell");
                 }
                 ShowMissionLine();
                 return;
             }
-            if (Windows.Current != GameplayWindow.Service) playSound?.Invoke("open_screen");
-            var rules = WorldMissionCatalog.Load();
-            var state = session.Snapshot;
-            bool quest = rules.Tasks.Any(r => r.GiverNpc == next.NpcType && MissionOffered(r, rules, state)) ||
-                state.RunningQuests.Any(q => rules.Find(q.TaskId)?.EndNpc == next.NpcType);
+            if (Windows.Current is not (GameplayWindow.Service or GameplayWindow.Journal)) playSound?.Invoke("open_screen");
+            bool quest = HasNpcMissions(next.NpcType, WorldMissionCatalog.Load(), session.Snapshot);
             var speaker = WorldNpcCatalog.Load().Find(next.NpcType);
+            nextBark[next.Id] = Time.unscaledTime + 15;
             if (!string.IsNullOrWhiteSpace(speaker?.Greeting))
                 PublishNpcSpeech(next, SpeechText("content.tabledata.npc.npc_string." + speaker.GreetingId + ".str_comment", speaker.Greeting));
             ServiceVoice?.Invoke(next, quest ? "QGreeting" : "Greeting");
@@ -182,12 +195,8 @@ namespace FFOne.UI
                 var sets = actor.Definition?.BarkSets;
                 if (sets == null || sets.Length == 0 || entity.Hidden || entity.Hp <= 0 ||
                     (world.Player.position - actor.transform.position).sqrMagnitude >= 100) continue;
-                if (!nextBark.TryGetValue(entity.Id, out float due))
-                {
-                    nextBark[entity.Id] = now + UnityEngine.Random.Range(0f, 15f);
-                    continue;
-                }
-                if (now < due) continue;
+                // Roll on approach too. A short walk past an NPC can take less than one bark period.
+                if (nextBark.TryGetValue(entity.Id, out float due) && now < due) continue;
                 nextBark[entity.Id] = now + 15;
                 if (UnityEngine.Random.Range(0, 100) < 10)
                     _ = SendBark(entity.Id, sets[UnityEngine.Random.Range(0, sets.Length)]);
@@ -209,7 +218,8 @@ namespace FFOne.UI
             if (frame.Payload.Length != (ambient ? 12 : 8)) throw new ProtocolException("Invalid NPC speech payload.");
             int id = Protocol0104.Read32(frame.Payload,0), number = Protocol0104.Read32(frame.Payload,4);
             var actor = ResolveServiceNpc?.Invoke(id);
-            if (!actor || actor.Entity.Hidden || actor.Entity.Hp <= 0 || number <= 0) return;
+            if (!actor || actor.Entity.Hidden || actor.Entity.Hp <= 0 || number <= 0 || conversationNpc != null ||
+                interactionSuspended || Windows.IsOpen) return;
             if (!ambient)
             {
                 PublishNpcSpeech(actor.Entity, GameplayUiCatalog.Load().MissionLine(number, language));
@@ -267,16 +277,6 @@ namespace FFOne.UI
             if (disposed || !CanShowMissionMessage || missionDialogue != null || missionLines.Count == 0) return;
             var line = missionLines.Dequeue();
             var catalog = GameplayUiCatalog.Load();
-            if (line.FirstUse > 0)
-            {
-                var hint = catalog.FirstUseMessage(line.FirstUse, language);
-                if (!string.IsNullOrEmpty(hint.cue)) FirstUseVoice?.Invoke(hint.cue);
-                if (line.FirstUse == SectorWelcomeFirstUse)
-                    ShowWorldWelcome(NpcSpeaker(line.Npc), hint.message, catalog.NpcPortrait(line.Npc));
-                else
-                    ShowMissionMessage(NpcSpeaker(line.Npc), hint.message, catalog.NpcPortrait(line.Npc), hint.duration);
-                return;
-            }
             string message = line.Guide > 0 ? catalog.MentorMessage(line.Guide, line.GuideLevel, language) : catalog.MissionLine(line.Text, language);
             bool nanoMission = line.Nano > 0;
             string icon = (nanoMission ? catalog.Nano(line.Nano, language)?.IconAddress : null) ?? catalog.NpcPortrait(line.Npc);
@@ -294,37 +294,63 @@ namespace FFOne.UI
 
         void AppendNpcChat(string speaker, string message)
         {
-            AppendChat(ChatChannel.All, string.IsNullOrEmpty(speaker) ? message : speaker + ": " + message);
+            string line = string.IsNullOrEmpty(speaker) ? message : speaker + ": " + message;
+            var history = chatHistory[(int)ChatChannel.All];
+            if (history.Count > 0 && history[history.Count - 1].Text == line) return;
+            AppendChat(ChatChannel.All, line);
             RefreshChat(chatView);
         }
 
-        void ShowWorldWelcome(string speaker, string message, string icon)
+        bool CanShowHint => CanShowMissionMessage && !Windows.IsOpen && gameGuide == null;
+
+        void TickFirstUse()
         {
-            DismissWorldWelcome();
-            worldWelcome = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-world-welcome");
-            FFView.RequireClass<Image>(worldWelcome, "ff-world-welcome-portrait").image = FFWidgets.Texture(icon);
-            FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-heading").text = speaker;
-            FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-body").text = message;
-            var dismiss = FFView.RequireClass<Button>(worldWelcome, "ff-world-welcome-dismiss");
-            dismiss.text = T("Dismiss", "Закрыть");
-            dismiss.clicked += DismissWorldWelcome;
-            layers.Add(worldWelcome, UiLayer.Notification);
-            RefreshMissionNotificationVisibility();
-            if (showNpcMessagesInChat) AppendNpcChat(speaker, message);
-            ShowMissionLine();
+            if (!firstUseHintsEnabled || !session.Snapshot.IsActive)
+            {
+                firstUseHints.Clear();
+                DismissWorldWelcome();
+                return;
+            }
+            if (worldWelcome == null && firstUseHints.Count > 0 && CanShowHint)
+            {
+                var hint = GameplayUiCatalog.Load().FirstUseMessage(firstUseHints.Dequeue(), language);
+                worldWelcome = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-world-welcome");
+                FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-body").text = hint.message;
+                var dismiss = FFView.RequireClass<Button>(worldWelcome, "ff-world-welcome-dismiss");
+                dismiss.tooltip = T("Dismiss", "Закрыть");
+                dismiss.clicked += DismissWorldWelcome;
+                layers.Add(worldWelcome, UiLayer.Hud);
+                worldWelcome.PlaceBehind(chatView);
+                hintRemaining = hint.duration;
+                if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(730), hint.message);
+                if (!string.IsNullOrWhiteSpace(hint.cue)) FirstUseVoice?.Invoke(hint.cue);
+            }
+            if (worldWelcome == null) return;
+            worldWelcome.style.display = CanShowHint ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!CanShowHint) return;
+            float height = parent.resolvedStyle.height;
+            if (float.IsFinite(height) && height > 0)
+            {
+                float scale = Mathf.Min(RetrobutionLayout.HudScale(height), height / 620f);
+                worldWelcome.style.scale = new Scale(new Vector3(scale, scale, 1));
+            }
+            hintRemaining -= Time.unscaledDeltaTime;
+            if (hintRemaining <= 0) DismissWorldWelcome();
         }
 
         void RefreshMissionNotificationVisibility()
         {
             if (worldWelcome != null)
-                worldWelcome.style.display = Windows.IsOpen ? DisplayStyle.None : DisplayStyle.Flex;
+                worldWelcome.style.display = CanShowHint ? DisplayStyle.Flex : DisplayStyle.None;
             if (missionDialogue != null)
                 missionDialogue.style.display = CanShowMissionMessage ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         void DismissWorldWelcome()
         {
-            worldWelcome?.RemoveFromHierarchy();
+            if (worldWelcome == null) return;
+            FirstUseVoice?.Invoke(null);
+            worldWelcome.RemoveFromHierarchy();
             worldWelcome = null;
         }
 
@@ -372,6 +398,7 @@ namespace FFOne.UI
             missionDialogue?.RemoveFromHierarchy();
             missionDialogue = null;
             missionLines.Clear();
+            firstUseHints.Clear();
             MissionSpeakerAvailable = null;
             MissionTimeRemaining = null;
         }

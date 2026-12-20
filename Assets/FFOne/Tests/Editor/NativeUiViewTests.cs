@@ -38,6 +38,42 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator FrontendRetainsControlsWhenTheCapturePanelChanges()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var main = AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset"));
+            owner = new GameObject("Frontend panel lifecycle");
+            owner.SetActive(false);
+            var rig = new PanelTestRig(owner, main);
+            var controller = owner.AddComponent<FrontendController>();
+            controller.enabled = false;
+            var root = controller.Root;
+            var button = new Button();
+            root.Add(button);
+            yield return rig.WaitForRoot();
+            Assert.That(root.parent, Is.SameAs(rig.Root));
+
+            target = new RenderTexture(1280, 720, 24);
+            target.Create();
+            var renderer = owner.GetComponent<PanelRenderer>();
+            settings = controller.CreateCapturePanel(target);
+            yield return null;
+            Assert.That(button.panel, Is.Not.Null);
+            Assert.That(renderer.panelSettings.targetTexture, Is.SameAs(target));
+            renderer.enabled = false;
+            yield return null;
+            renderer.enabled = true;
+            yield return null;
+            yield return null;
+            Assert.That(controller.Root, Is.SameAs(root));
+            Assert.That(PanelRenderer.FindPanelRenderer(button), Is.SameAs(renderer));
+            Assert.That(button.panel, Is.Not.Null);
+            Assert.That(root.parent.childCount, Is.EqualTo(1));
+        }
+
+        [UnityTest]
         public IEnumerator SelectionUxmlRetainsStylesCoordinatesAndHitTargetsAtThreeViewports()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -54,10 +90,9 @@ namespace FFOne.Tests
             settings = Object.Instantiate(AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset")));
             settings.targetTexture = target; settings.scaleMode = PanelScaleMode.ConstantPixelSize; settings.scale = 1;
             owner = new GameObject("Native UI acceptance"); owner.SetActive(false);
-            var document = owner.AddComponent<UIDocument>(); document.panelSettings = settings; owner.SetActive(true);
-            for (int i = 0; i < 10 && document.rootVisualElement == null; i++) yield return null;
-            var root = document.rootVisualElement;
-            Assert.That(root, Is.Not.Null, "Runtime UIDocument must initialize before binding the view.");
+            var rig = new PanelTestRig(owner, settings);
+            yield return rig.WaitForRoot();
+            var root = rig.Root;
             var view = FFView.Instantiate("ui/views/CharacterSelection", "character-selection");
             Assert.That(view.styleSheets.count, Is.GreaterThanOrEqualTo(2), "Detaching a view must retain its theme and screen styles.");
             root.Add(view);
@@ -131,7 +166,9 @@ namespace FFOne.Tests
 
             root.Clear();
             var controller = owner.AddComponent<FrontendController>(); controller.enabled = false;
-            typeof(FrontendController).GetProperty("Root").SetValue(controller, root);
+            root = controller.Root;
+            Assert.That(root.parent, Is.SameAs(rig.Root));
+            root.StretchToParentSize();
             // Exercise real bindings without connecting to a server or changing user preferences.
             void Invoke(string name) => typeof(FrontendController).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance).Invoke(controller, null);
             Invoke("BuildSelection");

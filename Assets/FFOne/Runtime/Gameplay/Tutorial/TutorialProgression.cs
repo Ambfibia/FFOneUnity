@@ -68,7 +68,7 @@ namespace FFOne.Tutorial
         void SetStage(int chapter, int step, bool preserveEvents = false)
         {
             Stage = TutorialStages.Get(chapter, step);
-            // The one resident cell and its surrounding poison sea cover a full 512 m shot.
+            // The skyline in the flyovers extends beyond the gameplay horizon.
             if (worldStream) worldStream.SetResidentHorizon(Stage.Scene == TutorialScene.None
                 ? WorldObjectRange.DefaultHorizon : 512);
             stageTime = 0; audioCursor = 0;
@@ -82,7 +82,7 @@ namespace FFOne.Tutorial
             if (Stage.Scene != TutorialScene.None)
             {
                 interacting = 0; mainMenu = journal = false;
-                RestoreConversationView();
+                conversationCamera.Restore();
                 avatar?.PlayerAnimation?.ResetLocomotion();
                 if (Stage.Scene == TutorialScene.InfectionC)
                 {
@@ -223,7 +223,14 @@ namespace FFOne.Tutorial
                 case 1: if (interacting == 1005) SetStage(3, 3); break;
                 case 3: if (missionSelected) SetStage(3, 100); break;
                 case 100: if (stageTime >= 9 && GuidanceVoiceFinished) SetStage(3, 101); break;
-                case 101: if (accepted) { AdvanceTutorialTask(2248); SetStage(3, 102); } break;
+                case 101:
+                    if (accepted)
+                    {
+                        playHudSound?.Invoke("mission_accepted");
+                        AdvanceTutorialTask(2248);
+                        SetStage(3, 102);
+                    }
+                    break;
                 case 102:
                     if (interacting == 0)
                     {
@@ -336,7 +343,10 @@ namespace FFOne.Tutorial
             {
                 case 0:
                     SpawnActor(5100, 2671, BridgeGuide, 180);
-                    SpawnActor(5101, 2800, new Vector3(908, 11, 682), 104); SetStage(5, 1); break;
+                    // Match NanoPowerA's Angle command even when the player skips the flyover.
+                    SpawnActor(5101, 2800, new Vector3(908, 11, 682), 104 + 180);
+                    SetStage(5, 1);
+                    break;
                 case 1: if (SceneDone) { RemoveActor(2); SetStage(5, 2); } break;
                 case 2: if (Near(5100, 28)) SetStage(5, 3); break;
                 case 3:

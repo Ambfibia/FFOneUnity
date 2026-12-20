@@ -37,7 +37,7 @@ def character_owner(parts):
                  'traversal':'Animation/Traversal','shared':'Shared'}.get(part, part)
         return CONTENT + 'Characters/Humanoids/' + group, tail
     group = mapping.get(kind, 'NeedsClassification/' + kind)
-    base = CONTENT + ('Vehicles/Characters' if kind == 'transportation' else 'Characters/' + group)
+    base = CONTENT + ('Environment/World_Vehicles' if kind == 'transportation' else 'Characters/' + group)
     if tail:
         base += '/' + tail.pop(0)
     return base, tail
@@ -56,12 +56,13 @@ def environment_path(path):
 def role(path):
     name = PurePosixPath(path).name
     ext = PurePosixPath(path).suffix.lower()
+    if path.startswith('characters/transportation/') and (ext == '.glb' or '.textures/' in path):
+        return 'Models'
     if ext == '.prefab': return 'Prefabs'
     if ext == '.mat': return 'Materials'
     if ext in ('.anim','.controller','.overridecontroller'): return 'Animation'
-    if name.startswith('mesh_'): return 'Models'
+    if ext == '.glb' or name.startswith('mesh_'): return 'Models'
     if ext in ('.png','.jpg','.tga','.exr'): return 'Textures'
-    if ext == '.glb': return 'Models/Source'
     if ext == '.json': return 'Definitions/Source'
     return 'Source'
 
@@ -104,6 +105,14 @@ def target(path, publications):
         parent, _, name = tail.rpartition('/')
         # Existing assemblies and shared assets already have their own owners.
         return environment_path(parent) + '/' + role(name) + '/' + name
+    if relative.startswith(('characters/shinies/', 'NativeEditable/characters/shinies/')):
+        item = relative.removeprefix('NativeEditable/').split('/')[2]
+        name = PurePosixPath(relative).name
+        if name.endswith(('.mat', '.prefab')):
+            name = item + PurePosixPath(name).suffix
+        elif name.endswith(('.anim', '.asset')):
+            name = item + '_' + name
+        return CONTENT + 'Characters/Collectibles/' + role(relative) + '/' + name
     if relative.startswith('NativeEditable/'):
         tail = relative[len('NativeEditable/'):]
         parts = tail.split('/')
@@ -134,12 +143,12 @@ def target(path, publications):
               'audio/voice/':CONTENT+'Audio/Voice/', 'audio/':CONTENT+'Audio/Source/',
               'ui/views/':CONTENT+'UI/Views/', 'ui/styles/':CONTENT+'UI/Styles/',
               'ui/':CONTENT+'UI/Artwork/', 'icons/':CONTENT+'UI/Icons/', 'fonts/':CONTENT+'UI/Fonts/',
-              'effects/':CONTENT+'VFX/Source/', 'localization/':'Assets/FFOne/Data/Localization/Source/',
+              'effects/':CONTENT+'VFX/Source/', 'localization/':'Tools/SourceData/localization/',
               'data/hnpc/':CONTENT+'Characters/Humanoids/Appearances/HNPC/Definitions/',
-              'data/':'Assets/FFOne/Data/Gameplay/Source/',
+              'data/':'Tools/SourceData/data/',
               'NativeBinary/':'Assets/FFOne/Data/Tables/Binary/',
-              'NativeShaderSources/':'Assets/FFOne/Rendering/Source/',
-              'shaders/':'Assets/FFOne/Rendering/Source/Shaders/',
+              'NativeShaderSources/shaders/':'Assets/FFOne/Rendering/Shaders/References/',
+              'shaders/':'Assets/FFOne/Rendering/Shaders/References/',
               'World/Tiles/':'Assets/FFOne/Worlds/Overworld/ImportedCells/',
               'World/':'Assets/FFOne/Worlds/Overworld/Settings/',
               'Tutorial/':'Assets/FFOne/Worlds/Tutorial/Content/',
@@ -187,17 +196,32 @@ def checked(relative):
     if not p.is_relative_to(ROOT/'Assets'): raise ValueError('Path outside Assets: '+relative)
     return p
 
+def checked_source(entry):
+    # External source snapshots are read-only to the Unity asset mover.
+    path = (ROOT / entry['path']).resolve()
+    if not path.is_relative_to(ROOT / 'Tools/SourceData') or path.suffix != '.json':
+        raise ValueError('Invalid data source: ' + entry['path'])
+    return path
+
+
 def apply():
     data=read_layout()
+    entries = []
+    for entry in data['entries']:
+        if entry['path'].startswith('Tools/SourceData/'):
+            if not checked_source(entry).is_file():
+                raise FileNotFoundError(entry['path'])
+        else:
+            entries.append(entry)
     # Validate the complete write set before mutation. Also supports safe resume.
-    for e in data['entries']:
+    for e in entries:
         src,dst=checked(e['old']),checked(e['path'])
         if src==dst: continue
         if src.exists() and dst.exists(): raise ValueError('Occupied: '+str(dst))
         if not src.exists() and not dst.exists(): raise FileNotFoundError(e['old'])
     journal=RECEIPT.parent/'moves.jsonl'
     with journal.open('a',encoding='utf-8') as log:
-        for n,e in enumerate(data['entries']):
+        for n,e in enumerate(entries):
             src,dst=checked(e['old']),checked(e['path'])
             if src==dst: continue
             dst.parent.mkdir(parents=True,exist_ok=True)
@@ -213,7 +237,8 @@ def apply():
 def verify():
     data=read_layout(); errors=[]
     for e in data['entries']:
-        p=checked(e['path']); m=Path(str(p)+'.meta')
+        p = checked_source(e) if e['path'].startswith('Tools/SourceData/') else checked(e['path'])
+        m = Path(str(p)+'.meta')
         if not p.exists(): errors.append('Missing '+e['path']); continue
         if e['guid'] and (not m.exists() or f"guid: {e['guid']}" not in m.read_text()): errors.append('GUID '+e['path'])
         if p.suffix.lower() in ('.glb','.png','.ogg','.bin','.bytes','.otf','.ttf') and digest(p)!=e['sha256']: errors.append('Binary changed '+e['path'])

@@ -14,8 +14,26 @@ namespace FFOne.Content
     public static class ContentPaths
     {
         public const string Receipt = "Tools/ContentMigration/layout.json.gz";
-        [Serializable] public sealed class Entry { public string old, path, guid, sha256; public bool addressAlias; }
-        [Serializable] public sealed class Layout { public Entry[] entries; public Dictionary<string,string> directories, previousPaths; }
+        [Serializable]
+        public sealed class Entry
+        {
+            public string old, path, guid, sha256;
+            public bool addressAlias;
+            // Historical mesh and clip paths resolve to their container without owning its GUID.
+            public string previousGuid;
+            public long glbLocalId;
+            public string glbClip;
+            [JsonIgnore] public string PreviousModelAddress =>
+                addressAlias && glbLocalId == 0 && !string.IsNullOrEmpty(previousGuid) && old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)
+                    ? "ffone/" + previousGuid : null;
+            [JsonIgnore] public bool IsSourceData => path.StartsWith("Tools/SourceData/", StringComparison.Ordinal);
+        }
+        // Json.NET reads this migration receipt directly, including both path maps.
+        public sealed class Layout
+        {
+            public Entry[] entries;
+            public Dictionary<string, string> directories, previousPaths;
+        }
         static Layout layout;
         static Dictionary<string,string> forward, reverse;
         static Dictionary<string,Entry> originals, resources, byGuid;
@@ -45,14 +63,15 @@ namespace FFOne.Content
                 forward[e.old] = e.path;
                 originals[e.old]=e;
                 forward[e.old+".meta"] = e.path+".meta";
-                if (!e.addressAlias)
+                if (!e.addressAlias && e.glbLocalId == 0)
                 {
                     if (!string.IsNullOrEmpty(e.guid)) byGuid[e.guid] = e;
                     reverse[e.path] = e.old;
                     reverse[e.path + ".meta"] = e.old + ".meta";
                 }
+                if (e.PreviousModelAddress is string address) resources.Add(address, e);
                 const string prefix="Assets/Resources/";
-                if(e.old.StartsWith(prefix,StringComparison.Ordinal))
+                if((e.glbLocalId == 0 || !string.IsNullOrEmpty(e.glbClip)) && !e.IsSourceData && e.old.StartsWith(prefix,StringComparison.Ordinal))
                     resources.TryAdd(e.old.Substring(prefix.Length,e.old.LastIndexOf('.')-prefix.Length),e);
             }
             // Preserve physical paths used by earlier authoring receipts as aliases.
@@ -162,7 +181,7 @@ namespace FFOne.Content
             var result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var e in layout.entries)
             {
-                if (!e.old.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(CurrentPath(e))) continue;
+                if (e.glbLocalId != 0 || !e.old.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(CurrentPath(e))) continue;
                 string tail=e.old.Substring(prefix.Length);
                 if (option==SearchOption.TopDirectoryOnly && tail.Contains('/')) continue;
                 if (!Matches(Path.GetFileName(tail),pattern)) continue;
@@ -200,11 +219,18 @@ namespace FFOne.Content
             if (!path.StartsWith(prefix,StringComparison.Ordinal)) throw new InvalidDataException("Asset has no accepted runtime identity: "+path);
             return path.Substring(prefix.Length,path.LastIndexOf('.')-prefix.Length);
         }
+        public static bool TryGetEmbeddedClip(string key, out long localId)
+        {
+            Ensure();
+            localId = resources.TryGetValue(key, out var entry) ? entry.glbLocalId : 0;
+            return localId != 0;
+        }
         public static string ResourcePath(string key)
         {
             if(key=="Tutorial/DexterShipHologram")return "Assets/FFOne/Rendering/Shaders/DexterShipHologram.shader";
-            if(key.StartsWith("ffone/",StringComparison.Ordinal))return UnityEditor.AssetDatabase.GUIDToAssetPath(key.Substring(6));
-            Ensure(); if(resources.TryGetValue(key,out var entry))return CurrentPath(entry);
+            Ensure();
+            if (resources.TryGetValue(key, out var entry)) return CurrentPath(entry);
+            if (key.StartsWith("ffone/", StringComparison.Ordinal)) return UnityEditor.AssetDatabase.GUIDToAssetPath(key.Substring(6));
             // New authored views have stable addresses independent of the legacy migration receipt.
             foreach(var route in new[]{("ui/views/", "Views/", ".uxml"), ("ui/styles/", "Styles/", ".uss")})
                 if(key.StartsWith(route.Item1,StringComparison.Ordinal))
@@ -228,6 +254,8 @@ namespace FFOne.Content
             foreach(string extension in new[]{".prefab",".asset",".glb",".json",".png",".ogg",".ttf",".otf",".uxml",".uss",".bytes",".txt"})
             {
                 path=Resolve("Assets/Resources/"+key+extension);
+                if (path.StartsWith("Tools/SourceData/", StringComparison.Ordinal))
+                    return ResourcePath(NativeData.Resource(key));
                 if(System.IO.File.Exists(path))return path;
             }
             return null;

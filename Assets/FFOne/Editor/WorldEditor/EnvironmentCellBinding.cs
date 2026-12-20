@@ -1,51 +1,55 @@
-using ContentPaths = FFOne.Content.ContentPaths;
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.IO;
 using FFOne.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
-using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace FFOne.Editor
 {
     public static class EnvironmentCellBinding
     {
-        public static EnvironmentCellBehaviour Configure(Scene scene, string tile)
+        // Inspect the saved scene in isolation, including prefab overrides. Never
+        // close, save or switch the designer's currently open scenes.
+        public static T Read<T>(string tile, Func<EnvironmentCellBehaviour, T> inspect)
         {
-            var content = AssetDatabase.LoadAssetAtPath<WorldTileContent>(ContentPaths.Resolve("Assets/Resources/World/Tiles/" + tile + "/Content.asset"));
-            if (!content) throw new InvalidOperationException("Missing world cell " + tile);
-            var roots = scene.GetRootGameObjects();
-            var behaviour = roots.SelectMany(r => r.GetComponentsInChildren<EnvironmentCellBehaviour>(true)).FirstOrDefault();
-            if (behaviour && behaviour.Definition) return behaviour;
-            if (!behaviour)
+            string path = EnvironmentWorldWorkspace.ScenePath(tile);
+            var active = SceneManager.GetSceneByPath(path);
+            if (active.IsValid() && active.isDirty)
+                throw new InvalidOperationException("Save the cell before publication: " + tile);
+            var scene = EnvironmentWorldWorkspace.OpenPreview(tile);
+            try
             {
-                var root = new GameObject("Environment Behaviour"); SceneManager.MoveGameObjectToScene(root, scene);
-                behaviour = root.AddComponent<EnvironmentCellBehaviour>();
+                return inspect(Validate(scene, tile));
             }
-            // Map placements have source-node IDs in their names; do not associate colliders by proximity.
-            var visuals = roots.FirstOrDefault(r => r.name == "Environment");
-            var collision = roots.FirstOrDefault(r => r.name == "Collision");
-            var bindings = new List<EnvironmentCellBehaviour.Binding>();
-            Dictionary<string, Transform> Children(GameObject root) => root ? root.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First()) : new Dictionary<string, Transform>();
-            var visualNames = Children(visuals); var colliderNames = Children(collision);
-            // Original collider children move into their owning compound prefab.
-            foreach (var pair in visualNames) if (!colliderNames.ContainsKey(pair.Key)) colliderNames.Add(pair.Key, pair.Value);
-            foreach (var placement in content.Visuals)
-                if (visualNames.TryGetValue(placement.Name, out var target)) bindings.Add(new EnvironmentCellBehaviour.Binding { LegacyId = placement.LegacyId, SourceNode = placement.SourceNode, Target = target });
-            foreach (var placement in content.Colliders)
-                if (colliderNames.TryGetValue(placement.Name, out var target))
-                {
-                    bindings.Add(new EnvironmentCellBehaviour.Binding { LegacyId = placement.LegacyId, SourceNode = placement.SourceNode, Target = target });
-                    var collider = target.GetComponent<MeshCollider>();
-                    if (collider && collider.sharedMesh && ContentPaths.Legacy(AssetDatabase.GetAssetPath(collider.sharedMesh)).StartsWith("Assets/Resources/objects/", StringComparison.Ordinal))
-                    { collider.sharedMesh = placement.Mesh; EditorUtility.SetDirty(collider); }
-                }
-            behaviour.TileId = tile; behaviour.Bindings = bindings.ToArray();
-            behaviour.View = roots.SelectMany(r => r.GetComponentsInChildren<Camera>(true)).FirstOrDefault();
-            EditorUtility.SetDirty(behaviour); EditorSceneManager.MarkSceneDirty(scene);
-            return behaviour;
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        public static EnvironmentCellBehaviour Validate(Scene scene, string tile)
+        {
+            var roots = scene.GetRootGameObjects();
+            var cell = roots.Length == 1 ? roots[0].GetComponent<EnvironmentCellBehaviour>() : null;
+            if (!cell || cell.TileId != tile || cell.InitializeOnStart || !cell.Definition ||
+                cell.Definition.TileId != tile ||
+                AssetDatabase.GetAssetPath(cell.Definition) != EnvironmentWorldWorkspace.DefinitionPath(tile) ||
+                cell.Definition.SceneAddress != "ffone/" + AssetDatabase.AssetPathToGUID(scene.path))
+                throw new InvalidDataException("Invalid cell ownership or scene address: " + tile);
+
+            foreach (var binding in cell.Bindings)
+            {
+                if (!binding.Target || !binding.Target.IsChildOf(cell.transform) || string.IsNullOrEmpty(binding.LegacyId))
+                    throw new InvalidDataException($"Missing target in {tile}: {binding.LegacyId} ({binding.SourceNode})");
+            }
+            foreach (var transform in roots[0].GetComponentsInChildren<UnityEngine.Transform>(true))
+                if (PrefabUtility.IsPrefabAssetMissing(transform.gameObject))
+                    throw new InvalidDataException($"Missing prefab in {tile}: {transform.name}");
+            foreach (var collider in roots[0].GetComponentsInChildren<UnityEngine.MeshCollider>(true))
+                if (!collider.sharedMesh)
+                    throw new InvalidDataException($"Missing collision mesh in {tile}: {collider.name}");
+            return cell;
         }
     }
 }

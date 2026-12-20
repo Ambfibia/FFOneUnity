@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections;
 using System.IO;
@@ -37,6 +37,7 @@ namespace FFOne.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Run()
         {
+            if (!Debug.isDebugBuild) return;
             if (Environment.GetCommandLineArgs().Contains("--gameplay-ui-smoke"))
                 new GameObject("Gameplay UI player validation").AddComponent<GameplayUiSmoke>();
         }
@@ -95,23 +96,17 @@ namespace FFOne.UI
             float readyBy = Time.realtimeSinceStartup + 30;
             while (Time.realtimeSinceStartup < readyBy)
             {
-                frontend = FindFirstObjectByType<FrontendController>();
+                frontend = FindAnyObjectByType<FrontendController>();
                 if (frontend && frontend.Root?.Q<Button>("create-character") != null) break;
                 yield return null;
             }
             Require(frontend && frontend.Root != null, "Frontend did not initialize.");
-            var document = frontend.GetComponent<UIDocument>();
-            Require(document && document.panelSettings, "Frontend has no runtime UI panel.");
             target = new RenderTexture(UiSmokeLaunch.Dimension("-screen-width", Screen.width),
                 UiSmokeLaunch.Dimension("-screen-height", Screen.height), 24, RenderTextureFormat.ARGB32);
             Require(target.Create(), "Unable to create gameplay validation render target.");
             UiSmokeLaunch.VerifyLocale(frontend, target);
             string locale = UiSmokeLaunch.Locale ?? "en";
-            panel = Instantiate(document.panelSettings);
-            panel.targetTexture = target;
-            panel.scaleMode = PanelScaleMode.ConstantPixelSize; panel.scale = 1;
-            panel.clearColor = true; panel.colorClearValue = Color.clear;
-            document.panelSettings = panel;
+            panel = frontend.CreateCapturePanel(target);
             root = frontend.Root;
             foreach (var view in root.Children().ToArray()) view.style.display = DisplayStyle.None;
             container = new VisualElement { name = "gameplay-smoke-container" };
@@ -180,7 +175,7 @@ namespace FFOne.UI
             yield return null; yield return new WaitForEndOfFrame();
             Require(container.Q<Label>("hud-name").text == "UI Validation", "HUD name binding differs from fixture.");
             Require(container.Q<Label>("hud-level").text == "01", "HUD level lost original two-digit formatting.");
-            float scale = RetrobutionLayout.Scale(container.resolvedStyle.height);
+            float scale = RetrobutionLayout.HudScale(container.resolvedStyle.height);
             Require(Mathf.Abs(container.Q("hud-hp").worldBound.width - 186 * .7f * scale) < 1, "HUD health geometry differs from source fraction.");
             ValidateNanoBelt();
             var nanoFrames = Enumerable.Range(0, 3).Select(i => ReadPixels((RenderTexture)container.Q<Image>($"nano-{i}-portrait").image)).ToArray();
@@ -197,7 +192,9 @@ namespace FFOne.UI
             Require(container.Q("hud-exp-frame").resolvedStyle.display == DisplayStyle.None,
                 "The ordinary HUD unexpectedly shows the optional EXP strip.");
             Capture("hud");
-            ui.ReceiveCombat(new ProtocolFrame(ProtocolGameplay.AttackSuccess, ProtocolTravel.Words(1, 0)));
+            var attackResult = new ProtocolFrame(ProtocolGameplay.AttackSuccess, ProtocolTravel.Words(session.Snapshot.WeaponBattery, 0));
+            session.ApplyFrame(attackResult);
+            ui.ReceiveCombat(attackResult);
             ui.UpdateTarget(null, null, null, false);
             yield return null; yield return new WaitForEndOfFrame();
             var dangerImage = FFView.RequireClass<Image>(container, "ff-combat-danger");
@@ -772,10 +769,12 @@ namespace FFOne.UI
                 yield return null; yield return new WaitForEndOfFrame();
                 var missionRow = ui.Windows.View.Q<Button>("travel-missions");
                 Require(missionRow != null, "Guide NPC service menu omitted its mission action.");
-                var missionImage = FFView.RequireClass<Image>(missionRow, "npc-service-icon").image;
-                string missionArt = "ui/" + (locale == "ru" ? "ru" : "en") + "/gameplay/mission/npc/current_mission";
-                Require(missionImage && missionImage == ContentAssets.Load<Texture2D>(missionArt),
-                    "Guide NPC mission action did not bind its localized artwork.");
+                var missionIcon = FFView.RequireClass<VisualElement>(missionRow, GameplayUiController.MissionServiceIcon);
+                var otherIcon = ui.Windows.View.Query<Image>(className: "npc-service-icon").ToList().First(i => i.image);
+                var page = FFView.RequireClass<VisualElement>(missionIcon, "npc-service-page");
+                Require(missionIcon.layout.size == otherIcon.layout.size && page.layout.height > 0 &&
+                        missionIcon.worldBound.Contains(page.worldBound.center),
+                    "The mission and other service icons should have equal dimensions.");
                 Capture("npc-mission-service");
                 ui.CloseWindow();
 
@@ -914,13 +913,28 @@ namespace FFOne.UI
                 {
                     Capture("transport-skyway");
                     var turbo = routes.Q<Button>(className: "transport-turbo");
-                    SubmitHit(turbo);
-                    yield return null; yield return new WaitForEndOfFrame();
-                    Require(Fare() == (2 * trip.Cost).ToString() && !routes.Q(className: "transport-turbo-check").ClassListContains("transport-hidden"),
-                        "Turbo selection did not update the displayed fare and checkbox.");
-                    Capture("transport-skyway-turbo");
-                    SubmitHit(turbo);
-                    Require(Fare() == trip.Cost.ToString(), "Turning turbo off did not restore the normal fare.");
+                    var check = routes.Q(className: "transport-turbo-check");
+                    if (ProtocolTravel.SupportsSkywayTurbo)
+                    {
+                        SubmitHit(turbo);
+                        yield return null; yield return new WaitForEndOfFrame();
+                        Require(Fare() == (2 * trip.Cost).ToString() && !check.ClassListContains("transport-hidden"),
+                            "Turbo selection did not update the displayed fare and checkbox.");
+                        Capture("transport-skyway-turbo");
+                        SubmitHit(turbo);
+                        Require(Fare() == trip.Cost.ToString(), "Turning turbo off did not restore the normal fare.");
+                    }
+                    else
+                    {
+                        var hint = FFView.RequireClass<Label>(routes, "transport-turbo-hint");
+                        Require(!turbo.enabledInHierarchy && hint.worldBound.height > 0 && !string.IsNullOrWhiteSpace(hint.text),
+                            "Unavailable turbo must have a visible explanation.");
+                        SendNavigation(turbo);
+                        yield return null; yield return new WaitForEndOfFrame();
+                        Require(Fare() == trip.Cost.ToString() && check.ClassListContains("transport-hidden") && go.enabledInHierarchy,
+                            "Unsupported turbo changed the standard Skyway trip.");
+                        Capture("transport-skyway-turbo");
+                    }
                 }
                 SubmitHit(routes.Q<Button>(className: "transport-close"));
                 Require(!ui.Windows.IsOpen && !ui.TravelBusy && session.Snapshot.Taros == wallet,
@@ -1196,12 +1210,12 @@ namespace FFOne.UI
                     finally { control.pickingMode = originalPickingMode; }
                     Require(bounds.xMin >= container.worldBound.xMin && bounds.xMax <= container.worldBound.xMax &&
                         bounds.yMin >= container.worldBound.yMin &&
-                        bounds.yMax <= container.worldBound.yMax - 9 * RetrobutionLayout.Scale(container.resolvedStyle.height),
+                        bounds.yMax <= container.worldBound.yMax - 9 * RetrobutionLayout.HudScale(container.resolvedStyle.height),
                         "Nano control has lost its lower screen margin: " + slot + " " + part);
                 }
                 var portrait = FFView.Require<Image>(belt, $"nano-{slot}-portrait");
                 var clip = FFView.Require<VisualElement>(belt, $"nano-{slot}-portrait-clip");
-                float sourceScale = RetrobutionLayout.Scale(container.resolvedStyle.height);
+                float sourceScale = RetrobutionLayout.HudScale(container.resolvedStyle.height);
                 Require(Mathf.Abs(clip.resolvedStyle.height - 72) < .1f && clip.worldBound.height > 0,
                     "Nano portrait clip lost its source height before first layout: " + slot);
                 Require(Mathf.Abs(portrait.worldBound.width - 72 * sourceScale) < .8f &&

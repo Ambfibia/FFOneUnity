@@ -42,14 +42,12 @@ namespace FFOne.Tests
                 var actors = rigs.Select(r => r.GetComponentInChildren<Content.NativeNpcAnimator>()).ToArray();
                 var animator = actors[0].Animator;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-                var controller = (UnityEditor.Animations.AnimatorController)animator.runtimeAnimatorController;
-                AnimationClip Motion(string name) => (AnimationClip)controller.layers[0].stateMachine.states
-                    .Single(s => s.state.name == name).state.motion;
-                var ready = Motion("ready (Loop)");
+                Assert.That(animator.runtimeAnimatorController, Is.InstanceOf<AnimatorOverrideController>());
+                var ready = actors[0].GetClip("ready", true);
                 ready.SampleAnimation(actors[1].gameObject, 0);
                 foreach (string name in new[] { "melee1", "melee2", "wound" })
                 {
-                    var delta = Motion(name);
+                    var delta = actors[0].GetClip(name, false);
                     float sample = delta.length * .57f;
                     delta.SampleAnimation(actors[2].gameObject, sample);
                     animator.Rebind();
@@ -134,14 +132,75 @@ namespace FFOne.Tests
                     Assert.That(projectile.GetComponentInChildren<LineRenderer>(), Is.Not.Null);
                 }
 
+                DisposePreviewTrails(owner);
                 effects.ClearTracked();
                 Assert.That(owner.GetComponentsInChildren<TutorialOniProjectile>(), Is.Empty);
             }
             finally
             {
+                DisposePreviewTrails(owner);
                 Object.DestroyImmediate(owner);
                 Object.DestroyImmediate(cameraObject);
             }
+        }
+
+        [TestCase(30)]
+        [TestCase(120)]
+        public void FusionMatterTrailsPlayOnePickupOnArrival(int fps)
+        {
+            var owner = new GameObject("Tutorial pickup fixture");
+            try
+            {
+                var effects = owner.AddComponent<TutorialCinematicEffects>();
+                effects.Initialize(null, null, owner.AddComponent<Camera>());
+                var target = Vector3.forward * 9;
+                int pickups = 0;
+                effects.ProjectilePair(Vector3.zero, () => target, false, () => pickups++);
+                var trails = owner.GetComponentsInChildren<TutorialOniProjectile>();
+                Assert.That(trails, Has.Length.EqualTo(2));
+                foreach (var trail in trails) trail.Step(1f / fps);
+                Assert.That(pickups, Is.Zero);
+                target += Vector3.right;
+                var pickup = target + Vector3.up * .8f;
+                foreach (var trail in trails.Reverse())
+                {
+                    for (int i = 0; i < 5 * fps && trail.transform.position != pickup; i++) trail.Step(1f / fps);
+                    Assert.That(trail.transform.position, Is.EqualTo(pickup));
+                    Assert.That(pickups, Is.EqualTo(1));
+                }
+            }
+            finally
+            {
+                DisposePreviewTrails(owner);
+                Object.DestroyImmediate(owner);
+            }
+        }
+
+        static void DisposePreviewTrails(GameObject owner)
+        {
+            // Edit Mode fixtures can be destroyed without the runtime OnDestroy callback.
+            foreach (var playback in owner.GetComponentsInChildren<TutorialEffectPlayback>(true))
+                playback.Trail?.Dispose();
+        }
+
+        [Test]
+        public void MovementFlaresRespectDepthAndDepartureFlashRemainsVisible()
+        {
+            var owner = new GameObject("Tutorial marker fixture");
+            try
+            {
+                var effects = owner.AddComponent<TutorialCinematicEffects>();
+                var flares = effects.Spawn(750, Vector3.zero).GetComponentsInChildren<ParticleSystemRenderer>();
+                Assert.That(flares.Length, Is.EqualTo(2));
+                foreach (var flare in flares)
+                {
+                    Assert.That(flare.sharedMaterial.GetInt("_DepthTest"), Is.EqualTo((int)UnityEngine.Rendering.CompareFunction.LessEqual));
+                    Assert.That(flare.sharedMaterial.renderQueue, Is.LessThan((int)UnityEngine.Rendering.RenderQueue.Overlay));
+                }
+                var flash = effects.Spawn(394, Vector3.zero).GetComponentInChildren<ParticleSystemRenderer>();
+                Assert.That(flash.sharedMaterial.GetInt("_DepthTest"), Is.EqualTo((int)UnityEngine.Rendering.CompareFunction.Always));
+            }
+            finally { Object.DestroyImmediate(owner); }
         }
 
         [Test]

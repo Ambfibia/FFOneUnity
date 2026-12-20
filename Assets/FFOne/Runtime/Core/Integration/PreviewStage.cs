@@ -93,8 +93,8 @@ namespace FFOne.Integration
             frontend.RosterChanged += Roster;
             frontend.RotatePreview += Rotate;
             RenderPipelineManager.endCameraRendering += PresentedCamera;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--gameplay-ui-smoke") >= 0)
+#if UNITY_EDITOR || DEBUG
+            if (Debug.isDebugBuild && Array.IndexOf(Environment.GetCommandLineArgs(), "--gameplay-ui-smoke") >= 0)
                 RenderPipelineManager.endCameraRendering += DiagnoseRenderedCamera;
 #endif
         }
@@ -368,7 +368,7 @@ namespace FFOne.Integration
         {
             lifetime.Cancel(); lifetime.Dispose();
             RenderPipelineManager.endCameraRendering -= PresentedCamera;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
             RenderPipelineManager.endCameraRendering -= DiagnoseRenderedCamera;
 #endif
             if (frontend != null)
@@ -380,7 +380,7 @@ namespace FFOne.Integration
             main?.Dispose();
             foreach (var view in slots) view.Dispose();
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
         void DiagnoseRenderedCamera(ScriptableRenderContext context, Camera camera)
         {
             View view = main?.Camera == camera ? main : slots.Find(value => value.Camera == camera);

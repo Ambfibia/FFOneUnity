@@ -41,6 +41,7 @@ namespace FFOne.Tests
                 {
                     Assert.That(c.sharedMesh, Is.Not.Null, c.name);
                     Assert.That(AssetDatabase.GetAssetPath(c.sharedMesh), Is.Empty, "External collision asset: " + c.name);
+                    Assert.That(c.sharedMesh.HasPreBakeCollisionMesh(c.convex), Is.True, c.name);
                 }
                 // This editable terrain is a vegetation canvas; runtime disables
                 // its approximate heightfield and uses the exact triangle surface.
@@ -51,6 +52,8 @@ namespace FFOne.Tests
                         .Any(h => h.collider.gameObject.scene == scene && h.normal.y > .9f && h.point.y > 11), Is.True, "Bridge support at " + point);
                 player.transform.position = new Vector3(555.82f, -105, 654.2f);
                 var motor = player.AddComponent<CharacterController>(); NativePlayerMotor.Configure(motor);
+                VerifyBridgeApproach(motor, scene);
+                NativePlayerMotor.Teleport(motor, new Vector3(555.82f, -105, 654.2f));
                 var destination = new Vector3(566, -99, 665);
                 var lesson = TutorialStages.Get(0, 11);
                 float velocity = 0, age = 0; int jumps = 0;
@@ -70,6 +73,20 @@ namespace FFOne.Tests
                 Assert.That(Vector3.Distance(player.transform.position, destination), Is.LessThan(3), "Saved native colliders must admit the ledge route.");
             }
             finally { Object.DestroyImmediate(player); EditorSceneManager.CloseScene(scene, true); }
+        }
+
+        static void VerifyBridgeApproach(CharacterController motor, UnityEngine.SceneManagement.Scene scene)
+        {
+            var guide = new Vector3(907, 11.09f, 685);
+            NativePlayerMotor.Teleport(motor, new Vector3(907, 11.2f, 695));
+            float velocity = 0, age = 0;
+            for (int tick = 0; tick < 90; tick++)
+                NativePlayerMotor.Step(motor, Vector3.back * 6, ref velocity, ref age, 1f / 60, false, false);
+            Assert.That(Vector3.Distance(motor.transform.position, guide), Is.LessThan(1.3f), "Walk to Numbuh Two");
+            var camera = guide + new Vector3(0, 3, 9);
+            var sight = guide + Vector3.up - camera;
+            Assert.False(Physics.RaycastAll(camera, sight.normalized, sight.magnitude, ~0, QueryTriggerInteraction.Ignore)
+                .Any(hit => hit.collider.gameObject.scene == scene), "The dock must not intercept clicks on Numbuh Two.");
         }
 
         [TestCase("map_01_01", 537.6356f, -104.9394f, 645.55f, 536.25f, 644.75f, false, false)]

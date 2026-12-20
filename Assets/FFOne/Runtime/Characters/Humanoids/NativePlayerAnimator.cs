@@ -7,6 +7,10 @@ namespace FFOne.Content
     [RequireComponent(typeof(Animator))]
     public sealed class NativePlayerAnimator : MonoBehaviour
     {
+        internal const string MotionSuffix = " (Player)";
+        internal static string MotionName(AnimationClip clip) => clip.name.EndsWith(MotionSuffix, StringComparison.Ordinal)
+            ? clip.name[..^MotionSuffix.Length] : clip.name;
+
         public const string BaseLayer = "Base Motion";
         public const string UpperLayer = "Upper Body";
         public const string DamageLayer = "Damage";
@@ -44,7 +48,7 @@ namespace FFOne.Content
             animator.keepAnimatorStateOnDisable = true;
             ids.Clear(); clips.Clear();
             for (int i = 0; i < profile.ClipNames.Length; i++) ids.Add(profile.ClipNames[i], i);
-            foreach (var clip in profile.Controller.animationClips) clips[clip.name] = clip;
+            foreach (var clip in profile.Controller.animationClips) clips[MotionName(clip)] = clip;
             animator.Rebind();
             damageLayer = animator.GetLayerIndex(DamageLayer);
             SetBodyShape(height, body);

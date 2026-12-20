@@ -81,6 +81,14 @@ namespace FFOne.World
 
         internal void SliderContact(ControllerColliderHit hit)
         {
+            // EpSlopeTrigger starts on a low controller contact, including mid-route landings.
+            if (Stream && hit.normal.y > 0 && hit.point.y < Player.position.y + .5f &&
+                Stream.FindSlope(hit.collider) is WorldSlope route)
+            {
+                slopeSupport = route;
+                slopeNormalY = hit.normal.y;
+            }
+            if (jumpPadPower == 0) jumpPadPower = jumpPadContact.Consume(hit.collider);
             if (hit.normal.y < .5f) return;
             var platform = hit.collider.GetComponentInParent<NetworkEntityView>();
             if (platform?.Entity?.Kind != WorldEntityKind.Transportation) platform = null;

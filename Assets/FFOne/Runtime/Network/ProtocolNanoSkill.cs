@@ -17,6 +17,7 @@ namespace FFOne.Network
         public int? NanoStamina { get; internal set; }
         public bool NanoDeactivated { get; internal set; }
         public bool Resurrected { get; internal set; }
+        internal CorruptionOutcome Corruption { get; set; }
         internal bool Protected { get; set; }
         public int DrainedBoosts { get; internal set; }
         public int DrainedPotions { get; internal set; }
@@ -31,10 +32,11 @@ namespace FFOne.Network
     }
     public static class ProtocolNanoSkill
     {
+        internal const int MaxTargets = 3;
         public const uint Request = 0x13000011, Success = 0x3100002b, Broadcast = 0x3100002c;
         public static byte[] Payload(IReadOnlyList<int> targets, int focus = 0)
         {
-            if (targets == null || targets.Count > 3) throw new ArgumentException("A Nano skill supports at most three targets.");
+            if (targets == null || targets.Count > MaxTargets) throw new ArgumentException("A Nano skill supports at most three targets.");
             var p = new byte[20 + targets.Count * 4]; ProtocolGameplay.I(p, 4, focus); ProtocolGameplay.I(p, 16, targets.Count);
             var seen = new HashSet<int>();
             for (int i = 0; i < targets.Count; i++)

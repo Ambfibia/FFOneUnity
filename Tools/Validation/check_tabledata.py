@@ -20,7 +20,7 @@ def main():
     parser.add_argument("--server-xdt", type=Path,
                         default=unity_root.parent / "RustyFusion/tabledata/xdt.json")
     parser.add_argument("--unity-xdt", type=Path,
-                        default=unity_root / "Assets/FFOne/Data/Gameplay/Source/tables/xdt.json")
+                        default=unity_root / "Tools/SourceData/data/tables/xdt.json")
     args = parser.parse_args()
 
     server, server_hash = read_document(args.server_xdt)

@@ -8,7 +8,7 @@ byold={e['old']:e for e in d['entries']}
 source_owners={}
 for e in d['entries']:
     if e['old'].startswith('Assets/Resources/objects/') and e['old'].endswith('.glb'):
-        owner=e['path'].split('/Models/Source/')[0]
+        owner=e['path'].split('/Models/')[0]
         if owner!=e['path']:
             parent=str(PurePosixPath(e['old']).parent)
             if parent not in source_owners or e['old'].endswith('/visual.glb'):source_owners[parent]=owner

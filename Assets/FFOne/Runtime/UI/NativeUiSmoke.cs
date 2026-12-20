@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections;
 using System.IO;
@@ -41,6 +41,7 @@ namespace FFOne.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Run()
         {
+            if (!Debug.isDebugBuild) return;
             if (Environment.GetCommandLineArgs().Contains("--native-ui-smoke"))
                 new GameObject("Native UI player validation").AddComponent<NativeUiSmoke>();
         }
@@ -49,14 +50,12 @@ namespace FFOne.UI
         {
             // Hidden Windows players may not present their swapchain. Render the actual
             // runtime panel offscreen so validation does not depend on window visibility.
-            var document = FindFirstObjectByType<UIDocument>();
-            if (!document || !document.panelSettings) return;
+            frontend = FindAnyObjectByType<FrontendController>();
+            if (!frontend) return;
             target = new RenderTexture(UiSmokeLaunch.Dimension("-screen-width", Screen.width),
                 UiSmokeLaunch.Dimension("-screen-height", Screen.height), 0, RenderTextureFormat.ARGB32);
             target.Create();
-            panel = Instantiate(document.panelSettings);
-            panel.targetTexture = target;
-            document.panelSettings = panel;
+            panel = frontend.CreateCapturePanel(target, transparent: false);
         }
 
         IEnumerator Start()
@@ -64,7 +63,7 @@ namespace FFOne.UI
             float deadline = Time.realtimeSinceStartup + 30;
             while (Time.realtimeSinceStartup < deadline)
             {
-                frontend = FindFirstObjectByType<FrontendController>();
+                frontend = FindAnyObjectByType<FrontendController>();
                 if (frontend && frontend.Root?.Q<Button>("create-character") != null) break;
                 yield return null;
             }
@@ -162,7 +161,7 @@ namespace FFOne.UI
             deadline = Time.realtimeSinceStartup + 120;
             while (root.Q<Button>("name-continue")?.enabledInHierarchy != true && Time.realtimeSinceStartup < deadline)
             {
-                var cutscene = FindFirstObjectByType<DexterShipCutscene>();
+                var cutscene = FindAnyObjectByType<DexterShipCutscene>();
                 if (cutscene && cutscene.IsPlaying) cutscene.Skip();
                 yield return null;
             }

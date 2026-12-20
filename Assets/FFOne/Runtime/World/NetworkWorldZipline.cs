@@ -39,6 +39,8 @@ namespace FFOne.World
                 Riding || PersonalVehicleMounted || Ziplining) return false;
             var route = WorldZipline.Find(View, Player.position);
             if (route == null) return false;
+            StopSlope();
+            ResetJumpPad();
             LeaveSlider();
             autoRun = false; freeCamera = false;
             zipline = route; ziplineAttachFrame = Time.frameCount;

@@ -135,7 +135,9 @@ Shader "FFOne/WorldTerrain"
                 }
             }
             float3 lightmap=SAMPLE_TEXTURE2D(_Lightmap,sampler_Lightmap,input.uv).rgb;
-            if (mode==1) framebuffer *= lightmap;
+            // A baked lightmap supplies local shading. The near-field pass in
+            // mode 2 already applies the district light, so tint only once.
+            if (mode==1) framebuffer *= lightmap * lerp(1.0, _FFWorldAmbienceLight.rgb, saturate(_FFWorldAmbienceLight.a));
             else if (mode==2)
             {
                 float start=_Metadata.z*.8; float width=max(_Metadata.z-start,.0001);

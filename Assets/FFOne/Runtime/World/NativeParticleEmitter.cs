@@ -23,7 +23,7 @@ namespace FFOne.World
         internal NativeParticleEmitter(GameObject child, Material material, float lifetime, float initialSize,
             AnimationCurve width, AnimationCurve height, AnimationCurve roll, Vector3 force, float scale,
             int renderMode, int xTiles, int yTiles, float cycles, bool world, bool animateColor, Color[] colors, int capacity,
-            bool useSourceTint = false)
+            bool useSourceTint = false, float accumulationGain = 1)
         {
             mode = renderMode; reflected = world; rotation = roll;
             system = child.AddComponent<ParticleSystem>();
@@ -74,6 +74,7 @@ namespace FFOne.World
             // The shader multiplies the atlas and tint in sRGB. A Color uniform
             // converts the authored neutral 0.5 to 0.214 before that multiplication.
             if (useSourceTint) properties.SetVector("_TintColor", material.GetColor("_TintColor"));
+            if (accumulationGain != 1) properties.SetFloat("_LegacyAccumulationGain", accumulationGain);
             properties.SetFloat("_FFNativeParticles", 1);
             properties.SetVector("_FFParticleAtlas", new Vector4(xTiles, yTiles, cycles, world ? 1 : 0));
             properties.SetFloat("_FFParticleColorMode", animateColor ? world ? 16 : 1 : 0);

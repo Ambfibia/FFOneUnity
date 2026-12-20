@@ -27,7 +27,7 @@
 .inventory-screen .inventory-tab.inventory-tab-selected { background-image:none; }
 .inventory-screen .inventory-equipment-tab { left:0; top:0; width:142px; height:29px; }
 .inventory-screen .inventory-nanos-tab { left:96px; top:0; width:129px; height:29px; }
-.inventory-tab > .retro-text { -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); font-size:12px; }
+.inventory-tab > .retro-text { -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); font-size:8.5px; }
 .equipment-title > .equipment-title-caption { font-size:9px; }
 .inventory-screen .nano-inventory-grid, .inventory-screen .inventory-inactive-equipment,
 .inventory-screen.inventory-show-nanos .inventory-grid, .inventory-screen.inventory-show-nanos .inventory-inactive-nanos,
@@ -44,9 +44,9 @@
 
 .inventory-nano-name { left:5px; top:31px; width:110px; height:16px; font-size:9px; }
 
-.inventory-nano-power { left:5px; top:44px; width:100px; height:12px; font-size:8px; color:red; }
+.inventory-nano-power { left:5px; top:44px; width:94px; height:12px; font-size:8px; color:red; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
-.inventory-nano-stamina { left:6px; top:60px; width:88px; height:4px; background-image:url("../Artwork/en/user-equip/fusion-matter-bar.png"); }
+.inventory-nano-track { position:absolute; left:7px; top:59px; width:90px; height:4px; }
 
 .inventory-nano-skill { left:103px; top:47px; width:18px; height:18px; }
 
@@ -136,7 +136,7 @@
 
 .boost-icon { left:32px; top:577px; width:30px; height:28px; background-image:url("../Artwork/en/user-equip/boost-icon.png"); }
 
-.boost-caption { left:0px; top:570px; width:60px; height:19px; font-size:8px; -unity-text-align:upper-right; }
+.boost-caption { left:0px; top:570px; width:60px; height:19px; font-size:7px; -unity-text-align:upper-right; }
 
 .boost-count { left:4px; top:580px; width:30px; height:20px; font-size:11px; }
 
@@ -144,7 +144,7 @@
 
 .potion-icon { left:32px; top:607px; width:30px; height:28px; background-image:url("../Artwork/en/user-equip/potion-icon.png"); }
 
-.potion-caption { left:0px; top:600px; width:60px; height:19px; font-size:8px; -unity-text-align:upper-right; }
+.potion-caption { left:0px; top:600px; width:60px; height:19px; font-size:7px; -unity-text-align:upper-right; }
 
 .potion-count { left:4px; top:610px; width:30px; height:20px; font-size:11px; }
 
@@ -170,7 +170,7 @@
 
 .inventory-dexlabs { left:170px; top:561px; width:203px; height:67px; background-image:url("../Artwork/en/user-equip/dexlabs.png"); }
 
-.inventory-screen .inventory-redeem { left:15px; top:598px; width:148px; height:25px; font-size:12px; -unity-slice-left:4; -unity-slice-bottom:10; -unity-slice-right:10; -unity-slice-top:4; }
+.inventory-screen .inventory-redeem { left:15px; top:598px; width:148px; height:25px; font-size:11px; -unity-slice-left:4; -unity-slice-bottom:10; -unity-slice-right:10; -unity-slice-top:4; }
 
 .inventory-background { left:585px; top:0px; width:451px; height:653px; background-image:url("../Artwork/en/shared/c160eeb4a898326e35037903.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:5; -unity-slice-right:5; }
 
@@ -229,13 +229,13 @@
 .inventory-detail-title, .inventory-detail-level, .inventory-detail-description, .inventory-detail-column > Label { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); font-size:15px; color:white; white-space:normal; }
 .inventory-detail-title { position:absolute; left:88px; right:13px; top:47px; height:51px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-left; }
 .inventory-detail-icon { position:absolute; left:16px; top:38px; width:62px; height:62px; }
-.inventory-detail-level { position:absolute; left:14px; right:14px; top:127px; height:23px; -unity-text-align:middle-center; }
-.inventory-detail-ratings { position:absolute; left:3px; top:157px; width:304px; height:84px; flex-direction:row; align-items:center; background-image:url("../Artwork/en/user-equip/equip-item-info.png"); }
+.inventory-detail-level { position:absolute; left:14px; right:14px; top:120px; height:23px; -unity-text-align:middle-center; }
+.inventory-detail-ratings { position:absolute; left:3px; top:149px; width:304px; height:103px; padding:59px 17px 0; flex-direction:row; background-color:rgb(0,70,122); background-image:url("../Artwork/en/user-equip/equip-item-info.png"); background-size:304px 84px; background-position:top center; background-repeat:no-repeat; }
 .inventory-detail-column { flex-grow:1; flex-basis:0; }
-.inventory-detail-column > Label { height:22px; -unity-text-align:middle-center; }
+.inventory-detail-column > Label { height:20px; -unity-text-align:middle-center; }
 .inventory-detail-column > .inventory-rating--better { color:rgb(0,255,0); }
 .inventory-detail-column > .inventory-rating--worse { color:rgb(230,51,0); }
-.inventory-detail-description-box { position:absolute; left:13px; right:13px; top:250px; bottom:55px; }
+.inventory-detail-description-box { position:absolute; left:3px; right:3px; top:253px; bottom:55px; padding:9px 10px; background-color:rgb(0,47,86); }
 .inventory-detail-description { font-size:14px; }
 .inventory-detail-action { position:absolute; left:80px; right:80px; height:27px; bottom:16px; }
 .inventory-detail-close { position:absolute; right:0; top:0; width:32px; height:32px; background-image:url("../Artwork/en/user-equip/close.png"); }
@@ -249,10 +249,10 @@
 .ff-bank-slot {
     width:66px; height:66px; min-width:66px; min-height:66px; flex-grow:0; flex-shrink:0;
     margin:0 1px 1px 0; padding:0; border-width:0; background-color:transparent;
-    background-image:url("../Artwork/en/character/selection/controls/blue_button_normal.png");
+    background-image:url("../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png");
     -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
 }
-.ff-bank-slot:hover, .ff-bank-slot:focus { background-image:url("../Artwork/en/character/selection/controls/blue_button_over.png"); }
+.ff-bank-slot:hover, .ff-bank-slot:focus { background-image:url("../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png"); }
 .ff-bank-search { position:absolute; left:242px; top:105px; width:250px; height:32px; background-image:url("../Artwork/en/bank-mode/search-field.png"); }
 .ff-bank-query { position:absolute; left:64px; top:7px; width:177px; height:18px; margin:0; padding:0; font-size:11px; color:white; }
 .ff-bank-query > .unity-text-input { margin:0; padding:1px 3px; border-width:0; color:white; background-image:url("../Artwork/en/launcher/login/ff-textfield-normal.png"); }

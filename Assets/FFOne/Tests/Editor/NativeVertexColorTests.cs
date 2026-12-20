@@ -27,7 +27,7 @@ namespace FFOne.Tests
                 float middle = component == 5121 ? 128 : component == 5123 ? 32768 : .375f;
                 WriteColorGlb(path, component, width, new[] { 0, middle, maximum, middle, maximum, 0, middle, maximum });
                 var document = NativeGlbDocument.Read(path);
-                var colors = NativeGlbImporter.VertexColors(document, 0, 2);
+                var colors = document.VertexColors(0, 2);
                 Assert.That(colors.Length, Is.EqualTo(2));
                 Assert.That(colors[0].r, Is.Zero);
                 Assert.That(colors[0].g, Is.EqualTo(middle / maximum).Within(1e-7));
@@ -37,11 +37,11 @@ namespace FFOne.Tests
                 Assert.That(colors[1].g, Is.Zero);
                 Assert.That(colors[1].b, Is.EqualTo(middle / maximum).Within(1e-7));
                 Assert.That(colors[1].a, Is.EqualTo(1));
-                Assert.Throws<InvalidDataException>(() => NativeGlbImporter.VertexColors(document, 0, 3));
+                Assert.Throws<InvalidDataException>(() => document.VertexColors(0, 3));
                 if (component != 5126)
                 {
                     document.Json["accessors"][0]["normalized"] = false;
-                    Assert.Throws<InvalidDataException>(() => NativeGlbImporter.VertexColors(document, 0, 2));
+                    Assert.Throws<InvalidDataException>(() => document.VertexColors(0, 2));
                 }
             }
             finally { if (File.Exists(ContentPaths.FilePath(path))) File.Delete(ContentPaths.FilePath(path)); }
@@ -50,18 +50,29 @@ namespace FFOne.Tests
         [Test]
         public void AuthoredHologramUsesWhiteAmbientDiffuseFallbackAndOrdinaryMaterialsStayDisabled()
         {
-            var hologram = FFOne.Content.ContentAssets.Load<GameObject>("map/shared/effects/models/es739/Tutorial_dexterhologram");
+            const string resource = "map/shared/effects/models/es739/Tutorial_dexterhologram";
+            var source = FFOne.Content.ContentAssets.Load<GameObject>(resource);
+            Assert.That(source, Is.Not.Null);
+            var meshes = source.GetComponentsInChildren<MeshFilter>(true).Select(f => f.sharedMesh).ToArray();
+            var catalog = FFOne.Content.ContentAssets.Load<FFOne.Content.NativeContentCatalog>("NativeContent");
+            var hologram = catalog.Load(resource + ".glb") as GameObject;
             Assert.That(hologram, Is.Not.Null);
+            Assert.That(hologram, Is.SameAs(FFOne.Content.NativeModelAssets.Load(resource)));
             int checkedMeshes = 0;
             foreach (var renderer in hologram.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (renderer.sharedMaterial.GetFloat("_VertexColorAD") < .5f) continue;
                 var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                var sourceMesh = meshes.Single(candidate => candidate.name == mesh.name);
+                Assert.That(mesh, Is.SameAs(sourceMesh));
+                Assert.That(sourceMesh.vertexCount, Is.EqualTo(mesh.vertexCount));
+                Assert.That(sourceMesh.colors32, Is.EqualTo(mesh.colors32));
+                Assert.That(renderer.sharedMaterial.shader.name, Is.EqualTo("FFOne/NativeWorld"));
                 Assert.That(mesh.colors.Length, Is.EqualTo(mesh.vertexCount));
                 Assert.That(mesh.colors.All(color => color == Color.white), Is.True);
                 checkedMeshes++;
             }
-            Assert.That(checkedMeshes, Is.GreaterThan(0), "Reimport the tutorial ES739 GLB after updating the importer.");
+            Assert.That(checkedMeshes, Is.EqualTo(2));
             var material = new Material(Shader.Find("FFOne/NativeToon"));
             try { Assert.That(material.GetFloat("_VertexColorAD"), Is.Zero); }
             finally { UnityEngine.Object.DestroyImmediate(material); }

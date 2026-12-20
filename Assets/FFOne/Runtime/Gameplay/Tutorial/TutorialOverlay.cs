@@ -32,6 +32,7 @@ namespace FFOne.Tutorial
 
         sealed class TutorialOverlayView
         {
+            const int InstructionFontSize = 10;
             const string TutorialArt = "ui/en/gameplay/tutorial/";
             const string ViewAddress = "ui/views/Retrobution/GameplayHud";
             readonly TutorialController owner;
@@ -162,7 +163,7 @@ namespace FFOne.Tutorial
                     if (arrow.image) FFWidgets.Rect(arrow, TutorialInstructionLayout.Arrow(stage.Step, Size(arrow.image), rect, Time.time, scale));
                 }
                 Caption(instruction, instructionShadow, owner.instruction?.ToUpperInvariant(),
-                    TutorialInstructionLayout.Text(width, height, owner.interacting != 0, scale), scale, 16);
+                    TutorialInstructionLayout.Text(width, height, owner.interacting != 0, scale), scale, InstructionFontSize);
             }
 
             void LayoutJumpKey(Rect rect, float scale)
@@ -220,12 +221,27 @@ namespace FFOne.Tutorial
                         PictureSize(auxiliaryPicture.image.name), (int)width, (int)height, Time.time, scale));
                 UpdatePointer(visible, width, height, scale);
                 Caption(secondary, secondaryShadow, visible ? owner.auxiliarySecondary?.ToUpperInvariant() : null,
-                    TutorialInstructionLayout.Text(width, height, true, scale), scale, 16);
+                    TutorialInstructionLayout.Text(width, height, true, scale), scale, InstructionFontSize);
             }
 
             void UpdatePointer(bool auxiliaryVisible, float width, float height, float scale)
             {
-                var target = owner.tutorialWindowHintTarget ?? owner.TutorialTrackerHint;
+                bool explainSymbol = owner.Stage.Chapter == 3 && owner.Stage.Step is 3 or 16 &&
+                    owner.auxiliaryPointer && owner.auxiliaryPointerAnchor == TutorialPointerAnchor.Talk;
+                var target = explainSymbol ? null : owner.tutorialWindowHintTarget ?? owner.TutorialTrackerHint;
+                var direction = owner.tutorialWindowHintDirection;
+                bool health = owner.Stage.Chapter == 1 && owner.Stage.Step is 4 or 7;
+                if (health)
+                {
+                    target = owner.Stage.Step == 4 ? owner.tutorialTargetHud?.HealthHint : owner.tutorialHud?.HealthHint;
+                    direction = TutorialPointerDirection.Up;
+                }
+                if (owner.Stage.Chapter == 5 && owner.Stage.Step == 4 && !owner.nanoActive &&
+                    !owner.mainMenu && !owner.journal && owner.interacting == 0)
+                {
+                    target = owner.tutorialNanoHud?.FirstPortrait;
+                    direction = TutorialPointerDirection.Down;
+                }
                 bool hasTarget = target?.panel != null && target.resolvedStyle.display != DisplayStyle.None;
                 auxiliaryPointer.image = null;
                 if (!owner.IsCinematic && owner.hiddenHud == 0 && owner.showComputressHints)
@@ -236,10 +252,16 @@ namespace FFOne.Tutorial
                         var topLeft = Root.WorldToLocal(target.worldBound.min);
                         var bottomRight = Root.WorldToLocal(target.worldBound.max);
                         float gap = (10 + 4 * Mathf.Sin(Time.unscaledTime * Mathf.PI * 4)) * scale;
-                        var direction = owner.tutorialWindowHintDirection;
-                        bounds = TargetPointerRect(direction, topLeft, bottomRight, gap, scale);
+                        // Wide glyphs in localized labels can extend beyond the measured text box.
+                        if (target is Label && direction == TutorialPointerDirection.Left)
+                            bottomRight.x += Mathf.Min(bottomRight.y - topLeft.y, 24 * scale);
+                        if (health && owner.Stage.Step == 4) bottomRight.y = topLeft.y + 38 * scale;
+                        if (health && owner.Stage.Step == 7) bottomRight.y += 15 * scale;
+                        // Choose the side using the full excursion, so the pointer cannot
+                        // alternate sides as its gap oscillates near a screen edge.
+                        var extent = TargetPointerRect(direction, topLeft, bottomRight, 14 * scale, scale);
                         bool clipped = direction is TutorialPointerDirection.Left or TutorialPointerDirection.Right
-                            ? bounds.xMin < 0 || bounds.xMax > width : bounds.yMin < 0 || bounds.yMax > height;
+                            ? extent.xMin < 0 || extent.xMax > width : extent.yMin < 0 || extent.yMax > height;
                         if (clipped)
                         {
                             direction = direction switch
@@ -249,8 +271,8 @@ namespace FFOne.Tutorial
                                 TutorialPointerDirection.Down => TutorialPointerDirection.Up,
                                 _ => TutorialPointerDirection.Left
                             };
-                            bounds = TargetPointerRect(direction, topLeft, bottomRight, gap, scale);
                         }
+                        bounds = TargetPointerRect(direction, topLeft, bottomRight, gap, scale);
                         auxiliaryPointer.image = Texture(direction switch
                         {
                             TutorialPointerDirection.Left => "tut_left",
@@ -259,15 +281,15 @@ namespace FFOne.Tutorial
                             _ => "tut_right"
                         });
                     }
-                    else if (owner.Stage.Chapter == 3 && owner.Stage.Step is 1 or 14 && owner.interacting == 0 &&
+                    else if ((explainSymbol || owner.Stage.Chapter == 3 && owner.Stage.Step is 1 or 14 && owner.interacting == 0) &&
                         !owner.mainMenu && !owner.journal && owner.missionSymbol && owner.ViewCamera)
                     {
-                        var point = owner.ViewCamera.WorldToViewportPoint(owner.missionSymbol.transform.position + Vector3.up * .35f);
+                        var point = owner.ViewCamera.WorldToViewportPoint(owner.MissionSymbolCenter);
                         bounds = default;
                         if (point.z > 0 && point.x is > 0 and < 1 && point.y is > 0 and < 1)
                         {
                             var center = new Vector2(point.x * width, (1 - point.y) * height);
-                            var direction = center.x < 118 * scale ? TutorialPointerDirection.Left : TutorialPointerDirection.Right;
+                            direction = center.x < 118 * scale ? TutorialPointerDirection.Left : TutorialPointerDirection.Right;
                             var extent = new Vector2(8, 8) * scale;
                             bounds = TargetPointerRect(direction, center - extent, center + extent, 14 * scale, scale);
                             auxiliaryPointer.image = Texture(direction == TutorialPointerDirection.Left ? "tut_left" : "tut_right");
@@ -397,12 +419,8 @@ namespace FFOne.Tutorial
         public static Rect Text(float width, float height, bool secondary, float scale)
         {
             float y = secondary ? 0 : (int)height / 4;
-            Vector2 pivot = secondary ? new Vector2(width / 2, 0) : new Vector2(width / 2, y + 30);
-            var rect = Scaled(new Rect(0, y, width, 60), pivot, scale);
-            // Screen width is already in pixels; scaling it again lets long
-            // translated instructions wrap outside the visible viewport.
-            rect.x = 0; rect.width = width;
-            return rect;
+            // Keep the top at the screen anchor. Only the line box is in logical pixels.
+            return new Rect(0, y, width, 60 * scale);
         }
 
         public static Rect Illustration(string resource, Vector2 size, float height, float scale)

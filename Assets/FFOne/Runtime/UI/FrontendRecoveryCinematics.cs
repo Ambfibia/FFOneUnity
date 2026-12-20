@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Linq;
 using System.Reflection;
@@ -207,7 +207,7 @@ namespace FFOne.UI
                         tutorial.PanPlayer.Tick(Time.deltaTime);
                         type.GetMethod("GroundActors", flags).Invoke(tutorial, new object[] { Mathf.Min(Time.deltaTime, .1f) });
                         Require(Finite(tutorial.ViewCamera.transform.position) && Finite(tutorial.Player.position), "Nonfinite cinematic transform: " + scene.Scene);
-                        foreach (var actor in FindObjectsByType<TutorialActor>(FindObjectsSortMode.None))
+                        foreach (var actor in FindObjectsByType<TutorialActor>())
                             Require(Finite(actor.transform.position) && actor.transform.position.y > -300, "Actor fell out of tutorial: " + actor.name);
                         if (scene.Scene == TutorialScene.BasicMove && !locationCaptured && playback.Elapsed >= 3.4f)
                         {
@@ -287,7 +287,7 @@ namespace FFOne.UI
                         {
                             await Frames(2);
                             Debug.Log($"TUTORIAL SHOT: {scene.Scene}; t={playback.Elapsed:F3}; camera={tutorial.ViewCamera.transform.position}; " +
-                                string.Join("; ", FindObjectsByType<TutorialActor>(FindObjectsSortMode.None)
+                                string.Join("; ", FindObjectsByType<TutorialActor>()
                                     .Select(actor => actor.RuntimeId + "=" + actor.transform.position)));
                             if (periodic) Capture("cinematic-" + scene.Scene + "-" + capture++);
                             if (cut) Capture("cinematic-" + scene.Scene + "-shot-" + shot++);
@@ -314,7 +314,7 @@ namespace FFOne.UI
                     Debug.Log($"TUTORIAL AUDIBLE SFX PASSED: events={tutorial.AnimationSoundsPlayed}; rootEffects={effects.RootAnimationEffectsPlayed}; samples={probe.Samples}; peak={probe.Peak}.");
                 }
                 await ValidateTutorialMotion(tutorial);
-                foreach (var actor in FindObjectsByType<TutorialActor>(FindObjectsSortMode.None)) tutorial.RemoveActor(actor.RuntimeId);
+                foreach (var actor in FindObjectsByType<TutorialActor>()) tutorial.RemoveActor(actor.RuntimeId);
                 tutorial.WarpPlayer(TutorialController.StartPosition);
                 tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
                 foreach (var renderer in tutorial.Player.GetComponentsInChildren<Renderer>(true)) renderer.enabled = true;

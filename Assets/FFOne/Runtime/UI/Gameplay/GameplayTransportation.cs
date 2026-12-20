@@ -99,9 +99,13 @@ namespace FFOne.UI
             if (transportHub.Type == 2)
             {
                 SetLabel("transport-turbo-title", TransportText("turbo_travel"));
+                turbo.EnableInClassList("transport-turbo--unavailable", !ProtocolTravel.SupportsSkywayTurbo);
+                var hint = TransportRole<Label>(turbo, "transport-turbo-hint");
+                hint.text = T("Unsupported by server", "Сервер не поддерживает");
+                AutoFit(hint);
                 TransportRole<Button>(turbo, "transport-turbo").clicked += () =>
                 {
-                    if (TravelBusy) return;
+                    if (!ProtocolTravel.SupportsSkywayTurbo || TravelBusy) return;
                     turboTravel = !turboTravel;
                     playSound?.Invoke("button");
                     FillTransport(root);
@@ -135,17 +139,22 @@ namespace FFOne.UI
             bool ready=!TravelBusy;
             bool registered=Unlocked(hub.Type,hub.Id);
             var subtitle=TransportRole<Label>(panel, "transport-subtitle");
-            subtitle.text = string.IsNullOrEmpty(travelStatus)
+            string caption = string.IsNullOrEmpty(travelStatus)
                 ? FFStyle.Caption(TransportLocationName(hub, language))
                 : travelStatus;
-            AutoFit(subtitle);
+            if (subtitle.text != caption)
+            {
+                subtitle.text = caption;
+                AutoFit(subtitle);
+                FitTree(subtitle.parent);
+            }
             var register = TransportRole<Button>(panel, "transport-register");
             register.EnableInClassList("transport-hidden", registered);
             register.SetEnabled(ready);
             var go = TransportRole<Button>(panel, "transport-go");
             go.SetEnabled(ready && registered && selectedTrip != null && session.Snapshot.Taros >= Fare(selectedTrip));
             TransportRole<VisualElement>(panel, "transport-turbo-check").EnableInClassList("transport-hidden", !turboTravel);
-            TransportRole<Button>(panel, "transport-turbo").SetEnabled(ready);
+            TransportRole<Button>(panel, "transport-turbo").SetEnabled(ready && ProtocolTravel.SupportsSkywayTurbo);
             void Mark(TravelLocation loc, string sprite, float offset = 0)
             {
                 var marker = (Image)FFView.InstantiateClass(TransportViewAddress, "transport-marker");
@@ -200,7 +209,8 @@ namespace FFOne.UI
             }
         }
 
-        int Fare(TravelTrip trip) => trip.Cost * (turboTravel && trip.Type==2 ? 2 : 1);
+        internal static int TransportFare(TravelTrip trip, bool turbo) => trip.Cost * (turbo && trip.Type == 2 ? 2 : 1);
+        int Fare(TravelTrip trip) => TransportFare(trip, turboTravel);
         async Task DepartTransport(VisualElement root)
         {
             var trip=selectedTrip;

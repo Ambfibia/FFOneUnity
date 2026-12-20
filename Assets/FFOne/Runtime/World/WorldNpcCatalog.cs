@@ -12,7 +12,9 @@ namespace FFOne.World
         internal (int Id, int Motion)[] SkillMotions = Array.Empty<(int, int)>();
         public bool IsGroupNpc => Team == 1 && (Category == 6 || AiType > 0 && AiType < 11);
         internal bool BlocksPlayer => Type == 3450; // Wisdom Tooth
-        public bool IsBank => Category == 50 || Category == 111;
+        // XDT has one legacy bank probe among the category 111 mission locations.
+        const int BankLocation = 686;
+        public bool IsBank => Category is 12 or 50 || Category == 111 && Type == BankLocation;
         public bool HiddenMarker => Category >= 100 && HnpcAppearance < 0;
         public bool IsVendor;
         public float Scale, Height, Radius, AttackDelay;
@@ -39,7 +41,9 @@ namespace FFOne.World
         public IEnumerable<WorldNpcDefinition> Definitions => definitions.Values;
         public static WorldNpcCatalog Load() => cached ??= ContentAssets.Read<NativeDataDocument, WorldNpcCatalog>(NativeData.Resource("data/tables/xdt"), Read);
         public WorldNpcDefinition Find(int type) => definitions.TryGetValue(type, out var value) ? value : null;
-        public static WorldNpcCatalog Read(NativeDataDocument d)
+        public static WorldNpcCatalog Read(NativeDataDocument d) => ReadRows(new NativeDataDocument.RowReader(d));
+
+        static WorldNpcCatalog ReadRows(NativeDataDocument.RowReader d)
         {
             var result = new WorldNpcCatalog(); var routes = new Dictionary<string, string>(StringComparer.Ordinal);
             var aliases = new Dictionary<string, string>(StringComparer.Ordinal); var ambiguousAliases = new HashSet<string>(StringComparer.Ordinal);
@@ -117,14 +121,13 @@ namespace FFOne.World
             }
             return result;
         }
-        static IEnumerable<int> Children(NativeDataDocument d, int node) => node < 0 ? Array.Empty<int>() : d.Children(node);
-        static int Child(NativeDataDocument d, int parent, string key)
-        { foreach (int i in Children(d, parent)) if (d.Nodes[i].Key == key) return i; return -1; }
-        static string Text(NativeDataDocument d, int row, string key)
+        static IEnumerable<int> Children(NativeDataDocument.RowReader d, int node) => node < 0 ? Array.Empty<int>() : d.Children(node);
+        static int Child(NativeDataDocument.RowReader d, int parent, string key) => d.Child(parent, key);
+        static string Text(NativeDataDocument.RowReader d, int row, string key)
         { int i = Child(d, row, key); return i < 0 ? "" : d.Nodes[i].Value ?? ""; }
-        static int Number(NativeDataDocument d, int row, string key) => int.TryParse(Text(d, row, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : 0;
-        static float Real(NativeDataDocument d, int row, string key, float fallback) => float.TryParse(Text(d, row, key), NumberStyles.Float, CultureInfo.InvariantCulture, out float n) && float.IsFinite(n) ? n : fallback;
-        static float AnimationSpeed(NativeDataDocument d, int row, string key)
+        static int Number(NativeDataDocument.RowReader d, int row, string key) => int.TryParse(Text(d, row, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : 0;
+        static float Real(NativeDataDocument.RowReader d, int row, string key, float fallback) => float.TryParse(Text(d, row, key), NumberStyles.Float, CultureInfo.InvariantCulture, out float n) && float.IsFinite(n) ? n : fallback;
+        static float AnimationSpeed(NativeDataDocument.RowReader d, int row, string key)
         {
             float value = Real(d, row, key, 1);
             return value > 0 ? value : 1;

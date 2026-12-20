@@ -25,6 +25,7 @@ namespace FFOne.Network
     public static class ProtocolGameplay
     {
         public const uint AttackRequest = 0x13000006, RegenRequest = 0x13000009;
+        public const uint CombatBegin = 0x13000033, CombatEnd = 0x13000034;
         public const uint NanoEquipRequest = 0x1300000d, NanoUnequipRequest = 0x1300000e, NanoActiveRequest = 0x1300000f;
         public const uint AttackSuccess = 0x31000014, AttackBroadcast = 0x31000015, NpcAttack = 0x31000016;
         public const uint RegenSuccess = 0x31000017, NanoEquipSuccess = 0x31000026, NanoUnequipSuccess = 0x31000027;

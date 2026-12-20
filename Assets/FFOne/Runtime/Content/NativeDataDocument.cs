@@ -77,6 +77,42 @@ namespace FFOne.Content
                 return result;
             }, cancellation);
         }
+        // One reader per import. Index only the wide row currently being read.
+        // Never keep a dictionary per row on the serialized document.
+        internal sealed class RowReader
+        {
+            readonly NativeDataDocument document;
+            readonly Dictionary<string, int> fields = new(StringComparer.Ordinal);
+            int indexed = -1;
+            public Node[] Nodes => document.Nodes;
+            public RowReader(NativeDataDocument document) => this.document = document;
+            public IEnumerable<int> Children(int index) => document.Children(index);
+
+            public int Child(int parent, string key)
+            {
+                if (parent < 0) return -1;
+                var nodes = Nodes;
+                int end = nodes[parent].End;
+                if (end - parent < 16 || nodes[parent].Kind != ValueKind.Object)
+                {
+                    for (int i = parent + 1; i <= end; i = nodes[i].End + 1)
+                        if (nodes[i].Key == key) return i;
+                    return -1;
+                }
+                if (indexed != parent)
+                {
+                    fields.Clear();
+                    for (int i = parent + 1; i <= end; i = nodes[i].End + 1)
+                    {
+                        string name = nodes[i].Key;
+                        if (name != null) fields.TryAdd(name, i);
+                    }
+                    indexed = parent;
+                }
+                return fields.TryGetValue(key, out int index) ? index : -1;
+            }
+        }
+
         public IEnumerable<int> Children(int index)
         {
             for (int i = index + 1; i <= Nodes[index].End; i = Nodes[i].End + 1) yield return i;

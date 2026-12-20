@@ -235,6 +235,8 @@ namespace FFOne.Editor
                         var indices = doc.Values((int)data["indices"]!).Select(v => checked((int)v[0])).ToArray();
                         for (int i = 0; i < indices.Length; i += 3) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
                         mesh.triangles = indices; mesh.RecalculateBounds();
+                        NativeCollisionMeshRefinement.Refine(mesh);
+                        mesh.SetPreBakeCollisionMesh(isConvex: false, preBake: true);
                         AssetDatabase.CreateAsset(mesh, ContentPaths.Resolve(Output + "/Geometry/" + key + ".asset")); meshes.Add(key, mesh);
                         }
                     }

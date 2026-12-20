@@ -1,8 +1,9 @@
 using System;
 using System.Linq;
-using System.Reflection;
+using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
+using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
@@ -11,6 +12,34 @@ namespace FFOne.Tests
 {
     public sealed class WeaponCombatProtocolTests
     {
+        [Test]
+        public void WeaponCooldownStartsAtDispatchAndKeepsTheLocalMissCycle()
+        {
+            var cooldown = new WeaponAttackCooldown();
+            const double sent = 324.037;
+            cooldown.StartWrite(Task.CompletedTask, sent, .8).GetAwaiter().GetResult();
+            Assert.IsFalse(cooldown.IsReady(324.8));
+            Assert.IsTrue(cooldown.IsReady(sent + .8));
+            cooldown.Start(325, 1);
+            Assert.IsFalse(cooldown.IsReady(325.999));
+            Assert.IsTrue(cooldown.IsReady(326));
+        }
+
+        [Test]
+        public async Task RetiredWeaponWriteCannotExtendTheNextWorldCooldown()
+        {
+            var cooldown = new WeaponAttackCooldown();
+            var queued = new TaskCompletionSource<bool>();
+            var writing = cooldown.StartWrite(queued.Task, 10, .8);
+            Assert.IsFalse(cooldown.IsReady(12));
+            cooldown.Reset();
+            Assert.IsTrue(cooldown.IsReady(0));
+            cooldown.Start(1, 1);
+            queued.SetResult(true);
+            await writing;
+            Assert.AreEqual(2, cooldown.ReadyAt);
+        }
+
         static void I(byte[] p, int offset, int value) => Protocol0104.Write32(p, offset, value);
         static ProtocolFrame Fire(bool rocket, bool own, bool charged = true)
         {
@@ -97,12 +126,19 @@ namespace FFOne.Tests
                 if (cue.Length > 0) Assert.IsTrue(ContentAssets.Load<AudioClip>("audio/sfx/combat/" + cue.Replace('-', '_').ToLowerInvariant()), "Original impact cue " + cue);
                 var parent = new GameObject("Weapon effect contract " + id); GameObject spawned = null;
                 try {
-                    spawned = (GameObject)typeof(NativeCombatEffect).GetMethod("Spawn", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { parent.transform, effect, 1f, !impact, null, -1f, null });
+                    spawned = NativeCombatEffect.Spawn(parent.transform, effect, 1f, !impact, null, -1f);
                     Assert.IsTrue(spawned); Assert.Greater(spawned.GetComponentsInChildren<Renderer>(true).Length, 0, "Original bullet " + id + " effect " + effect);
                 }
                 finally { UnityEngine.Object.DestroyImmediate(parent); }
             }
         }
+        [Test]
+        public void MegaAttackImpactResolvesItsPublishedOggPath()
+        {
+            const string cue = "audio/sfx/combat/megaattackareahittype.ogg";
+            Assert.IsTrue(ContentAssets.Load<AudioClip>(NativeCombatEffect.CombatAudioAddress(cue)));
+        }
+
         [Test] public void AllWeaponAttackSoundVariantsResolveForBothChargeStates()
         {
             var catalog = WorldWeaponCatalog.Load();

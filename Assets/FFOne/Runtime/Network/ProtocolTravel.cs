@@ -14,6 +14,14 @@ namespace FFOne.Network
     }
     public static class ProtocolTravel
     {
+        // The current 16-byte trip request has no iTurbo field. The last two words are the item location and slot.
+        internal static bool SupportsSkywayTurbo => false;
+        internal static byte[] TripPayload(int npc, int trip) => Words(npc, trip, 4, 0);
+
+        public const uint TimeToGo = 0x13000088;
+        // 0104 adds level and payment fields to the six warp words. The shard
+        // selects the route and verifies level. Container 4 means no inventory item.
+        internal static byte[] TimeToGoPayload() => Words(0, 0, 4, 0, 4, 0, 0, 0);
         public const uint WarpOk = 0x31000090, WarpFail = 0x31000091, MapInfo = 0x3100009a,
             RegisterOk = 0x310000bf, RegisterFail = 0x310000be, TripOk = 0x310000c1, TripFail = 0x310000c0,
             Riding = 0x310000d8, PeerRiding = 0x310000d9, FlightMove = 0x310000da;
@@ -82,7 +90,7 @@ namespace FFOne.Network
         public Task RegisterTransportAsync(int npc, int type, int location, CancellationToken token = default)
             => SendGameplayAsync(0x13000068, ProtocolTravel.Words(type, npc, location), token);
         public Task TravelAsync(int npc, int trip, CancellationToken token = default)
-            => SendGameplayAsync(0x13000069, ProtocolTravel.Words(npc, trip, 4, 0), token);
+            => SendGameplayAsync(0x13000069, ProtocolTravel.TripPayload(npc, trip), token);
         internal Task RaceStartAsync(int npc, bool record, int ticket, CancellationToken token)
             => SendGameplayAsync(0x1300005b, ProtocolTravel.Words(npc, record ? 1 : 0, ticket), token);
         internal Task RaceEndAsync(int npc, int ticket, CancellationToken token)
@@ -91,6 +99,9 @@ namespace FFOne.Network
             => SendGameplayAsync(0x1300005d, ProtocolTravel.Words(npc), token);
         internal Task RaceRingAsync(int id, CancellationToken token)
             => SendGameplayAsync(0x1300005e, ProtocolTravel.Words(id), token);
+        internal Task WarpToTimeLabAsync(CancellationToken token) =>
+            SendGameplayAsync(ProtocolTravel.TimeToGo, ProtocolTravel.TimeToGoPayload(), token);
+
         public Task WarpNpcAsync(int npc, int warp, int requiredLocation = 4, int requiredSlot = 0, int consumedSlot = -1, CancellationToken token = default)
             => SendGameplayAsync(0x1300004b, ProtocolTravel.Words(npc, warp, requiredLocation, requiredSlot, consumedSlot < 0 ? 4 : 1, Math.Max(0, consumedSlot)), token);
         public Task ChangeMentorAsync(int mentor, CancellationToken token = default)

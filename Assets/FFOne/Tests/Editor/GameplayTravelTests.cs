@@ -5,11 +5,27 @@ using FFOne.World;
 using FFOne.UI;
 using FFOne.Content;
 using NUnit.Framework;
+using UnityEngine.UIElements;
 
 namespace FFOne.Tests
 {
     public sealed class GameplayTravelTests
     {
+        [Test]
+        public void BarberPreviewUncoversHairAndEyesWithoutUnequippingThePlayer()
+        {
+            var draft = new CharacterInfo();
+            draft.Equipment[4] = new EquipmentItem { ItemType = 4, ItemId = 12 };
+            draft.Equipment[5] = new EquipmentItem { ItemType = 5, ItemId = 8 };
+            draft.Equipment[6] = new EquipmentItem { ItemType = 6, ItemId = 7 };
+            var visible = GameplayUiController.BarberPreview(draft);
+            Assert.AreEqual(0, visible.Equipment[4].ItemId);
+            Assert.AreEqual(0, visible.Equipment[5].ItemId);
+            Assert.AreEqual(7, visible.Equipment[6].ItemId);
+            Assert.AreEqual(12, draft.Equipment[4].ItemId);
+            Assert.AreEqual(8, draft.Equipment[5].ItemId);
+        }
+
         [Test] public void AcceptedLegacyAliasesResolveRealNpcModelsWithoutRenamingIds()
         {
             var npcs = WorldNpcCatalog.Load();
@@ -45,6 +61,21 @@ namespace FFOne.Tests
             s.Relocate(75, 128765, 217346, -15377); s.Relocate(0, 632032, 187177, -5500);
             Assert.IsFalse(s.Snapshot.VehicleMounted, "A scene return must not resurrect the mount removed by the authoritative warp.");
         }
+        [Test]
+        public void SkywayOnlyOffersFaresThatTheTripRequestCanSelect()
+        {
+            var trips = WorldTravelCatalog.Load().Trips;
+            var skyway = trips.Single(t => t.Id == 70);
+            var warp = trips.Single(t => t.Id == 5);
+            Assert.AreEqual(97, GameplayUiController.TransportFare(skyway, false));
+            Assert.AreEqual(194, GameplayUiController.TransportFare(skyway, true));
+            Assert.AreEqual(warp.Cost, GameplayUiController.TransportFare(warp, true));
+            Assert.IsFalse(ProtocolTravel.SupportsSkywayTurbo);
+            var payload = ProtocolTravel.TripPayload(123, skyway.Id);
+            Assert.AreEqual(16, payload.Length);
+            CollectionAssert.AreEqual(ProtocolTravel.Words(123, 70, 4, 0), payload);
+        }
+
         [Test] public void CrocIntentRejectsSameOrOutsideSlots()
         { Assert.Throws<ArgumentException>(() => ProtocolCroc.Combine(1, 1)); Assert.Throws<ArgumentOutOfRangeException>(() => ProtocolCroc.Combine(1, 50)); Assert.AreEqual(16, ProtocolCroc.Combine(0, 49).Length); }
         [TestCase(0)] [TestCase(1)] public void CrocConsumesStatsOnlyOnSuccessfulRoll(int success)
@@ -56,6 +87,44 @@ namespace FFOne.Tests
             Assert.AreEqual(77, s.Snapshot.Taros); Assert.AreEqual(success == 1 ? 0 : 68, s.Snapshot.Inventory[3].ItemId);
             Assert.AreEqual(1234, s.Snapshot.Inventory[2].TimeLimit); Assert.AreEqual((68 << 16) | 1, s.Snapshot.Inventory[2].Option);
         }
+        [TestCase("en")]
+        [TestCase("ru")]
+        public void CrocPreviewAndReceiptUseTheStatsItemForBothGrids(string language)
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var combined = new GameplayItemState(2, 1, 67, (68 << 16) | 1, 0);
+            var appearance = GameplayUiController.CrocAppearance(catalog, combined, language);
+            var stats = catalog.Item(combined.ItemType, combined.ItemId, language);
+            Assert.AreEqual(68, appearance.ItemId);
+            Assert.AreNotEqual(appearance.DefenseRating, stats.DefenseRating);
+
+            var root = FFView.InstantiateClass("ui/views/Retrobution/Inventory", "inventory-screen");
+            FFView.RequireClass<Image>(root, "looks-preview-icon");
+            FFView.RequireClass<Label>(root, "croc-result-level");
+            foreach (string role in new[] { "croc-panel", "croc-success" })
+            {
+                var card = FFView.RequireClass<VisualElement>(root, role);
+                var details = new GameplayUiController.CrocDetails(card, language);
+                Label Field(string key) => FFView.RequireClass<Label>(card, key);
+                string Copy(string key) => LocalizationCatalog.Lookup(key, language);
+                details.Bind(stats, appearance);
+                var defense = Field("inventory-rating-defense");
+                Assert.AreEqual(stats.DefenseRating.ToString(), defense.text);
+                Assert.IsTrue(defense.ClassListContains("inventory-rating--worse"));
+                Assert.AreEqual(Copy("ui.combi.type.body"), Field("croc-type").text);
+                Assert.AreEqual(Copy("ui.combi.range.not_applicable"), Field("croc-range").text);
+                Assert.AreEqual(Copy("ui.inventory.rarity.common"), Field("croc-rarity").text);
+                Assert.AreEqual(Copy("ui.inventory.popup.trade_value"), Field("croc-trade").text);
+
+                var weapon = catalog.Item(0, 1, language);
+                details.Bind(weapon, null);
+                Assert.AreEqual(weapon.PointRating.ToString(), Field("inventory-rating-point").text);
+                Assert.AreEqual(weapon.GroupRating.ToString(), Field("inventory-rating-group").text);
+                Assert.AreEqual(weapon.AttackRange.Value.ToString("0.##"), Field("croc-range").text);
+                Assert.IsFalse(defense.ClassListContains("inventory-rating--worse"));
+            }
+        }
+
         [Test] public void RejectedCrocIsAtomicAndAcceptsEchoOfInvalidSameSlot()
         {
             var s = Session(); var before = s.Snapshot;
@@ -92,6 +161,38 @@ namespace FFOne.Tests
             Assert.IsFalse(NetworkWorldController.HasCoverage(world, 1, WorldCoordinates.FromServer(128765, 217346, -15377)));
             Assert.IsTrue(data.Trips.Any(t => t.Type == 1 && t.Npc == 967)); Assert.IsTrue(data.Trips.Any(t => t.Type == 2));
             Assert.AreEqual(1, data.Croc[0].LooksCost); Assert.AreEqual(3, data.Croc[0].StatsCost); Assert.AreEqual(.95f, data.Croc[0].Rarity[0], .0001);
+        }
+
+        [Test]
+        public void NpcWarpNamesFollowDestinationMapAndLanguage()
+        {
+            var warps = WorldTravelCatalog.Load().Warps;
+            var entrance = warps.Single(w => w.Id == 40);
+            var exit = warps.Single(w => w.Id == 41);
+            var unnamed = warps.Single(w => w.Id == 311);
+            Assert.AreEqual((1050, 20, "Megas' Last Stand"), (entrance.Npc, entrance.Map, entrance.Name));
+            Assert.AreEqual((1051, 0, ""), (exit.Npc, exit.Map, exit.Name));
+            var choices = new[] { entrance, exit, unnamed };
+            var ru = GameplayUiController.NpcWarpNames(choices, "ru");
+            var en = GameplayUiController.NpcWarpNames(choices, "en");
+            Assert.AreEqual("Последнее Пристанище Мегаса", ru[entrance]);
+            Assert.AreEqual("Megas' Last Stand", en[entrance]);
+            Assert.AreEqual(("Выйти", "Exit"), (ru[exit], en[exit]));
+            Assert.AreEqual(("Войти", "Enter"), (ru[unnamed], en[unnamed]));
+        }
+
+        [Test]
+        public void NpcWarpChoicesDistinguishSharedEntrances()
+        {
+            foreach (var npc in new[] { 3283, 3344 })
+            foreach (var language in new[] { "ru", "en" })
+            {
+                var choices = WorldTravelCatalog.Load().Warps.Where(w => w.Npc == npc).ToArray();
+                var names = GameplayUiController.NpcWarpNames(choices, language);
+                Assert.AreEqual(2, names.Values.Distinct().Count());
+                StringAssert.EndsWith(" (1)", names[choices[0]]);
+                StringAssert.EndsWith(" (2)", names[choices[1]]);
+            }
         }
 
         [TestCase(1, 5, "Peach Creek Commons", "Пич-Крик", "Будущее")]

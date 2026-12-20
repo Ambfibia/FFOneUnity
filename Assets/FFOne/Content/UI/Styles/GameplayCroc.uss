@@ -7,8 +7,10 @@
     -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
 }
 .croc-copy.croc-copy--center { -unity-text-align:middle-center; }
-.croc-action {
-    font-size:12px;
+.ff-button.croc-action {
+    padding:0 10px;
+    font-size:10px;
+    white-space:nowrap;
     background-image:url("../Artwork/en/combi/button-normal.png");
     -unity-background-scale-mode:stretch-to-fill;
     -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
@@ -23,20 +25,25 @@
 
 .croc-npc { left:363px; top:2px; width:143px; height:128px; }
 
-.croc-title { left:28px; top:19px; width:299px; height:16px; }
+.croc-title {
+    left:28px; top:15px; width:331px; height:20px; white-space:nowrap;
+    -unity-text-align:middle-center;
+}
 
-.croc-intro { left:28px; top:36px; width:327px; height:49px; -unity-text-align:middle-center; }
+.croc-intro { left:28px; top:36px; width:331px; height:52px; -unity-text-align:middle-center; }
 
 .croc-style-caption, .croc-stats-caption {
-    left:41px; width:76px; height:14px; font-size:9px; white-space:nowrap; -unity-text-align:middle-center;
+    left:38px; width:77px; height:16px; font-size:8px; white-space:nowrap; -unity-text-align:middle-center;
 }
 .croc-style-caption { top:154px; }
 
 .croc-stats-caption { top:340px; }
 
 .croc-new {
-    left:248px; top:149px; width:151px; height:13px; font-size:8px; white-space:nowrap;
-    -unity-text-align:middle-center; color:rgb(0,39,61);
+    left:183px; top:140px; width:274px; height:24px; padding:0 10px;
+    border-top-left-radius:12px; border-top-right-radius:12px;
+    background-color:rgb(175,225,255); color:rgb(0,39,61);
+    font-size:9px; white-space:nowrap; -unity-text-align:middle-center;
 }
 
 .croc-cost { left:48px; top:518px; width:64px; height:17px; }
@@ -45,21 +52,25 @@
 
 .croc-wallet-icon { left:106px; top:532px; width:23px; height:24px; background-image:url("../Artwork/en/vendor/taros-icon.png"); }
 
-.croc-chance-title { left:80px; top:578px; width:91px; height:25px; font-size:8px; }
+.croc-chance-title { left:80px; top:577px; width:77px; height:25px; font-size:8px; }
 
-.croc-chance { left:80px; top:603px; width:88px; height:27px; font-size:9px; }
+.croc-chance { left:80px; top:603px; width:77px; height:27px; font-size:8px; color:rgb(189,231,255); }
 
 .looks-back { left:168px; top:167px; width:305px; height:133px; background-image:url("../Artwork/en/combi/look-item-bg.png"); }
 
-.looks-empty { left:252px; top:185px; width:202px; height:92px; }
+.looks-empty { left:193px; top:184px; width:255px; height:98px; }
 
 .looks-selected-icon { left:46px; top:177px; width:60px; height:60px; }
 
-.looks-name { left:255px; top:178px; width:208px; height:26px; }
+.looks-preview-icon { left:191px; top:180px; width:60px; height:60px; }
 
-.looks-level { left:258px; top:214px; width:196px; height:18px; }
+.looks-name { left:258px; top:176px; width:204px; height:36px; }
 
-.looks-description { left:180px; top:245px; width:285px; height:50px; }
+.looks-level, .stats-level, .croc-result-level { white-space:nowrap; color:rgb(255,240,92); font-size:9px; }
+
+.looks-level { left:258px; top:214px; width:204px; height:19px; }
+
+.looks-description { left:179px; top:248px; width:283px; height:48px; }
 
 .croc-looks { left:45px; top:176px; width:64px; height:64px; }
 
@@ -69,15 +80,36 @@
 
 .stats-back { left:168px; top:321px; width:305px; height:230px; background-image:url("../Artwork/en/combi/stat-item-bg.png"); }
 
-.stats-empty { left:180px; top:457px; width:282px; height:78px; }
+.stats-empty { left:193px; top:382px; width:255px; height:106px; }
 
 .stats-selected-icon { left:46px; top:364px; width:60px; height:60px; }
 
-.stats-name { left:179px; top:324px; width:284px; height:28px; }
+.stats-name { left:178px; top:323px; width:190px; height:27px; }
 
-.stats-level { left:179px; top:353px; width:284px; height:14px; }
+.stats-level { left:374px; top:323px; width:89px; height:27px; -unity-text-align:middle-right; }
 
-.stats-description { left:180px; top:457px; width:285px; height:78px; -unity-text-align:upper-left; }
+/* The result sheet repeats the same grid, offset by (24, 198).
+   The opaque strips cover the English captions baked into the artwork. */
+.croc-result-details { left:24px; top:198px; width:305px; height:230px; }
+.croc-section {
+    left:2px; width:301px; padding-left:8px; height:16px;
+    background-color:rgb(5,53,99); color:rgb(189,231,255);
+    -unity-text-align:middle-left; font-size:9px;
+}
+.croc-status-heading { top:32px; }
+.croc-info-heading { top:132px; }
+.croc-ratings { left:17px; top:104px; width:270px; height:27px; flex-direction:row; color:white; }
+.croc-ratings > .inventory-detail-column > Label, .croc-attributes Label {
+    margin:0; padding:0; white-space:nowrap;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+}
+.croc-ratings > .inventory-detail-column > Label { height:13px; font-size:11px; }
+.croc-attributes { left:0; top:149px; width:305px; height:81px; }
+.croc-attributes > VisualElement { flex-direction:row; height:20.25px; flex-shrink:0; }
+.croc-attributes Label {
+    width:142px; padding-left:10px; color:white;
+    font-size:12px; -unity-text-align:middle-left;
+}
 
 .croc-stats { left:44px; top:363px; width:64px; height:64px; }
 
@@ -85,9 +117,9 @@
 
 .croc-stats-selection { left:0px; top:0px; width:585px; height:653px; }
 
-.croc-clear { left:180px; top:579px; width:104px; height:20px; }
-
-.croc-combine { left:327px; top:576px; width:131px; height:24px; }
+.croc-clear, .croc-combine { top:574px; width:138px; height:26px; }
+.croc-clear { left:176px; }
+.croc-combine { left:326px; }
 
 .croc-wait-art { left:0px; top:0px; width:357px; height:384px; background-image:url("../Artwork/en/combi/waiting.png"); }
 
@@ -99,19 +131,21 @@
 
 .croc-result-npc { left:10px; top:10px; width:64px; height:64px; background-image:url("../Artwork/en/combi/npc-icon.png"); }
 
-.croc-result-title { left:80px; top:7px; width:98px; height:18px; }
+.croc-result-title { left:80px; top:8px; width:256px; height:19px; }
 
-.croc-result-message { left:80px; top:28px; width:250px; height:36px; }
+.croc-result-message { left:80px; top:28px; width:256px; height:49px; }
 
-.result-icon { left:38px; top:102px; width:60px; height:60px; }
+.result-icon { left:39px; top:105px; width:60px; height:60px; }
 
-.result-name { left:106px; top:101px; width:201px; height:25px; }
+.result-name { left:106px; top:101px; width:211px; height:36px; }
 
-.croc-result-description { left:32px; top:180px; width:285px; height:40px; }
+.croc-result-level { left:106px; top:139px; width:211px; height:19px; }
 
-.combine-more { left:70px; top:478px; width:210px; height:25px; }
+.croc-result-description { left:35px; top:178px; width:283px; height:48px; }
 
-.my-stuff { left:70px; top:513px; width:210px; height:25px; }
+.combine-more, .my-stuff { left:53px; width:246px; height:26px; }
+.combine-more { top:477px; }
+.my-stuff { top:512px; }
 
 .croc-success { left:342px; top:51px; width:352px; height:550px; }
 

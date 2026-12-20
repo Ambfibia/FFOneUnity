@@ -4,6 +4,7 @@ using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace FFOne.Tests
 {
@@ -59,12 +60,28 @@ namespace FFOne.Tests
             Array.Copy(BitConverter.GetBytes(float.NaN), 0, p, 19 * 24 + 4, 4);
             Assert.Throws<ProtocolException>(() => ProtocolServices.TryDecode(new ProtocolFrame(ProtocolServices.Listed, p), out _));
         }
+        [Test]
+        public void OverlappingBankerAndVendorCanBothBeSelected()
+        {
+            var banker = Vector3.zero;
+            var vendor = new Vector3(-.12f, -.05f, .13f);
+            var view = new Vector3(0, 2, 4);
+            var atBanker = new Ray(view, banker + Vector3.up - view);
+            var atVendor = new Ray(view, vendor + Vector3.up - view);
+            Assert.True(NetworkWorldController.CloserToAim(atBanker, vendor, banker));
+            Assert.False(NetworkWorldController.CloserToAim(atVendor, vendor, banker));
+            Assert.True(NetworkWorldController.CloserToAim(atVendor, banker, vendor));
+        }
+
         [Test] public void SourceNpcServicesResolveByNativeCategoryAndVendorTable()
         {
             var catalog = WorldNpcCatalog.Load(); Assert.True(catalog.Find(651).IsVendor);
             Assert.AreEqual(1, catalog.Find(651).ServiceNumber);
             Assert.AreEqual(18, catalog.Find(650).ServiceNumber);
             Assert.True(catalog.Find(686).IsBank); Assert.True(catalog.Find(2586).IsBank);
+            Assert.True(catalog.Find(2573).IsBank, "Ordinary Morbucks bankers use category 12.");
+            Assert.False(catalog.Find(1111).IsBank, "Location A141 shares a position with Numbuh 599.");
+            Assert.False(catalog.Find(641).IsBank, "Respawn markers are not bank services.");
             Assert.True(catalog.Find(686).HiddenMarker, "The ordinary bank is a source location probe; its ObjectNPC1 cube must stay hidden.");
             Assert.False(catalog.Find(1).IsVendor); Assert.False(catalog.Find(1).IsBank);
         }

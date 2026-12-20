@@ -148,11 +148,9 @@ namespace FFOne.Tests
             settings.scale = 1;
             var owner = new GameObject("Mail acceptance");
             owner.SetActive(false);
-            var document = owner.AddComponent<UIDocument>();
-            document.panelSettings = settings;
-            owner.SetActive(true);
-            yield return null;
-            var root = document.rootVisualElement;
+            var panel = new PanelTestRig(owner, settings);
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
             yield return VerifyGroupChatEntry(root);
             var session = Session();
             using var ui = new GameplayUiController(root, session, "ru", null, null);

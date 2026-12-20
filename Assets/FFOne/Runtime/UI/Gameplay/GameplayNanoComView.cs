@@ -8,6 +8,7 @@ namespace FFOne.UI
     {
         static readonly (string Role, string Text)[] RussianCaptions =
         {
+            ("leave", "ПОКИНУТЬ ГРУППУ"), ("warp-away", "ТЕЛЕПОРТАЦИЯ"), ("vehicle", "НА ТРАНСПОРТ"),
             ("inventory", "МОИ ВЕЩИ"), ("journal", "ЖУРНАЛ"), ("mail", "ПОЧТА"),
             ("map", "КАРТА"), ("settings", "НАСТРОЙКИ"), ("guide", "РУКОВОДСТВО"), ("quit", "ВЫХОД")
         };
@@ -21,9 +22,12 @@ namespace FFOne.UI
 
         internal static void Localize(VisualElement root, string language)
         {
-            if (language != "ru") return;
             foreach (var (role, text) in RussianCaptions)
-                FFView.RequireClass<Label>(root, "nanocom-label-" + role).text = text;
+            {
+                var caption = FFView.RequireClass<Label>(root, "nanocom-label-" + role);
+                if (language == "ru") caption.text = text;
+                FFWidgets.AutoFit(caption);
+            }
         }
 
         internal static void BindZoom(VisualElement root, Action<int> zoom, bool enabled = true)
@@ -48,6 +52,10 @@ namespace FFOne.UI
         {
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
             GameplayMinimap.Layout(Panel(root), width, height);
+            var shortcuts = FFView.RequireClass<VisualElement>(root, "nanocom-shortcuts");
+            float scale = RetrobutionLayout.HudScale(height);
+            shortcuts.style.bottom = 257 * scale;
+            shortcuts.style.scale = new Scale(new Vector3(scale, scale, 1));
         }
     }
 }

@@ -27,12 +27,4 @@ for folder in ['Assets/Scripts','Assets/Tests']:
         n=s.replace('Assets/Scenes/Main.unity','Assets/FFOne/Scenes/Bootstrap/Main.unity').replace('Assets/Scenes/NativeWorld.unity','Assets/FFOne/Scenes/Development/NativeWorld.unity')
         if n!=s:p.write_text(n,encoding='utf-8')
 
-edit('Assets/Scripts/Runtime/World/WorldStreamer.cs','internal WorldTileContent Content;','internal WorldTileContent Content;\n            internal FFOne.Content.ContentAssets.Request Lease;')
-edit('Assets/Scripts/Runtime/World/WorldStreamer.cs','var request = FFOne.Content.ContentAssets.LoadAsync<WorldTileContent>(tile.Reference.Resource);','var request = FFOne.Content.ContentAssets.AcquireAsync<WorldTileContent>(tile.Reference.Resource);\n            tile.Lease = request;')
-edit('Assets/Scripts/Runtime/World/WorldStreamer.cs','tiles.Remove(tile.Reference.Id); retired++;','tile.Lease?.Dispose(); tile.Lease = null;\n            tiles.Remove(tile.Reference.Id); retired++;')
-edit('Assets/Scripts/Runtime/World/WorldStreamer.cs','StopAllCoroutines();','StopAllCoroutines();\n            foreach (var tile in tiles.Values) tile.Lease?.Dispose();')
-
-# Scene authoring and data import must never silently replace accepted work.
-edit('Assets/Scripts/Editor/WorldContentImport.cs','string id = (string)manifest["id"], folder = Output + "/Tiles/" + id;','string id = (string)manifest["id"], folder = Output + "/Tiles/" + id;\n            if (File.Exists(ContentPaths.Resolve(folder + "/Content.asset")))\n                throw new IOException("Accepted world cell is protected from reimport: " + id + ". Import changed source into a staging project and review the differences first.");')
-
-print('Content loading, texture identity, scene paths and reimport protection updated')
+print('Content loading and texture identity updated')

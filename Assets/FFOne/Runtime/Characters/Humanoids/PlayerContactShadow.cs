@@ -11,6 +11,17 @@ namespace FFOne.Characters
         Mesh mesh;
         Material material;
 
+        void OnEnable()
+        {
+            if (mark) mark.gameObject.SetActive(true);
+        }
+
+        void OnDisable()
+        {
+            // Actor visibility updates can re-enable every renderer in the hierarchy.
+            if (mark) mark.gameObject.SetActive(false);
+        }
+
         void Start()
         {
             var shader = Resources.Load<Shader>("PlayerContactShadow");

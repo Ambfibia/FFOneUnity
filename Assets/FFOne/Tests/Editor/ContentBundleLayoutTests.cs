@@ -27,7 +27,7 @@ namespace FFOne.Tests
         public void ItemMeshesMaterialsAndTexturesRemainTogether()
         {
             const string root = "Assets/FFOne/Content/Characters/Humanoids/Equipment/shirt/shirt_vanrookvest/";
-            string group = ContentBundleLayout.SpecializedGroup(root + "Prefabs/models/f_shirt_vanrookvest/model.prefab");
+            string group = ContentBundleLayout.SpecializedGroup(root + "Prefabs/f_shirt_vanrookvest.prefab");
             Assert.That(ContentBundleLayout.SpecializedGroup(root + "Materials/model/body.mat"), Is.EqualTo(group));
             Assert.That(ContentBundleLayout.SpecializedGroup(root + "Textures/textures/f_shirt_vanrookvest.png"), Is.EqualTo(group));
             Assert.That(group, Does.StartWith("Characters-Humanoids-Equipment-shirt-"));

@@ -22,15 +22,23 @@ namespace FFOne.World
         public string Error { get; private set; }
         readonly Dictionary<string, Resident> resident = new();
         Vector2Int previousCell = new(int.MinValue, int.MinValue);
-        int previousVersion = -1;
+        int previousVersion = -1, previousMap = -1;
         string anchorTile;
-        public bool Ready => resident.Values.All(r => r.Ready);
+        public bool Ready
+        {
+            get
+            {
+                foreach (var item in resident.Values) if (!item.Ready) return false;
+                return true;
+            }
+        }
         public int VisualCount => resident.Values.Sum(r => r.Visuals);
 
         public void Tick()
         {
             var cell = new Vector2Int(Mathf.FloorToInt(Stream.Anchor.x / 512), Mathf.FloorToInt(Stream.Anchor.z / 512));
-            if (cell == previousCell && previousVersion == Stream.PresentedVersion) return;
+            if (cell == previousCell && previousVersion == Stream.PresentedVersion && previousMap == Stream.MapNumber) return;
+            previousMap = Stream.MapNumber;
             previousCell = cell; previousVersion = Stream.PresentedVersion;
             var current = Stream.Catalog.Tiles.OrderBy(t => t.DistanceSquared(Stream.Anchor)).ThenBy(t => t.Z).ThenBy(t => t.X).First();
             // Prefer the containing cell when multiple overflow footprints have zero distance.

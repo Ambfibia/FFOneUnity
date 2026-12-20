@@ -137,10 +137,8 @@ namespace FFOne.UI
             ? Localize("content.tabledata.skill.skill_string." + id + ".str_name", name, language) : "";
         internal string NanoPowerName(int nano, int skill, string language)
         {
-            string name = SkillName(skill, language);
-            if (!string.IsNullOrWhiteSpace(name)) return name;
             var tune = Tunes(nano).FirstOrDefault(row => row.Skill == skill);
-            return tune == null ? "" : Localize("content.tabledata.nano.nano_tune_string." + tune.TextIndex + ".str_name", "", language);
+            return tune == null ? SkillName(skill, language) : JournalNanoPower(nano, tune, language).name;
         }
         internal (string name, string attribute, string requirement) JournalNanoCopy(int nano, string fallbackName, string language)
         {
@@ -154,9 +152,11 @@ namespace FFOne.UI
         internal (string name, string kind, string description) JournalNanoPower(int nano, NanoTune tune, string language)
         {
             string key = "content.tabledata.nano.nano_tune_string." + tune.JournalTextIndex;
-            return (Localize(key + ".str_name", string.IsNullOrWhiteSpace(tune.JournalName) ? NanoPowerName(nano, tune.Skill, language) : tune.JournalName, language),
-                Localize(key + ".str_comment1", tune.JournalKind, language),
-                Localize(key + ".str_comment", tune.JournalDescription, language));
+            // Different unstable powers reuse the same three tune strings in XDT.
+            string skillKey = "content.nano.skill." + tune.Skill;
+            return (Localize(key + ".str_name", string.IsNullOrWhiteSpace(tune.JournalName) ? SkillName(tune.Skill, language) : tune.JournalName, language),
+                Localize(skillKey + ".kind", Localize(key + ".str_comment1", tune.JournalKind, language), language),
+                Localize(skillKey + ".description", Localize(key + ".str_comment", tune.JournalDescription, language), language));
         }
 
         public string NpcPortrait(int npcId) => npcPortraits.TryGetValue(npcId, out var icon) ? icon : null;
@@ -209,6 +209,11 @@ namespace FFOne.UI
         public static GameplayUiCatalog FromDocument(NativeDataDocument document)
         {
             if (!document || document.Nodes.Length == 0) throw new InvalidDataException("Missing gameplay XDT.");
+            return ReadRows(new NativeDataDocument.RowReader(document));
+        }
+
+        static GameplayUiCatalog ReadRows(NativeDataDocument.RowReader document)
+        {
             var result = new GameplayUiCatalog();
             result.ReadGuide(document);
             // eItemType + RustyFusion tabledata.rs: type and item number jointly identify an item.
@@ -306,7 +311,7 @@ namespace FFOne.UI
             return result;
         }
 
-        void ReadItems(NativeDataDocument document, int type, string tableName, string localization, bool nano)
+        void ReadItems(NativeDataDocument.RowReader document, int type, string tableName, string localization, bool nano)
         {
             int table = Child(document, 0, tableName); if (table < 0) return;
             string prefix = nano ? "Nano" : "Item";
@@ -422,18 +427,13 @@ namespace FFOne.UI
             { "nano_vankleiss", "van-kleiss" }, { "nano_ghostfreak", "ghostfreak" }, { "nano_upgrade", "upgrade" }
         };
 
-        static int Child(NativeDataDocument document, int parent, string key)
-        {
-            if (parent < 0) return -1;
-            foreach (int index in document.Children(parent)) if (document.Nodes[index].Key == key) return index;
-            return -1;
-        }
-        static int[] Rows(NativeDataDocument document, int parent)
+        static int Child(NativeDataDocument.RowReader document, int parent, string key) => document.Child(parent, key);
+        static int[] Rows(NativeDataDocument.RowReader document, int parent)
             => parent < 0 ? Array.Empty<int>() : new List<int>(document.Children(parent)).ToArray();
         static int At(int[] rows, int index) => index >= 0 && index < rows.Length ? rows[index] : -1;
-        static string Text(NativeDataDocument document, int parent, string key)
+        static string Text(NativeDataDocument.RowReader document, int parent, string key)
         { int index = Child(document, parent, key); return index < 0 ? "" : document.Nodes[index].Value ?? ""; }
-        static int Number(NativeDataDocument document, int parent, string key)
+        static int Number(NativeDataDocument.RowReader document, int parent, string key)
         {
             int index = Child(document, parent, key); if (index < 0) return 0;
             if (!int.TryParse(document.Nodes[index].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) throw new InvalidDataException("Invalid numeric XDT field: " + key);

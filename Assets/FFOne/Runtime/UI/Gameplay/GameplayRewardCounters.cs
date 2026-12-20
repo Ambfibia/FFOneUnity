@@ -83,7 +83,7 @@ namespace FFOne.UI
         public void Layout(float width, float height, Vector2 chatSize)
         {
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
-            float scale = RetrobutionLayout.Scale(height);
+            float scale = RetrobutionLayout.HudScale(height);
             var origin = CounterOrigin(width / scale, chatSize);
             root.style.left = origin.x * scale;
             root.style.bottom = origin.y * scale;
@@ -97,9 +97,7 @@ namespace FFOne.UI
             if (reward.FusionMatter > previous.FusionMatter) playSound?.Invoke("fusionmatter");
             foreach (var item in reward.Inventory)
             {
-                if (item.IsEmpty || item.ItemType != 9) continue;
-                var old = previous.Inventory[item.Slot];
-                if (old.ItemType == item.ItemType && old.ItemId == item.ItemId && old.Quantity >= item.Quantity) continue;
+                if (item.ItemType != 9 || !item.IsGainOver(previous.Inventory[item.Slot])) continue;
                 if (GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.ChestKind == 0) crates.Enqueue(1);
             }
             potions.Enqueue(reward.NanoBattery - previous.NanoBattery);
@@ -107,13 +105,6 @@ namespace FFOne.UI
             fusionMatter.Receive(previous.FusionMatter, reward.FusionMatter, initialized);
             taros.Receive(previous.Taros, reward.Taros, initialized);
             initialized = true;
-        }
-
-        internal void ReceiveTutorialFusionMatter(int previous, int current)
-        {
-            if (current <= previous) return;
-            fusionMatter.Receive(previous, current, true);
-            playSound?.Invoke("fusionmatter");
         }
 
         public void SetInventoryFull(bool value) => bagIsFull = value;
@@ -163,7 +154,7 @@ namespace FFOne.UI
             }
         }
 
-        public void Tick(float delta, bool visible)
+        public void Tick(float delta, bool visible, bool showBagWarning)
         {
             TickQuestLoot(delta, visible);
             crates.Tick(delta, visible, language);
@@ -177,7 +168,7 @@ namespace FFOne.UI
             }
             if (inventoryFull != null)
             {
-                inventoryFull.EnableInClassList("reward-drop--visible", visible && showingFull && !crates.Active);
+                inventoryFull.EnableInClassList("reward-drop--visible", visible && showBagWarning && showingFull && !crates.Active);
                 if (showingFull) PositionDrop(inventoryFull, fullRemaining);
             }
             potions.Tick(delta, visible, language);

@@ -91,7 +91,7 @@ namespace FFOne.Tests
                 Assert.That(p[0].remainingLifetime,Is.EqualTo(1.9f).Within(.00001f));
                 Assert.That(p[0].GetCurrentSize3D(emitter.System).x,Is.EqualTo(4.2f).Within(.002f));
                 Assert.That(p[0].GetCurrentSize3D(emitter.System).y,Is.EqualTo(6).Within(.002f));
-                root.GetComponent<ParticleSystemRenderer>().BakeMesh(mesh,camera,true);
+                root.GetComponent<ParticleSystemRenderer>().BakeMesh(mesh, camera, ParticleSystemBakeMeshOptions.BakeRotationAndScale);
                 Assert.AreEqual(4,mesh.vertexCount);
                 var uv=new List<Vector4>();mesh.GetUVs(0,uv);
                 Assert.That(uv[0].z,Is.EqualTo(.05f).Within(.00001f),"Shader atlas and source palette must receive normalized native age");

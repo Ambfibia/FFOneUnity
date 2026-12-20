@@ -29,7 +29,7 @@ namespace FFOne.Tests
         [UnityTest]
         public IEnumerator NativeWindowDropdownsLocalesCaptureAndModalPicking()
         {
-            // A runtime UIDocument is required: an unattached VisualElement does not exercise picking,
+            // A runtime PanelRenderer is required: an unattached VisualElement does not exercise picking,
             // resolved USS, popup positions, text/font layout or the actual UI rendering backend.
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
             yield return new EnterPlayMode();
@@ -46,14 +46,9 @@ namespace FFOne.Tests
             panelSettings.scale = 1;
             owner = new GameObject("Settings native panel acceptance");
             owner.SetActive(false);
-            var document = owner.AddComponent<UIDocument>();
-            document.panelSettings = panelSettings;
-            owner.SetActive(true);
-            // Unity 6 initializes a runtime document during its enable/update lifecycle.
-            // Wait for that lifecycle instead of dereferencing the root during AddComponent.
-            for (int frame = 0; frame < 10 && document.rootVisualElement == null; frame++) yield return null;
-            Assert.That(document.rootVisualElement, Is.Not.Null, "The enabled UIDocument must create its runtime root.");
-            var root = document.rootVisualElement;
+            var panel = new PanelTestRig(owner, panelSettings);
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
             root.style.width = 1264; root.style.height = 681;
             worldClicks = 0;
             var worldButton = new Button(() => worldClicks++) { name = "world-underlay" };

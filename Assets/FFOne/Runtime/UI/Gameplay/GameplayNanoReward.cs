@@ -52,20 +52,7 @@ namespace FFOne.UI
             rewardPreview = anchor.AddComponent<WorldNanoCompanion>();
             rewardPreview.Initialize(world.Replicas, world.View, false);
             rewardPreview.RewardPreview = true;
-            rewardPanel = FFView.RequireClass<VisualElement>(rewardView, "nano-reward-panel");
-            FFView.RequireClass<Label>(rewardPanel,"nano-reward-title").text = catalog.Nano(id,language).Name;
-            var rows = rewardPanel.Query<VisualElement>(className:"nano-reward-power").ToList();
-            for (int i = 0; i < powers.Count; i++)
-            {
-                var power = powers[i];
-                FFView.RequireClass<Image>(rows[i],"nano-reward-icon").image = FFWidgets.Texture(catalog.SkillIcon(power.Skill));
-                FFView.RequireClass<Label>(rows[i],"nano-reward-name").text = catalog.NanoPowerName(id,power.Skill,language);
-                string key = "content.tabledata.nano.nano_tune_string." + power.TextIndex + ".str_comment";
-                FFView.RequireClass<Label>(rows[i],"nano-reward-description").text = SpeechText(key,power.Description);
-                var button = FFView.RequireClass<Button>(rows[i],"nano-reward-select");
-                button.text = T("SELECT","ВЫБРАТЬ");
-                button.clicked += () => _ = SelectRewardPower(power);
-            }
+            rewardPanel = BindRewardPanel(rewardView, id, powers);
             rewardPanel.style.display = DisplayStyle.None;
             var hud = layers.Host(UiLayer.Hud);
             var notices = layers.Host(UiLayer.Notification);
@@ -75,6 +62,35 @@ namespace FFOne.UI
             layers.Add(rewardView, UiLayer.Cinematic);
             world.RewardCamera = true;
             InputGateChanged?.Invoke();
+        }
+
+        VisualElement BindRewardPanel(VisualElement view, int id, IReadOnlyList<GameplayUiCatalog.NanoTune> powers)
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var panel = FFView.RequireClass<VisualElement>(view, "nano-reward-panel");
+            view.RegisterCallback<GeometryChangedEvent>(evt => ScaleServiceMenu(panel, evt.newRect.width, evt.newRect.height));
+            var title = FFView.RequireClass<Label>(panel, "nano-reward-title");
+            title.text = catalog.Nano(id, language).Name;
+            FFWidgets.AutoFit(title);
+            var rows = panel.Query<VisualElement>(className: "nano-reward-power").ToList();
+            for (int i = 0; i < powers.Count; i++)
+            {
+                var power = powers[i];
+                var row = rows[i];
+                FFView.RequireClass<Image>(row, "nano-reward-icon").image = FFWidgets.Texture(catalog.SkillIcon(power.Skill));
+                var name = FFView.RequireClass<Label>(row, "nano-reward-name");
+                var copy = catalog.JournalNanoPower(id, power, language);
+                name.text = copy.name;
+                FFWidgets.AutoFit(name);
+                var description = FFView.RequireClass<Label>(row, "nano-reward-description");
+                description.text = copy.description;
+                FFWidgets.AutoFit(description);
+                var button = FFView.RequireClass<Button>(row, "nano-reward-select");
+                button.text = T("SELECT", "ВЫБРАТЬ");
+                FFWidgets.AutoFit(button);
+                button.clicked += () => _ = SelectRewardPower(power);
+            }
+            return panel;
         }
 
         async Task SelectRewardPower(GameplayUiCatalog.NanoTune power)

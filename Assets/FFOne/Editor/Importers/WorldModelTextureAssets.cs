@@ -42,7 +42,6 @@ namespace FFOne.Editor
         public static void Prepare(string assetPath, JObject document)
         {
             if (!IsWorld(assetPath, document)) return;
-            EnsureFolder(Output);
             foreach (var material in document["materials"] ?? new JArray())
             {
                 foreach (var binding in material["extras"]?["ffone"]?["textureBindings"] ?? new JArray())
@@ -89,6 +88,7 @@ namespace FFOne.Editor
                     throw new InvalidDataException("Prepared world texture metadata differs from its content key: " + path);
                 prepared.Add(path); return;
             }
+            EnsureFolder(Output);
             var texture = new Texture2D(plan.Levels[0].Width, plan.Levels[0].Height, TextureFormat.RGBA32, plan.Levels.Length, plan.Linear)
             { name = "Native world texture " + plan.Key, filterMode = plan.Filter, wrapModeU = plan.U, wrapModeV = plan.V, anisoLevel = plan.Aniso, mipMapBias = plan.Bias };
             try
@@ -201,7 +201,7 @@ namespace FFOne.Editor
             string full = Path.GetFullPath(Path.Combine(owner, uri));
             bool localTextures = source.StartsWith("Assets/FFOne/Content/VFX/NanoModels/", StringComparison.Ordinal) ||
                 source.StartsWith("Assets/FFOne/Content/Characters/", StringComparison.Ordinal) &&
-                source.Contains("/Source/", StringComparison.Ordinal);
+                source.Contains("/Models/", StringComparison.Ordinal);
             string importRoot = localTextures ? owner : NativeContentImport.Destination;
             string root = Path.GetFullPath(importRoot) + Path.DirectorySeparatorChar;
             if (!full.StartsWith(root,StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("World texture escaped imported root: " + uri);

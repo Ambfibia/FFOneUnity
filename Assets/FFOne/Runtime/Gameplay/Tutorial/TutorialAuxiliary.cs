@@ -139,9 +139,9 @@ namespace FFOne.Tutorial
                 TutorialPointerAnchor.Waypoint => new Vector2(width - 140, 0),
                 TutorialPointerAnchor.Talk => new Vector2(width / 2 - 100, height / 4),
                 TutorialPointerAnchor.Mission => new Vector2(width * 3 / 4 - 246, height / 2 - 41),
-                // The restored HUD displays Fusion Matter around the NanoCom
-                // disk. Point at its left edge, not the objective text below it.
-                TutorialPointerAnchor.FusionMatter => new Vector2(width - 259, 50),
+                // The meter fills clockwise. The lesson cursor crosses the
+                // player's map marker and points to the right half of the dial.
+                TutorialPointerAnchor.FusionMatter => new Vector2(width - 120, 50),
                 _ => throw new ArgumentOutOfRangeException(nameof(anchor))
             };
             Vector2 pivot = anchor switch {

@@ -32,7 +32,11 @@ namespace FFOne.Tests
             var damage = NativeData.Object("characters/player/shared/damage_animations")["genders"].Single(g => (string)g["gender"] == gender);
             var accepted = rig["clips"].Concat(vehicle["clips"]).Concat(locomotion["clips"]).Concat(damage["clips"]).OrderBy(c => (int)c["gltfAnimationIndex"]).ToArray();
             var profile = Profile(gender);
-            var controller = profile.Controller as AnimatorController;
+            var overrides = profile.Controller as AnimatorOverrideController;
+            Assert.That(overrides, Is.Not.Null);
+            var controller = overrides.runtimeAnimatorController as AnimatorController;
+            var other = (AnimatorOverrideController)Profile(gender == "male" ? "female" : "male").Controller;
+            Assert.That(other.runtimeAnimatorController, Is.SameAs(controller));
             Assert.That(controller, Is.Not.Null);
             Assert.That(profile.Avatar.isValid, Is.True);
             Assert.That(accepted.Length, Is.EqualTo(143));
@@ -47,7 +51,7 @@ namespace FFOne.Tests
             };
             Assert.That(profile.ClipNames.Take(accepted.Length), Is.EqualTo(accepted.Select(c => (string)c["name"])));
             Assert.That(profile.ClipNames.Skip(accepted.Length), Is.EquivalentTo(supplemental));
-            var clips = controller.animationClips.GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
+            var clips = overrides.animationClips.GroupBy(NativePlayerAnimator.MotionName).ToDictionary(g => g.Key, g => g.First());
             var legacy = Prefab(gender).GetComponent<Animation>();
             foreach (var row in accepted)
             {
@@ -55,8 +59,12 @@ namespace FFOne.Tests
                 Assert.That(clips.ContainsKey(name), Is.True, gender + "/" + name);
                 var clip = clips[name];
                 Assert.That(clip.legacy, Is.False, name);
-                Assert.That(ContentPaths.Legacy(AssetDatabase.GetAssetPath(clip)), Does.EndWith(".anim"), name);
-                Assert.That(clip.length, Is.EqualTo(legacy.GetClip(name).length).Within(1e-5), name);
+                Assert.That(ContentPaths.Legacy(AssetDatabase.GetAssetPath(clip)), Does.EndWith("_skeleton.glb"), name);
+                // The male angry face-off event follows the last skeletal key.
+                float expectedLength = gender == "male" && name == "angry" ? 1.254f : legacy.GetClip(name).length;
+                Assert.That(clip.length, Is.EqualTo(expectedLength).Within(1e-5), name);
+                Assert.That(controller.animationClips.Single(c => c.name == name).isLooping,
+                    Is.EqualTo(clip.isLooping), name);
                 Assert.That(AnimationUtility.GetCurveBindings(clip), Is.Not.Empty, name);
                 bool loop = (string)row["playback"] == "loop";
                 Assert.That(AnimationUtility.GetAnimationClipSettings(clip).loopTime, Is.EqualTo(loop), name);
@@ -67,7 +75,7 @@ namespace FFOne.Tests
                     : name.EndsWith("turnright", StringComparison.Ordinal) ? NativePlayerAnimator.RightTurnLayer
                     : name.EndsWith("upper", StringComparison.Ordinal) ? NativePlayerAnimator.UpperLayer : NativePlayerAnimator.BaseLayer));
                 var state = layer.stateMachine.states.Single(s => s.state.name == name).state;
-                Assert.That(state.motion, Is.SameAs(clip), name);
+                Assert.That(overrides[(AnimationClip)state.motion], Is.SameAs(clip), name);
                 if (name is "staying" or "standup")
                 {
                     var resume = state.transitions.Single();
@@ -132,7 +140,7 @@ namespace FFOne.Tests
                 rig.Animator.SetLayerWeight(1, layer == 1 ? 1 : 0);
                 rig.Animator.Play(layerName + "." + name, layer, .2f);
                 rig.Animator.Update(0);
-                Assert.That(rig.Animator.GetCurrentAnimatorClipInfo(layer).Any(c => c.clip.name == name), Is.True, name);
+                Assert.That(rig.Animator.GetCurrentAnimatorClipInfo(layer).Any(c => NativePlayerAnimator.MotionName(c.clip) == name), Is.True, name);
                 AssertFinite(rig.Pose(), name);
             }
         }
@@ -510,7 +518,7 @@ namespace FFOne.Tests
             Assert.That(peakUpperDifference, Is.GreaterThan(5), "Upper attack never animated the arms.");
             Assert.That(attacking.Animator.GetCurrentAnimatorStateInfo(1).IsName(NativePlayerAnimator.UpperLayer + ".Empty"), Is.True);
             AssertPoseEqual(running.Pose(), attacking.Pose(), .1f, 1e-4f, "The completed upper attack must release its previous pose");
-            var layer = ((AnimatorController)Profile(gender).Controller).layers.Single(l => l.name == NativePlayerAnimator.UpperLayer);
+            var layer = ((AnimatorController)((AnimatorOverrideController)Profile(gender).Controller).runtimeAnimatorController).layers.Single(l => l.name == NativePlayerAnimator.UpperLayer);
             Assert.That(layer.avatarMask, Is.Not.Null);
             for (int i = 0; i < layer.avatarMask.transformCount; i++)
             {

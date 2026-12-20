@@ -59,7 +59,7 @@ namespace FFOne.World
         }
 
         internal bool RewardPreview { get; set; }
-        internal bool SkillPresentationFinished => Model && !calling && pendingSkill == null &&
+        internal bool SkillPresentationFinished => Model && !calling && pendingAction == null &&
             activeClip is not ("skill1" or "skill2" or "skill3");
 
         internal void SetWeapon(int id)
@@ -132,7 +132,7 @@ namespace FFOne.World
                 animationPlayer = Model.GetComponentInChildren<Animation>(true);
                 NativeNanoFaceTrack.Attach(Model, presentation);
                 calling = Play("call");
-                if (!calling && !PlayPendingSkill()) PlayIdle();
+                if (!calling && !PlayPendingAction()) PlayIdle();
             }
             AdvanceEvents();
             if (withdrawing && (clipEnded || !animationPlayer || !animationPlayer.IsPlaying("withdraw")))
@@ -143,7 +143,7 @@ namespace FFOne.World
             if (calling && PresentationEnded)
             {
                 calling = false;
-                if (!PlayPendingSkill()) PlayIdle();
+                if (!PlayPendingAction()) PlayIdle();
             }
             else if (!calling && !withdrawing && activeClip != null && PresentationEnded)
                 PlayIdle();
@@ -224,7 +224,7 @@ namespace FFOne.World
         void RetireModel()
         {
             CancelPendingModelSounds();
-            presentation = null; modelResource = activeClip = activeAssetClip = pendingSkill = null; events = null;
+            presentation = null; modelResource = activeClip = activeAssetClip = pendingAction = null; events = null;
             if (Model) { Model.SetActive(false); Destroy(Model); }
             Model = null; animationPlayer = null;
             request?.Dispose(); request = null;

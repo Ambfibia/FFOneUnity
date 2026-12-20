@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -104,7 +104,7 @@ namespace FFOne.UI
                 Directory.CreateDirectory(directory);
                 var endpoint = LoginServer.Parse(Environment.GetEnvironmentVariable(DevelopmentConnection.ServerVariable)).Endpoint;
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Live acceptance requires loopback.");
-                await Wait(() => (frontend = FindFirstObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
+                await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
                 await frontend.LiveLogin(endpoint.Port);
                 frontend.NetworkEventReceived += Observe;
                 Check(frontend.Session.IsWorldLoaded && frontend.LiveState.Snapshot.IsActive, "real login and world load drive the gameplay HUD");
@@ -145,13 +145,11 @@ namespace FFOne.UI
                     "remote movement reaches its rendered transform");
                 Check(remote.Entity.Character.DisplayName == "Bobby Unity", "remote social name uses the aligned 0104 UTF-16 appearance fields");
                 await peer.SendMovementAsync(x, entry.Y, entry.Z, 90, 0, 0, 0, 0, 0, true);
-                var document = frontend.GetComponent<UIDocument>();
                 int width = UiSmokeLaunch.Dimension("-screen-width", 1280);
                 int height = UiSmokeLaunch.Dimension("-screen-height", 720);
                 uiTexture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32); uiTexture.Create();
                 UiSmokeLaunch.VerifyLocale(frontend, uiTexture);
-                panel = Instantiate(document.panelSettings); panel.targetTexture = uiTexture; panel.scaleMode = PanelScaleMode.ConstantPixelSize;
-                panel.scale = 1; panel.clearColor = true; panel.colorClearValue = Color.clear; document.panelSettings = panel;
+                panel = frontend.CreateCapturePanel(uiTexture);
                 worldTexture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32); worldTexture.Create();
                 frontend.LiveWorld.View.targetTexture = worldTexture;
                 if (Environment.GetCommandLineArgs().Contains("--live-services-smoke"))
@@ -782,7 +780,7 @@ namespace FFOne.UI
         void LateUpdate()
         {
             if (finished || !worldTexture) return;
-            foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Exclude))
             {
                 if (!camera.enabled || !camera.targetTexture) continue;
                 var request = new UniversalRenderPipeline.SingleCameraRequest { destination = camera.targetTexture };

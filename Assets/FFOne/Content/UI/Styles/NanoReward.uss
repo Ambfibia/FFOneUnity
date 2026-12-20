@@ -4,6 +4,7 @@
 .nano-reward-bar-bottom { bottom:0; }
 .nano-reward-panel {
     position:absolute; left:50%; top:50%; margin-left:100px; margin-top:-230px; width:356px; height:460px;
+    transform-origin:-100px 50%;
     background-image:url('../Artwork/en/nano-free-tuning/three_power_panel.png');
     -unity-background-scale-mode:stretch-to-fill;
 }
@@ -17,7 +18,10 @@
 .nano-reward-third { top:304px; }
 .nano-reward-icon { position:absolute; left:0; top:0; width:35px; height:35px; }
 .nano-reward-name { left:36px; top:1px; right:102px; height:37px; white-space:normal; color:white; font-size:13px; }
-.nano-reward-description { left:2px; top:39px; right:1px; height:38px; white-space:normal; color:rgb(131,223,255); font-size:11px; }
-.nano-reward-select { position:absolute; right:4px; top:5px; width:97px; height:22px; padding:0; margin:0;
+.nano-reward-description {
+    left:2px; top:38px; right:1px; height:35px; white-space:normal; color:rgb(174,238,255);
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); font-size:13px;
+}
+.nano-reward-select { position:absolute; right:4px; top:5px; width:97px; height:22px; padding:0 6px; margin:0;
     background-image:url('../Artwork/en/combi/button-normal.png'); -unity-background-scale-mode:stretch-to-fill; color:white; font-size:11px; }
 .nano-reward-select:hover,.nano-reward-select:focus { background-image:url('../Artwork/en/combi/button-hover.png'); }

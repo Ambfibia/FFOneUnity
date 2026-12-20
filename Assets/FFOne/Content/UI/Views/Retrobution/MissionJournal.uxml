@@ -151,7 +151,13 @@
     </ui:VisualElement>
   </ui:VisualElement>
   <ui:Button class="ff-button npc-service-action">
-    <ui:Image name="icon" class="npc-service-icon" scale-mode="StretchToFill" picking-mode="Ignore" />
+    <ui:Image name="icon" class="npc-service-icon" scale-mode="ScaleToFit" picking-mode="Ignore">
+      <ui:VisualElement class="npc-service-page" picking-mode="Ignore">
+        <ui:VisualElement class="npc-service-line" picking-mode="Ignore" />
+        <ui:VisualElement class="npc-service-line" picking-mode="Ignore" />
+        <ui:VisualElement class="npc-service-line npc-service-line--short" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:Image>
   </ui:Button>
   <ui:VisualElement class="nano-reward-screen">
     <ui:VisualElement class="nano-reward-bar nano-reward-bar-top" picking-mode="Ignore" />

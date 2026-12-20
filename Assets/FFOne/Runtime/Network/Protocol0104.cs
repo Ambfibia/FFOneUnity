@@ -150,6 +150,34 @@ namespace FFOne.Network
             return payload;
         }
 
+        /// <summary>JUMPPAD uses the current heading and velocity in server axes, in metres/second.</summary>
+        public static byte[] JumpPadPayload((int x, int y, int z) position, float horizontalX, float horizontalY, float vertical, int heading, byte keys, ulong clientTimeMs)
+        {
+            var payload = LaunchMotion(position, horizontalX, horizontalY, vertical, heading, unchecked((long)clientTimeMs));
+            payload[36] = keys;
+            return payload;
+        }
+
+        // JumpPadPacket and LAUNCHER share the same timestamped prefix. JUMP packs its own launch key.
+        internal static byte[] LaunchMotion((int x, int y, int z) position, float horizontalX, float horizontalY, float vertical, int heading, long clientTimeMs)
+        {
+            var payload = MovementPosition(position.x, position.y, position.z, 40);
+            Write64(payload, 0, clientTimeMs);
+            Write32(payload, 20, Centimetres(horizontalX));
+            Write32(payload, 24, Centimetres(horizontalY));
+            Write32(payload, 28, Centimetres(vertical));
+            Write32(payload, 32, heading);
+            return payload;
+
+            static int Centimetres(float speed)
+            {
+                float scaled = speed * 100;
+                if (!float.IsFinite(scaled) || scaled < int.MinValue || (double)scaled > int.MaxValue)
+                    throw new ArgumentOutOfRangeException(nameof(speed));
+                return (int)scaled;
+            }
+        }
+
         private static byte[] MovementPosition(int x, int y, int z, int size)
         {
             byte[] payload = new byte[size]; // Original MOVE/STOP iCliTime is zero, not wall-clock time.
@@ -228,7 +256,7 @@ namespace FFOne.Network
             DeleteSuccess = 0x2100000d, DeleteFailure = 0x2100000e, ShardSelectSuccess = 0x2100000f,
             ShardSelectFailure = 0x21000010, LoginHeartbeat = 0x21000016,
             Enter = 0x13000001, Exit = 0x13000002, Move = 0x13000003, Stop = 0x13000004, Jump = 0x13000005,
-            ShardHeartbeatReply = 0x13000075, LoadingComplete = 0x1300008d,
+            JumpPad = 0x1300003d, ShardHeartbeatReply = 0x13000075, LoadingComplete = 0x1300008d,
             EnterFailure = 0x31000001, EnterSuccess = 0x31000002, ExitFailure = 0x31000004,
             ExitSuccess = 0x31000005, Announcement = 0x310000c8, ShardHeartbeat = 0x310000d0,
             LoadingSuccess = 0x310000f9, NanoBookSubset = 0x31000134, GotoSuccess = 0x31000031;

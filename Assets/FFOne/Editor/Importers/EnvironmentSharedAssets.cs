@@ -11,6 +11,8 @@ using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FFOne.Tests.Editor")]
+
 namespace FFOne.Editor
 {
     // Sharing is restricted to environment publications. Names are provenance, not content.
@@ -92,12 +94,12 @@ namespace FFOne.Editor
             string path = ContentPaths.Legacy(AssetDatabase.GetAssetPath(source));
             const string prefix = "Assets/Resources/";
             if (!path.StartsWith(prefix + "objects/", StringComparison.Ordinal) || !path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) return source;
-            string file = NativeAssetPublisher.ManifestRoot + "/" + path.Substring(prefix.Length, path.Length - prefix.Length - 4) + "/publication.json";
+            string file = GlbPrefabAuthoring.ManifestRoot + "/" + path.Substring(prefix.Length, path.Length - prefix.Length - 4) + "/publication.json";
             if (!File.Exists(ContentPaths.FilePath(file))) return source;
             AssetDatabase.TryGetGUIDAndLocalFileIdentifier(source, out string _, out long local);
-            var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
+            var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
             var entry = manifest.Assets.SingleOrDefault(e => e.SourceLocalId == local && e.Type == "UnityEngine.Mesh");
-            if (entry == null) return source;
+            if (entry == null || entry.Guid == manifest.SourceGuid) return source;
             return AssetDatabase.LoadAssetAtPath<Mesh>(ContentPaths.Resolve(ContentPaths.Legacy(AssetDatabase.GUIDToAssetPath(entry.Guid)))) ?? throw new InvalidDataException("Published collider mesh is missing: " + entry.Path);
         }
         public static string LongPath(string path) => Application.platform == RuntimePlatform.WindowsEditor ? @"\\?\" + Path.GetFullPath(path) : Path.GetFullPath(path);

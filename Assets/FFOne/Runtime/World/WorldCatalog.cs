@@ -21,7 +21,7 @@ namespace FFOne.World
     }
     [Serializable] public sealed class WorldTileReference
     {
-        public string Id, Resource;
+        public string Id;
         public string SceneAddress;
         public int X, Z;
         public Vector3 Minimum, Maximum;
@@ -30,8 +30,8 @@ namespace FFOne.World
         public Vector2[] OverflowCenters = Array.Empty<Vector2>();
         public float DistanceSquared(Vector3 point)
         {
-            float x = Mathf.Max(Minimum.x - point.x, 0, point.x - Maximum.x);
-            float z = Mathf.Max(Minimum.z - point.z, 0, point.z - Maximum.z);
+            float x = Mathf.Max(Mathf.Max(Minimum.x - point.x, 0f), point.x - Maximum.x);
+            float z = Mathf.Max(Mathf.Max(Minimum.z - point.z, 0f), point.z - Maximum.z);
             float distance = x * x + z * z;
             foreach (var center in OverflowCenters)
                 distance = Mathf.Min(distance, (new Vector2(point.x, point.z) - center).sqrMagnitude);
@@ -52,13 +52,5 @@ namespace FFOne.World
         public string Id;
         public int X, Z;
         public WorldPlacement[] Visuals = Array.Empty<WorldPlacement>();
-    }
-    [Serializable] public sealed class WorldCollider
-    {
-        public string Name, LegacyId, SourceNode;
-        public Mesh Mesh;
-        public bool Trigger;
-        public Vector3 Position, Scale;
-        public Quaternion Rotation;
     }
 }

@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -120,6 +120,7 @@ namespace FFOne.Tutorial
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
         {
+            if (!Debug.isDebugBuild) return;
             if(Environment.GetCommandLineArgs().Contains("--native-wound-trail-smoke"))new GameObject("Wound trail acceptance").AddComponent<NativeWoundTrailSmoke>();
         }
         async void Start()

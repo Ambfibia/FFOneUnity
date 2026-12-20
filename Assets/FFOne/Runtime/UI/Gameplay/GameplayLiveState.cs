@@ -139,7 +139,10 @@ namespace FFOne.UI
             {
                 int hp = Snapshot.Hp;
                 foreach (var hit in combat.Hits) if (hit.Kind == WorldEntityKind.Player && hit.Id == Snapshot.PlayerId) hp = hit.Hp;
-                Publish(Snapshot.WithHealth(hp, combat.WeaponBattery)); return true;
+                var result = Snapshot.WithHealth(hp, combat.WeaponBattery);
+                Combat.Observe(combat, result.PlayerId, Time.realtimeSinceStartup);
+                Publish(result);
+                return true;
             }
             switch (frame.PacketType)
             {

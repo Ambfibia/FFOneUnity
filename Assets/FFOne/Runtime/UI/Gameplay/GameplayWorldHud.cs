@@ -30,15 +30,12 @@ namespace FFOne.UI
         }
         GameplayHudStatus hudStatus;
         NetworkEntityView targetActor;
-        float lastCombatResult = float.NegativeInfinity;
 
         internal void ReceiveCombat(ProtocolFrame frame)
         {
             int player = session.Snapshot.PlayerId;
             if (!ProtocolGameplay.TryCombat(frame, out var combat)) return;
             bool outgoing = combat.WeaponBattery.HasValue || combat.AttackerKind == WorldEntityKind.Player && combat.AttackerId == player;
-            if (outgoing || combat.Hits.Any(hit => hit.Kind == WorldEntityKind.Player && hit.Id == player))
-                lastCombatResult = Time.realtimeSinceStartup;
             RecordCombatPresentation(combat, outgoing);
         }
 
@@ -80,12 +77,13 @@ namespace FFOne.UI
                             false, null, -1, null, null, language);
                     }
                     else BindNpcTarget(actor, state);
+                    targetHud.SetConditions(actor.Entity.ConditionFlags);
                     if (actor == aim)
                         targetHud.AimAt(view, actor.transform.position, actor.Definition?.Height ?? 1.8f, actor.Hostile);
                 }
             }
             if (!targetActor) targetHud.Hide();
-            hudStatus.ShowCombat(!blocked && !InputBlocked && state.Hp > 0 && GameplayHudStatus.CombatActive(lastCombatResult, Time.realtimeSinceStartup),
+            hudStatus.ShowCombat(!blocked && !InputBlocked && state.Hp > 0 && session.Combat.Active,
                 targetHud.Visible, false);
         }
 
@@ -107,6 +105,12 @@ namespace FFOne.UI
             !actor.Entity.Hidden && actor.Entity.Hp > 0 &&
             (actor.Entity.Kind == WorldEntityKind.Npc && actor.Definition != null ||
                 actor.Entity.Kind == WorldEntityKind.Player && actor.Entity.Character != null && actor.Avatar && actor.Avatar.IsReady);
+
+        internal void ShowNanoCooldown(int slot, float fraction)
+        {
+            NanoHud.ShowCooldown(slot, fraction);
+            if (slot == session.Snapshot.ActiveNanoSlot) hudStatus.Cooldown.Set(fraction);
+        }
 
         void BindActiveNano(GameplayUiState state)
         {

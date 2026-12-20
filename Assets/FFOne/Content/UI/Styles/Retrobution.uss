@@ -11038,8 +11038,7 @@
 .retro-style-2a355f3415cd964d.retro-on:active > .retro-background { background-image:url('../Artwork/en/shared/2e28780d6d8fa739f045161c.png'); }
 .retro-style-2a355f3415cd964d.retro-on:active > .retro-text { color:rgba(0,0,0,1); }
 
-/* Retained RussianRail and Manrope have compatible cap heights and different line boxes.
-   Fit compact labels within their own control. Do not translate the hit rectangle. */
+/* Center compact labels within their own control without moving the hit rectangle. */
 .ff-journal-details > .retro-control > .ff-mission-level-label {
     top:0; bottom:0; -unity-text-align:middle-left; white-space:nowrap;
 }
@@ -11058,7 +11057,7 @@
 
 .ff-battery-count {
     position:absolute; left:25px; right:4px; top:0; bottom:0; margin:0; padding:0;
-    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:15px;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:10px;
     -unity-text-align:middle-center; white-space:nowrap; color:white;
 }
 .ff-journal-category {
@@ -11073,3 +11072,81 @@
 .ff-journal-category:hover .ff-journal-category-indicator { background-image:url('../Artwork/en/gameplay/journal/ex_over.png'); }
 .ff-journal-category-indicator--expanded { background-image:url('../Artwork/en/gameplay/journal/co_normal.png'); }
 .ff-journal-category:hover .ff-journal-category-indicator--expanded { background-image:url('../Artwork/en/gameplay/journal/co_over.png'); }
+
+.ff-nano-cooldown {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    top: 5px;
+}
+.ff-nano-cooldown-active { left: 124px; top: 2px; }
+.ff-nano-cooldown-0 { left: -6px; }
+.ff-nano-cooldown-1 { left: 71px; }
+.ff-nano-cooldown-2 { left: 148px; }
+.ff-battery-count.ff-battery-low { color: rgb(255, 0, 0); }
+
+.ff-time-machine {
+    position: absolute;
+    left: -207px;
+    top: 34px;
+    width: 194px;
+    height: 41px;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 22px;
+    background-color: rgba(0,0,0,0);
+    background-image: url('../Artwork/en/shared/69c5bb6aeb021ab9de2781fa.png');
+    background-size: 270px 99px;
+    background-position-x: center;
+    background-position-y: top -17px;
+    background-repeat: no-repeat;
+    display: none;
+}
+.ff-time-machine--below-message { top: 132px; }
+.ff-time-machine:hover { background-image: url('../Artwork/en/shared/211c23f4b46e05e25a74c301.png'); }
+.ff-time-machine:active { background-image: url('../Artwork/en/shared/69c5bb6aeb021ab9de2781fa.png'); }
+.ff-time-machine:disabled { opacity: .55; }
+.ff-time-machine.ff-time-machine-ru {
+    background-image: none;
+    background-color: rgb(4, 59, 115);
+    border-color: rgb(59, 224, 248);
+    border-width: 2px;
+}
+.ff-time-caption { display: none; }
+.ff-time-machine-ru .ff-time-caption {
+    display: flex;
+    position: absolute;
+    left: 49px;
+    right: 9px;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    color: white;
+    -unity-font-definition: url('../../Fonts/jeffe-sdf.asset');
+    font-size: 11px;
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+}
+.ff-time-machine-ru .ff-time-icon { top: 2px; }
+.ff-time-machine.ff-time-machine-ru:hover { background-color: rgb(8, 105, 152); }
+.ff-time-icon {
+    position: absolute;
+    top: 4px;
+    left: 9px;
+    width: 37px;
+    height: 33px;
+    background-image: url('../Artwork/en/shared/63deb10548443b4cb66967a6.png');
+}
+
+.ff-target-conditions {
+    position: absolute;
+    left: 65px;
+    top: 43px;
+    width: 220px;
+    height: 27px;
+    flex-direction: row;
+    overflow: hidden;
+}
+.ff-target-condition { width: 24px; height: 24px; margin-right: 2px; flex-shrink: 0; }

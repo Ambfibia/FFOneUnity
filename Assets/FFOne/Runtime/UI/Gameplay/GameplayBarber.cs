@@ -139,22 +139,36 @@ namespace FFOne.UI
             RefreshBarber();
         }
 
+        internal static CharacterInfo BarberPreview(CharacterInfo draft)
+        {
+            var visible = NativeAvatarPreview.Snapshot(draft);
+            // Hide headgear and glasses only on the model in the mirror.
+            visible.Equipment[4] = default;
+            visible.Equipment[5] = default;
+            for (int slot = 1; slot <= 3; slot++)
+            {
+                var item = visible.Equipment[slot];
+                if (item.ItemId <= 0) continue;
+                int required = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId)?.RequiredGender ?? 0;
+                if (required > 0 && required != visible.Style.Gender) visible.Equipment[slot] = default;
+            }
+            return visible;
+        }
+
         VisualElement BuildBarber()
         {
             var root = FFView.InstantiateClass(NpcMissionTree, "ff-barber-screen");
-            var image = FFView.RequireClass<Image>(root, "barber-avatar");
-            if (appearancePreview)
+            var panel = FFView.RequireClass<VisualElement>(root, "barber-panel");
+            root.RegisterCallback<GeometryChangedEvent>(evt =>
             {
-                var visible = NativeAvatarPreview.Snapshot(barberDraft);
-                for (int slot = 1; slot <= 3; slot++)
-                {
-                    var item = visible.Equipment[slot];
-                    int required = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId)?.RequiredGender ?? 0;
-                    if (required > 0 && required != visible.Style.Gender) visible.Equipment[slot] = default;
-                }
-                appearancePreview.ShowDraft(visible, image);
-            }
-            FFView.RequireClass<Label>(root, "barber-title").text = BarberText("title");
+                float scale = RetrobutionLayout.ConversationScale(evt.newRect.width, evt.newRect.height);
+                panel.style.scale = new Scale(new Vector3(scale, scale, 1));
+            });
+            var image = FFView.RequireClass<Image>(root, "barber-avatar");
+            if (appearancePreview) appearancePreview.ShowDraft(BarberPreview(barberDraft), image);
+            var title = FFView.RequireClass<Label>(root, "barber-title");
+            title.text = BarberText("title");
+            FFWidgets.AutoFit(title);
             FFView.RequireClass<Label>(root, "barber-status").text = barberStatus;
             var locked = barberPrices == null || barberPending == ProtocolBarber.Result;
             var options = FFView.RequireClass<VisualElement>(root, "barber-options");
@@ -169,6 +183,9 @@ namespace FFOne.UI
             reset.SetEnabled(!locked);
             reset.clicked += () => { barberDraft = NativeAvatarPreview.Snapshot(previewCharacter); barberStatus = ""; barberPage = firstPage; RefreshBarber(); };
             proceed.text = barberPage < 2 ? BarberText("continue") : T("Confirm", "Подтвердить");
+            FFWidgets.AutoFit(previous);
+            FFWidgets.AutoFit(reset);
+            FFWidgets.AutoFit(proceed);
             proceed.SetEnabled(!locked);
             proceed.clicked += () => {
                 if (barberPage < 2) { barberPage++; RefreshBarber(); return; }

@@ -32,7 +32,7 @@ namespace FFOne.World
             }
             Add(530 + style);
             if (caster.Definition.Sound == 2) Add(592);
-            NativeCombatEffect.PlayImpactSound(caster.transform, CorruptionSounds[style], caster.transform.position);
+            PlaySkillSound(caster.transform, CorruptionSounds[style], caster.transform.position);
         }
 
         internal void ReceiveEruption(ProtocolFrame frame)
@@ -59,13 +59,13 @@ namespace FFOne.World
                 mark.transform.SetParent(ownedRoot.transform, false);
                 eruptions[npc] = mark;
                 mark.Show(point, diameter);
-                NativeCombatEffect.PlayImpactSound(caster.transform, "MegaAttackSpell", caster.transform.position);
+                PlaySkillSound(caster.transform, "MegaAttackSpell", caster.transform.position);
             }
             else
             {
                 var effect = WorldCombatEffects.Find(766);
                 if (effect) NativeCombatEffect.Spawn(ownedRoot.transform, effect, View, point, .6f);
-                NativeCombatEffect.PlayImpactSound(caster.transform, "MegaAttackMissile", point);
+                PlaySkillSound(caster.transform, "MegaAttackMissile", point);
             }
         }
 

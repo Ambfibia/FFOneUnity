@@ -57,6 +57,10 @@ namespace FFOne.Tests
                 refresh.Invoke(view, new object[] { 0f });
                 typeof(NetworkEntityView).GetField("NpcAnimator", flags).SetValue(view, rig.Animation);
 
+                rig.Animator.enabled = false;
+                refresh.Invoke(view, new object[] { 0f });
+                Assert.That(rig.Animation.CurrentMotion, Is.Null);
+                rig.Animator.enabled = true;
                 refresh.Invoke(view, new object[] { 0f });
                 Assert.That(rig.Animation.CurrentClip, Is.EqualTo("walk"));
                 var path = Bytes(24, (0, 77), (4, 100), (16, 100));
@@ -65,6 +69,8 @@ namespace FFOne.Tests
                 refresh.Invoke(view, new object[] { 0f });
                 Assert.That(rig.Animation.CurrentClip, Is.EqualTo("run"));
                 action.Invoke(view, new object[] { true, 0f });
+                Assert.True(view.HoldNpcMovement);
+                Assert.AreEqual(Vector3.right, view.Destination);
                 Assert.That(rig.Animation.CurrentMotion.isLooping, Is.False);
                 rig.Animator.Update(.5f);
                 action.Invoke(view, new object[] { true, .5f });
@@ -76,6 +82,10 @@ namespace FFOne.Tests
                 rig.Animator.Update(.4f);
                 refresh.Invoke(view, new object[] { 1.5f });
                 Assert.That(rig.Animation.CurrentClip, Is.EqualTo("ready"));
+                Assert.False(view.HoldNpcMovement);
+                view.Destination = 2 * Vector3.right;
+                action.Invoke(view, new object[] { false, 1.5f });
+                Assert.False(view.HoldNpcMovement, "A wound alone does not interrupt a path.");
 
                 session.SetCondition(WorldEntityKind.Npc, 77, 1 << 9);
                 refresh.Invoke(view, new object[] { 2f });
@@ -84,6 +94,9 @@ namespace FFOne.Tests
                 refresh.Invoke(view, new object[] { 2f });
                 action.Invoke(view, new object[] { true, 3f });
                 Assert.That(rig.Animation.CurrentClip, Is.EqualTo("death"), "Death overrides conditions and combat requests.");
+                Assert.True(view.HoldNpcMovement);
+                Assert.AreEqual(view.transform.position, view.Destination);
+                Assert.Zero(view.Speed);
                 Assert.That(rig.Animation.CurrentMotion.isLooping, Is.False);
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
@@ -146,7 +159,7 @@ namespace FFOne.Tests
             Assert.AreEqual(1, s.Snapshot.RunningQuests.Single(q => q.TaskId == 10).RemainingKillCounts[0]);
             var accepted = s.Snapshot;
             s.ApplyFrame(new ProtocolFrame(0x3100001f, Bytes(8, (0, 10), (4, 0)))); Assert.AreSame(accepted, s.Snapshot);
-            int followup = 0; s.FollowUpTask += id => followup = id;
+            int followup = 0; s.FollowUpTask += (id, _) => followup = id;
             s.ApplyFrame(new ProtocolFrame(0x3100001e, Bytes(4, (0, 10)))); Assert.AreEqual(11, followup);
             Assert.False(s.Snapshot.CompletedMissions.Contains(7));
         }
@@ -442,7 +455,7 @@ namespace FFOne.Tests
                 ItemIds = new int[3], ItemCounts = new int[3] };
             s.ApplyFrame(new ProtocolFrame(0x3100001c, Bytes(8, (0, 10))));
             s.ApplyFrame(new ProtocolFrame(0x3100013f, Bytes(16, (0, 10), (12, 11))));
-            int followup = 0; s.FollowUpTask += id => followup = id;
+            int followup = 0; s.FollowUpTask += (id, _) => followup = id;
             s.ApplyFrame(new ProtocolFrame(0x3100001e, Bytes(4, (0, 10))));
             Assert.AreEqual(11, followup); Assert.False(s.Snapshot.CompletedMissions.Contains(7));
         }

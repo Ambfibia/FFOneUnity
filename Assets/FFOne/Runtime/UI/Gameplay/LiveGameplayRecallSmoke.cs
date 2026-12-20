@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -48,9 +48,9 @@ namespace FFOne.UI
                     "the inactive RXcom body retains both authored native clip bindings");
                 Check(body.GetComponentsInChildren<Transform>(true).Length == 4 && !body.GetComponentsInChildren<Renderer>(true).Any(),
                     "loaded RXcom preserves its four source nodes with no fabricated body Renderer");
-                var box = body.transform.Find("Box01/Box01 NonAccum/Box").GetComponent<MeshFilter>().sharedMesh;
-                Check(box && box.vertexCount == 24 && box.triangles.Length == 36,
-                    "native RXcom retains the original unrendered Box geometry");
+                var box = body.transform.Find("Box01/Box01 NonAccum/Box");
+                Check(box && !box.gameObject.activeSelf && box.GetComponents<Component>().Length == 1,
+                    "RXcom retains the empty Box transform at its original animation path");
                 Check(presentation.EffectId == 446 &&
                     Mathf.Abs(presentation.EffectRoot.localPosition.y - 1.08f) < .00001f &&
                     Quaternion.Angle(presentation.EffectRoot.localRotation, Quaternion.Euler(90, 0, 0)) < .001f,

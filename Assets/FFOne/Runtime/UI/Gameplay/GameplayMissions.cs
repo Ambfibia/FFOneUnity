@@ -42,6 +42,7 @@ namespace FFOne.UI
             ActionButton(root, "help", () => OpenGuide(46), "button");
             var abandon = FFView.RequireClass<Button>(root, "ff-mission-abandon");
             abandon.text = LocalizationCatalog.Lookup("ui.mission.journal.delete", language);
+            FFWidgets.AutoFit(abandon);
             abandon.clicked += AbandonSelectedMission;
         }
         void SelectJournalTab(bool completed)
@@ -68,6 +69,39 @@ namespace FFOne.UI
             if (Windows.Current == GameplayWindow.Journal) RefreshJournal(); else Windows.Open(GameplayWindow.Journal);
         }
 
+        internal static bool HasNpcMissions(int npcType, WorldMissionCatalog rules, GameplayUiState state)
+        {
+            return state.RunningQuests.Any(q => IsMissionContact(rules.Find(q.TaskId), npcType)) ||
+                rules.Tasks.Any(r => r.GiverNpc == npcType && MissionOffered(r, rules, state));
+        }
+
+        static bool IsMissionContact(WorldMissionDefinition rule, int npcType)
+        {
+            return rule != null && (rule.EndNpc == npcType || rule.GiverNpc == npcType);
+        }
+
+        internal static bool CanHandInDirectly(WorldMissionDefinition rule, int npcType, GameplayUiState state)
+        {
+            // The journal can preview a later reward. Only the current stage gates hand-in.
+            if (rule == null || rule.RewardId > 0 || rule.EndNpc != npcType || npcType <= 0) return false;
+            var quest = state.RunningQuests.FirstOrDefault(q => q.TaskId == rule.TaskId);
+            return GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory);
+        }
+
+        async Task SubmitMissionEnd(int task, int npc)
+        {
+            if (!session.BeginMissionEnd(task, false)) return;
+            try
+            {
+                await endMission(task, npc);
+            }
+            catch
+            {
+                session.CancelMissionEnd(task);
+                throw;
+            }
+        }
+
         bool AdvanceIntermediateMission(WorldEntity npc)
         {
             var rules = WorldMissionCatalog.Load();
@@ -77,7 +111,7 @@ namespace FFOne.UI
                 .Where(r => r != null && r.Type == 1 && !r.IsFinal && r.RewardId == 0 && r.EndNpc == npc.NpcType).Take(2).ToArray();
             if (continuations.Length == 1 && endMission != null && !Windows.IsOpen)
             {
-                _ = MissionCommand(() => endMission(continuations[0].TaskId, npc.Id));
+                _ = MissionCommand(() => SubmitMissionEnd(continuations[0].TaskId, npc.Id));
                 return true;
             }
             return false;
@@ -133,21 +167,13 @@ namespace FFOne.UI
                 var content = catalog.Mission(rule.TaskId, language);
                 string title = content?.Title ?? rule.TaskId.ToString();
                 bool isTracked = quest != null && state.CurrentMissionId == rule.MissionId;
-                Action track = quest != null && trackMission != null ? () => _ = MissionCommand(() => trackMission(rule.MissionId)) : null;
+                Action track = quest != null && trackMission != null
+                    ? () => _ = MissionCommand(() => session.SelectMissionAsync(rule.MissionId, trackMission, false)) : null;
                 VisualElement missionRow = null;
                 void Select() {
                     selectedMissionTask = rule.TaskId;
                     GameplayJournalView.SelectRow(root, missionRow);
-                    string objectives = "";
-                    if (quest != null)
-                        for (int i = 0; i < 3; i++) if (quest.KillNpcIds[i] > 0 && rule.KillCounts[i] > 0)
-                        {
-                            int type = quest.KillNpcIds[i];
-                            string name = LocalizationCatalog.Lookup("content.npc." + type + ".name", language);
-                            if (name.StartsWith("content.npc.", StringComparison.Ordinal))
-                                name = WorldNpcCatalog.Load().Find(type)?.Name ?? type.ToString();
-                            objectives += $"\n{name}: {Math.Max(0, rule.KillCounts[i] - quest.RemainingKillCounts[i])}/{rule.KillCounts[i]}";
-                        }
+                    string objectives = quest == null ? "" : GameplayMissionProgression.KillProgressText(rule, quest, language);
                     bool objectivesReady = GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory);
                     bool correctNpc = rule.EndNpc == 0 || missionNpc?.NpcType == rule.EndNpc;
                     bool canComplete = !completed && !offered && endMission != null && correctNpc && objectivesReady;
@@ -171,7 +197,7 @@ namespace FFOne.UI
                         GameplayJournalView.PrimaryAction(root, offered ? T("ACCEPT MISSION", "ПРИНЯТЬ ЗАДАНИЕ") :
                             GameplayJournalView.CompletionCaption(language), () => {
                             playSound?.Invoke(offered ? "mission_accepted" : "button");
-                            _ = MissionCommand(() => offered ? startMission(rule.TaskId, npc) : endMission(rule.TaskId, npc));
+                            _ = MissionCommand(() => offered ? startMission(rule.TaskId, npc) : SubmitMissionEnd(rule.TaskId, npc));
                         }, completion: canComplete);
                     }
                 }
@@ -201,13 +227,46 @@ namespace FFOne.UI
             r.RequiredMissions.All(id => id == 0 || state.CompletedMissions.Contains(id)) &&
             r.RequiredNanos.All(id => id == 0 || state.Nanos.Any(n => n.Id == id));
 
+        void OnMissionError(string message)
+        {
+            if (message != GameplayUiSession.RewardInventoryFull)
+            {
+                Error?.Invoke(message);
+                return;
+            }
+            string body = T("Free up space for the reward, then turn in the mission again.",
+                "Освободите место для награды и снова сдайте задание.");
+            if (prompt != null || interactionSuspended || Windows.Current != GameplayWindow.Journal)
+            {
+                AppendChat(ChatChannel.All, body);
+                return;
+            }
+            ShowPrompt(T("OPEN INVENTORY?", "ОТКРЫТЬ ИНВЕНТАРЬ?"), body, null, _ =>
+            {
+                Windows.Open(GameplayWindow.Inventory);
+                return Task.CompletedTask;
+            }, null);
+        }
+
+        void TrackSelectedMission(int missionId)
+        {
+            // Hand-ins can complete under a modal or during another command. The transport serializes writes.
+            if (!disposed && trackMission != null && session.Snapshot.CurrentMissionId == missionId)
+                _ = SendMissionCommand(() => session.SelectMissionAsync(missionId, trackMission, true));
+        }
+
         async Task MissionCommand(Func<Task> action)
         {
             if (missionSending || interactionSuspended || disposed) return;
             missionSending = true;
+            try { await SendMissionCommand(action); }
+            finally { missionSending = false; }
+        }
+
+        async Task SendMissionCommand(Func<Task> action)
+        {
             try { await action(); }
             catch (Exception error) { if (!disposed) Error?.Invoke(error.Message); }
-            finally { missionSending = false; }
         }
     }
 }

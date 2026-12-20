@@ -109,7 +109,7 @@ def main():
     publication = load(publication_path)
     xdt_hash = sha(ROOT.parent / 'RustyFusion/tabledata/xdt.json')
     require(publication['SourceHash'].lower() == xdt_hash and
-            sha(ROOT / 'Assets/FFOne/Data/Gameplay/Source/tables/xdt.json') == xdt_hash,
+            sha(ROOT / 'Tools/SourceData/data/tables/xdt.json') == xdt_hash,
             'Client publication and production server XDT revisions differ.')
     for path, digest in source_hashes().items():
         require(matrix['sourceHashes'].get(path) == digest, 'Matrix source changed: ' + path)

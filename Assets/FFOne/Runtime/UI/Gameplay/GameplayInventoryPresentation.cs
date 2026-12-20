@@ -22,6 +22,8 @@ namespace FFOne.UI
                 Number = FFView.RequireClass<Label>(card, "inventory-nano-number");
                 Name = FFView.RequireClass<Label>(card, "inventory-nano-name");
                 Power = FFView.RequireClass<Label>(card, "inventory-nano-power");
+                FFWidgets.AutoFit(Name);
+                FFWidgets.AutoFit(Power);
                 Skill = FFView.RequireClass<Image>(card, "inventory-nano-skill");
                 Stamina = FFView.RequireClass<VisualElement>(card, "inventory-nano-stamina");
                 Portrait = portrait;
@@ -170,11 +172,19 @@ namespace FFOne.UI
                 var nano = state.Nanos.FirstOrDefault(n => n.IsOwned && n.Id == id);
                 var content = nano.IsOwned ? catalog.Nano(id, language) : null;
                 card.Number.text = content == null ? T("EMPTY", "ПУСТО") : "NANO " + (i + 1);
-                card.Name.text = content?.Name ?? "";
-                card.Power.text = content == null ? "" : catalog.NanoPowerName(id, nano.SkillId, language);
+                string name = content?.Name ?? "";
+                string power = content == null ? "" : catalog.NanoPowerName(id, nano.SkillId, language);
+                if (card.Name.text != name || card.Power.text != power)
+                {
+                    card.Name.text = name;
+                    card.Power.text = power;
+                    card.Power.tooltip = power;
+                    FFWidgets.FitTree(card.Power.parent);
+                }
                 if (preview.Stage) preview.Stage.Bind(i, card.Portrait, content?.NanoModelResource, 0);
                 card.Skill.image = FFWidgets.Texture(content == null ? null : catalog.SkillIcon(nano.SkillId));
-                card.Stamina.style.width = content?.NanoMaxStamina > 0 ? 88 * Mathf.Clamp01((float)nano.Stamina / content.NanoMaxStamina.Value) : 0;
+                float fraction = content?.NanoMaxStamina > 0 ? Mathf.Clamp01((float)nano.Stamina / content.NanoMaxStamina.Value) : 0;
+                card.Stamina.style.width = Length.Percent(100 * fraction);
             }
         }
     }

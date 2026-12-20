@@ -57,7 +57,7 @@ namespace FFOne.Tutorial
         public float Elapsed { get; private set; }
         public void Skip() { if (IsPlaying) skip = true; }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
         /// <summary>Validate the actor silhouette, independently of the UI/background capture.</summary>
         public string CaptureSceneRender(string path, bool requireSilhouette = true)
         {

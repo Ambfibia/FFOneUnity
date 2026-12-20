@@ -12,6 +12,9 @@ namespace FFOne.World
         public int Id, Mode, EquipType, Targets, Effect, BoostedEffect;
         public float Range, Radius, Angle, Delay, Duration, GrenadeVerticalSpeed;
         public string[] AttackSounds = Array.Empty<string>(), ChargedAttackSounds = Array.Empty<string>();
+        internal WorldBulletDefinition Bullet(bool charged) =>
+            WorldWeaponCatalog.Load().Bullet(charged && BoostedEffect > 0 ? BoostedEffect : Effect);
+
         public bool Projectile => Mode == 5 || Mode == 6;
         public IReadOnlyList<string> Sounds(bool charged) => charged && ChargedAttackSounds.Length != 0 ? ChargedAttackSounds : AttackSounds;
     }

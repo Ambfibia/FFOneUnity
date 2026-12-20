@@ -4,7 +4,7 @@ from collections import defaultdict
 from content_paths import ROOT,layout
 R=ROOT/'Tools/ContentMigration'
 targets=json.loads((R/'ownership-unassigned-textures.json').read_text())['textures']
-xdt=json.loads((ROOT/'Assets/FFOne/Data/Gameplay/Source/tables/xdt.json').read_text(encoding='utf-8'))
+xdt=json.loads((ROOT/'Tools/SourceData/data/tables/xdt.json').read_text(encoding='utf-8'))
 names={Path(t['path']).stem for t in targets if '.mips/' not in t['path']}
 records=defaultdict(list)
 for table,body in xdt.items():

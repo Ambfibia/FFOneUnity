@@ -21,7 +21,7 @@ namespace FFOne.Editor
         {
             if (Running) throw new InvalidOperationException("Upgrade is running.");
             EnvironmentSharedAssets.ResetIndex(); registered.Clear(); completed = 0;
-            pending = new Queue<string>(ContentPaths.GetFiles(NativeAssetPublisher.ManifestRoot + "/objects", "publication.json", SearchOption.AllDirectories));
+            pending = new Queue<string>(ContentPaths.GetFiles(GlbPrefabAuthoring.ManifestRoot + "/objects", "publication.json", SearchOption.AllDirectories));
             EditorApplication.update += Advance;
             Status = "Upgrading environment publication metadata";
         }
@@ -34,9 +34,9 @@ namespace FFOne.Editor
                 for (int i = 0; i < 32 && pending.Count > 0 && timer.ElapsedMilliseconds < 250; i++)
                 {
                     string file = pending.Peek();
-                    var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
+                    var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
                     if (!manifest.SourcePath.StartsWith("Assets/Resources/objects/", StringComparison.Ordinal)) throw new InvalidDataException("Not environment.");
-                    foreach (var entry in manifest.Assets.Where(e => e.Type == "UnityEngine.Mesh" || e.Type == "UnityEngine.Material"))
+                    foreach (var entry in manifest.Assets.Where(e => e.Guid != manifest.SourceGuid && (e.Type == "UnityEngine.Mesh" || e.Type == "UnityEngine.Material")))
                     {
                         if (AssetDatabase.AssetPathToGUID(ContentPaths.Resolve(entry.Path)) != entry.Guid) throw new InvalidDataException("Shared GUID mismatch: " + entry.Path);
                         if (registered.Add(entry.Guid)) EnvironmentSharedAssets.Register(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(ContentPaths.Resolve(entry.Path)));

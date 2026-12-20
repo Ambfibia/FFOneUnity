@@ -7,8 +7,8 @@
 .mail-table { position:absolute; left:0px; top:15px; width:561px; height:229px; }
 .mail-table-art { position:absolute; left:0px; top:0px; width:561px; height:229px; background-image:url("../Artwork/en/email/list.png"); -unity-background-scale-mode:stretch-to-fill; }
 .mail-tab-fill { position:absolute; left:0px; top:0px; width:343px; height:30px; background-image:url("../Artwork/en/email/inactive-tab-fill.png"); -unity-background-scale-mode:stretch-to-fill; }
-.mail-screen .mail-guide-tab { position:absolute; left:0; top:0; width:181px; height:25px; padding:0 0 3px 13px; background-image:url("../Artwork/en/email/guide-tab.png"); }
-.mail-screen .mail-player-tab { position:absolute; left:146px; top:0; width:209px; height:29px; padding:0 0 7px 34px; background-image:url("../Artwork/en/email/player-tab.png"); }
+.mail-screen .mail-guide-tab { position:absolute; left:0; top:0; width:181px; height:25px; padding:0 34px 3px 13px; background-image:url("../Artwork/en/email/guide-tab.png"); }
+.mail-screen .mail-player-tab { position:absolute; left:146px; top:0; width:209px; height:29px; padding:0 30px 7px 34px; background-image:url("../Artwork/en/email/player-tab.png"); }
 .mail-screen .mail-guide-tab:hover, .mail-screen .mail-guide-tab:focus, .mail-screen .mail-guide-tab.mail-tab-selected { background-image:url("../Artwork/en/email/guide-tab-hover.png"); }
 .mail-screen .mail-player-tab:hover, .mail-screen .mail-player-tab:focus, .mail-screen .mail-player-tab.mail-tab-selected { background-image:url("../Artwork/en/email/player-tab-hover.png"); }
 .mail-heading-from { position:absolute; left:1px; top:36px; width:203px; height:20px; -unity-text-align:middle-center; }
@@ -69,19 +69,20 @@
 .mail-copy.mail-copy--body, .ff-button.mail-copy--body { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
 .mail-detail-body { color:rgb(25,25,25); white-space:normal; }
 .mail-action {
-    background-image:url("../Artwork/en/character/selection/controls/blue_button_normal.png");
+    background-image:url("../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png");
     -unity-background-scale-mode:stretch-to-fill;
     -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
 }
 .mail-action:hover, .mail-action:focus, .mail-action:active {
-    background-image:url("../Artwork/en/character/selection/controls/blue_button_over.png");
+    background-image:url("../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png");
     color:rgb(0,36,62);
 }
 .mail-page-action { font-size:14px; }
 .mail-previous { -unity-slice-left:10; -unity-slice-bottom:10; -unity-slice-right:4; -unity-slice-top:4; }
 .mail-next { -unity-slice-left:4; -unity-slice-bottom:10; -unity-slice-right:10; -unity-slice-top:4; }
 .mail-folder-tab { -unity-text-align:middle-left; }
-.mail-inbox--guide .mail-guide-tab, .mail-inbox--player .mail-player-tab { color:white; }
+.mail-screen .mail-folder-tab:hover, .mail-screen .mail-folder-tab:focus,
+.mail-screen .mail-folder-tab.mail-tab-selected { color:rgb(0,36,62); }
 .mail-attachments { flex-direction:row; }
 .mail-copy.mail-heading-from, .mail-copy.mail-heading-subject, .mail-copy.mail-heading-day,
 .mail-copy.mail-empty-folder, .mail-copy.mail-no-selection, .mail-copy.mail-page { -unity-text-align:middle-center; }

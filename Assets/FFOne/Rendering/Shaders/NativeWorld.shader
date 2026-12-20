@@ -39,7 +39,7 @@ Shader "FFOne/NativeWorld"
         float _MainTexRotation, _VertexColorAD, _AmbientEnabled, _AlphaTest, _DepthCutout, _Cutoff, _GlowMask, _FixedFogMode;
         float _AvatarVisibility;
         CBUFFER_END
-        float4 _FFWorldFog;
+        float4 _FFWorldFog, _FFWorldAmbienceLight;
         UNITY_INSTANCING_BUFFER_START(FFWorldRange)
             UNITY_DEFINE_INSTANCED_PROP(float4, _FFObjectRange)
         UNITY_INSTANCING_BUFFER_END(FFWorldRange)
@@ -92,14 +92,18 @@ Shader "FFOne/NativeWorld"
         {
             half4 sample = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
             float3 primary=input.primary.rgb; float rgbScale=2;
+            // The terrain and legacy vertex colors are lit in encoded space.
+            // An unbound environment (e.g. isolated prefab preview) is neutral.
+            float3 light=lerp(1.0, _FFWorldAmbienceLight.rgb, saturate(_FFWorldAmbienceLight.a));
             float alpha=sample.a*(_VertexColorAD>.5 ? input.primary.a : 1);
             if (_GlowMask>.5)
             {
                 float mask=SAMPLE_TEXTURE2D(_BumpMap,sampler_BumpMap,input.uv).a;
+                light=lerp(light,1.0,mask);
                 primary=lerp(primary,float3(.5,.5,.5),mask); rgbScale=1; alpha=sample.a*input.primary.a;
             }
             if (_AlphaTest > .5 && alpha<=_Cutoff) discard;
-            return half4(SRGBToLinear(saturate(LinearToSRGB(sample.rgb) * primary * rgbScale)), alpha);
+            return half4(SRGBToLinear(saturate(LinearToSRGB(sample.rgb) * primary * rgbScale) * light), alpha);
         }
         half4 MainFragment(Varyings input):SV_Target
         {

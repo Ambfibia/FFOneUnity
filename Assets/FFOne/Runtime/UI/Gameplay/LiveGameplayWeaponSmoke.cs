@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -26,7 +26,7 @@ namespace FFOne.UI
             await EnterLiveFixtureWorld();
         }
         internal bool LiveFireWeapon(NetworkEntityView target) => TryFireWeapon(target, directProjectile: true);
-        internal bool LiveWeaponCooldownReady => Time.unscaledTime >= nextWeaponAttack && !CombatUnavailable;
+        internal bool LiveWeaponCooldownReady => WeaponAttackReady;
         internal bool LiveWeaponIntentReady(NetworkEntityView target)
         {
             var weapon = WorldWeaponCatalog.Load().Find(gameplayState.Snapshot.Equipment[0].ItemId);
@@ -41,7 +41,7 @@ namespace FFOne.UI
             return "player=" + WorldCoordinates.ToServer(networkWorld.Player.position) + " targetRendered=" + WorldCoordinates.ToServer(target.transform.position) +
                 " targetServer=" + new Vector3Int(target.Entity.X, target.Entity.Y, target.Entity.Z) + " item=" + gameplayState.Snapshot.Equipment[0].ItemId +
                 " range=" + (weapon?.Range ?? 2) + " extent=" + extent + " actualDistance=" + Vector3.Distance(networkWorld.Player.position, target.transform.position) +
-                " permission=" + characterAttackPermission + " now=" + Time.unscaledTime + " nextAttack=" + nextWeaponAttack +
+                " permission=" + characterAttackPermission + " now=" + Time.realtimeSinceStartupAsDouble + " nextAttack=" + weaponCooldown.ReadyAt +
                 " combatUnavailable=" + CombatUnavailable + " worldReady=" + networkWorld.IsReady;
         }
     }
@@ -102,7 +102,7 @@ namespace FFOne.UI
                 Directory.CreateDirectory(directory);
                 var endpoint = LoginServer.Parse(Environment.GetEnvironmentVariable(DevelopmentConnection.ServerVariable)).Endpoint;
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Weapon acceptance requires loopback.");
-                await Wait(() => (frontend = FindFirstObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "weapon frontend ready");
+                await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "weapon frontend ready");
                 await frontend.LiveWeaponLogin(endpoint.Port); frontend.NetworkEventReceived += Observe;
                 await Wait(() => frontend.LiveWorld && frontend.LiveWorld.IsReady, "native weapon world completes content admission");
                 bool weaponChange = Environment.GetCommandLineArgs().Contains("--live-weapon-change-smoke");
@@ -126,10 +126,8 @@ namespace FFOne.UI
                     await observer.LeaveWorldAsync();
                     Write(true, null); Application.Quit(0); return;
                 }
-                var document = frontend.GetComponent<UIDocument>();
                 uiImage = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32); uiImage.Create();
-                uiPanel = Instantiate(document.panelSettings); uiPanel.targetTexture = uiImage; uiPanel.scaleMode = PanelScaleMode.ConstantPixelSize;
-                uiPanel.scale = 1; uiPanel.clearColor = true; uiPanel.colorClearValue = Color.clear; document.panelSettings = uiPanel;
+                uiPanel = frontend.CreateCapturePanel(uiImage);
                 var playerTarget = frontend.LiveWorld.Replicas.Actors.First(a => a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peerId);
                 int normalHp = peerHp; frames.Clear(); peerFrames.Clear();
                 Check(!frontend.LiveFireWeapon(playerTarget), "normal99 frontend refuses player attack intent");

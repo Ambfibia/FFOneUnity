@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.IO;
 using System.Linq;
@@ -36,8 +36,8 @@ namespace FFOne.UI
             if (Application.isEditor) return;
             nativeScreenCapture = Environment.GetCommandLineArgs().Contains("--recovery-native-screen");
             if (nativeScreenCapture) return;
-            var document = FindFirstObjectByType<UIDocument>();
-            if (!document || !document.panelSettings) return;
+            frontend = FindAnyObjectByType<FrontendController>();
+            if (!frontend) return;
             // Windows can clamp a hidden window to the desktop work area. Use
             // the requested render size, as NativeUiSmoke does, for real 4K QA.
             var arguments = Environment.GetCommandLineArgs();
@@ -52,20 +52,16 @@ namespace FFOne.UI
             uiCapture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
             worldCapture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
             uiCapture.Create(); worldCapture.Create();
-            capturePanel = Instantiate(document.panelSettings);
-            capturePanel.clearColor = true;
-            capturePanel.colorClearValue = Color.clear;
-            capturePanel.targetTexture = uiCapture;
-            document.panelSettings = capturePanel;
+            capturePanel = frontend.CreateCapturePanel(uiCapture);
         }
         void LateUpdate()
         {
             if (Application.isEditor) return;
             if (nativeScreenCapture) { CaptureLoadingEvidence(); return; }
-            var tutorial = FindFirstObjectByType<TutorialController>();
+            var tutorial = FindAnyObjectByType<TutorialController>();
             if (tutorial && tutorial.ViewCamera && !tutorial.ViewCamera.targetTexture)
                 tutorial.ViewCamera.targetTexture = worldCapture;
-            var world = FindFirstObjectByType<NetworkWorldController>();
+            var world = FindAnyObjectByType<NetworkWorldController>();
             if (world && world.View && !world.View.targetTexture) world.View.targetTexture = worldCapture;
             // The same real-camera render request used by NativeUiSmoke keeps
             // hidden Windows validation independent of swapchain presentation.
@@ -81,6 +77,7 @@ namespace FFOne.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
         {
+            if (!Debug.isDebugBuild) return;
             var arguments = Environment.GetCommandLineArgs();
             if (!arguments.Contains("--frontend-recovery-smoke") && !arguments.Contains("--login-outage-smoke")) return;
             var smoke = new GameObject("Frontend recovery validation").AddComponent<FrontendRecoverySmoke>();
@@ -217,7 +214,7 @@ namespace FFOne.UI
         async Task Run()
         {
             await Wait(() => {
-                frontend = FindFirstObjectByType<FrontendController>();
+                frontend = FindAnyObjectByType<FrontendController>();
                 return frontend && frontend.Root?.Q<Button>("create-character") != null;
             }, "frontend initialization");
             preview = frontend.GetComponent<PreviewStage>();
@@ -294,7 +291,7 @@ namespace FFOne.UI
             Submit("save-character");
             await WaitForCutscene("before-tutorial");
             await WaitForTutorial();
-            var tutorial = FindFirstObjectByType<TutorialController>();
+            var tutorial = FindAnyObjectByType<TutorialController>();
             Require(audio.CurrentMode == RetrobutionAudioController.Mode.Tutorial && !audio.Creator.isPlaying,
                 "The creator/loading soundtrack leaked into the first tutorial frame.");
             long uid = frontend.SelectedCharacter.Uid;
@@ -334,8 +331,8 @@ namespace FFOne.UI
             // through the real roster. This must render both occupied portraits
             // without turning the name-only server record into a saved avatar.
             Submit("create-character");
-            await Wait(() => FindFirstObjectByType<DexterShipCutscene>()?.IsPlaying == true, "second character intro");
-            FindFirstObjectByType<DexterShipCutscene>().Skip();
+            await Wait(() => FindAnyObjectByType<DexterShipCutscene>()?.IsPlaying == true, "second character intro");
+            FindAnyObjectByType<DexterShipCutscene>().Skip();
             await Wait(() => frontend.Root.Q<Button>("random-name")?.enabledInHierarchy == true, "second character name");
             Submit("custom-name");
             frontend.Root.Q<TextField>("custom-character-name").value = "Pending T" + stamp;
@@ -358,7 +355,7 @@ namespace FFOne.UI
             Require(frontend.SelectedCharacter.Uid == secondUid && frontend.SelectedCharacter.Style.AppearanceComplete,
                 "Saving the second character in the same login session did not enter its tutorial.");
             Capture("tutorial-second-character");
-            FindFirstObjectByType<TutorialController>().Cancel();
+            FindAnyObjectByType<TutorialController>().Cancel();
             await Wait(() => frontend.SelectionReady, "return from resumed creation");
             Require(frontend.Session.Characters.Count(c => c.Style.AppearanceComplete) == 2,
                 "The roster lost a completed character after saving the second slot.");
@@ -374,9 +371,9 @@ namespace FFOne.UI
             {
                 // Exercise the ordinary completion callback on this disposable
                 // account, including the server handshake and first world frame.
-                FindFirstObjectByType<TutorialController>().SendMessage("Finish", SendMessageOptions.RequireReceiver);
+                FindAnyObjectByType<TutorialController>().SendMessage("Finish", SendMessageOptions.RequireReceiver);
                 NetworkWorldController world = null;
-                await Wait(() => (world = FindFirstObjectByType<NetworkWorldController>()) && world.IsReady && world.MovementEnabled &&
+                await Wait(() => (world = FindAnyObjectByType<NetworkWorldController>()) && world.IsReady && world.MovementEnabled &&
                     audio.CurrentMode == RetrobutionAudioController.Mode.World, "overworld first presentation");
                 Require(frontend.Session.IsWorldLoaded && frontend.LoadingPhase == FrontendLoadingPhase.Hidden,
                     "Overworld was presented before its server and loading transition completed.");
@@ -389,14 +386,14 @@ namespace FFOne.UI
                     Mathf.Abs(minimap.worldBound.xMax - frontend.Root.worldBound.xMax) < 2,
                     "The first overworld HUD did not anchor the minimap to the right edge.");
                 Capture("overworld-entry");
-                var cells = FindObjectsByType<EnvironmentCellBehaviour>(FindObjectsSortMode.None).Where(c => c.Definition).ToArray();
+                var cells = FindObjectsByType<EnvironmentCellBehaviour>().Where(c => c.Definition).ToArray();
                 Require(cells.Length > 0 && cells.All(c => c.Initialized && c.Definition.SourceBindingsVersion == 1),
                     "World entry used an unpublished cell definition.");
-                Require(Resources.FindObjectsOfTypeAll<WorldTileContent>().Length == 0,
-                    "World entry loaded a legacy cell manifest.");
+                Require(cells.All(c => c.Bindings.All(b => b.Target && b.Target.IsChildOf(c.transform))),
+                    "World entry contains unresolved scene bindings.");
                 int colliderCount = cells.Sum(c => c.GetComponentsInChildren<MeshCollider>(true).Count(m => m.enabled && m.sharedMesh));
                 Require(colliderCount > 0, "World entry lost authored scene colliders.");
-                Debug.Log("CELL SOURCE BINDINGS PASSED: " + cells.Length + " initialized cells; " + colliderCount + " authored mesh colliders; no legacy manifests.");
+                Debug.Log("CELL SOURCE BINDINGS PASSED: " + cells.Length + " initialized cells; " + colliderCount + " authored mesh colliders; resolved scene bindings.");
                 VerifyNativeEnvironment(cells);
                 await VerifyHnpcInterest(world.Replicas);
                 if (arguments.Contains("--recovery-input-actions")) await VerifyGameplayInput(world);
@@ -482,8 +479,8 @@ namespace FFOne.UI
 
         async Task WaitForCutscene(string name)
         {
-            await Wait(() => FindFirstObjectByType<DexterShipCutscene>()?.IsPlaying == true, name);
-            var scene = FindFirstObjectByType<DexterShipCutscene>();
+            await Wait(() => FindAnyObjectByType<DexterShipCutscene>()?.IsPlaying == true, name);
+            var scene = FindAnyObjectByType<DexterShipCutscene>();
             Capture(name + "-first-frame");
             if (Environment.GetCommandLineArgs().Contains("--recovery-quick-roster"))
             {
@@ -539,7 +536,7 @@ namespace FFOne.UI
             Debug.Log($"FRONTEND RECOVERY SUBTITLES: {screen.width}x{screen.height}; {speaker.text}{dialogue.text}; bounds={bounds}");
         }
         async Task WaitForTutorial() => await Wait(() => {
-            var tutorial = FindFirstObjectByType<TutorialController>();
+            var tutorial = FindAnyObjectByType<TutorialController>();
             return tutorial && tutorial.IsReady && tutorial.enabled && tutorial.GameplayHudPortrait?.panel != null;
         }, "authored tutorial scene and HUD");
         void Submit(string name)
@@ -606,8 +603,8 @@ namespace FFOne.UI
             {
                 RenderTexture.active = uiCapture;
                 image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0); image.Apply();
-                var tutorial = FindFirstObjectByType<TutorialController>();
-                var worldController = FindFirstObjectByType<NetworkWorldController>();
+                var tutorial = FindAnyObjectByType<TutorialController>();
+                var worldController = FindAnyObjectByType<NetworkWorldController>();
                 if (tutorial && tutorial.IsReady || worldController && worldController.IsReady)
                 {
                     var ui = image.GetPixels();

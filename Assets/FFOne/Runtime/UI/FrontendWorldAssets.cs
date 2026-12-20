@@ -24,12 +24,17 @@ namespace FFOne.UI
                 ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tables/xdt"), cancellation),
                 ContentAssets.GetAsync<StyleSheet>("ui/styles/Gameplay", cancellation)
             };
+            for (int i = 0; i < 8; i++)
+                requests.Add(ContentAssets.GetAsync<Texture2D>(NanoCooldownOverlay.Address(i), cancellation));
+            foreach (int id in TutorialOniProjectile.EffectIds)
+                requests.Add(TutorialEffectAssets.PreloadAsync(id, cancellation));
             foreach (string view in new[] { "GameplayHud", "GameplayNanoHud", "Chat", "NanoCom", "MissionJournal", "Inventory", "WorldMap", "QuitMenu" })
                 requests.Add(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/" + view, cancellation));
-            foreach (string art in new[] { "fusionmeter/regular", "fusionmeter/regular_right", "fusionmatter_us", "camera", "map_icon_00", "line_minimap" })
+            foreach (string art in new[] { "fusionmeter/regular", "fusionmeter/regular_right", "fusionmatter_us", "camera", "map_icon_00", "map_icon_02", "map_icon_03", "map_icon_15", "map_icon_16", "line_minimap" })
                 requests.Add(ContentAssets.GetAsync<Texture2D>(GameplayMinimap.Art + art, cancellation));
             if (character.Style.TutorialComplete)
             {
+                requests.Add(ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/missions/client-npc-waypoints"), cancellation));
                 foreach (string art in new[] { "new-mail", "zoom-in", "zoom-out" })
                     requests.Add(ContentAssets.GetAsync<Texture2D>(GameplayMinimap.Art + art, cancellation));
                 requests.Add(GameplayMinimap.PreloadTilesAsync(WorldCoordinates.FromServer(character.X, character.Y, character.Z), cancellation));
@@ -49,6 +54,8 @@ namespace FFOne.UI
             // Their synchronous consumers now read the already resident document.
             GameplayUiCatalog.Load();
             await NativeEffectLoading.PrepareWorldAsync(cancellation);
+            await Task.Yield(); cancellation.ThrowIfCancellationRequested();
+            WorldMissionCatalog.Load();
             await Task.Yield(); cancellation.ThrowIfCancellationRequested();
             WorldTravelCatalog.Load();
             // The destination is authoritative only after world entry. Reserve

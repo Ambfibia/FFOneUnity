@@ -128,8 +128,8 @@ namespace FFOne.Tests
             foreach (string gender in new[] { "male", "female" })
             {
                 var profile = ContentAssets.Load<NativePlayerAnimationProfile>("characters/player/shared/animation/" + gender + "-profile");
-                var clip = profile.Controller.animationClips.Single(c => c.name == name);
-                var controller = (AnimatorController)profile.Controller;
+                var clip = profile.Controller.animationClips.Single(c => NativePlayerAnimator.MotionName(c) == name);
+                var controller = (AnimatorController)((AnimatorOverrideController)profile.Controller).runtimeAnimatorController;
                 var state = controller.layers.Single(l => l.name == NativePlayerAnimator.BaseLayer).stateMachine.states.Single(s => s.state.name == name).state;
                 string next = NativeVehicleAnimation.NextClip(name);
                 if (next == null) Assert.That(state.transitions, Is.Empty, gender + "/" + name + " loops across its end event.");

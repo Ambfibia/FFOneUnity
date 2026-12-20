@@ -17,21 +17,25 @@ namespace FFOne.UI
     /// <summary>Client completion intent. Normal TASK_END remains the authority for every gate.</summary>
     public static class GameplayMissionProgression
     {
+        internal static bool CanInteractWithMarker(WorldMissionDefinition task, int npcType)
+        {
+            // Talk and delivery can target a world prop. Proximity and kill markers must not intercept aim.
+            return npcType > 0 && task is { Type: 1 or 3 or 4 } && task.EndNpc == npcType;
+        }
+
         internal static string TrackerText(GameplayMissionPresentation mission, string language,
-            GameplayQuestState quest = null, IReadOnlyList<GameplayItemState> inventory = null)
+            GameplayQuestState quest = null, IReadOnlyList<GameplayItemState> inventory = null, int? remainingSeconds = null)
         {
             if (mission == null) return "";
             var rule = WorldMissionCatalog.Load().Find(mission.TaskId);
             string text = mission.Objective;
             if (rule == null) return text;
-            for (int i = 0; i < rule.KillCounts.Length; i++)
+            if (rule.GrantTimer > 0 && remainingSeconds.HasValue)
             {
-                int total = rule.KillCounts[i];
-                if (total <= 0) continue;
-                int remaining = quest?.RemainingKillCounts[i] ?? total;
-                string name = LocalizationCatalog.Lookup("content.npc." + rule.KillTypes[i] + ".name", language);
-                text += $"\n{name}: {Mathf.Clamp(total - remaining, 0, total)}/{total}";
+                string label = LocalizationCatalog.Lookup("ui.hud.current_objective.remaining_time", language);
+                text += $"\n{label}: {remainingSeconds.Value}";
             }
+            text += KillProgressText(rule, quest, language);
             for (int i = 0; i < rule.ItemIds.Length; i++)
             {
                 int id = rule.ItemIds[i], total = rule.ItemCounts[i];
@@ -41,6 +45,39 @@ namespace FFOne.UI
                 text += $"\n{name}: {Mathf.Clamp(collected, 0, total)}/{total}";
             }
             return text;
+        }
+
+        internal static string KillProgressText(WorldMissionDefinition rule, GameplayQuestState quest, string language)
+        {
+            string text = "";
+            for (int i = 0; i < rule.KillCounts.Length; i++)
+            {
+                int type = rule.KillTypes[i], total = rule.KillCounts[i];
+                if (type <= 0 || total <= 0) continue;
+                // At login the shard enumerates a map of NPC types, independently of XDT order.
+                int remaining = total;
+                if (quest != null)
+                {
+                    for (int slot = 0; slot < quest.KillNpcIds.Count; slot++)
+                    {
+                        if (quest.KillNpcIds[slot] != type) continue;
+                        remaining = quest.RemainingKillCounts[slot];
+                        break;
+                    }
+                }
+                string key = "content.npc." + type + ".name";
+                string name = LocalizationCatalog.Lookup(key, language);
+                if (name == key) name = WorldNpcCatalog.Load().Find(type)?.Name ?? type.ToString();
+                text += $"\n{name}: {Mathf.Clamp(total - remaining, 0, total)}/{total}";
+            }
+            return text;
+        }
+
+        internal static float FollowUpEscortRange(WorldMissionDefinition next, WorldMissionDefinition completed)
+        {
+            // RustyFusion accepts the trigger radius only for an outgoing GotoLocation success.
+            return next.EscortNpc > 0 && next.GiverNpc == 0 && completed?.Type == 2 && completed.NextTask == next.TaskId
+                ? 16f : 8f;
         }
 
         public static bool ObjectivesReady(GameplayQuestState quest, IReadOnlyList<GameplayItemState> inventory)

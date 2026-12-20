@@ -199,7 +199,7 @@ namespace FFOne.Editor
         public static void PublishNanoMissionEffect()
         {
             const string folder = "Assets/FFOne/Content/VFX/World/Source/";
-            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/FFOne/Content/VFX/NanoModels/ES710/LevelUP.glb");
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/FFOne/Content/VFX/NanoModels/ES710/LevelUP.prefab");
             if (!model) throw new InvalidDataException("Missing Nano mission LevelUP model.");
             var closure = JObject.Parse(File.ReadAllText(folder + "es710.closure.json"));
             var effect = PublishEffect(710, false, "vfx/effects/es710", closure, model, true);

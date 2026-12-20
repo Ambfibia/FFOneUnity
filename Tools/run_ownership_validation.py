@@ -8,7 +8,7 @@ parser=argparse.ArgumentParser();parser.add_argument('stage',choices=['tests','p
 command=[str(UNITY),'-batchmode','-projectPath',str(ROOT),'-logFile',str(ROOT/f'Logs/ContentOwnership-{args.stage}.log')]
 if args.stage=='tests':
     command+=['-runTests','-testPlatform','EditMode','-testFilter',
-              'FFOne.Tests.ContentOwnershipTests;FFOne.Tests.ContentLayoutTests;FFOne.Tests.EnvironmentSharingTests;FFOne.Tests.NativeAssetPublisherTests;FFOne.Tests.WorldBoundaryRepairTests',
+              'FFOne.Tests.ContentOwnershipTests;FFOne.Tests.ContentLayoutTests;FFOne.Tests.EnvironmentSharingTests;FFOne.Tests.GlbPrefabAuthoringTests;FFOne.Tests.WorldBoundaryRepairTests',
               '-testResults',str(ROOT/'Logs/ContentOwnershipTests.xml')]
 else:
     command+=['-executeMethod','FFOne.Editor.'+('ContentLayoutAcceptance.Prepare' if args.stage=='prepare' else 'WholeWorldMigration.Build'),'-quit']

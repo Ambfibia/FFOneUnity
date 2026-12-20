@@ -18,7 +18,8 @@ namespace FFOne.UI
         sealed class CrocSide
         {
             public readonly Image Icon;
-            public readonly Label Empty, Name, Level, Description;
+            public readonly VisualElement Background;
+            public readonly Label Empty, Name, Level;
             public readonly Button Slot, Drop;
 
             public CrocSide(VisualElement panel, string id)
@@ -28,9 +29,59 @@ namespace FFOne.UI
                 Empty = FFView.RequireClass<Label>(root, id + "-empty");
                 Name = FFView.RequireClass<Label>(root, id + "-name");
                 Level = FFView.RequireClass<Label>(root, id + "-level");
-                Description = FFView.RequireClass<Label>(root, id + "-description");
+                Background = FFView.RequireClass<VisualElement>(root, id + "-back");
+                AutoFit(Name);
+                AutoFit(Level);
                 Slot = FFView.RequireClass<Button>(root, "croc-" + id);
                 Drop = FFView.RequireClass<Button>(root, "croc-" + id + "-drop");
+            }
+        }
+
+        // Both backgrounds use the same three rating columns and four information rows.
+        internal sealed class CrocDetails
+        {
+            readonly VisualElement ratings;
+            readonly Label type, range, rarity, trade;
+            readonly string language;
+
+            public CrocDetails(VisualElement parent, string language)
+            {
+                this.language = language;
+                var root = FFView.RequireClass<VisualElement>(parent, "croc-details");
+                ratings = FFView.RequireClass<VisualElement>(root, "croc-ratings");
+                Label Field(string role) => FFView.RequireClass<Label>(root, "croc-" + role);
+                Field("status-heading").text = Copy("stats");
+                Field("info-heading").text = Copy("info");
+                Field("type-caption").text = Copy("info.type");
+                Field("range-caption").text = Copy("info.range");
+                Field("rarity-caption").text = Copy("info.rarity");
+                Field("trade-caption").text = Copy("info.trade_availability");
+                type = Field("type");
+                range = Field("range");
+                rarity = Field("rarity");
+                trade = Field("trade");
+            }
+
+            string Copy(string key) => LocalizationCatalog.Lookup("ui.combi." + key, language);
+
+            public void Bind(GameplayItemPresentation item, GameplayItemPresentation baseline)
+            {
+                bool ru = language == "ru";
+                SetRating(ratings, "point", ru ? "Урон" : "Point", item.PointRating, baseline?.PointRating ?? 0);
+                SetRating(ratings, "group", ru ? "По группе" : "Group", item.GroupRating, baseline?.GroupRating ?? 0);
+                SetRating(ratings, "defense", ru ? "Защита" : "Defense", item.DefenseRating, baseline?.DefenseRating ?? 0);
+
+                string Inventory(string key) => LocalizationCatalog.Lookup("ui.inventory." + key, language);
+                string kind = item.ItemType switch { 0 => "weapon", 1 => "body", 2 => "legs", 3 => "shoes", _ => null };
+                string quality = item.Rarity switch
+                {
+                    1 => "common", 2 => "uncommon", 3 => "rare", 4 => "ultra_rare", 5 => "amazing", _ => null
+                };
+                string unavailable = Copy("range.not_applicable");
+                type.text = kind == null ? unavailable : Copy("type." + kind);
+                range.text = item.AttackRange?.ToString("0.##") ?? unavailable;
+                rarity.text = quality == null ? unavailable : Inventory("rarity." + quality);
+                trade.text = Inventory(item.Tradable ? "popup.trade_value" : "popup.not_tradable");
             }
         }
 
@@ -38,12 +89,13 @@ namespace FFOne.UI
         {
             public readonly CrocSide Looks, Stats;
             public readonly VisualElement Overlay, Wait, Success;
-            public readonly Label Cost, Chance, ResultName, ResultDescription;
-            public readonly Image ResultIcon, WaitingNpc;
+            public readonly Label Cost, Chance, LooksDescription, ResultName, ResultLevel, ResultDescription;
+            public readonly Image LooksPreview, ResultIcon, WaitingNpc;
+            public readonly CrocDetails PreviewDetails, ResultDetails;
             public readonly Button Clear, Combine;
             public GameplayNpcPortrait WaitingPortrait;
 
-            public CrocView(VisualElement panel, VisualElement overlay)
+            public CrocView(VisualElement panel, VisualElement overlay, string language)
             {
                 Looks = new CrocSide(panel, "looks");
                 Stats = new CrocSide(panel, "stats");
@@ -53,9 +105,19 @@ namespace FFOne.UI
                 WaitingNpc = FFView.RequireClass<Image>(Wait, "croc-waiting-npc");
                 Cost = FFView.RequireClass<Label>(panel, "croc-cost");
                 Chance = FFView.RequireClass<Label>(panel, "croc-chance");
+                LooksPreview = FFView.RequireClass<Image>(panel, "looks-preview-icon");
+                LooksDescription = FFView.RequireClass<Label>(panel, "looks-description");
+                PreviewDetails = new CrocDetails(panel, language);
+                ResultDetails = new CrocDetails(Success, language);
                 ResultName = FFView.RequireClass<Label>(Success, "result-name");
+                ResultLevel = FFView.RequireClass<Label>(Success, "croc-result-level");
                 ResultDescription = FFView.RequireClass<Label>(Success, "croc-result-description");
                 ResultIcon = FFView.RequireClass<Image>(Success, "result-icon");
+                AutoFit(LooksDescription);
+                AutoFit(ResultName);
+                AutoFit(ResultLevel);
+                AutoFit(ResultDescription);
+                AutoFit(Chance);
                 Clear = FFView.RequireClass<Button>(panel, "croc-clear");
                 Combine = FFView.RequireClass<Button>(panel, "croc-combine");
             }
@@ -76,7 +138,7 @@ namespace FFOne.UI
             shell.Add(panel);
             shell.Add(overlay);
             template.RemoveFromHierarchy();
-            var view = new CrocView(panel, overlay);
+            var view = new CrocView(panel, overlay, language);
             panel.userData = view;
             BindServicePortrait(FFView.RequireClass<Image>(panel, "croc-npc"), 143, 128, 1.3f, .55f, -20);
 
@@ -168,12 +230,15 @@ namespace FFOne.UI
         static bool CanSelectForCroc(GameplayItemState item) =>
             !item.IsEmpty && item.MetadataComplete && item.ItemType is >= 0 and <= 3;
 
-        Texture2D CrocAppearanceIcon(GameplayUiCatalog catalog, GameplayItemState item)
+        internal static GameplayItemPresentation CrocAppearance(GameplayUiCatalog catalog, GameplayItemState item, string language)
         {
             int appearance = (int)((uint)item.Option >> 16);
             return !item.IsEmpty && item.ItemType is >= 0 and <= 3 && appearance != 0
-                ? Texture(catalog.Item(item.ItemType, appearance, language)?.IconAddress) : null;
+                ? catalog.Item(item.ItemType, appearance, language) : null;
         }
+
+        Texture2D CrocAppearanceIcon(GameplayUiCatalog catalog, GameplayItemState item) =>
+            Texture(CrocAppearance(catalog, item, language)?.IconAddress);
 
         void RefreshCrocInventory(GameplayUiState before, GameplayUiState after)
         {
@@ -227,9 +292,12 @@ namespace FFOne.UI
 
         async Task WaitForCroc(int style, int stats, GameplayItemState first, GameplayItemState second)
         {
-            crocWaiting = true; RefreshTravel();
+            crocWaiting = true;
             try
             {
+                // GameplayPrompt normally stays open until its asynchronous action finishes.
+                prompt?.Dispose();
+                RefreshTravel();
                 float end = Time.time + 4;
                 while (!disposed && Windows.Current == GameplayWindow.Travel && Time.time <= end)
                 { if (travelToken.IsCancellationRequested) return; await Task.Yield(); }
@@ -250,25 +318,43 @@ namespace FFOne.UI
 
         void RefreshCroc(VisualElement root)
         {
-            if (root.Q(className: "croc-panel")?.userData is not CrocView view) return;
+            var panel = root.Q(className: "croc-panel");
+            if (panel?.userData is not CrocView view) return;
             var catalog = GameplayUiCatalog.Load();
-            void Detail(CrocSide side, int slot, bool looks)
+            string Level(GameplayItemPresentation item) =>
+                item == null ? "" : CrocText("item.level").Replace("{level}", item.RequiredLevel.ToString());
+
+            void BindDetails(CrocDetails details, GameplayItemPresentation item)
+            {
+                var old = session.Snapshot.Equipment[item.ItemType];
+                details.Bind(item, old.IsEmpty ? null : catalog.Item(old.ItemType, old.ItemId, language));
+            }
+
+            GameplayItemPresentation Detail(CrocSide side, int slot, bool looks)
             {
                 var state = slot < 0 ? default : session.Snapshot.Inventory[slot];
                 var item = state.IsEmpty ? null : catalog.Item(state.ItemType, state.ItemId, language);
-                side.Icon.image = (looks ? CrocAppearanceIcon(catalog, state) : null) ?? Texture(item?.IconAddress);
+                var display = looks ? CrocAppearance(catalog, state, language) ?? item : item;
+                side.Icon.image = Texture(display?.IconAddress) ?? Texture(item?.IconAddress);
                 side.Empty.EnableInClassList("croc-hidden", item != null);
-                side.Name.text = item?.Name ?? "";
-                side.Level.text = item == null ? "" : CrocText("item.level").Replace("{level}", item.RequiredLevel.ToString());
-                side.Description.text = item?.Description ?? "";
+                side.Background.EnableInClassList("croc-hidden", item == null);
+                side.Name.text = display?.Name ?? "";
+                side.Level.text = Level(item);
+                side.Drop.tooltip = side.Slot.tooltip = display?.Description ?? "";
+                return display;
             }
-            Detail(view.Looks, looksSlot, true);
-            Detail(view.Stats, statsSlot, false);
+
+            var appearance = Detail(view.Looks, looksSlot, true);
+            view.LooksPreview.image = view.Looks.Icon.image;
+            view.LooksDescription.text = appearance?.Description ?? "";
+            var stats = Detail(view.Stats, statsSlot, false);
+            if (stats != null) BindDetails(view.PreviewDetails, stats);
             bool recipe = CrocRecipe(out long cost, out float chance);
             view.Cost.text = cost.ToString();
             string rank = !recipe ? looksSlot >= 0 && statsSlot >= 0 ? "not_possible" : "not_ready" :
                 chance < 10 ? "very_low" : chance < 30 ? "low" : chance < 70 ? "medium" : chance < 90 ? "good" : "very_good";
             view.Chance.text = CrocText("chance." + rank);
+            FitTree(panel);
             view.Combine.SetEnabled(!TravelBusy && recipe && session.Snapshot.Taros >= cost);
             view.Clear.SetEnabled(!TravelBusy && (looksSlot >= 0 || statsSlot >= 0));
             var bag = FindInventorySlots(root).Bag;
@@ -276,8 +362,6 @@ namespace FFOne.UI
             {
                 BindInventoryBagItem(root, item, catalog, false);
                 var slot = bag[item.Slot];
-                var appearance = CrocAppearanceIcon(catalog, item);
-                if (appearance) slot.Icon.image = appearance;
                 if (!item.IsEmpty && !slot.Icon.image)
                     slot.Count.text = item.Quantity > 1 ? $"#{item.ItemId} ×{item.Quantity}" : $"#{item.ItemId}";
                 slot.Button.SetEnabled(!TravelBusy && CanSelectForCroc(item));
@@ -305,9 +389,13 @@ namespace FFOne.UI
             }
             var post = session.Snapshot.Inventory[crocResult];
             var row = catalog.Item(post.ItemType, post.ItemId, language);
-            view.ResultIcon.image = CrocAppearanceIcon(catalog, post) ?? Texture(row?.IconAddress);
-            view.ResultName.text = row?.Name ?? "";
-            view.ResultDescription.text = row?.Description ?? "";
+            var result = CrocAppearance(catalog, post, language) ?? row;
+            view.ResultIcon.image = Texture(result?.IconAddress) ?? Texture(row?.IconAddress);
+            view.ResultName.text = result?.Name ?? "";
+            view.ResultLevel.text = Level(row);
+            view.ResultDescription.text = result?.Description ?? "";
+            if (row != null) BindDetails(view.ResultDetails, row);
+            FitTree(view.Success);
         }
     }
 }

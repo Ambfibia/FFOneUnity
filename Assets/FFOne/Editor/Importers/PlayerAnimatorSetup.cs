@@ -17,17 +17,59 @@ namespace FFOne.Editor
         // Retrobution CharacterSelection.resourceFile: male 34404 and female
         // 34533 end events, dispatched through cnAvatarAnimation.EndAnimation.
         const float StandupEndSeconds = 2.0833335f;
-        // male_skeleton.glb, angry, emote_face_off. The final bone key precedes this cue.
-        const float MaleAngryFaceOff = 1.254f;
         const float TutorialReturnBlend = .3f;
+
+        const string Root = "Assets/FFOne/Content/Characters/Humanoids/Animation/";
+        internal const string GraphPath = Root + "Player.controller";
 
         [MenuItem("FFOne/Animation/Rebuild Player Controllers")]
         public static void Rebuild()
         {
-            var catalog = JObject.Parse(FFOne.Content.ContentAssets.Load<TextAsset>("characters/player/shared/player_rig_contract").text);
-            foreach (var rig in catalog["genders"]) Build(rig);
-            AssetDatabase.SaveAssets();
-            Debug.Log("FFOne player Animator Controllers rebuilt from every accepted male/female clip.");
+            var catalog = JObject.Parse(ContentAssets.Load<TextAsset>("characters/player/shared/player_rig_contract").text);
+            var rigs = catalog["genders"].ToArray();
+            var models = rigs.Select(r => AssetDatabase.LoadAssetAtPath<GameObject>(
+                ContentPaths.Resolve("Assets/Resources/" + (string)r["skeletonGlb"]))).ToArray();
+            var rows = Rows(rigs[0], models[0].GetComponent<Animation>());
+            string[] names = rows.Select(row => (string)row["name"]).ToArray();
+            var clips = models.Select(model => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(model))
+                .OfType<AnimationClip>().Where(c => !c.legacy).ToDictionary(NativePlayerAnimator.MotionName)).ToArray();
+            for (int i = 0; i < rigs.Length; i++)
+            {
+                var motions = Rows(rigs[i], models[i].GetComponent<Animation>());
+                if (!motions.Select(row => (string)row["name"]).SequenceEqual(names))
+                    throw new InvalidDataException("Player motion index differs between rigs.");
+                foreach (var row in rows)
+                {
+                    string name = (string)row["name"];
+                    if (!clips[i].TryGetValue(name, out var clip) || clip.isLooping != ((string)row["playback"] == "loop"))
+                        throw new InvalidDataException("Missing player GLB motion or playback mismatch: " + name);
+                    if ((NativeVehicleAnimation.EndSeconds(name) > 0 || name == "standup") &&
+                        Mathf.Abs(clip.length - clips[0][name].length) > .00001f)
+                        throw new InvalidDataException("Player exit time differs between rigs: " + name);
+                }
+            }
+            var controller = Build(rows, models, clips[0]);
+            for (int i = 0; i < rigs.Length; i++)
+            {
+                string gender = (string)rigs[i]["gender"];
+                string path = Root + gender + ".overrideController";
+                var overrides = AssetDatabase.LoadAssetAtPath<AnimatorOverrideController>(path);
+                if (!overrides)
+                {
+                    overrides = new AnimatorOverrideController(controller);
+                    AssetDatabase.CreateAsset(overrides, path);
+                }
+                overrides.runtimeAnimatorController = controller;
+                overrides.ApplyOverrides(controller.animationClips.Select(slot =>
+                    new KeyValuePair<AnimationClip, AnimationClip>(slot, clips[i][slot.name])).ToList());
+                EditorUtility.SetDirty(overrides);
+                var profile = AssetDatabase.LoadAssetAtPath<NativePlayerAnimationProfile>(Root + "Profiles/" + gender + "-profile.asset");
+                profile.Controller = overrides;
+                profile.ClipNames = names;
+                EditorUtility.SetDirty(profile);
+                AssetDatabase.SaveAssetIfDirty(overrides);
+                AssetDatabase.SaveAssetIfDirty(profile);
+            }
         }
 
         static IEnumerable<string> HnpcClips(Animation source) => FFOne.World.WorldNpcCatalog.Load().Definitions
@@ -48,115 +90,9 @@ namespace FFOne.Editor
             }
         }
 
-        [MenuItem("FFOne/Animation/Publish HNPC Idle and Dodge Motions")]
-        public static void PublishHnpcIdleMotions()
-        {
-            var rigs = JObject.Parse(ContentAssets.Load<TextAsset>("characters/player/shared/player_rig_contract").text);
-            foreach (var rig in rigs["genders"])
-            {
-                string gender = (string)rig["gender"];
-                string controllerPath = Directory + "/" + gender + ".controller";
-                var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(ContentPaths.Resolve(controllerPath));
-                var profile = AssetDatabase.LoadAssetAtPath<NativePlayerAnimationProfile>(ContentPaths.Resolve(Directory + "/" + gender + "-profile.asset"));
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ContentPaths.Resolve("Assets/Resources/" + (string)rig["skeletonGlb"]));
-                if (!prefab || !profile || !controller || profile.Controller != controller)
-                    throw new InvalidDataException("Missing or unbound player rig/profile for " + gender);
-                var source = prefab.GetComponent<Animation>();
-                var names = profile.ClipNames.ToList();
-                var bindPose = AssetDatabase.LoadAssetAtPath<AnimationClip>(ContentPaths.Resolve(Directory + "/" + gender + "/bind-pose.anim"));
-                if (!bindPose || !source) throw new InvalidDataException("Incomplete accepted player rig: " + gender);
-                string folder = Path.GetDirectoryName(AssetDatabase.GetAssetPath(bindPose)).Replace('\\', '/');
-                if (gender == "male")
-                {
-                    var angry = AssetDatabase.LoadAssetAtPath<AnimationClip>(folder + "/angry.anim");
-                    if (angry && NpcMotionRepair.HoldPoseThrough(angry, MaleAngryFaceOff))
-                    {
-                        EditorUtility.SetDirty(angry);
-                        AssetDatabase.SaveAssetIfDirty(angry);
-                    }
-                }
-                foreach (var (name, loop) in SupplementalMotions(source))
-                {
-                    if (names.Contains(name)) continue;
-                    bool upper = name.EndsWith("upper", StringComparison.Ordinal);
-                    string layerName = upper ? NativePlayerAnimator.UpperLayer : NativePlayerAnimator.BaseLayer;
-                    var machine = controller.layers.Single(layer => layer.name == layerName).stateMachine;
-                    if (machine.states.Any(row => row.state.name == name))
-                        throw new InvalidDataException("Existing unindexed HNPC state: " + gender + "/" + name);
-                    string path = folder + "/" + name + ".anim";
-                    var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
-                    if (!clip)
-                    {
-                        clip = new AnimationClip();
-                        EditorUtility.CopySerialized(source.GetClip(name), clip);
-                        clip.name = name;
-                        clip.legacy = false;
-                        clip.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
-                        var settings = AnimationUtility.GetAnimationClipSettings(clip);
-                        settings.loopTime = settings.loopBlend = loop;
-                        settings.keepOriginalOrientation = settings.keepOriginalPositionY = settings.keepOriginalPositionXZ = true;
-                        AnimationUtility.SetAnimationClipSettings(clip, settings);
-                        if (!upper) CompleteBasePose(clip, prefab);
-                        clip.EnsureQuaternionContinuity();
-                        AssetDatabase.CreateAsset(clip, path);
-                    }
-                    var state = State(machine, name, clip, names.Count, controllerPath);
-                    var request = machine.AddAnyStateTransition(state);
-                    request.hasExitTime = false;
-                    request.hasFixedDuration = true;
-                    request.duration = .15f;
-                    request.canTransitionToSelf = true;
-                    request.interruptionSource = TransitionInterruptionSource.SourceThenDestination;
-                    request.orderedInterruption = false;
-                    request.AddCondition(AnimatorConditionMode.Equals, names.Count, upper ? "UpperMotion" : "Motion");
-                    request.AddCondition(AnimatorConditionMode.If, 0, upper ? "PlayUpperMotion" : "PlayMotion");
-                    Persist(request, controllerPath);
-                    if (!loop)
-                    {
-                        var destination = machine.states.Single(row => row.state.name == (upper ? "Empty" : Next(name))).state;
-                        Return(state, destination, controllerPath);
-                    }
-                    EditorUtility.SetDirty(machine);
-                    names.Add(name);
-                }
-                if (names.Count == profile.ClipNames.Length) continue;
-                profile.ClipNames = names.ToArray();
-                EditorUtility.SetDirty(profile);
-                EditorUtility.SetDirty(controller);
-                AssetDatabase.SaveAssetIfDirty(controller);
-                AssetDatabase.SaveAssetIfDirty(profile);
-            }
-        }
+        public static void PublishHnpcIdleMotions() => Rebuild();
 
-        [MenuItem("FFOne/Animation/Publish Tutorial Motion Transitions")]
-        public static void PublishTutorialMotionTransitions()
-        {
-            var transitions = new List<(AnimatorController Controller, AnimatorStateTransition Transition, float ExitTime)>();
-            foreach (string gender in new[] { "male", "female" })
-            {
-                string path = ContentPaths.Resolve(Directory + "/" + gender + ".controller");
-                var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
-                if (!controller) throw new FileNotFoundException("Accepted player controller is missing: " + path);
-                var states = controller.layers.Single(l => l.name == NativePlayerAnimator.BaseLayer).stateMachine.states;
-                foreach (string name in new[] { "staying", "standup" })
-                {
-                    var state = states.Single(s => s.state.name == name).state;
-                    var transition = state.transitions.Single(t => t.destinationState && t.destinationState.name == "stand1");
-                    transitions.Add((controller, transition, TutorialExitTime(name, state.motion as AnimationClip)));
-                }
-            }
-            foreach (var (controller, transition, exitTime) in transitions)
-            {
-                transition.hasExitTime = true;
-                transition.exitTime = exitTime;
-                transition.hasFixedDuration = true;
-                transition.duration = TutorialReturnBlend;
-                EditorUtility.SetDirty(transition);
-                EditorUtility.SetDirty(controller);
-            }
-            foreach (var controller in transitions.Select(row => row.Controller).Distinct()) AssetDatabase.SaveAssetIfDirty(controller);
-            Debug.Log("FFOne tutorial staying/standup transitions published to male and female Animator Controllers.");
-        }
+        public static void PublishTutorialMotionTransitions() => Rebuild();
 
         static bool IsTutorialRest(string name) => name is "staying" or "standup";
         static float TutorialExitTime(string name, AnimationClip clip)
@@ -168,16 +104,9 @@ namespace FFOne.Editor
             return name == "standup" ? StandupEndSeconds / clip.length : 1;
         }
 
-        static void Build(JToken rig)
+        static JToken[] Rows(JToken rig, Animation source)
         {
             string gender = (string)rig["gender"];
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ContentPaths.Resolve("Assets/Resources/" + (string)rig["skeletonGlb"]));
-            if (!prefab) throw new FileNotFoundException("Missing accepted player skeleton: " + gender);
-            var source = prefab.GetComponent<Animation>();
-            if (!source) throw new InvalidDataException("Accepted rig has no imported clips: " + gender);
-            System.IO.Directory.CreateDirectory(ContentPaths.Resolve(Directory + "/" + gender));
-            AssetDatabase.Refresh();
-            var reference = BindPose(prefab, Directory + "/" + gender + "/bind-pose.anim");
             var vehicle = NativeData.Object("characters/player/shared/vehicle_animations")["genders"].Single(g => (string)g["gender"] == gender);
             var locomotion = NativeData.Object("characters/player/shared/locomotion_animations")["genders"].Single(g => (string)g["gender"] == gender);
             var damage = NativeData.Object("characters/player/shared/damage_animations")["genders"].Single(g => (string)g["gender"] == gender);
@@ -189,24 +118,26 @@ namespace FFOne.Editor
             var ambientClips = SupplementalMotions(source).Where(clip => !currentNames.Contains(clip.name))
                 .Select(clip => (JToken)new JObject { ["name"] = clip.name, ["playback"] = clip.loop ? "loop" : "once" });
             rows = rows.Concat(ambientClips).ToArray();
-            var clips = new Dictionary<string, AnimationClip>(StringComparer.Ordinal);
-            foreach (var row in rows)
+            return rows;
+        }
+
+        internal static void ImportMotions(UnityEditor.AssetImporters.AssetImportContext context,
+            GameObject prefab, AnimationClip[] sources, string[] loop, string[] once, float standEnd, float angryEnd, HashSet<string> corrected)
+        {
+            var reference = BindPose(prefab);
+            context.AddObjectToAsset("FFOne/Player/bind-pose", reference);
+            var byName = sources.ToDictionary(c => c.name);
+            foreach (string name in loop.Concat(once))
             {
-                string name = (string)row["name"];
-                var imported = source.GetClip(name);
-                if (!imported) throw new InvalidDataException("Missing accepted animation: " + gender + "/" + name);
-                // New clips belong beside the accepted bind pose. A new historical
-                // identity has no migration record and Resolve alone would send it
-                // to Incoming rather than the established animation owner.
-                string path = Path.GetDirectoryName(AssetDatabase.GetAssetPath(reference)).Replace('\\', '/') + "/" + name + ".anim";
-                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
-                if (!clip) { clip = new AnimationClip(); AssetDatabase.CreateAsset(clip, path); }
-                EditorUtility.CopySerialized(imported, clip);
-                clip.name = name; clip.legacy = false;
-                bool loop = (string)row["playback"] == "loop";
-                clip.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
+                var clip = UnityEngine.Object.Instantiate(byName[name]);
+                clip.name = name + NativePlayerAnimator.MotionSuffix;
+                clip.hideFlags = HideFlags.None;
+                clip.legacy = false;
+                clip.frameRate = 30;
+                bool repeat = loop.Contains(name);
+                clip.wrapMode = repeat ? WrapMode.Loop : WrapMode.ClampForever;
                 var settings = AnimationUtility.GetAnimationClipSettings(clip);
-                settings.loopTime = loop; settings.loopBlend = loop;
+                settings.loopTime = repeat; settings.loopBlend = repeat;
                 settings.keepOriginalOrientation = true;
                 settings.keepOriginalPositionY = true; settings.keepOriginalPositionXZ = true;
                 AnimationUtility.SetAnimationClipSettings(clip, settings);
@@ -214,18 +145,48 @@ namespace FFOne.Editor
                     CompleteBasePose(clip, prefab);
                 if (name.EndsWith("_Add", StringComparison.Ordinal) || NativePlayerAnimator.IsDirectionalPose(name)) BakeDeltaOntoBindPose(clip, prefab);
                 if (name is "height" or "height_Add" or "shape" or "shape_Add" || NativePlayerAnimator.IsDirectionalPose(name))
-                    AnimationUtility.SetAdditiveReferencePose(clip, reference, 0);
-                if (name == NativePlayerAnimator.DamageClip) AnimationUtility.SetAdditiveReferencePose(clip, clip, 0);
-                clip.EnsureQuaternionContinuity();
-                if (gender == "male" && name == "angry") NpcMotionRepair.HoldPoseThrough(clip, MaleAngryFaceOff);
-                EditorUtility.SetDirty(clip); clips.Add(name, clip);
+                    SetReference(clip, reference);
+                if (name == NativePlayerAnimator.DamageClip) SetReference(clip, clip);
+                if (corrected == null || !corrected.Contains(name)) clip.EnsureQuaternionContinuity();
+                if (name == "angry" && angryEnd > 0) NpcMotionRepair.HoldPoseThrough(clip, angryEnd);
+                if (name == "stand4" && standEnd > 0)
+                    AnimationUtility.SetAnimationEvents(clip, new[] { new AnimationEvent
+                    {
+                        functionName = "FFOneAnimationEnd", time = standEnd, messageOptions = SendMessageOptions.DontRequireReceiver
+                    } });
+                context.AddObjectToAsset("FFOne/Player/" + name, clip);
             }
-            string controllerPath = Directory + "/" + gender + ".controller";
+        }
+
+        static void SetReference(AnimationClip clip, AnimationClip reference)
+        {
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.hasAdditiveReferencePose = true;
+            settings.additiveReferencePoseClip = reference;
+            settings.additiveReferencePoseTime = 0;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+        }
+
+        static AnimatorController Build(JToken[] rows, GameObject[] models, Dictionary<string, AnimationClip> clips)
+        {
+            const string controllerPath = GraphPath;
+            var slots = new Dictionary<string, AnimationClip>();
             var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(ContentPaths.Resolve(controllerPath));
             if (!controller) { controller = new AnimatorController(); AssetDatabase.CreateAsset(controller, ContentPaths.Resolve(controllerPath)); }
-            controller.name = gender + " Player"; controller.layers = Array.Empty<AnimatorControllerLayer>();
+            controller.name = "Player"; controller.layers = Array.Empty<AnimatorControllerLayer>();
             controller.parameters = Array.Empty<AnimatorControllerParameter>();
             foreach (var old in AssetDatabase.LoadAllAssetsAtPath(ContentPaths.Resolve(controllerPath)).Where(o => o != controller)) UnityEngine.Object.DestroyImmediate(old, true);
+            foreach (var row in rows)
+            {
+                string name = (string)row["name"];
+                var slot = new AnimationClip { name = name, hideFlags = HideFlags.HideInHierarchy };
+                // AnimatorStateInfo.loop is read from the slot on the base controller.
+                var playback = AnimationUtility.GetAnimationClipSettings(slot);
+                playback.loopTime = clips[name].isLooping;
+                AnimationUtility.SetAnimationClipSettings(slot, playback);
+                Persist(slot, controllerPath);
+                slots.Add(name, slot);
+            }
             controller.AddParameter("Motion", AnimatorControllerParameterType.Int);
             controller.AddParameter("PlayMotion", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("UpperMotion", AnimatorControllerParameterType.Int);
@@ -250,7 +211,7 @@ namespace FFOne.Editor
                 bool upper = name.EndsWith("upper", StringComparison.Ordinal);
                 if (name == NativePlayerAnimator.DamageClip) continue;
                 var machine = upper ? upperMachine : baseMachine;
-                var state = State(machine, name, clips[name], i, controllerPath);
+                var state = State(machine, name, slots[name], i, controllerPath);
                 (upper ? upperStates : baseStates).Add(name, state);
                 var request = machine.AddAnyStateTransition(state);
                 request.hasExitTime = false;
@@ -281,7 +242,8 @@ namespace FFOne.Editor
             }
             layers.Add(new AnimatorControllerLayer { name = NativePlayerAnimator.BaseLayer, stateMachine = baseMachine, defaultWeight = 1 });
             var mask = new AvatarMask { name = "Upper Body" };
-            var paths = prefab.GetComponentsInChildren<Transform>(true).Select(t => AnimationUtility.CalculateTransformPath(t, prefab.transform)).ToArray();
+            var paths = models.SelectMany(model => model.GetComponentsInChildren<Transform>(true)
+                .Select(t => AnimationUtility.CalculateTransformPath(t, model.transform))).Distinct().ToArray();
             mask.transformCount = paths.Length;
             for (int i = 0; i < paths.Length; i++) { mask.SetTransformPath(i, paths[i]); mask.SetTransformActive(i, paths[i].Contains("/Bip01 Spine", StringComparison.Ordinal)); }
             Persist(mask, controllerPath);
@@ -291,7 +253,7 @@ namespace FFOne.Editor
                 var machine = Machine(turn.Item1, controllerPath);
                 foreach (string prefix in new[] { "", "rifle" })
                 {
-                    var state = State(machine, prefix + turn.Item2, clips[prefix + turn.Item2], 0, controllerPath);
+                    var state = State(machine, prefix + turn.Item2, slots[prefix + turn.Item2], 0, controllerPath);
                     state.timeParameter = turn.Item3; state.timeParameterActive = true; state.speed = 0;
                     if (prefix.Length == 0) machine.defaultState = state;
                     var transition = machine.AddAnyStateTransition(state);
@@ -304,7 +266,7 @@ namespace FFOne.Editor
             foreach (var pose in new[] { "height_Add", "height", "shape_Add", "shape" })
             {
                 var machine = Machine(pose, controllerPath);
-                var state = State(machine, pose, clips[pose], 0, controllerPath);
+                var state = State(machine, pose, slots[pose], 0, controllerPath);
                 state.timeParameter = pose.StartsWith("height", StringComparison.Ordinal) ? "Height" : "BodyShape";
                 state.timeParameterActive = true; state.speed = 0; machine.defaultState = state;
                 layers.Add(new AnimatorControllerLayer { name = pose, stateMachine = machine, defaultWeight = 1, blendingMode = AnimatorLayerBlendingMode.Additive });
@@ -313,7 +275,7 @@ namespace FFOne.Editor
             var damageMachine = Machine(NativePlayerAnimator.DamageLayer, controllerPath);
             var neutral = State(damageMachine, "Empty", null, 0, controllerPath);
             damageMachine.defaultState = neutral;
-            var wound = State(damageMachine, NativePlayerAnimator.DamageClip, clips[NativePlayerAnimator.DamageClip], 1, controllerPath);
+            var wound = State(damageMachine, NativePlayerAnimator.DamageClip, slots[NativePlayerAnimator.DamageClip], 1, controllerPath);
             var hit = damageMachine.AddAnyStateTransition(wound);
             hit.hasExitTime = false;
             hit.duration = 0;
@@ -326,19 +288,51 @@ namespace FFOne.Editor
                 name = NativePlayerAnimator.DamageLayer, stateMachine = damageMachine, defaultWeight = 1,
                 avatarMask = mask, blendingMode = AnimatorLayerBlendingMode.Additive
             });
-            controller.layers = layers.ToArray(); EditorUtility.SetDirty(controller);
-            string avatarPath = Directory + "/" + gender + "-avatar.asset";
-            var builtAvatar = AvatarBuilder.BuildGenericAvatar(prefab, "");
-            builtAvatar.name = gender + " Accepted Rig";
-            if (!builtAvatar.isValid) throw new InvalidDataException("Invalid generic avatar: " + gender);
-            var avatar = AssetDatabase.LoadAssetAtPath<Avatar>(ContentPaths.Resolve(avatarPath));
-            if (!avatar) { avatar = builtAvatar; AssetDatabase.CreateAsset(avatar, ContentPaths.Resolve(avatarPath)); }
-            else { EditorUtility.CopySerialized(builtAvatar, avatar); UnityEngine.Object.DestroyImmediate(builtAvatar); EditorUtility.SetDirty(avatar); }
-            string profilePath = Directory + "/" + gender + "-profile.asset";
-            var profile = AssetDatabase.LoadAssetAtPath<NativePlayerAnimationProfile>(ContentPaths.Resolve(profilePath));
-            if (!profile) { profile = ScriptableObject.CreateInstance<NativePlayerAnimationProfile>(); AssetDatabase.CreateAsset(profile, ContentPaths.Resolve(profilePath)); }
-            profile.Controller = controller; profile.Avatar = avatar;
-            profile.ClipNames = rows.Select(r => (string)r["name"]).ToArray(); EditorUtility.SetDirty(profile);
+            controller.layers = layers.ToArray();
+            Arrange(controller);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssetIfDirty(controller);
+            return controller;
+        }
+
+        // Keep the same movement in the same column on every equipment row.
+        // This only changes the editor layout, never the wire or motion indices.
+        internal static void Arrange(AnimatorController controller)
+        {
+            string[] prefixes = { "", "rifle", "stick", "pistol", "bomb", "rocket", "board_", "scooter_" };
+            string[] moves = { "stand1", "ready", "run", "runback", "jumpstart", "jump", "jumpend", "jumplandrun", "attack1" };
+            foreach (var layer in controller.layers)
+            {
+                var machine = layer.stateMachine;
+                machine.entryPosition = new Vector3(10, 70);
+                machine.anyStatePosition = new Vector3(10, 230);
+                machine.exitPosition = new Vector3(10, 390);
+                var children = machine.states;
+                int next = 0;
+                for (int i = 0; i < children.Length; i++)
+                {
+                    string name = children[i].state.name;
+                    if (layer.name != NativePlayerAnimator.BaseLayer)
+                    {
+                        children[i].position = new Vector3(290 + i % 3 * 280, 70 + i / 3 * 105);
+                        continue;
+                    }
+                    int row = Array.FindIndex(prefixes, prefix =>
+                        name.StartsWith(prefix, StringComparison.Ordinal) && Array.IndexOf(moves, name[prefix.Length..]) >= 0);
+                    if (row >= 0)
+                    {
+                        int column = Array.IndexOf(moves, name[prefixes[row].Length..]);
+                        children[i].position = new Vector3(290 + column * 260, 70 + row * 100);
+                    }
+                    else
+                    {
+                        children[i].position = new Vector3(290 + next % 9 * 260, 980 + next / 9 * 100);
+                        next++;
+                    }
+                }
+                machine.states = children;
+                EditorUtility.SetDirty(machine);
+            }
         }
 
         static string Next(string name)
@@ -372,11 +366,9 @@ namespace FFOne.Editor
         {
             if (!AssetDatabase.Contains(value)) AssetDatabase.AddObjectToAsset(value, ContentPaths.Resolve(path));
         }
-        static AnimationClip BindPose(GameObject root, string path)
+        static AnimationClip BindPose(GameObject root)
         {
-            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(ContentPaths.Resolve(path));
-            if (!clip) { clip = new AnimationClip(); AssetDatabase.CreateAsset(clip, ContentPaths.Resolve(path)); }
-            clip.ClearCurves(); clip.name = "bind-pose"; clip.legacy = false;
+            var clip = new AnimationClip { name = "bind-pose" };
             foreach (var t in root.GetComponentsInChildren<Transform>(true))
             {
                 string target = AnimationUtility.CalculateTransformPath(t, root.transform);
@@ -387,7 +379,7 @@ namespace FFOne.Editor
                 }
                 for (int i = 0; i < 4; i++) clip.SetCurve(target, typeof(Transform), "localRotation." + "xyzw"[i], AnimationCurve.Constant(0, 1, t.localRotation[i]));
             }
-            EditorUtility.SetDirty(clip); return clip;
+            return clip;
         }
         static void CompleteBasePose(AnimationClip clip, GameObject root)
         {

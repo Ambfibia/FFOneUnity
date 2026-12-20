@@ -1,7 +1,8 @@
 using System;
 using FFOne.Content;
 using UnityEditor;
-using UnityEditor.Animations;
+using FFOne.Editor;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace FFOne.Tests
@@ -14,19 +15,10 @@ namespace FFOne.Tests
 
         public NpcAnimatorTestRig(GameObject root, params (string Name, bool Loop, float End)[] motions)
         {
-            path = AssetDatabase.GenerateUniqueAssetPath("Assets/FFOne/Tests/Editor/NpcAnimatorFixture.controller");
-            var controller = AnimatorController.CreateAnimatorControllerAtPath(path);
-            var layer = controller.layers[0];
-            layer.name = NativeNpcAnimator.Layer;
-            var machine = layer.stateMachine;
-            machine.name = NativeNpcAnimator.Layer;
-            controller.layers = new[] { layer };
-            controller.AddParameter(new AnimatorControllerParameter
-            {
-                name = NativeNpcAnimator.SpeedParameter,
-                type = AnimatorControllerParameterType.Float,
-                defaultFloat = 1
-            });
+            path = AssetDatabase.GenerateUniqueAssetPath("Assets/FFOne/Tests/Editor/NpcAnimatorFixture.overrideController");
+            var controller = new AnimatorOverrideController(NpcAnimatorPublication.Graph());
+            AssetDatabase.CreateAsset(controller, path);
+            var clips = new List<AnimationClip>();
             foreach (var motion in motions)
             {
                 string name = motion.Name + (motion.Loop ? NativeNpcAnimator.LoopSuffix : "");
@@ -38,17 +30,16 @@ namespace FFOne.Tests
                 if (motion.End > 0) AnimationUtility.SetAnimationEvents(clip,
                     new[] { new AnimationEvent { time = motion.End, functionName = "FFOneAnimationEnd" } });
                 AssetDatabase.AddObjectToAsset(clip, controller);
-                var state = machine.AddState(name);
-                state.motion = clip;
-                state.speedParameter = NativeNpcAnimator.SpeedParameter;
-                state.speedParameterActive = true;
-                if (!machine.defaultState) machine.defaultState = state;
-                EditorUtility.SetDirty(state);
+                clips.Add(clip);
             }
-            EditorUtility.SetDirty(machine);
-            EditorUtility.SetDirty(controller);
+            var extra = NpcAnimatorPublication.Bind(controller, clips, clips[0], new Dictionary<string, AnimationClip>());
             AssetDatabase.SaveAssetIfDirty(controller);
             Animation = root.AddComponent<NativeNpcAnimator>();
+            using var serialized = new SerializedObject(Animation);
+            var sequence = serialized.FindProperty("sequenceMotions");
+            sequence.arraySize = extra.Length;
+            for (int i = 0; i < extra.Length; i++) sequence.GetArrayElementAtIndex(i).objectReferenceValue = extra[i];
+            serialized.ApplyModifiedPropertiesWithoutUndo();
             Animator.runtimeAnimatorController = controller;
             Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             Animator.Rebind();

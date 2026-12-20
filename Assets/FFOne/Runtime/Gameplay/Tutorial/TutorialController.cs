@@ -32,6 +32,7 @@ namespace FFOne.Tutorial
         public string Language => Russian ? "ru" : "en";
         readonly Dictionary<int, TutorialActor> actors = new();
         readonly List<AudioSource> loops = new();
+        readonly List<AudioSource> animationSounds = new();
         readonly List<Camera> previousCameras = new();
         readonly List<AudioListener> previousListeners = new();
         TutorialContent content;
@@ -167,7 +168,7 @@ namespace FFOne.Tutorial
             }
             if (mainMenu)
             {
-                if (journalPressed && Stage.Allows(11)) journal = true;
+                if (journalPressed && Stage.Allows(11)) { journal = true; mainMenu = false; }
                 else if (close || GameplayInput.Pressed(GameplayAction.Menu)) mainMenu = false;
                 return;
             }
@@ -198,7 +199,7 @@ namespace FFOne.Tutorial
                 var pad = GameplayInput.PadLook(delta, padSensitivity, invertPadY);
                 yaw += look.x + pad.x;
                 pitch = LegacyGameplayCameraInput.ClampPitch(pitch + look.y + pad.y);
-                cameraDistance = GameplayInput.CameraDistance(cameraDistance, delta);
+                cameraDistance = cameraInput.UpdateDistance(cameraDistance, delta);
             }
             float forward = (Stage.Allows(0) && GameplayInput.Held(GameplayAction.Up) ? 1 : 0) - (Stage.Allows(1) && GameplayInput.Held(GameplayAction.Down) ? 1 : 0);
             float side = Stage.Allows(2) ? (GameplayInput.Held(GameplayAction.Right) ? 1 : 0) - (GameplayInput.Held(GameplayAction.Left) ? 1 : 0) : 0;
@@ -348,39 +349,7 @@ namespace FFOne.Tutorial
                 Mathf.Min(delta, .1f), false, false, false);
         }
 
-        readonly List<Renderer> hiddenByConversation = new();
-
-        void RestoreConversationView()
-        {
-            foreach (var renderer in hiddenByConversation)
-                if (renderer) renderer.forceRenderingOff = false;
-            hiddenByConversation.Clear();
-        }
-
-        void FrameSpeaker(TutorialActor speaker)
-        {
-            // The player can stand between the speaker and the conversation camera.
-            // Preserve equipment visibility and keep the animator and motor running.
-            if (hiddenByConversation.Count == 0)
-            {
-                foreach (var renderer in Player.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (renderer.forceRenderingOff) continue;
-                    renderer.forceRenderingOff = true;
-                    hiddenByConversation.Add(renderer);
-                }
-            }
-
-            float height = Mathf.Max(1, speaker.Height);
-            float slope = Mathf.Tan(ViewCamera.fieldOfView * Mathf.Deg2Rad * .5f);
-            var focus = speaker.transform.position + Vector3.up * (height * .48f);
-            var offset = speaker.transform.forward * (height * .79f / slope);
-            offset = NativePlayerCamera.ResolveOffset(ViewCamera, Player, focus, offset);
-            // Leave room for the menu on the right, independently of aspect ratio.
-            float pan = Mathf.Atan(.2f * ViewCamera.aspect * slope) * Mathf.Rad2Deg;
-            ViewCamera.transform.SetPositionAndRotation(focus + offset,
-                Quaternion.LookRotation(-offset) * Quaternion.Euler(0, pan, 0));
-        }
+        readonly ConversationCamera conversationCamera = new();
 
         void UpdateCamera() => PositionCamera(LegacyGameplayCameraInput.FocusHeight, Vector3.back * cameraDistance);
 
@@ -390,10 +359,10 @@ namespace FFOne.Tutorial
             if (interacting != 0 && (TutorialMissionSelect || TutorialBriefingOpen) &&
                 actors.TryGetValue(interacting, out var speaker) && speaker)
             {
-                FrameSpeaker(speaker);
+                conversationCamera.Frame(ViewCamera, Player, speaker.transform, speaker.Height, tutorial: true);
                 return;
             }
-            if (hiddenByConversation.Count > 0) RestoreConversationView();
+            conversationCamera.Restore();
             Vector3 focus = Player.position + Vector3.up * focusHeight;
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0);
             Vector3 offset = rotation * localOffset;
@@ -445,28 +414,23 @@ namespace FFOne.Tutorial
             {
                 var weapon = tutorialWeapon;
                 bool charged = (tutorialHudEntry?.WeaponBattery ?? 0) > 0;
-                var bullet = WorldWeaponCatalog.Load().Bullet(charged ? weapon.BoostedEffect : weapon.Effect);
+                var bullet = weapon.Bullet(charged);
                 var muzzle = equipment ? equipment.FindFireLink(bullet?.FireLink) : null;
-                var origin = muzzle ? muzzle.position : Player.position + Vector3.up * .8f;
-                // A centre link is inside the enemy. Use the same surface hit that selected it.
-                var impact = string.Equals(bullet?.ImpactLink, "center", StringComparison.OrdinalIgnoreCase)
-                    ? null : NativeCombatEffect.FindLink(actor.transform, bullet?.ImpactLink);
-                var destination = impact ? impact.position :
-                    targetContact ?? actor.transform.position + Vector3.up * (actor.Height * .5f);
-                float gain = sound ? sound.volume : 1;
                 try
                 {
-                    NativeCombatEffect.PlayAttackSound(worldRoot.transform, weapon, charged, origin, gain);
-                    NativeCombatEffect.PresentBullet(worldRoot.transform, bullet, origin, destination, ViewCamera, gain);
+                    NativeCombatEffect.PresentLocalAttack(worldRoot.transform, weapon, charged, bullet,
+                        muzzle ? muzzle.position : Player.position + Vector3.up * .8f, actor.transform,
+                        targetContact ?? actor.transform.position + Vector3.up * (actor.Height * .5f),
+                        ViewCamera, sound ? sound.volume : 1);
                 }
                 catch (Exception error) { Debug.LogWarning("Tutorial weapon presentation: " + error.Message, this); }
             }
             if (actor.Hp == 0)
             {
                 deaths++;
-                int previous = tutorialEarnedFusionMatter;
+                // The tutorial shows the pickup in the world and on the minimap.
+                // Credit it even if the next cutscene interrupts the flight.
                 tutorialEarnedFusionMatter = Mathf.Min(220, tutorialEarnedFusionMatter + 30);
-                tutorialRewards?.ReceiveTutorialFusionMatter(previous, tutorialEarnedFusionMatter);
                 if (actor.RuntimeId == 1100) AdvanceTutorialTask(2249);
             }
         }
@@ -532,6 +496,8 @@ namespace FFOne.Tutorial
             actor.Hostile = npcType == 2674 || npcType == 2675 || npcType == 2676 || npcType == 2677 || npcType == 2678;
             if (!hiddenMarker && !actor.IsScenery)
             {
+                actor.ContactShadow = go.AddComponent<Characters.PlayerContactShadow>();
+                actor.ContactShadow.enabled = allCharacterShadows;
                 var capsule = go.AddComponent<CapsuleCollider>(); capsule.height = Mathf.Max(.01f, definition.Height); capsule.radius = Mathf.Max(.01f, definition.Radius);
                 capsule.center = Vector3.up * definition.Height * .5f;
                 capsule.isTrigger = npc?.BlocksPlayer != true;
@@ -612,10 +578,22 @@ namespace FFOne.Tutorial
                 if (receiver.PlayNpc(clip, completion, .15f)) return;
             if (completion == TutorialAnimationEffectReceiver.Completion.Despawn)
             {
-                effects.PresentSpawnDeath(actor, Player);
+                PresentSpawnDeath(actor);
                 RemoveActor(actor.RuntimeId);
             }
         }
+
+        const string FusionMatterCue = "audio/sfx/world_events/fusionmatter";
+
+        internal void PresentSpawnDeath(TutorialActor actor) =>
+            effects.PresentSpawnDeath(actor, Player, PlayFusionMatterPickup);
+
+        void PlayFusionMatterPickup()
+        {
+            var cue = ContentAssets.Load<AudioClip>(FusionMatterCue);
+            if (sound && cue) sound.PlayOneShot(cue);
+        }
+
         bool localizedVoice;
         internal bool GuidanceVoiceFinished => !localizedVoice || !voice || !voice.isPlaying;
 
@@ -657,12 +635,20 @@ namespace FFOne.Tutorial
         {
             bool playerFocus = spatialAudioTarget == "Player";
             Vector3 focus = playerFocus ? Player.position : ViewCamera.transform.position;
-            int active = worldRoot.GetComponentsInChildren<AudioSource>().Count(s => s.isPlaying);
+            animationSounds.RemoveAll(source => !source || !source.isPlaying);
+            int active = animationSounds.Count;
             float range = playerFocus ? active < 6 ? 18 : 16 : active < 6 ? 40 : 30;
             if (Vector3.Distance(position, focus) > range) return;
             var go = new GameObject(clip.name); go.transform.SetParent(worldRoot.transform); go.transform.position = position;
-            var source = go.AddComponent<AudioSource>(); source.clip = clip; source.spatialBlend = 1; source.maxDistance = range;
-            source.volume = sound.volume; source.Play(); AnimationSoundsPlayed++; Destroy(go, clip.length);
+            var source = go.AddComponent<AudioSource>();
+            source.clip = clip;
+            float offset = playerFocus ? Vector3.Distance(focus, ViewCamera.transform.position) : 0;
+            TutorialAnimationSound.ConfigureSpatialAudio(source, range, offset);
+            source.volume = sound.volume;
+            source.Play();
+            animationSounds.Add(source);
+            AnimationSoundsPlayed++;
+            Destroy(go, clip.length);
         }
         void PlayTimeline()
         {
@@ -759,11 +745,12 @@ namespace FFOne.Tutorial
         public void Stop() { ending = true; Cleanup(); }
         void Cleanup()
         {
-            RestoreConversationView();
+            conversationCamera.Restore();
             cameraInput.Release();
             DetachHud();
             StopWorld();
             IsReady = false; StopAuxiliary(); StopLoops(); cinematics?.Dispose(); cinematics = null; PanPlayer?.Dispose(); PanPlayer = null;
+            animationSounds.Clear();
             if (worldRoot) Destroy(worldRoot); if (playerRoot) Destroy(playerRoot); if (cameraRoot) Destroy(cameraRoot);
             foreach (var camera in previousCameras) if (camera) camera.enabled = true;
             foreach (var listener in previousListeners) if (listener) listener.enabled = true;

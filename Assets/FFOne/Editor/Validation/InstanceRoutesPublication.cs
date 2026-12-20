@@ -14,7 +14,7 @@ namespace FFOne.Editor
     /// <summary>Explicitly publish the reviewed server XDT revision without replacing its GUID.</summary>
     public static class InstanceRoutesPublication
     {
-        const string Source = "Assets/FFOne/Data/Gameplay/Source/tables/xdt.json";
+        const string Source = "Tools/SourceData/data/tables/xdt.json";
         const string Asset = "Assets/FFOne/Data/Tables/data/tables/xdt.json.asset";
         const string Receipt = "Assets/FFOne/Editor/ImportMetadata/NativeDataPublications/data/tables/xdt.json";
         static string Hash(byte[] bytes)

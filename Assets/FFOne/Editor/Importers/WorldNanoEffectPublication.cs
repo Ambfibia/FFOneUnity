@@ -35,7 +35,7 @@ namespace FFOne.Editor
                 GameObject model = null;
                 if (objects.Any(row => (string)row["objectType"] == "Mesh"))
                 {
-                    string path = Directory.GetFiles(Models + "/ES" + id, "*.glb").Single().Replace('\\', '/');
+                    string path = Directory.GetFiles(Models + "/ES" + id, "*.prefab").Single().Replace('\\', '/');
                     model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                     if (!model || model.GetComponentsInChildren<Renderer>(true).Length == 0)
                         throw new InvalidDataException($"Could not load the authored mesh for ES{id} at {path}");

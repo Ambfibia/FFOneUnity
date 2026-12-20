@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 
 namespace FFOne.Editor
 {
-    // Migration only: the player uses ordinary serialized Unity MeshColliders.
+    // Rebuild from the authored colliders, preserving the winding already used in game.
     // Meshes are embedded in each scene, with no runtime collision conversion
     // and no dependency on external GLB/cooked collision meshes for physics.
     public static class NativeSceneCollisionRebuild
@@ -42,7 +42,7 @@ namespace FFOne.Editor
         {
             if (Running || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Stop Play Mode and any active collision rebuild first.");
-            var paths = AssetDatabase.FindAssets("t:WorldTileContent", new[] { "Assets/FFOne/Worlds" })
+            var paths = AssetDatabase.FindAssets("t:WorldCellDefinition", new[] { "Assets/FFOne/Worlds" })
                 .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p).ToArray();
             pending = new Queue<string>(paths); completed = placements = 0;
             Directory.CreateDirectory(ReportRoot);
@@ -75,19 +75,18 @@ namespace FFOne.Editor
             }
         }
 
-        public static int RebuildCell(string contentPath)
+        public static int RebuildCell(string definitionPath)
         {
-            var content = AssetDatabase.LoadAssetAtPath<WorldTileContent>(contentPath);
-            if (!content) throw new InvalidDataException("Missing cell content: " + contentPath);
-            string cellFolder = Path.GetDirectoryName(Path.GetDirectoryName(contentPath)).Replace('\\', '/');
-            string scenePath = cellFolder + "/" + content.Id + ".unity";
+            var definition = AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(definitionPath);
+            if (!definition) throw new InvalidDataException("Missing cell definition: " + definitionPath);
+            string scenePath = EnvironmentWorldWorkspace.ScenePath(definition.TileId);
             if (!File.Exists(scenePath)) throw new FileNotFoundException("Missing authored cell", scenePath);
             var scene = SceneManager.GetSceneByPath(scenePath);
             if (scene.isLoaded) throw new InvalidOperationException("Close the cell before rebuilding: " + scenePath);
             Directory.CreateDirectory(ReportRoot + "/Before");
-            string backup = ReportRoot + "/Before/" + content.Id + ".unity";
+            string backup = ReportRoot + "/Before/" + definition.TileId + ".unity";
             if (!File.Exists(backup)) File.Copy(scenePath, backup);
-            var report = new Report { Cell = content.Id, Scene = scenePath, PreviousSceneSha256 = Hash(File.ReadAllBytes(backup)) };
+            var report = new Report { Cell = definition.TileId, Scene = scenePath, PreviousSceneSha256 = Hash(File.ReadAllBytes(backup)) };
             scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
             var owned = new List<Mesh>();
             try
@@ -96,42 +95,33 @@ namespace FFOne.Editor
                 var bindings = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<EnvironmentCellBehaviour>(true))
                     .SelectMany(b => b.Bindings).Where(b => !b.Visual && b.Target).GroupBy(b => b.Target)
                     .ToDictionary(g => g.Key, g => g.First().SourceNode);
-                var definitions = content.Colliders.ToDictionary(c => c.SourceNode);
-                var byName = content.Colliders.ToDictionary(c => c.Name);
-                var meshes = new Dictionary<(EntityId Source, bool Reverse), Mesh>();
+                EnvironmentCellBinding.Validate(scene, definition.TileId);
+                var meshes = new Dictionary<(EntityId Source, bool Convex), Mesh>();
                 var records = new List<Record>();
-                var matched = new HashSet<WorldCollider>();
                 foreach (var collider in colliders)
                 {
                     if (!collider.sharedMesh) throw new InvalidDataException("Empty MeshCollider: " + collider.name);
-                    WorldCollider definition = null;
-                    if (bindings.TryGetValue(collider.transform, out var node)) definitions.TryGetValue(node, out definition);
-                    if (definition == null) byName.TryGetValue(collider.name, out definition);
-                    Mesh source = definition?.Mesh ? definition.Mesh : collider.sharedMesh;
+                    var source = collider.sharedMesh;
                     string sourcePath = AssetDatabase.GetAssetPath(source);
-                    bool water = definition != null && (definition.Name.StartsWith("ffWater", StringComparison.OrdinalIgnoreCase) || definition.Name.StartsWith("ffPoison", StringComparison.OrdinalIgnoreCase));
-                    bool reverse = definition != null && !sourcePath.StartsWith(NativeWorldColliderImport.Root + "/", StringComparison.Ordinal);
-                    if (water) reverse = HorizontalArea(source) < 0;
-                    if (definition != null) matched.Add(definition);
-                    var key = (source.GetEntityId(), reverse);
+                    bindings.TryGetValue(collider.transform, out var node);
+                    var key = (source.GetEntityId(), collider.convex);
                     if (!meshes.TryGetValue(key, out var mesh))
                     {
                         // Only the position/index streams participate in physics.
                         // Do not copy visual materials, UVs or stale cooking data.
                         mesh = new Mesh { name = "Native collision " + source.name, indexFormat = source.indexFormat };
                         mesh.vertices = source.vertices;
-                        var indices = source.triangles;
-                        for (int i = 0; i < indices.Length; i += 3)
-                            if (reverse) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
-                        mesh.triangles = indices; mesh.RecalculateBounds();
+                        mesh.triangles = source.triangles;
+                        mesh.RecalculateBounds();
                         NativeCollisionMeshRefinement.Refine(mesh);
+                        mesh.SetPreBakeCollisionMesh(isConvex: collider.convex, preBake: true);
                         meshes.Add(key, mesh); owned.Add(mesh);
                     }
                     // Keep authored transforms, material, activation, trigger and
                     // behaviour bindings. Never match geometry by proximity.
                     var matrix = collider.transform.localToWorldMatrix;
-                    records.Add(new Record { Name = collider.name, SourceNode = definition?.SourceNode,
-                        PreviousMesh = sourcePath, Reversed = reverse, GeometrySha256 = GeometryHash(mesh),
+                    records.Add(new Record { Name = collider.name, SourceNode = node,
+                        PreviousMesh = sourcePath, Reversed = false, GeometrySha256 = GeometryHash(mesh),
                         Vertices = mesh.vertexCount, Indices = mesh.triangles.Length,
                         Matrix = Enumerable.Range(0, 16).Select(i => matrix[i]).ToArray(),
                         Enabled = collider.enabled, Trigger = collider.isTrigger, Convex = collider.convex });
@@ -142,8 +132,6 @@ namespace FFOne.Editor
                     if (PrefabUtility.IsPartOfPrefabInstance(collider)) PrefabUtility.RecordPrefabInstancePropertyModifications(collider);
                     EditorUtility.SetDirty(collider);
                 }
-                if (matched.Count != content.Colliders.Length)
-                    throw new InvalidDataException($"{content.Id}: matched {matched.Count}/{content.Colliders.Length} original colliders.");
                 report.Placements = colliders.Length; report.Meshes = meshes.Count; report.Colliders = records.ToArray();
                 EditorSceneManager.MarkSceneDirty(scene);
                 if (!EditorSceneManager.SaveScene(scene)) throw new IOException("Could not save " + scenePath);
@@ -160,6 +148,7 @@ namespace FFOne.Editor
                     var collider = colliders[i]; var expected = report.Colliders[i];
                     if (collider.name != expected.Name || !collider.sharedMesh ||
                         !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(collider.sharedMesh)) ||
+                        !collider.sharedMesh.HasPreBakeCollisionMesh(collider.convex) ||
                         GeometryHash(collider.sharedMesh) != expected.GeometrySha256 ||
                         collider.enabled != expected.Enabled || collider.isTrigger != expected.Trigger || collider.convex != expected.Convex)
                         throw new InvalidDataException("Collider serialization mismatch: " + collider.name);
@@ -168,19 +157,12 @@ namespace FFOne.Editor
                         throw new InvalidDataException("Collider transform changed: " + collider.name);
                 }
                 report.ReloadVerified = true;
-                File.WriteAllText(ReportRoot + "/" + content.Id + ".json", JsonConvert.SerializeObject(report, Formatting.Indented));
+                File.WriteAllText(ReportRoot + "/" + definition.TileId + ".json", JsonConvert.SerializeObject(report, Formatting.Indented));
             }
             finally { EditorSceneManager.CloseScene(scene, true); }
             return report.Placements;
         }
 
-        static double HorizontalArea(Mesh mesh)
-        {
-            var v = mesh.vertices; var t = mesh.triangles; double area = 0;
-            for (int i = 0; i < t.Length; i += 3) area += Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]).y;
-            if (double.IsNaN(area) || Math.Abs(area) < 1e-12) throw new InvalidDataException("Invalid water surface: " + mesh.name);
-            return area;
-        }
         public static string GeometryHash(Mesh mesh)
         {
             using var stream = new MemoryStream();

@@ -20,7 +20,7 @@ namespace FFOne.Editor
         public static void Open() => GetWindow<ContentLibraryWindow>("Asset Browser");
         void OnEnable()
         {
-            var imported=ContentPaths.Entries.Where(e=>!string.IsNullOrEmpty(e.guid)).ToDictionary(e=>e.guid);
+            var imported=ContentPaths.Entries.Where(e=>!e.addressAlias && e.glbLocalId == 0 && !string.IsNullOrEmpty(e.guid)).ToDictionary(e=>e.guid);
             entries=AssetDatabase.FindAssets("t:Prefab",new[]{"Assets/FFOne/Content"})
                 .Select(guid=>new ContentPaths.Entry { guid=guid,path=AssetDatabase.GUIDToAssetPath(guid),old=imported.TryGetValue(guid,out var entry) ? entry.old : "" })
                 .OrderBy(e=>e.path,StringComparer.Ordinal).ToArray();

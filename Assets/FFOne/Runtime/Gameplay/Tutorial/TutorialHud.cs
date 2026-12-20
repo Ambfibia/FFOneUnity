@@ -13,7 +13,6 @@ namespace FFOne.Tutorial
     {
         VisualElement tutorialHudRoot, tutorialWindow, tutorialWindowPanel;
         GameplayHudController tutorialHud;
-        GameplayRewardCounters tutorialRewards;
         GameplayNanoHudController tutorialNanoHud;
         GameplayUiSession tutorialHudSession;
         GameplayUiState tutorialHudEntry;
@@ -22,6 +21,7 @@ namespace FFOne.Tutorial
         int hudNanoStamina = -1, hudInputFrame = -1, hudHp = -1, hudAnimationFrame = -1;
         bool hudNanoEquipped, hudNanoActive;
         string hudWindowKey;
+        Action<string> playHudSound;
         public Image GameplayHudPortrait => tutorialHud?.Portrait;
         public bool HudConsumedInput => hudInputFrame == Time.frameCount;
         public bool HasGameplayHud => tutorialHudRoot != null;
@@ -30,12 +30,13 @@ namespace FFOne.Tutorial
         /// The tutorial owns local combat and mission edges. Only decode the accepted entry here;
         /// no gameplay service, chat or combat network command is attached to these controls.
         /// </summary>
-        public void AttachHud(VisualElement parent, WorldEntry entry, CharacterInfo character, PreviewStage portraitStage = null)
+        public void AttachHud(VisualElement parent, WorldEntry entry, CharacterInfo character, PreviewStage portraitStage = null, Action<string> playUi = null)
         {
             if (parent == null) throw new ArgumentNullException(nameof(parent));
             DetachHud();
             try
             {
+                playHudSound = playUi;
                 tutorialHudSession = new GameplayUiSession();
                 tutorialHudSession.SetWorld(entry, character);
                 tutorialHudEntry = tutorialHudSession.Snapshot;
@@ -46,11 +47,6 @@ namespace FFOne.Tutorial
                 if (style) tutorialHudRoot.styleSheets.Add(style);
                 UiLayers.For(parent).Add(tutorialHudRoot, UiLayer.Hud);
                 tutorialHud = new GameplayHudController(tutorialHudRoot, Language);
-                tutorialRewards = new GameplayRewardCounters(tutorialHud.View, tutorialHudRoot, Language, _ =>
-                {
-                    var cue = ContentAssets.Load<AudioClip>("audio/sfx/world_events/fusionmatter");
-                    if (sound && cue) sound.PlayOneShot(cue);
-                });
                 tutorialNanoHud = new GameplayNanoHudController(tutorialHudRoot);
                 tutorialNanoHud.SetAnimated(tutorialAnimatedNanos);
                 CreateTutorialMinimap();
@@ -99,7 +95,6 @@ namespace FFOne.Tutorial
             {
                 hudAnimationFrame = Time.frameCount;
                 tutorialHud.Tick(Time.unscaledDeltaTime);
-                tutorialRewards?.Tick(Time.unscaledDeltaTime, !mainMenu && !journal && interacting == 0);
             }
             TickTutorialTargetHud();
             TickTutorialChrome(equipped);
@@ -118,10 +113,11 @@ namespace FFOne.Tutorial
                 equipped ? new[] { 1, 0, 0 } : new[] { 0, 0, 0 }, equipped && active ? 0 : -1);
         }
 
-        void TutorialUiAction(Action action, bool rebuild = true)
+        void TutorialUiAction(Action action, bool rebuild = true, string cue = "button")
         {
             if (!TutorialHudCanInteract) return;
             hudInputFrame = Time.frameCount;
+            playHudSound?.Invoke(cue);
             action();
             if (rebuild) hudWindowKey = null;
         }
@@ -158,10 +154,10 @@ namespace FFOne.Tutorial
 
         public void DetachHud()
         {
+            playHudSound = null;
             DetachTutorialOverlay();
             if (tutorialPortraitStage) tutorialPortraitStage.SetGameplayPortrait(null);
             tutorialPortraitStage = null;
-            tutorialRewards?.Remove(); tutorialRewards = null;
             tutorialHud?.Dispose(); tutorialHud = null;
             tutorialNanoHud?.Dispose(); tutorialNanoHud = null;
             if (tutorialHudRoot != null)

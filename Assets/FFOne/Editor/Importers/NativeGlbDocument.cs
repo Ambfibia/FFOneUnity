@@ -1,8 +1,10 @@
 using ContentPaths = FFOne.Content.ContentPaths;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Newtonsoft.Json.Linq;
+using UnityEngine;
 
 namespace FFOne.Editor
 {
@@ -31,7 +33,25 @@ namespace FFOne.Editor
             if (result.Json == null || result.buffer == null) throw new InvalidDataException("Missing GLB JSON or binary chunk");
             if (result.Json["extensionsRequired"] is JArray required && required.Count > 0)
                 throw new InvalidDataException("Unsupported required glTF extension: " + required);
+            // The archival tools address source mip chains relative to the original resource tree.
+            // glTFast reads the physical URI directly from the GLB.
+            foreach (var image in result.Json["images"] ?? new JArray())
+                if (image["extras"]?["ffoneSourceUri"] is JValue sourceUri)
+                    image["uri"] = sourceUri.Value<string>();
             return result;
+        }
+        public Color[] VertexColors(int accessor, int vertexCount)
+        {
+            var definition = Json["accessors"]![accessor]!;
+            string type = (string)definition["type"];
+            int component = (int)definition["componentType"]!;
+            bool normalized = (bool?)definition["normalized"] ?? false;
+            if ((type != "VEC3" && type != "VEC4") || (int)definition["count"]! != vertexCount ||
+                (component != 5126 && !(normalized && (component == 5121 || component == 5123))))
+                throw new InvalidDataException("COLOR_0 requires matching RGB/RGBA float or normalized unsigned byte/short values.");
+            // Values preserves encoded color data and handles byteStride/offsets and integer
+            // normalization. Colors are not positions: no handedness or gamma conversion.
+            return Values(accessor).Select(value => new Color(value[0], value[1], value[2], type == "VEC4" ? value[3] : 1)).ToArray();
         }
         public float[][] Values(int accessor)
         {

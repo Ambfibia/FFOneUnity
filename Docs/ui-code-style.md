@@ -9,7 +9,7 @@
   for data-driven variants. Set inline styles only for values that require runtime
   computation, such as a live HP fill, a camera-projected marker or viewport fit.
   Translated copy, live icons and rendered portraits are runtime data.
-- Assign scene and prefab dependencies such as UIDocument, presenters and template
+- Assign scene and prefab dependencies such as PanelRenderer, presenters and template
   assets with `[SerializeField]` when Unity can serialize the reference. Pass direct
   references to components created by code. Existing Addressables contracts can load
   assets selected dynamically. Avoid `GetComponent` inside frame updates and input

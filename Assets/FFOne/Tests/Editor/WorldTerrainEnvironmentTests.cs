@@ -121,23 +121,29 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void PortraitCameraDisablesWorldFogAndRestoresThePreviousUniform()
+        public void PortraitCameraDisablesWorldFogAndTintAndRestoresBothUniforms()
         {
             WorldTerrainEnvironment.Register(new Vector2Int(1, 1), .6f, Color.green, Color.gray, Color.white);
             Apply();
             var portrait = targetOwner.AddComponent<Camera>(); portrait.enabled = false;
             var previous = new Vector4(.1f, .2f, .3f, .4f);
             Shader.SetGlobalVector("_FFWorldFog", previous);
+            var light = new Vector4(.6f, .8f, .7f, 1);
+            Shader.SetGlobalVector("_FFWorldAmbienceLight", light);
             RenderCamera("BeginCamera", portrait);
             Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.Zero);
+            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(Vector4.one));
             RenderCamera("EndCamera", portrait);
+            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(light));
             Assert.That(Shader.GetGlobalVector("_FFWorldFog"), Is.EqualTo(previous));
             // Offscreen portraits can render before the next LateUpdate, while
             // the global uniform still contains the previous frame's world fog.
             typeof(WorldTerrainEnvironment).GetField("appliedFrame", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, Time.frameCount - 1);
             RenderCamera("BeginCamera", portrait);
             Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.Zero);
+            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(Vector4.one));
             RenderCamera("EndCamera", portrait);
+            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(light));
             Assert.That(Shader.GetGlobalVector("_FFWorldFog"), Is.EqualTo(previous));
             RenderCamera("BeginCamera", camera);
             Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.EqualTo(.003f).Within(.000001));

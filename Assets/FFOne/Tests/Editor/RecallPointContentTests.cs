@@ -42,14 +42,14 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(data); }
         }
 
-        [Test] public void RecallPointLoadsOriginalRenderlessHierarchyAndMesh()
+        [Test] public void RecallPointKeepsRenderlessHierarchyWithEmptyBox()
         {
             var definition = WorldNpcCatalog.Load().Find(1386);
             Assert.AreEqual("Recall Point", definition.Name);
             Assert.AreEqual(17, definition.Category);
             var prefab = NativeModelAssets.Load(definition.Model);
             Assert.IsNotNull(prefab, "The published Recall Point route must load through the actual model loader.");
-            // Unity names the loaded main prefab object after model.prefab. Check
+            // Unity names the loaded main prefab object after the asset file. Check
             // the exact published asset and its saved original root name instead.
             string path = AssetDatabase.GetAssetPath(prefab);
             Assert.AreEqual(WorldNpcCatalog.RecallPointModel.Substring("ffone/".Length), AssetDatabase.AssetPathToGUID(path));
@@ -58,25 +58,24 @@ namespace FFOne.Tests
             Assert.IsEmpty(prefab.GetComponentsInChildren<Renderer>(true), "The original RXcom has no Renderer; keep its Box unrendered.");
             var box = prefab.transform.Find("Box01/Box01 NonAccum/Box");
             Assert.IsNotNull(box);
-            var mesh = box.GetComponent<MeshFilter>().sharedMesh;
-            Assert.IsNotNull(mesh);
-            Assert.AreEqual("Box", mesh.name);
-            Assert.AreEqual(24, mesh.vertexCount);
-            Assert.AreEqual(36, mesh.triangles.Length);
-            Assert.That(mesh.vertices[0].x, Is.EqualTo(.1231704685f).Within(.000001f));
-            Assert.That(mesh.bounds.center.z, Is.EqualTo(.1004813015f).Within(.000001f));
+            Assert.IsEmpty(prefab.GetComponentsInChildren<MeshFilter>(true));
+            Assert.That(box.GetComponents<Component>(), Is.EqualTo(new Component[] { box }));
+            Assert.IsFalse(box.gameObject.activeSelf);
+            Assert.That(box.localPosition, Is.EqualTo(Vector3.zero));
+            Assert.That(box.localRotation, Is.EqualTo(Quaternion.identity));
+            Assert.That(box.localScale, Is.EqualTo(Vector3.one));
         }
 
         [Test] public void RecallPointKeepsSourceStandCurvesAndEndEvent()
         {
             var prefab = NativeModelAssets.Load(WorldNpcCatalog.RecallPointModel);
             Assert.IsNotNull(prefab);
-            var animation = prefab.GetComponent<Animation>();
+            var animation = prefab.GetComponent<NativeNpcAnimator>();
             Assert.IsNotNull(animation);
-            Assert.AreEqual("nif-default", animation.clip.name);
-            var clip = animation.GetClip("stand1");
+            Assert.AreEqual("nif-default", animation.GetClip("nif-default", false).name);
+            var clip = animation.GetClip("stand1", false);
             Assert.IsNotNull(clip);
-            Assert.IsTrue(clip.legacy);
+            Assert.IsFalse(clip.legacy);
             Assert.That(clip.length, Is.EqualTo(.9333336949f).Within(.0001f));
             var end = clip.events.Single();
             Assert.AreEqual("end", end.functionName);

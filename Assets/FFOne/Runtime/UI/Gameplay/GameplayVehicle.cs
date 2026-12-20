@@ -5,7 +5,6 @@ using FFOne.Content;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
-using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
@@ -14,7 +13,6 @@ namespace FFOne.UI
         FusionClient vehicleClient;
         CancellationToken vehicleToken;
         Func<bool> vehicleWorldGate;
-        Button vehicleButton;
         uint vehiclePending;
         float vehicleDeadline;
         string vehicleStatus = "";
@@ -22,11 +20,11 @@ namespace FFOne.UI
         public void ConfigureVehicle(FusionClient client, CancellationToken token, Func<bool> worldGate)
         {
             vehicleClient = client; vehicleToken = token; vehicleWorldGate = worldGate;
-            vehicleButton = ServiceButton(layers.Host(UiLayer.Hud), "vehicle-toggle", "VEHICLE", 18, 210, 200, () => _ = ToggleVehicle());
             RefreshVehicle();
         }
-        bool VehicleAvailable => vehicleClient != null && !disposed && !interactionSuspended && !VehicleBusy && !TravelBusy && !MailBusy &&
-            !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive && !Windows.IsOpen && prompt == null &&
+        bool VehicleAvailable => !Windows.IsOpen && CanToggleVehicle;
+        bool CanToggleVehicle => vehicleClient != null && !disposed && !interactionSuspended && !VehicleBusy && !TravelBusy && !MailBusy &&
+            !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive && prompt == null &&
             trade?.Snapshot.Phase != GameplayTradePhase.OutgoingOffer && trade?.Snapshot.Phase != GameplayTradePhase.IncomingOffer &&
             session.Snapshot.Hp > 0 && vehicleWorldGate?.Invoke() == true;
         public async Task ToggleVehicle()
@@ -71,15 +69,15 @@ namespace FFOne.UI
         }
         void RefreshVehicle()
         {
-            if (vehicleButton == null) return;
+            if (Windows.Current != GameplayWindow.NanoCom || menuVehicle == null) return;
             var state = session.Snapshot;
-            vehicleButton.text = state.VehicleMounted ? T("DISMOUNT", "СЛЕЗТЬ") : T("VEHICLE", "ТРАНСПОРТ");
-            vehicleButton.tooltip = vehicleStatus.Length > 0 ? vehicleStatus : T("Vehicle toggle", "Транспорт") + " (V)";
-            vehicleButton.style.display = state.IsActive && !state.IsTutorial && !Windows.IsOpen && !interactionSuspended && prompt == null ? DisplayStyle.Flex : DisplayStyle.None;
             var item = state.Equipment.Count > ProtocolVehicle.EquipmentSlot ? state.Equipment[ProtocolVehicle.EquipmentSlot] : default;
-            vehicleButton.SetEnabled(VehicleAvailable && (state.VehicleMounted || state.MapNumber == 0 && !item.IsEmpty && item.ItemType == 10));
+            bool equipped = state.VehicleMounted || state.MapNumber == 0 && !item.IsEmpty && item.ItemType == 10;
+            menuVehicle.SetEnabled(CanToggleVehicle && equipped);
+            menuVehicle.tooltip = vehicleStatus.Length > 0 ? vehicleStatus : T("Vehicle toggle", "Транспорт") + " (V)";
+            menuVehicleCaption.text = state.VehicleMounted ? T("HOP OFF VEHICLE", "СЛЕЗТЬ") : T("HOP ON VEHICLE", "НА ТРАНСПОРТ");
         }
-        void DisposeVehicle() { vehicleButton?.RemoveFromHierarchy(); vehicleButton = null; vehicleClient = null; vehiclePending = 0; }
+        void DisposeVehicle() { vehicleClient = null; vehicleWorldGate = null; vehiclePending = 0; }
     }
     public sealed partial class FrontendController
     {

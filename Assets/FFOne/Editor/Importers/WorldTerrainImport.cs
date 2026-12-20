@@ -135,6 +135,7 @@ namespace FFOne.Editor
                 return new Color(channel, channel, channel, 1);
             }).ToArray();
             mesh.RecalculateBounds();
+            mesh.SetPreBakeCollisionMesh(isConvex: false, preBake: true);
             return SaveMesh(mesh, outputFolder);
         }
 
@@ -410,6 +411,13 @@ namespace FFOne.Editor
                 if (!existing.vertices.SequenceEqual(mesh.vertices) || !existing.normals.SequenceEqual(mesh.normals) ||
                     !existing.uv.SequenceEqual(mesh.uv) || !existing.colors.SequenceEqual(mesh.colors) || !existing.triangles.SequenceEqual(mesh.triangles))
                     throw new InvalidDataException("Native terrain mesh digest collision.");
+                // The digest covers geometry only. Older cached terrain can lack the build setting.
+                if (mesh.HasPreBakeCollisionMesh(false) && !existing.HasPreBakeCollisionMesh(false))
+                {
+                    existing.SetPreBakeCollisionMesh(isConvex: false, preBake: true);
+                    EditorUtility.SetDirty(existing);
+                    AssetDatabase.SaveAssetIfDirty(existing);
+                }
                 Object.DestroyImmediate(mesh); return existing;
             }
             AssetDatabase.CreateAsset(mesh, ContentPaths.Resolve(path)); return mesh;

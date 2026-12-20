@@ -21,7 +21,7 @@ namespace FFOne.World
     [CreateAssetMenu(menuName="FFOne/World/Cell Definition")]
     public sealed class WorldCellDefinition : ScriptableObject
     {
-        public string TileId, SceneAddress, ImportedContentGuid, ImportedContentSha256;
+        public string TileId, SceneAddress;
         public int SourceBindingsVersion;
         public string[] UnpublishedModelIds = System.Array.Empty<string>();
         public FFOne.Content.NativeWorldEffectLibrary Effects;

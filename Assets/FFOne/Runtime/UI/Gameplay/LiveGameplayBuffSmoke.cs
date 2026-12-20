@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -70,7 +70,7 @@ namespace FFOne.UI
                 plan = JsonConvert.DeserializeObject<Plan>(File.ReadAllText(Environment.GetEnvironmentVariable("FFONE_BUFF_PLAN")));
                 var endpoint = LoginServer.Parse(Environment.GetEnvironmentVariable(DevelopmentConnection.ServerVariable)).Endpoint;
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Buff acceptance requires loopback.");
-                await Wait(() => (frontend = FindFirstObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "native buff frontend ready");
+                await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "native buff frontend ready");
                 bool healthScenario = Environment.GetCommandLineArgs().Contains("--player-health");
                 if (healthScenario && Environment.GetEnvironmentVariable("FFONE_TEST_PROFILE_BUNDLE") is string bundlePath)
                     await LoadInspectionProfiles(bundlePath);
@@ -83,10 +83,8 @@ namespace FFOne.UI
                 foreach (var frame in peerEntry.BootstrapPackets) ApplyPeer(frame);
                 await Wait(() => frontend.LiveWorld.Replicas.Actors.Any(a => a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peerEntry.PlayerId && a.Avatar && a.Avatar.IsReady), "native buff observer avatar enters real interest");
                 image = new RenderTexture(1280, 720, 24); image.Create(); frontend.LiveWorld.View.targetTexture = image;
-                var document = frontend.GetComponent<UIDocument>();
                 uiImage = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32); uiImage.Create();
-                uiPanel = Instantiate(document.panelSettings); uiPanel.targetTexture = uiImage; uiPanel.scaleMode = PanelScaleMode.ConstantPixelSize;
-                uiPanel.scale = 1; uiPanel.clearColor = true; uiPanel.colorClearValue = Color.clear; document.panelSettings = uiPanel;
+                uiPanel = frontend.CreateCapturePanel(uiImage);
                 await frontend.Session.InviteGroupAsync(peerEntry.PlayerId);
                 await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolSocial.Invite), "native buff group invitation reaches peer");
                 await observer.AnswerGroupAsync(frontend.Session.World.PlayerId, true);
@@ -248,9 +246,9 @@ namespace FFOne.UI
             {
                 var state = animator.GetCurrentAnimatorStateInfo(1);
                 var upperClips = animator.GetCurrentAnimatorClipInfo(1);
-                upperWeight = upperClips.Where(c => c.clip && c.clip.name == "woundupper").Sum(c => c.weight);
+                upperWeight = upperClips.Where(c => c.clip && NativePlayerAnimator.MotionName(c.clip) == "woundupper").Sum(c => c.weight);
                 lower = animator.GetCurrentAnimatorClipInfo(0).Concat(animator.GetNextAnimatorClipInfo(0))
-                    .Where(c => c.clip && c.weight > 0).OrderByDescending(c => c.weight).Select(c => c.clip.name).FirstOrDefault();
+                    .Where(c => c.clip && c.weight > 0).OrderByDescending(c => c.weight).Select(c => NativePlayerAnimator.MotionName(c.clip)).FirstOrDefault();
                 bool woundState = state.IsName(NativePlayerAnimator.UpperLayer + ".woundupper");
                 bool freshHit = false;
                 float elapsed = Time.realtimeSinceStartup - started;
@@ -300,7 +298,7 @@ namespace FFOne.UI
 
         async Task ExerciseCombatAudio(int port)
         {
-            var audio = FindFirstObjectByType<RetrobutionAudioController>();
+            var audio = FindAnyObjectByType<RetrobutionAudioController>();
             var tap = audio.UiEffects.gameObject.AddComponent<NanoAudioSourceTap>();
             var cues = new Dictionary<string, NanoAudioRecording>();
             var voices = new List<(string address, NanoAudioRecording recording)>();
@@ -633,7 +631,7 @@ namespace FFOne.UI
         void LateUpdate()
         {
             if (!image) return;
-            foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Exclude))
             {
                 if (!camera.enabled || !camera.targetTexture) continue;
                 var request = new UniversalRenderPipeline.SingleCameraRequest { destination = camera.targetTexture };

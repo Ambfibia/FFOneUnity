@@ -97,14 +97,14 @@ namespace FFOne.Editor
             }
             return files.OrderBy(x => x, StringComparer.Ordinal).ToList();
         }
-        public static string Preflight(string source, IReadOnlyList<string> files)
+        public static string Preflight(string source, IReadOnlyList<string> files, string destination = Destination)
         {
             int fresh = 0, equal = 0, authored = 0;
             foreach (var relative in files)
             {
                 var from = ResolveSafe(source, relative);
                 if (!File.Exists(ContentPaths.FilePath(from))) throw new FileNotFoundException("Missing native dependency", relative);
-                var to = ResolveSafe(Destination, relative);
+                var to = ResolveSafe(destination, relative);
                 if (!File.Exists(ContentPaths.FilePath(to))) { fresh++; continue; }
                 if (!Hash(from).SequenceEqual(Hash(to)))
                 {
@@ -126,16 +126,16 @@ namespace FFOne.Editor
             {
                 foreach (var relative in files)
                 {
-                    var to = ResolveSafe(Destination, relative);
-                    if (File.Exists(ContentPaths.FilePath(to))) continue;
-                    Directory.CreateDirectory(ContentPaths.FilePath(Path.GetDirectoryName(to)!));
-                    File.Copy(ContentPaths.FilePath(ResolveSafe(source, relative)), ContentPaths.FilePath(to), false);
+                    var to = ContentPaths.FilePath(ResolveSafe(Destination, relative));
+                    if (File.Exists(to)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    File.Copy(ContentPaths.FilePath(ResolveSafe(source, relative)), to, false);
                     created.Add(to);
                 }
             }
             catch
             {
-                foreach (var path in created) File.Delete(ContentPaths.FilePath(path));
+                foreach (var path in created) File.Delete(path);
                 throw;
             }
             finally { AssetDatabase.StopAssetEditing(); }
@@ -154,7 +154,7 @@ namespace FFOne.Editor
         void OnEnable() => source = EditorPrefs.GetString("FFOne.NativeSource", NativeContentImport.DefaultSource);
         void OnGUI()
         {
-            EditorGUILayout.LabelField("Native → Unity first slice", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Native в†’ Unity first slice", EditorStyles.boldLabel);
             source = EditorGUILayout.TextField("Native asset root", source);
             if (GUILayout.Button("Choose assets/game folder"))
             {

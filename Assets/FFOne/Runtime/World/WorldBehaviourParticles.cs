@@ -48,8 +48,6 @@ namespace FFOne.World
         readonly Dictionary<string, NativeParticleSettings> plans = new Dictionary<string, NativeParticleSettings>();
         readonly Dictionary<string, NativeParticleSettings> closures;
         Camera view;
-        Material barrierRingMaterial;
-        Texture2D barrierRingTexture;
         internal WorldBehaviourParticles(WorldBehaviour parent, NativeWorldParticleDefinition[] definitions, Camera camera)
         {
             owner = parent; view = camera;
@@ -77,7 +75,7 @@ namespace FFOne.World
                     var keys = scriptKeys.Select(k => new Key { Time = (float)k["time"], Translation = WorldBehaviour.Vector(k["translate"]), Emit = (int)k["genType"] != 0 }).ToArray();
                     child.transform.localPosition = keys[0].Translation;
                     float scale = (bool?)record["conformToScale"] == true ? Mathf.Abs(root.lossyScale.x) : 1;
-                    var native = new NativeParticleEmitter(child, EmitterMaterial(record, plan), plan.Lifetime, plan.InitialSize,
+                    var native = new NativeParticleEmitter(child, plan.Material, plan.Lifetime, plan.InitialSize,
                         plan.Width, plan.Height, plan.Rotation, plan.Force, scale, plan.RenderMode,
                         plan.XTiles, plan.YTiles, plan.Cycles, true, plan.AnimateColor, plan.Colors, MaximumStreamedParticles);
                     child.GetComponent<ParticleSystemRenderer>().enabled = plan.RendererEnabled;
@@ -91,53 +89,6 @@ namespace FFOne.World
             // Some named effects consist entirely of their separately published NIF meshes.
         }
 
-        Material EmitterMaterial(JToken record, NativeParticleSettings plan)
-        {
-            // The barrier's luminous signal must remain visible around its generator.
-            // Black particle fog makes this ring disappear at typical viewing distance.
-            if ((string)record["effectName"] != "EPbarrier" || plan.Name != "ep_electric") return plan.Material;
-            if (barrierRingMaterial) return barrierRingMaterial;
-            var shader = ContentAssets.Load<Shader>("Tutorial/Particle");
-            if (!shader) return plan.Material;
-            barrierRingMaterial = new Material(plan.Material)
-            {
-                name = "Barrier ring additive",
-                shader = shader,
-                renderQueue = plan.Material.renderQueue
-            };
-            barrierRingTexture = CreateBarrierRingTexture();
-            barrierRingMaterial.mainTexture = barrierRingTexture;
-            barrierRingMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            barrierRingMaterial.SetFloat("_LegacyAccumulationGain", 2.6f);
-            return barrierRingMaterial;
-        }
-
-        static Texture2D CreateBarrierRingTexture()
-        {
-            const int size = 128;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
-            {
-                name = "Barrier signal concentric bands",
-                wrapMode = TextureWrapMode.Clamp
-            };
-            var pixels = new Color[size * size];
-            for (int row = 0; row < size; row++)
-            {
-                float y = 2f * row / (size - 1) - 1;
-                for (int col = 0; col < size; col++)
-                {
-                    float x = 2f * col / (size - 1) - 1;
-                    float radius = Mathf.Sqrt(x * x + y * y);
-                    float inner = (radius - .57f) / .035f;
-                    float outer = (radius - .83f) / .028f;
-                    float alpha = Mathf.Max(.72f * Mathf.Exp(-inner * inner), Mathf.Exp(-outer * outer));
-                    pixels[row * size + col] = new Color(.62f, .92f, 1, alpha);
-                }
-            }
-            texture.SetPixels(pixels);
-            texture.Apply(true, true);
-            return texture;
-        }
         internal void BindElement(NativeEffectDefinition definition, Transform root, string node)
         {
             var refs=new JArray();var records=new JArray();
@@ -201,13 +152,19 @@ namespace FFOne.World
                 emitter.Transform.localPosition = translation;
                 if (emitter.MaximumTimer > 0 && emitter.Age > emitter.MaximumTimer) emit = false;
             }
+            // Keep persistent landmarks and gameplay effects independent of ambient density.
+            int quality = owner.ParticleQuality;
+            if (quality == 0 && !plan.Persistent) return;
             float radius = view ? view.farClipPlane + FarMargin : 0;
+            if (!plan.Persistent && quality == 1) radius *= .5f;
             bool near = view && (item.Position-view.transform.position).sqrMagnitude <= radius*radius;
             if (emit && emitter.Timer + delta * plan.Rate >= 1)
             {
                 if (near)
                 {
-                    int wanted = Mathf.CeilToInt(plan.Count), count = plan.Persistent ? wanted : Math.Min(wanted, Math.Max(0, MaximumStreamedParticles-budgetParticles));
+                    int wanted = Mathf.CeilToInt(plan.Count);
+                    int count = plan.Persistent ? wanted : Math.Min(wanted, Math.Max(0, MaximumStreamedParticles - budgetParticles));
+                    if (!plan.Persistent && quality == 1) count = (count + 1) / 2;
                     if (count > 0)
                     {
                         emitter.Timer = 0;
@@ -225,7 +182,7 @@ namespace FFOne.World
                 }
                 // Out-of-range admission keeps the due timer, just as the native streamed emitter does.
             }
-            else if (emit) emitter.Timer += delta * plan.Rate;
+            else if (emit) emitter.Timer += delta * plan.Rate * (quality == 3 && !plan.Persistent ? 1.25f : 1);
         }
         static bool ScriptState(Key[] keys, float time, out Vector3 translation)
         {
@@ -279,8 +236,6 @@ namespace FFOne.World
             owners.Remove(this); if (owners.Count == 0) updatedFrame = -1;
             budgetParticles = Math.Max(0,budgetParticles-ParticleCount-RetainedExpiredParticles); ParticleCount = 0; RetainedExpiredParticles = 0;
             foreach (var emitter in emitters) emitter.Native.Dispose();
-            WorldBehaviour.Release(barrierRingMaterial);
-            WorldBehaviour.Release(barrierRingTexture);
             foreach (var plan in plans.Values) WorldBehaviourEffectAssets.Release(plan);
             plans.Clear(); emitters.Clear(); closures.Clear();
         }

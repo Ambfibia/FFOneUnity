@@ -19,6 +19,8 @@ namespace FFOne.Network
         private TaskCompletionSource<ProtocolFrame> pending;
         private HashSet<uint> expected;
         private int disposed;
+        private int lastRoundTrip = -1;
+        internal int LastRoundTrip => Volatile.Read(ref lastRoundTrip);
         private ushort sequence;
         private Action<ProtocolFrame> unsolicited;
         private Action<Exception> disconnected;
@@ -161,8 +163,12 @@ namespace FFOne.Network
                 {
                     try
                     {
+                        var timerStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         await SendAsync(type, payload, deadline.Token).ConfigureAwait(false);
-                        return await completion.Task.ConfigureAwait(false);
+                        var reply = await completion.Task.ConfigureAwait(false);
+                        long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - timerStart;
+                        Volatile.Write(ref lastRoundTrip, (int)(elapsed * 1000 / System.Diagnostics.Stopwatch.Frequency));
+                        return reply;
                     }
                     catch (Exception) when (deadline.IsCancellationRequested)
                     {

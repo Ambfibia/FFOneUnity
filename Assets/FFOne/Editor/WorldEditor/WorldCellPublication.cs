@@ -12,12 +12,21 @@ namespace FFOne.Editor
     {
         public static string[] Calculate(WorldCellDefinition definition)
         {
-            string path = AssetDatabase.GUIDToAssetPath(definition.ImportedContentGuid);
-            var accepted = AssetDatabase.LoadAssetAtPath<WorldTileContent>(path);
-            if (!accepted || accepted.Id != definition.TileId)
-                throw new InvalidDataException("Missing accepted source manifest for " + definition.TileId);
-            string document = NativeData.Read("map/tiles/" + definition.TileId + "/behaviour");
-            return WorldSourceBindings.FindUnpublishedModels(document, accepted).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            return EnvironmentCellBinding.Read(definition.TileId, cell =>
+            {
+                if (cell.Definition != definition)
+                    throw new InvalidDataException("Unexpected cell definition: " + definition.TileId);
+                string document = NativeData.Read("map/tiles/" + definition.TileId + "/behaviour");
+                var ids = WorldSourceBindings.FindUnpublishedModels(document, cell.Bindings.Select(b => b.LegacyId));
+                // Removing a whole binding must not silently exempt a required gameplay target.
+                if (definition.SourceBindingsVersion == 1)
+                {
+                    var missing = ids.Except(definition.UnpublishedModelIds).ToArray();
+                    if (missing.Length != 0)
+                        throw new InvalidDataException($"Missing scene bindings in {definition.TileId}: {string.Join(", ", missing)}");
+                }
+                return ids.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            });
         }
 
         public static void Prepare(WorldCellDefinition definition)
@@ -38,11 +47,15 @@ namespace FFOne.Editor
         [MenuItem("FFOne/World/Publish Cell Source Bindings")]
         public static void RebuildAll()
         {
-            // Preflight every source before writing. Authored scenes are never opened or saved.
+            // Check every saved scene before changing any definition.
             var plans = AssetDatabase.FindAssets("t:WorldCellDefinition", new[] { "Assets/FFOne/Worlds" })
                 .Select(guid => AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(AssetDatabase.GUIDToAssetPath(guid)))
                 .OrderBy(d => d.TileId, StringComparer.Ordinal)
-                .Select(d => (Definition: d, Ids: Calculate(d))).ToArray();
+                .Select((d, index) =>
+                {
+                    if (index > 0 && index % 8 == 0) EditorUtility.UnloadUnusedAssetsImmediate();
+                    return (Definition: d, Ids: Calculate(d));
+                }).ToArray();
             WorldMotionPublication.PrepareDirectory();
             AssetDatabase.StartAssetEditing();
             try

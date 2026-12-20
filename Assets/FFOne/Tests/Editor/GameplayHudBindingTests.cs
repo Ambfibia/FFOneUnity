@@ -8,6 +8,19 @@ namespace FFOne.Tests
 {
     public sealed class GameplayHudBindingTests
     {
+        [TestCase(1024, 768)]
+        [TestCase(1280, 720)]
+        [TestCase(1920, 1080)]
+        [TestCase(3840, 2160)]
+        public void ConversationFitsTheGreetingMenuAndLetterbox(int width, int height)
+        {
+            float scale = RetrobutionLayout.ConversationScale(width, height);
+            float menuLeft = GameplayNpcMissionView.PanelCenter(width, scale) - 166 * scale;
+            Assert.That(menuLeft, Is.GreaterThanOrEqualTo(width * .5f + 150 * scale));
+            Assert.That(menuLeft + 332 * scale, Is.LessThanOrEqualTo(width - 8 * scale + .01f));
+            Assert.That(471 * scale, Is.LessThan(height * .686f));
+        }
+
         [Test]
         public void PlayerFrameUsesLocalizedLevelArtworkAndRestoresTheAcceptedEnglishFrame()
         {
@@ -19,6 +32,21 @@ namespace FFOne.Tests
                 Is.EqualTo(ContentAssets.Load<UnityEngine.Texture2D>("ui/ru/gameplay/player/character_info")));
             hud.SetLanguage("en");
             Assert.That(frame.style.backgroundImage, Is.EqualTo(english));
+        }
+
+        [Test]
+        public void NanoStaminaFillsOnlyTheTrackInsideItsFrame()
+        {
+            var root = new VisualElement();
+            var status = new GameplayHudStatus(root, "test", "en");
+            var fill = root.Q(className: "ff-active-nano-stamina");
+            Assert.True(fill.parent.ClassListContains("ff-active-nano-track"));
+            foreach (float fraction in new[] { -.1f, 0f, .35f, 1f, 1.1f })
+            {
+                status.BindNano(1, 1, fraction);
+                Assert.That(fill.style.width.value.unit, Is.EqualTo(LengthUnit.Percent));
+                Assert.That(fill.style.width.value.value, Is.EqualTo(100 * UnityEngine.Mathf.Clamp01(fraction)).Within(.01f));
+            }
         }
 
         [Test]

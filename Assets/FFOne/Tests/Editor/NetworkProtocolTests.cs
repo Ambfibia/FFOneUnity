@@ -136,6 +136,63 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void JumpPadUsesTimestampAndDirectionWithoutALandingKey()
+        {
+            Assert.AreEqual(0x1300003du, PacketId.JumpPad);
+            var request = Protocol0104.JumpPadPayload((125, 375, -250), 3.009f, -4.009f, 12, -90, 8, 0x0102030405060708UL);
+            // PcJumppadRequest0104: timestamp, position, truncated velocity, heading, key and padding.
+            CollectionAssert.AreEqual(new byte[]
+            {
+                8, 7, 6, 5, 4, 3, 2, 1,
+                0x7d, 0, 0, 0, 0x77, 1, 0, 0, 6, 0xff, 0xff, 0xff,
+                0x2c, 1, 0, 0, 0x70, 0xfe, 0xff, 0xff, 0xb0, 4, 0, 0,
+                0xa6, 0xff, 0xff, 0xff, 8, 0, 0, 0
+            }, request);
+            foreach (float velocity in new[] { float.NaN, float.PositiveInfinity, float.MaxValue })
+                Assert.Throws<ArgumentOutOfRangeException>(() => Protocol0104.JumpPadPayload(default, 0, 0, velocity, 0, 0, 1));
+        }
+
+        [Test]
+        public void JumpPadBroadcastStartsRemoteJumpUntilNewerLanding()
+        {
+            const int playerId = 71;
+            const long serverTime = 0x123456789abcdef;
+            var p = new byte[52];
+            Protocol0104.JumpPadPayload((125, 375, -250), 3, -4, 12, -90, 8, 1000).CopyTo(p, 0);
+            Protocol0104.Write32(p, 40, playerId);
+            Protocol0104.Write64(p, 44, serverTime);
+            var frame = new ProtocolFrame(0x31000075, p);
+            var peers = new WorldEntitySession(1);
+            var enter = new byte[232];
+            Protocol0104.Write32(enter, 0, playerId);
+            peers.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, enter));
+            Assert.True(peers.Apply(frame));
+            Assert.True(peers.TryGet(WorldEntityKind.Player, playerId, out var actor));
+            Assert.True(actor.Jumping);
+            Assert.AreEqual((125, 375, -250, -90), (actor.X, actor.Y, actor.Z, actor.Angle));
+            Assert.AreEqual(1300, actor.Speed);
+            Assert.AreEqual((ulong)serverTime, actor.ServerTime);
+
+            var stop = new byte[32];
+            Protocol0104.Write32(stop, 20, playerId);
+            Protocol0104.Write64(stop, 24, serverTime + 1);
+            peers.Apply(new ProtocolFrame(ProtocolWorld.PlayerStop, stop));
+            peers.Apply(frame);
+            Assert.True(peers.TryGet(WorldEntityKind.Player, playerId, out actor));
+            Assert.False(actor.Jumping, "A delayed pad notification cannot undo a landing.");
+            Assert.AreEqual(0, actor.Speed);
+            Assert.AreEqual(-90, actor.Angle);
+            foreach (int size in new[] { 40, 51, 53, 56 })
+            {
+                var malformed = new byte[size];
+                Array.Copy(p, malformed, Math.Min(size, p.Length));
+                Assert.Throws<ProtocolException>(() => ProtocolWorld.TryDecode(new ProtocolFrame(0x31000075, malformed), out _));
+            }
+            Protocol0104.Write32(p, 40, 0);
+            Assert.Throws<ProtocolException>(() => ProtocolWorld.TryDecode(frame, out _));
+        }
+
+        [Test]
         public void ServerGotoRequiresExactSignedPositionPayload()
         {
             byte[] payload = { 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0x80, 0xff, 0xff, 0xff, 0x7f };

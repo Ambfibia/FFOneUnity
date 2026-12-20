@@ -14,6 +14,8 @@ namespace FFOne.Content
     public static class ContentAssets
     {
         static AsyncOperationHandle<IResourceLocator> initialization;
+        static AsyncOperationHandle<TextAsset> animationIndex;
+        static EmbeddedAnimationLocator animations;
         static Task catalogLoading;
         static CancellationTokenSource catalogLifetime = new();
         static bool initialized;
@@ -57,6 +59,30 @@ namespace FFOne.Content
             if (version != catalogVersion) throw new OperationCanceledException("Content catalog lifetime ended.");
             if (operation.Status != AsyncOperationStatus.Succeeded)
                 throw new InvalidOperationException("Unable to initialize Addressables.", operation.OperationException);
+            var index = BeginAnimationIndex();
+            using var indexRequest = new Request(index, false);
+            await indexRequest.WaitAsync(lifetime);
+            if (version != catalogVersion) throw new OperationCanceledException("Content catalog lifetime ended.");
+            FinishInitialization(index);
+        }
+        static AsyncOperationHandle<TextAsset> BeginAnimationIndex()
+        {
+            if (!animationIndex.IsValid())
+                animationIndex = Addressables.LoadAssetAsync<TextAsset>(EmbeddedAnimationLocator.Catalog);
+            return animationIndex;
+        }
+        static void FinishInitialization(AsyncOperationHandle<TextAsset> index)
+        {
+            if (initialized) return;
+            if (index.Status != AsyncOperationStatus.Succeeded)
+            {
+                var error = index.OperationException;
+                Addressables.Release(index);
+                animationIndex = default;
+                throw new InvalidOperationException("Unable to load embedded animation addresses.", error);
+            }
+            animations = new EmbeddedAnimationLocator(index.Result);
+            Addressables.AddResourceLocator(animations);
             initialized = true;
         }
         static void EnsureInitialized()
@@ -66,7 +92,9 @@ namespace FFOne.Content
             if (!operation.IsDone) { TraceWait("Addressables initialization"); operation.WaitForCompletion(); }
             if (operation.Status != AsyncOperationStatus.Succeeded)
                 throw new InvalidOperationException("Unable to initialize Addressables.", operation.OperationException);
-            initialized = true;
+            var index = BeginAnimationIndex();
+            if (!index.IsDone) index.WaitForCompletion();
+            FinishInitialization(index);
         }
         internal static bool Known(string key)
         {
@@ -100,6 +128,10 @@ namespace FFOne.Content
                 }
                 if (path != null)
                 {
+                    if (ContentPaths.TryGetEmbeddedClip(key, out long localId))
+                        return UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                            .SingleOrDefault(clip => UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(
+                                clip, out string _, out long id) && id == localId) as T;
                     if (typeof(T)==typeof(Sprite)) return UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path).OfType<T>().FirstOrDefault();
                     return UnityEditor.AssetDatabase.LoadAssetAtPath<T>(path);
                 }
@@ -122,8 +154,18 @@ namespace FFOne.Content
         public static T[] LoadAll<T>(string prefix) where T : UnityEngine.Object
         {
 #if UNITY_EDITOR
-            if (!Application.isPlaying) return ContentPaths.Entries.Where(e=>e.old.StartsWith("Assets/Resources/"+prefix.TrimEnd('/')+"/",StringComparison.Ordinal))
-                .Select(e=>UnityEditor.AssetDatabase.LoadAssetAtPath<T>(ContentPaths.CurrentPath(e))).Where(e=>e).ToArray();
+            if (!Application.isPlaying)
+            {
+                string folder = "Assets/Resources/" + prefix.TrimEnd('/') + "/";
+                bool includeClips = typeof(T).IsAssignableFrom(typeof(AnimationClip));
+                return ContentPaths.Entries
+                    .Where(e => e.old.StartsWith(folder, StringComparison.Ordinal) &&
+                        (e.glbLocalId == 0 || (includeClips && !string.IsNullOrEmpty(e.glbClip))))
+                    .Select(e => e.glbLocalId == 0
+                        ? UnityEditor.AssetDatabase.LoadAssetAtPath<T>(ContentPaths.CurrentPath(e))
+                        : Load<T>(ContentPaths.Resource(e.old)))
+                    .Where(asset => asset).ToArray();
+            }
 #endif
             if(typeof(T)!=typeof(Font)) throw new NotSupportedException("Enumerate typed catalog entries instead of loading an untyped address folder.");
             return Addresses<T>(prefix.TrimEnd('/')+"/").Select(Load<T>).Where(a=>a).ToArray();
@@ -207,17 +249,18 @@ namespace FFOne.Content
             foreach(var handle in retained.Values) if(handle.IsValid()) Addressables.Release(handle);
             retained.Clear();
         }
-        [System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("DEBUG")]
         [System.Diagnostics.Conditional("UNITY_EDITOR")]
         static void Trace(string key)
         {
-            if(Environment.GetCommandLineArgs().Contains("--content-layout-smoke"))Debug.Log("CONTENT LOAD: "+key);
+            if (Debug.isDebugBuild && Environment.GetCommandLineArgs().Contains("--content-layout-smoke"))
+                Debug.Log("CONTENT LOAD: " + key);
         }
-        [System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("DEBUG")]
         [System.Diagnostics.Conditional("UNITY_EDITOR")]
         static void TraceWait(string key)
         {
-            if (Environment.GetCommandLineArgs().Contains("--content-loading-profile"))
+            if (Debug.isDebugBuild && Environment.GetCommandLineArgs().Contains("--content-loading-profile"))
                 Debug.Log("CONTENT SYNC WAIT: " + key);
         }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -225,6 +268,10 @@ namespace FFOne.Content
         {
             ReleaseCached();
             catalogLifetime.Cancel(); catalogLifetime.Dispose(); catalogLifetime = new();
+            if (animations != null) Addressables.RemoveResourceLocator(animations);
+            animations = null;
+            if (animationIndex.IsValid()) Addressables.Release(animationIndex);
+            animationIndex = default;
             if (initialization.IsValid()) Addressables.Release(initialization);
             initialization = default; catalogLoading = null; initialized = false; catalogVersion++;
         }

@@ -24,7 +24,7 @@ namespace FFOne.Editor
             if (string.IsNullOrEmpty(path))
                 throw new InvalidDataException("Missing shader asset: " + name);
             // A cold import worker can use the artifact before Shader.Find can resolve the name.
-            context.DependsOnArtifact(path);
+            context?.DependsOnArtifact(path);
             var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
             if (!shader)
                 throw new InvalidDataException("Shader asset is not imported: " + path);

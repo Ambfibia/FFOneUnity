@@ -21,6 +21,7 @@ namespace FFOne.UI
         sealed class Slot
         {
             public VisualElement Root, Clip, StaminaBack;
+            public NanoCooldownOverlay Cooldown;
             public Image Portrait, Skill, SkillBack, Stamina;
             public readonly Image[] Back = new Image[3], Front = new Image[3], Style = new Image[3];
         }
@@ -40,6 +41,7 @@ namespace FFOne.UI
                 string prefix = "nano-" + i;
                 var slot = slots[i] = new Slot {
                     Root = FFView.Require<VisualElement>(View, "nano-slot-" + i),
+                    Cooldown = new NanoCooldownOverlay(View, i.ToString()),
                     Clip = FFView.Require<VisualElement>(View, prefix + "-portrait-clip"),
                     Portrait = FFView.Require<Image>(View, prefix + "-portrait"),
                     Skill = FFView.Require<Image>(View, prefix + "-skill"),
@@ -87,11 +89,13 @@ namespace FFOne.UI
                 slot.Stamina.style.width = 40 * (remaining ?? 0);
                 slot.Skill.image = value.HasValue ? Load(catalog.SkillIcon(value.Value.SkillId)) : null;
                 slot.SkillBack.style.display = slot.Skill.image ? DisplayStyle.Flex : DisplayStyle.None;
-                // Cooldown and gumball overlays require states that the snapshot does not contain.
+                if (!slot.Skill.image) slot.Cooldown.Set(0);
             }
             BindBattery("nano", state.NanoBattery);
             BindBattery("weapon", state.WeaponBattery);
         }
+
+        internal void ShowCooldown(int slot, float fraction) => slots[slot].Cooldown.Set(fraction);
 
         internal void SetAnimated(bool value)
         {
@@ -105,7 +109,9 @@ namespace FFOne.UI
         void BindBattery(string kind, int amount)
         {
             FFView.Require<VisualElement>(View, kind + "-battery").style.display = amount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            FFView.Require<Label>(View, kind + "-battery-count").text = amount.ToString("0000", CultureInfo.InvariantCulture);
+            var count = FFView.Require<Label>(View, kind + "-battery-count");
+            count.text = amount.ToString("0000", CultureInfo.InvariantCulture);
+            count.EnableInClassList("ff-battery-low", amount < 100);
         }
         static Texture2D Load(string address) => string.IsNullOrEmpty(address) ? null : ContentAssets.Load<Texture2D>(address);
         public void Layout()
@@ -113,7 +119,7 @@ namespace FFOne.UI
             float width = parent.resolvedStyle.width, height = parent.resolvedStyle.height;
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
             pivot.style.left = width; pivot.style.top = height;
-            float scale = RetrobutionLayout.Scale(height);
+            float scale = RetrobutionLayout.HudScale(height);
             pivot.style.scale = new Scale(new Vector3(scale, scale, 1));
         }
         public void Dispose()
@@ -124,7 +130,8 @@ namespace FFOne.UI
             parent.UnregisterCallback(geometry);
             foreach (var slot in slots)
             {
-                slot.Portrait.image = null; slot.Skill.image = null;
+                if (slot.Portrait.panel != null) slot.Portrait.image = null;
+                if (slot.Skill.panel != null) slot.Skill.image = null;
             }
             View.RemoveFromHierarchy();
         }

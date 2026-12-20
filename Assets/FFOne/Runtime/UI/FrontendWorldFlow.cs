@@ -63,6 +63,7 @@ namespace FFOne.UI
                     return;
                 }
                 tutorial = gameObject.AddComponent<TutorialController>();
+                tutorial.RoundTrip = session.LastRoundTrip;
                 tutorial.enabled = false;
                 tutorial.Moved += QueueTutorialMovement;
                 tutorial.MenuRequested += ToggleWorldMenu;
@@ -91,7 +92,7 @@ namespace FFOne.UI
                 lastMovementAt = nextMovementAt = Time.unscaledTime;
                 SetWorldPresentation(true);
                 SetStatus("");
-                tutorial.AttachHud(Root, entry, character, rosterPreview);
+                tutorial.AttachHud(Root, entry, character, rosterPreview, audio.PlayUi);
                 await WaitForWorldPresentationAsync(tutorial.ViewCamera, operation.Token);
                 if (!CurrentWorldOperation(operation)) return;
                 tutorial.enabled = true;
@@ -128,6 +129,7 @@ namespace FFOne.UI
             networkWorld.ReportPoisonContact = flag => Session.SetPoisonGroundAsync(flag, lifetime.Token);
             networkWorld.ZiplineMoved += QueueZiplineMovement;
             networkWorld.LauncherMoved += QueueLauncherMovement;
+            networkWorld.JumpPadLaunched += QueueJumpPadMovement;
             networkWorld.MenuRequested += ToggleWorldMenu;
             networkWorld.SettingsRequested += OpenSettings;
             networkWorld.Begin(character, entry);
@@ -167,6 +169,7 @@ namespace FFOne.UI
             audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
             audio?.SetMode(RetrobutionAudioController.Mode.World);
             HideLoading();
+            if (entry.Level <= 1 && entry.MapNumber == 0) gameplayUi.CheckFirstUse(46);
         }
 
         static FrontendLoadingStage WorldResourceStage(CharacterInfo character) => IsFuture(character.X, character.Y, character)
@@ -225,15 +228,31 @@ namespace FFOne.UI
             movementPending = lastMovementWasMoving = false;
             lastMovementPosition = movementPosition = position;
             lastMovementAt = Time.unscaledTime;
-            movementTask = SendLauncherMovementAsync(movementTask, Session, worldLifetime, payload);
+            movementTask = SendLaunchAsync(movementTask, worldLifetime, Session.SendLauncherAsync, payload);
         }
 
-        async Task SendLauncherMovementAsync(Task previous, FusionClient client, CancellationTokenSource operation, byte[] payload)
+        void QueueJumpPadMovement(Vector3 position, Vector3 velocity, float heading)
+        {
+            if (worldTransition || worldLifetime == null) return;
+            audio?.PlayUi("sfx_bouncetech");
+            var point = WorldCoordinates.ToServer(position);
+            var payload = Protocol0104.JumpPadPayload((point.x, point.y, point.z), velocity.x, velocity.z, velocity.y,
+                WorldCoordinates.ToServerHeading(heading), networkWorld.MoveDirection, (ulong)(Time.realtimeSinceStartup * 1000f));
+            gameplayState.SetLocalPosition(position);
+            movementPending = lastMovementWasMoving = false;
+            lastMovementPosition = movementPosition = position;
+            lastMovementAt = Time.unscaledTime;
+            nextMovementAt = lastMovementAt + .1f;
+            movementTask = SendLaunchAsync(movementTask, worldLifetime, Session.SendJumpPadAsync, payload);
+        }
+
+        async Task SendLaunchAsync(Task previous, CancellationTokenSource operation,
+            Func<byte[], CancellationToken, Task> send, byte[] payload)
         {
             try
             {
                 await previous;
-                if (CurrentWorldOperation(operation)) await client.SendLauncherAsync(payload, operation.Token);
+                if (CurrentWorldOperation(operation)) await send(payload, operation.Token);
             }
             catch (OperationCanceledException) when (!CurrentWorldOperation(operation)) { }
             catch (Exception error) { if (CurrentWorldOperation(operation)) ShowError(error.Message); }
@@ -272,6 +291,51 @@ namespace FFOne.UI
             }
         }
 
+        void DispatchNetworkEvents()
+        {
+            var session = Session;
+            int remaining = 128;
+            long deadline = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 500;
+            while (session != null && session == Session && remaining > 0)
+            {
+                NetworkEvent value;
+                if (gameplayUi != null && deferredGameplayEvents.Count != 0)
+                {
+                    value = deferredGameplayEvents.Dequeue();
+                    remaining--;
+                    if (session.IsCurrent(value)) HandleNetworkEvent(value);
+                }
+                else
+                {
+                    if (!session.TryDequeueEvent(out value, ref remaining)) break;
+                    if (!DeferGameplayEvent(value)) HandleNetworkEvent(value);
+                }
+                if (System.Diagnostics.Stopwatch.GetTimestamp() >= deadline) break;
+            }
+        }
+
+        void HandleNetworkEvent(NetworkEvent networkEvent)
+        {
+            NetworkEventReceived?.Invoke(networkEvent);
+            if (networkEvent.PlayerPosition != null && networkWorld)
+            {
+                var position = networkEvent.PlayerPosition;
+                try { ApplyServerRelocation(gameplayState?.Snapshot.MapNumber ?? 0, position.X, position.Y, position.Z); }
+                catch (ProtocolException failure) { ShowError(failure.Message); }
+            }
+            HandleWorldDisconnect(networkEvent);
+            if (networkEvent.Kind == NetworkEventKind.Disconnected)
+            {
+                bool loginDisconnected = !networkEvent.IsShard || !Session.IsLoggedIn;
+                if (loginDisconnected) MarkServerOffline(profiles.Current);
+                if (!busy || selectionPreparing)
+                {
+                    ReturnToLoginAfterDisconnect(networkEvent.Message, loginDisconnected ? profiles.Current.Key : null);
+                    if (!loginDisconnected) ProbeServer(profiles.Current);
+                }
+            }
+        }
+
         void TickWorldFlow()
         {
             if (networkWorld && networkWorld.Player && !worldTransition)
@@ -305,7 +369,15 @@ namespace FFOne.UI
                 var point = WorldCoordinates.ToServer(position);
                 var localVelocity = Quaternion.Euler(0, -movementHeading, 0) * velocity;
                 byte direction = stopped ? (byte)0 : WorldCoordinates.Direction(localVelocity.x, localVelocity.z);
-                if (networkWorld && networkWorld.SliderId != 0)
+                if (networkWorld && networkWorld.Sliding)
+                {
+                    var slope = networkWorld.CurrentSlope;
+                    var payload = ProtocolSlope.Movement((point.x, point.y, point.z),
+                        WorldCoordinates.ToServerHeading(slope.PathHeading), (int)(slope.Speed * 100), networkWorld.MoveDirection,
+                        (slope.Drift.x, slope.Drift.z, slope.Drift.y), slope.Route.ObjectId);
+                    await session.SendSlopeAsync(payload, operation.Token);
+                }
+                else if (networkWorld && networkWorld.SliderId != 0)
                 {
                     var local = WorldCoordinates.ToServer(networkWorld.SliderLocalPosition);
                     await session.SendSliderMovementAsync(networkWorld.SliderId, local.x, local.y, local.z, point.x, point.y, point.z,
@@ -430,7 +502,16 @@ namespace FFOne.UI
             settings?.Close();
             worldLifetime?.Cancel(); worldLifetime?.Dispose(); worldLifetime = null;
             if (tutorial != null) { tutorial.Moved -= QueueTutorialMovement; tutorial.Stop(); Destroy(tutorial); tutorial = null; }
-            if (networkWorld != null) { networkWorld.Moved -= QueueTutorialMovement; networkWorld.Stop(); Destroy(networkWorld); networkWorld = null; }
+            if (networkWorld != null)
+            {
+                networkWorld.Moved -= QueueTutorialMovement;
+                networkWorld.ZiplineMoved -= QueueZiplineMovement;
+                networkWorld.LauncherMoved -= QueueLauncherMovement;
+                networkWorld.JumpPadLaunched -= QueueJumpPadMovement;
+                networkWorld.Stop();
+                Destroy(networkWorld);
+                networkWorld = null;
+            }
             movementPending = movementSending = worldTransition = lastMovementWasMoving = false;
             movementTask = Task.CompletedTask;
             rosterReturnPosition = null;

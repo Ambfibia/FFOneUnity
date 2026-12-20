@@ -12,8 +12,19 @@ namespace FFOne.World
         {
             foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
                 foreach (var material in renderer.sharedMaterials)
+                {
                     if (material && material.shader.name == "FFOne/NativeWorld" && material.GetFloat("_ColorMask") == 7)
                         material.SetFloat("_ColorMask", 14);
+                    if (FFOne.Runtime.World.WorldTerrainEnvironment.TutorialScope && material &&
+                        material.shader.name == "FFOne/NativeWater" && material.GetFloat("_InfectionPulse") > 0)
+                    {
+                        // Streamed scenes and temporary neighbour surfaces share the overworld material.
+                        var block = new MaterialPropertyBlock();
+                        renderer.GetPropertyBlock(block);
+                        block.SetVector("_AerialTint", new Vector4(.012f, .115f, .025f, 1));
+                        renderer.SetPropertyBlock(block);
+                    }
+                }
         }
     }
 }

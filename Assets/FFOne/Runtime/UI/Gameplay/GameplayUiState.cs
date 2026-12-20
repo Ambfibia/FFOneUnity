@@ -42,6 +42,8 @@ namespace FFOne.UI
         // RustyFusion sItemBase packs the count in the low 16 bits and appearance ID in the high 16.
         public int Quantity => IsEmpty ? 0 : Option & 0xffff;
         public bool IsEmpty => ItemId == 0;
+        internal bool IsGainOver(GameplayItemState previous) => !IsEmpty &&
+            (ItemType != previous.ItemType || ItemId != previous.ItemId || Quantity > previous.Quantity);
         public GameplayItemState(int slot, int itemType, int itemId, int option, int timeLimit, bool metadataComplete = true)
         { Slot = slot; ItemType = itemType; ItemId = itemId; Option = option; TimeLimit = timeLimit; metadataIncomplete = !metadataComplete; }
     }

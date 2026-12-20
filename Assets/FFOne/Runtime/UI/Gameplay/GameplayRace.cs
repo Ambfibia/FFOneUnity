@@ -151,13 +151,17 @@ namespace FFOne.UI
             const string art="ui/en/race/result/";
             int Read(int offset) => Protocol0104.Read32(raceResult,offset);
             string Copy(string key) => LocalizationCatalog.Lookup("ui.race.mode."+key,language);
-            var panel=Group(shell,"race-result"); Rect(panel,319,109.5f,398,434);
+            var panel = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-race-result");
+            shell.Add(panel);
             FFStyle.Background(panel,art+"background");
+            var best = FFView.RequireClass<Label>(panel, "ff-race-result-best");
+            best.text = FFStyle.Caption(Copy("my_best_record"));
+            AutoFit(best);
+            FFView.RequireClass<Label>(panel, "ff-race-result-reward").text = FFStyle.Caption(Copy("reward"));
             int rank=Read(16);
             for(int i=0;i<5;i++) Image(panel,"race-star-"+i,art+(i<6-rank?"star":"star_empty"),158-22*i,14,19,17);
             string[] ratings={"","genius","awesome","good","not_bad","bleh"};
             if(rank>=1 && rank<ratings.Length) Label(panel,"race-rating",Copy("rating."+ratings[rank]),202,14,120,20);
-            Label(panel,"race-best",Copy("my_best_record"),200,45,190,24);
             void Score(int x,int y,string key,int value)
             {
                 Label(panel,key+"-label-"+x,Copy(key),x,y,80,20,false,12,false);
@@ -165,7 +169,6 @@ namespace FFOne.UI
             }
             Score(20,81,"time",Read(4));Score(20,101,"pods",Read(8));Score(20,130,"score",Read(12));
             Score(210,70,"time",Read(32));Score(210,90,"pods",Read(36));Score(210,119,"score",Read(24));
-            Label(panel,"reward",Copy("reward"),10,195,90,20,false,14,false);
             var item=ProtocolServices.Item(raceResult,44);
             if(item.ItemId>0)
             {

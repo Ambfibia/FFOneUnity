@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace FFOne.Content
@@ -20,10 +22,62 @@ namespace FFOne.Content
             DanceMusicGain = gain;
             if (danceMusic) danceMusic.volume = gain;
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
         internal event Action<string, AudioSource> VoicePlayed;
 #endif
         Action<int> continueEmote;
+        bool waitingForEmoteReply;
+
+        sealed class EmoteRequest
+        {
+            public int Code;
+            public bool Repeat, Cancelled;
+        }
+        List<EmoteRequest> pendingEmotes;
+
+        internal async Task SendEmoteAsync(int code, bool repeat, Func<int, Task> send)
+        {
+            // 0104 echoes only the code. Preserve stream order even when a manual
+            // selection and a repeat use the same code and the write is still pending.
+            var request = new EmoteRequest { Code = code, Repeat = repeat };
+            (pendingEmotes ??= new()).Add(request);
+            try
+            {
+                await send(code);
+            }
+            catch
+            {
+                if (pendingEmotes.Remove(request) && repeat && !request.Cancelled && this)
+                {
+                    if (CancelEmote() && playerAnimation) playerAnimation.Play("stand1");
+                }
+                throw;
+            }
+        }
+
+        internal bool AcceptEmoteReply(int code)
+        {
+            if (pendingEmotes == null) return true;
+            int index = pendingEmotes.FindIndex(request => request.Code == code);
+            if (index < 0) return true;
+            bool accepted = !pendingEmotes[index].Cancelled;
+            pendingEmotes.RemoveAt(index);
+            return accepted;
+        }
+
+        void CancelEmoteRepeats()
+        {
+            waitingForEmoteReply = false;
+            if (pendingEmotes == null) return;
+            foreach (var request in pendingEmotes)
+                if (request.Repeat) request.Cancelled = true;
+        }
+
+        internal void ResetEmotes()
+        {
+            pendingEmotes?.Clear();
+            CancelEmote();
+        }
 
         // AvatarEmote's wire IDs and per-rig EndAnimation / PlaySound times.
         static (string clip, float male, float female, string first, string second) Emote(int code) =>
@@ -73,6 +127,7 @@ namespace FFOne.Content
         {
             var cue = Emote(code);
             if (cue.clip == null || !playerAnimation || PersonalVehicleId != 0 || !playerAnimation.Play(cue.clip, true)) return;
+            CancelEmoteRepeats();
             if (code is >= 31 and <= 42) StartDanceLoop(code);
             else StopDanceLoop();
             emoteCode = code; emoteStarted = Time.time;
@@ -85,6 +140,7 @@ namespace FFOne.Content
 
         void TickEmote()
         {
+            if (waitingForEmoteReply) return;
             if (emoteCode == 0)
             {
                 if (danceMusicCode != 0 && Time.unscaledTime >= danceEchoDeadline) StopDanceLoop();
@@ -102,12 +158,17 @@ namespace FFOne.Content
                 >= 22 and <= 24 or >= 31 and <= 42 => emoteCode,
                 _ => 0
             };
-            var send = continueEmote;
+            if (next != 0 && continueEmote != null)
+            {
+                // Keep the local pose, hand visibility and music until the echo.
+                waitingForEmoteReply = true;
+                continueEmote(next);
+                return;
+            }
             bool repeatDance = next == emoteCode && danceMusicCode == next;
             if (repeatDance) danceEchoDeadline = Time.unscaledTime + 1;
             EndEmote(repeatDance);
             playerAnimation.Play("stand1");
-            if (next != 0) send?.Invoke(next);
         }
         void PlayEmoteSound(string cue)
         {
@@ -178,7 +239,7 @@ namespace FFOne.Content
             if (!clip) return;
             if (!avatarVoice) { avatarVoice = gameObject.AddComponent<AudioSource>(); avatarVoice.playOnAwake = false; avatarVoice.spatialBlend = 1; }
             avatarVoice.PlayOneShot(clip, volume);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
             VoicePlayed?.Invoke(address, avatarVoice);
 #endif
         }
@@ -215,7 +276,11 @@ namespace FFOne.Content
             danceMusic.clip = null;
         }
 
-        public bool CancelEmote() => EndEmote(false);
+        public bool CancelEmote()
+        {
+            CancelEmoteRepeats();
+            return EndEmote(false);
+        }
 
         bool EndEmote(bool waitingForDanceEcho)
         {

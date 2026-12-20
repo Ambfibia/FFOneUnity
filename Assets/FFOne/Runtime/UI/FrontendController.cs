@@ -15,10 +15,10 @@ namespace FFOne.UI
 {
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-1000)]
-    [RequireComponent(typeof(UIDocument))]
+    [RequireComponent(typeof(PanelRenderer))]
     public sealed partial class FrontendController : MonoBehaviour
     {
-        [SerializeField] UIDocument document;
+        [SerializeField] PanelRenderer document;
 
         [Header("Frontend preferences")]
         [SerializeField] string language = "ru";
@@ -41,6 +41,7 @@ namespace FFOne.UI
         CancellationTokenSource lifetime;
         RetrobutionAudioController audio;
         PanelSettings ownedPanel;
+        VisualElement panelContainer;
         VisualElement loginRoot, selectionRoot, selectionGroup, avatarGroup, loginPanel, modal;
         VisualElement loginBackground;
         VisualElement chrome, panorama;
@@ -65,17 +66,6 @@ namespace FFOne.UI
             lifetime = new CancellationTokenSource();
             Session = new FusionClient();
             InitializeProfiles();
-        }
-
-        // Addressables may need the scene's asynchronous activation to finish.
-        // Start runs after every Awake; dependent frontend components start later.
-        async void Start()
-        {
-            language = PlayerPrefs.GetString("ffone.text-language", language);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            language = UiSmokeLaunch.Locale ?? language;
-#endif
-            playMusic = PlayerPrefs.GetInt("ffone.music", playMusic ? 1 : 0) == 1;
             if (!document) TryGetComponent(out document);
             if (document.panelSettings == null)
             {
@@ -84,12 +74,78 @@ namespace FFOne.UI
                 ownedPanel.scaleMode = PanelScaleMode.ConstantPixelSize;
                 document.panelSettings = ownedPanel;
             }
-            Root = document.rootVisualElement;
             document.panelSettings.scaleMode = PanelScaleMode.ConstantPixelSize;
             document.panelSettings.scale = 1;
-            Root.Clear();
-            Root.name = "ffone-frontend";
+            Root = new VisualElement { name = "ffone-frontend" };
             Root.AddToClassList("frontend-root");
+            document.RegisterUIReloadCallback(AttachRoot);
+        }
+
+        // Other controllers bind to Root in Start. Keep their tree and callbacks
+        // when the renderer recreates its container or switches capture panels.
+        void AttachRoot(PanelRenderer renderer, VisualElement container, int version)
+        {
+            if (panelContainer != container)
+            {
+                UnbindPanelContainer();
+                panelContainer = container;
+                panelContainer.RegisterCallback<DetachFromPanelEvent>(DetachRoot);
+                panelContainer.RegisterCallback<AttachToPanelEvent>(ReattachRoot);
+            }
+            if (Root.parent != container) container.Add(Root);
+        }
+
+        // Live reload releases the old container's children before calling AttachRoot.
+        // Keep the controller-owned tree alive across that replacement.
+        void DetachRoot(DetachFromPanelEvent evt)
+        {
+            if (evt.target == panelContainer && Root.parent == panelContainer)
+                Root.RemoveFromHierarchy();
+        }
+
+        void ReattachRoot(AttachToPanelEvent evt)
+        {
+            if (evt.target == panelContainer && Root.parent == null)
+                panelContainer.Add(Root);
+        }
+
+        void UnbindPanelContainer()
+        {
+            if (panelContainer is { resourcesReleased: false })
+            {
+                panelContainer.UnregisterCallback<DetachFromPanelEvent>(DetachRoot);
+                panelContainer.UnregisterCallback<AttachToPanelEvent>(ReattachRoot);
+            }
+            panelContainer = null;
+        }
+
+#if UNITY_EDITOR || DEBUG
+        internal PanelSettings CreateCapturePanel(RenderTexture target, bool transparent = true)
+        {
+            if (!document || !document.panelSettings) throw new InvalidOperationException("Frontend has no runtime UI panel.");
+            var panel = Instantiate(document.panelSettings);
+            panel.targetTexture = target;
+            if (transparent)
+            {
+                panel.clearColor = true;
+                panel.colorClearValue = Color.clear;
+            }
+            // PanelRenderer releases all remaining children when it replaces its container.
+            Root.RemoveFromHierarchy();
+            document.panelSettings = panel;
+            return panel;
+        }
+#endif
+
+        // Addressables may need the scene's asynchronous activation to finish.
+        // Start runs after every Awake; dependent frontend components start later.
+        async void Start()
+        {
+            language = PlayerPrefs.GetString("ffone.text-language", language);
+#if UNITY_EDITOR || DEBUG
+            if (Debug.isDebugBuild) language = UiSmokeLaunch.Locale ?? language;
+#endif
+            playMusic = PlayerPrefs.GetInt("ffone.music", playMusic ? 1 : 0) == 1;
             try { await InitializeFrontendAsync(lifetime.Token); }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -105,29 +161,7 @@ namespace FFOne.UI
             if (!frontendInitialized) return;
             if (UnityEngine.InputSystem.Keyboard.current?.f10Key.wasPressedThisFrame == true && !networkWorld) OpenSettings();
             TickServerHealth();
-            while (Session != null && Session.TryDequeueEvent(out var networkEvent))
-            {
-                if (DeferGameplayEvent(networkEvent)) continue;
-                NetworkEventReceived?.Invoke(networkEvent);
-                if (networkEvent.PlayerPosition != null && networkWorld)
-                {
-                    var position = networkEvent.PlayerPosition;
-                    try { ApplyServerRelocation(gameplayState?.Snapshot.MapNumber ?? 0, position.X, position.Y, position.Z); }
-                    catch (ProtocolException failure) { ShowError(failure.Message); }
-                }
-                HandleWorldDisconnect(networkEvent);
-                if (networkEvent.Kind == NetworkEventKind.Disconnected)
-                {
-                    bool loginDisconnected = !networkEvent.IsShard || !Session.IsLoggedIn;
-                    if (loginDisconnected) MarkServerOffline(profiles.Current);
-                    if (!busy || selectionPreparing)
-                    {
-                        ReturnToLoginAfterDisconnect(networkEvent.Message, loginDisconnected ? profiles.Current.Key : null);
-                        if (!loginDisconnected) ProbeServer(profiles.Current);
-                    }
-                }
-            }
-            TickWorldFlow();
+            DispatchNetworkEvents();
             TickGameplayUi();
             TickGamepadNavigation();
             if (!showingSelection || selectionRoot.style.display == DisplayStyle.None) return;
@@ -136,8 +170,18 @@ namespace FFOne.UI
             PositionPanorama();
         }
 
+        void LateUpdate()
+        {
+            if (!frontendInitialized) return;
+            // All motors and platforms have moved. Resolve the view before billboards and HUD.
+            if (networkWorld && networkWorld.isActiveAndEnabled) networkWorld.ResolveCameraFrame();
+            TickWorldFlow();
+            PresentGameplayFrame();
+        }
+
         void OnDestroy()
         {
+            GameplayInput.StopTrackingGamepads();
             selectionLoading?.Cancel(); selectionLoading?.Dispose(); selectionLoading = null;
             if (preferences != null) preferences.Changed -= ApplyOptions;
             settings?.Dispose();
@@ -145,6 +189,9 @@ namespace FFOne.UI
             lifetime?.Cancel();
             lifetime?.Dispose();
             Session?.Dispose();
+            if (document) document.UnregisterUIReloadCallback(AttachRoot);
+            UnbindPanelContainer();
+            Root?.RemoveFromHierarchy();
             if (ownedPanel != null) Destroy(ownedPanel);
         }
 

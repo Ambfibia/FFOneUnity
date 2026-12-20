@@ -35,13 +35,13 @@ namespace FFOne.Editor
             return paths.OrderBy(p => p, StringComparer.Ordinal).ToArray();
         }
 
-        public static GameObject[] PublishFilesOrFolders(IEnumerable<string> filesOrFolders, string destination = NativeAssetPublisher.DefaultDestination)
-            => NativeAssetPublisher.PublishBatch(ResolveModels(filesOrFolders), destination);
+        public static GameObject[] PublishFilesOrFolders(IEnumerable<string> filesOrFolders, string destination = GlbPrefabAuthoring.DefaultDestination)
+            => GlbPrefabAuthoring.PublishBatch(ResolveModels(filesOrFolders), destination);
 
         [MenuItem("Assets/FFOne/Preflight Selected Native Models")]
         public static void PreflightSelection()
         {
-            var plans = NativeAssetPublisher.PreflightBatch(ResolveModels(Selection.assetGUIDs.Select(AssetDatabase.GUIDToAssetPath)));
+            var plans = GlbPrefabAuthoring.PreflightBatch(ResolveModels(Selection.assetGUIDs.Select(AssetDatabase.GUIDToAssetPath)));
             Debug.Log($"FFOne publication preflight passed for {plans.Length} models; " +
                 $"{plans.Sum(p => p.MeshCount)} meshes, {plans.Sum(p => p.MaterialCount)} materials, {plans.Sum(p => p.AnimationCount)} clips. No files written.");
         }
@@ -75,9 +75,9 @@ namespace FFOne.Editor
         [MenuItem("FFOne/Content/Publish Player And Tutorial Models")]
         public static void PublishPlayerAndTutorial()
         {
-            var plans = NativeAssetPublisher.PreflightBatch(PlayerAndTutorialSources());
+            var plans = GlbPrefabAuthoring.PreflightBatch(PlayerAndTutorialSources());
             Debug.Log($"FFOne player/tutorial publication preflight: {plans.Length} models accepted before writing.");
-            NativeAssetPublisher.PublishBatch(plans);
+            GlbPrefabAuthoring.PublishBatch(plans);
         }
 
         public static void InspectFirstModelReferences()

@@ -20,6 +20,8 @@ namespace FFOne.Tests
                 Assert.That(RetrobutionImage.Bind(tree.Q<Image>(name)), Is.Not.Null, name);
             for (int i = 0; i < 3; i++)
             {
+                Assert.That(tree.Q<Image>($"nano-{i}-key").parent, Is.SameAs(tree.Q("nano-belt")),
+                    "Number hints must remain visible when an empty slot hides its portrait.");
                 foreach (string suffix in new[] { "back-0", "back-1", "back-2", "front-0", "front-1", "front-2", "style-0", "style-1", "style-2", "key", "skill-back", "stamina-back", "stamina" })
                     Assert.That(RetrobutionImage.Bind(tree.Q<Image>($"nano-{i}-{suffix}")), Is.Not.Null, suffix);
             }

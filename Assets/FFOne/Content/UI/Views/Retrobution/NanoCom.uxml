@@ -27,6 +27,11 @@
     </ui:VisualElement>
   </ui:VisualElement>
   <ui:VisualElement name="nanocom-root" class="retro-screen nanocom-view" picking-mode="Ignore">
+    <ui:VisualElement class="retro-control nanocom-shortcuts nanocom-actions">
+      <ui:Button class="retro-control nanocom-action-leave retro-style-83a71c6e109e2abf"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label class="retro-text nanocom-label-leave" text="LEAVE GROUP" picking-mode="Ignore" /></ui:Button>
+      <ui:Button class="retro-control nanocom-action-warp-away retro-style-83a71c6e109e2abf"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label class="retro-text nanocom-label-warp-away" text="WARP AWAY" picking-mode="Ignore" /></ui:Button>
+      <ui:Button class="retro-control nanocom-action-vehicle retro-style-4125566f46e18130"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label class="retro-text nanocom-label-vehicle" text="HOP ON VEHICLE" picking-mode="Ignore" /></ui:Button>
+    </ui:VisualElement>
     <ui:VisualElement name="nanocom-window" class="retro-control nanocom-window" picking-mode="Ignore" style="left:0px; top:0px; width:187px; height:477px; overflow:visible;">
       <ui:VisualElement name="nanocom-menu-background" class="retro-control" picking-mode="Ignore" style="left:9px; top:116px; width:178px; height:294px; background-image:url('../../Artwork/en/gameplay/nanocom/25654d51b35f3a92002e55b0.png'); -unity-background-scale-mode:stretch-to-fill;" />
       <ui:VisualElement name="nanocom-menu" class="retro-control nanocom-actions" style="left:19px; top:166px; width:158px; height:244px; overflow:hidden;">

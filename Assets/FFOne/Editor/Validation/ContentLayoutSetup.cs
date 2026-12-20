@@ -21,6 +21,16 @@ namespace FFOne.Editor
             NativeEffectPublication.RebuildAll();
             WorldCellPublication.RebuildAll();
             var settings=AddressableAssetSettingsDefaultObject.GetSettings(true);
+            const string clipCatalog = "Assets/FFOne/Data/Catalogs/EmbeddedAnimations.txt";
+            var clips = ContentPaths.Entries.Where(e => !string.IsNullOrEmpty(e.glbClip)).ToArray();
+            var rows = clips.Select(e => $"{ContentPaths.Resource(e.old)}\t{e.guid}\t{e.glbClip}")
+                .OrderBy(row => row, StringComparer.Ordinal);
+            string index = string.Join("\n", rows) + "\n";
+            if (!File.Exists(clipCatalog) || File.ReadAllText(clipCatalog) != index)
+            {
+                File.WriteAllText(clipCatalog, index);
+                AssetDatabase.ImportAsset(clipCatalog, ImportAssetOptions.ForceSynchronousImport);
+            }
             settings.BuildAddressablesWithPlayerBuild=AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer;
             foreach(string original in new[]{"Assets/Resources/NativeEditable/Index.asset","Assets/Resources/World/Catalog.asset"})
             {
@@ -53,7 +63,7 @@ namespace FFOne.Editor
             {
             foreach(var entry in ContentPaths.Entries)
             {
-                if (entry.addressAlias) continue;
+                if (entry.glbLocalId != 0 || entry.addressAlias || entry.IsSourceData) continue;
                 string path=ContentPaths.CurrentPath(entry);
                 if(IsPublishedVfxSource(path)) { settings.RemoveAssetEntry(entry.guid,false); continue; }
                 if(path.Contains("/Editor/") || path.Contains("/Tests/") || path.Contains("/Runtime/"))
@@ -76,6 +86,26 @@ namespace FFOne.Editor
                 var asset=settings.CreateOrMoveEntry(guid,group,false,false);
                 asset.SetAddress(key,false);
                 registered.Add(guid);
+            }
+            // Publish the shared controllers once so the actor bundles do not each
+            // include a private copy of the state machines and their placeholder clips.
+            foreach (var graph in new[] { (NpcAnimatorPublication.GraphPath, "Characters-Animation"),
+                                          (PlayerAnimatorSetup.GraphPath, "Characters-Humanoids-Animation") })
+            {
+                string guid = AssetDatabase.AssetPathToGUID(graph.Item1);
+                if (string.IsNullOrEmpty(guid)) throw new InvalidDataException("Missing animation graph: " + graph.Item1);
+                settings.CreateOrMoveEntry(guid, GetGroup(graph.Item2), false, false).SetAddress("ffone/" + guid, false);
+                registered.Add(guid);
+            }
+            settings.CreateOrMoveEntry(AssetDatabase.AssetPathToGUID(clipCatalog), GetGroup("Data-Catalogs"), false, false)
+                .SetAddress(EmbeddedAnimationLocator.Catalog, false);
+            foreach (var model in clips.GroupBy(e => e.guid))
+            {
+                string path = ContentPaths.CurrentPath(model.First());
+                string key = "ffone/" + model.Key;
+                if (!keys.Add(key)) throw new InvalidDataException("Duplicate GLB address: " + key);
+                settings.CreateOrMoveEntry(model.Key, GetGroup(Group(path)), false, false).SetAddress(key, false);
+                registered.Add(model.Key);
             }
             Debug.Log("CONTENT CATALOG: migrated addresses complete; publishing native UI.");
             // Native UI authoring must not depend on adding fictitious legacy Resources entries.
@@ -149,7 +179,7 @@ namespace FFOne.Editor
                 if(registered.Contains(guid))continue;
                 string path=AssetDatabase.GUIDToAssetPath(guid);
                 if(IsPublishedVfxSource(path)) { settings.RemoveAssetEntry(guid,false); continue; }
-                if(path.Contains("/Source/") || path.Contains("/Incoming/") || path.EndsWith(".glb",StringComparison.OrdinalIgnoreCase))continue;
+                if(path.Contains("/Resources/") || path.Contains("/Source/") || path.Contains("/Incoming/") || path.EndsWith(".glb",StringComparison.OrdinalIgnoreCase))continue;
                 string key="ffone/"+guid;
                 settings.CreateOrMoveEntry(guid,GetGroup(Group(path)),false,false).SetAddress(key,false);
                 registered.Add(guid);keys.Add(key);
@@ -200,10 +230,20 @@ namespace FFOne.Editor
         }
         static void PublishAddressAliases(AddressableAssetSettings settings, HashSet<string> keys)
         {
-            foreach (var entry in ContentPaths.Entries.Where(entry => entry.addressAlias))
+            foreach (var entry in ContentPaths.Entries.Where(entry => entry.glbLocalId == 0 && (entry.addressAlias || entry.IsSourceData)))
             {
-                string key = ContentPaths.Resource(entry.old);
-                var sharedAsset = settings.FindAssetEntry(entry.guid);
+                // Animated GLBs are also addressed by GUID for their embedded clips.
+                // Static shared sources only publish their prefabs.
+                string key = entry.PreviousModelAddress;
+                if (entry.old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (key == null || !keys.Contains("ffone/" + entry.guid)) continue;
+                }
+                else key = ContentPaths.Resource(entry.old);
+                string guid = entry.IsSourceData
+                    ? AssetDatabase.AssetPathToGUID(ContentPaths.ResourcePath(NativeData.Resource(key)))
+                    : entry.guid;
+                var sharedAsset = settings.FindAssetEntry(guid);
                 if (sharedAsset == null || !keys.Add(key))
                     throw new InvalidDataException("Invalid shared Addressables alias: " + key);
 
@@ -228,7 +268,11 @@ namespace FFOne.Editor
             string relative=path.Replace("Assets/FFOne/","");
             var parts=relative.Split('/');
             // Bundle packing follows use and source identity, not an artist's folder move.
-            if(ContentPaths.Legacy(path).StartsWith("Assets/Generated/WorldTerrainShared/",StringComparison.Ordinal))
+            string legacyPath = ContentPaths.Legacy(path);
+            int shinies = legacyPath.IndexOf("/characters/shinies/", StringComparison.Ordinal);
+            if (shinies >= 0)
+                return "Characters-Collectibles-" + legacyPath.Substring(shinies + "/characters/shinies/".Length).Split('/')[0];
+            if(legacyPath.StartsWith("Assets/Generated/WorldTerrainShared/",StringComparison.Ordinal))
             {
                 string file=Path.GetFileNameWithoutExtension(path);
                 if(file.StartsWith("Mesh_",StringComparison.Ordinal))return "Terrain-Meshes-"+file.Substring(5,1);
@@ -245,7 +289,12 @@ namespace FFOne.Editor
                 if(file.StartsWith("TerrainMaterial_",StringComparison.Ordinal) || file.StartsWith("GrassMaterial_",StringComparison.Ordinal))return "Terrain-Materials";
                 return "Terrain-Textures";
             }
-            if(relative.Contains("/ExactSamplers/")) return "Environment-ExactTextures-"+Path.GetFileNameWithoutExtension(path).Substring(0,1);
+            if (relative.Contains("/ExactSamplers/"))
+            {
+                // Keep the original hash bucket when a texture gets a descriptive filename.
+                string key = Path.GetFileNameWithoutExtension(legacyPath);
+                return "Environment-ExactTextures-" + key[0];
+            }
             if(parts[0]=="Content" && parts.Length>3) return string.Join("-",parts.Skip(1).Take(parts[1]=="Characters" ? 3 : 2));
             if(parts[0]=="Data" && parts.Length>3) return string.Join("-",parts.Take(3));
             return string.Join("-",parts.Take(Math.Min(2,parts.Length-1)));

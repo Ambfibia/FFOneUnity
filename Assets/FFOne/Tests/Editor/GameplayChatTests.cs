@@ -60,6 +60,30 @@ namespace FFOne.Tests
     public sealed class GameplayChatTests
     {
         [Test]
+        public void SectorWelcomeHasLocalizedTextAndAnExactVoiceTake()
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var english = catalog.FirstUseMessage(46, "en");
+            var russian = catalog.FirstUseMessage(46, "ru");
+            Assert.That(russian.message, Is.Not.Empty.And.Not.EqualTo(english.message));
+            Assert.That(russian.duration, Is.EqualTo(15));
+            Assert.That(russian.cue, Is.EqualTo("Computress_FirstUse13"));
+            var clip = ContentAssets.Load<UnityEngine.AudioClip>("audio/voice/en/computress/firstuse13");
+            Assert.That(clip, Is.Not.Null);
+            Assert.That(clip.length, Is.GreaterThan(0));
+            var view = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-world-welcome");
+            Assert.That(view.Q<Label>(className: "ff-world-welcome-body").enableRichText, Is.False);
+            Assert.That(view.Q<Button>(className: "ff-world-welcome-dismiss"), Is.Not.Null);
+            Assert.That(view.pickingMode, Is.EqualTo(PickingMode.Ignore));
+            var speech = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-speech");
+            foreach (var label in new[] { speech.Q<Label>(), view.Q<Label>(className: "ff-world-welcome-body") })
+            {
+                Assert.That(label.ClassListContains("ff-label"), Is.True);
+                Assert.That(label.ClassListContains("ff-bubble-copy"), Is.True);
+            }
+        }
+
+        [Test]
         public void ChatUsesSourceTypographyAndKeepsTheLeftScrollbarVisible()
         {
             var chat = FFView.Instantiate("ui/views/Retrobution/Chat", "chat-root");

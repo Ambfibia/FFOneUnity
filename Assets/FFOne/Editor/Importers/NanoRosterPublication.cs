@@ -272,7 +272,7 @@ namespace FFOne.Editor
         }
         public static void Publish()
         {
-            const string source = "Assets/FFOne/Data/Gameplay/Source/tables/xdt.json";
+            const string source = "Tools/SourceData/data/tables/xdt.json";
             const string target = "Assets/FFOne/Data/Tables/data/tables/xdt.json.asset";
             var document = AssetDatabase.LoadAssetAtPath<NativeDataDocument>(target);
             if (!document) throw new FileNotFoundException("Missing published XDT", target);

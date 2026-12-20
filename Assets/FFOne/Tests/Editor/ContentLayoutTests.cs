@@ -16,8 +16,10 @@ namespace FFOne.Tests
         public void RecoveredContentHasStableAddressesOutsideResourcesAndSourceMipsStayEditorOnly()
         {
             Assert.False(File.Exists("Assets/FFOne/Settings/Resources/FFOneContentIndex.json"));
-            Assert.That(Directory.GetFiles("Assets/FFOne/Content/Incoming", "*", SearchOption.AllDirectories)
-                .Where(path => !path.EndsWith(".meta")), Is.Empty);
+            const string staging = "Assets/FFOne/Content/Incoming";
+            if (Directory.Exists(staging))
+                Assert.That(Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories)
+                    .Where(path => !path.EndsWith(".meta")), Is.Empty);
             var settings = AddressableAssetSettingsDefaultObject.Settings;
             var entries = ContentPaths.Entries.Where(e => e.path.Contains("/RecoveredScamper/") ||
                 e.path.Contains("/Creatures/SpawnCs/") || e.old.Contains("/npc_numbuhtwo_face_talk")).ToArray();

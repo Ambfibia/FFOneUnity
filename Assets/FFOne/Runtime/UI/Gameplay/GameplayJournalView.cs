@@ -24,8 +24,8 @@ namespace FFOne.UI
                 float viewportWidth = root.layout.width, viewportHeight = root.layout.height;
                 float width = panel.layout.width, height = panel.layout.height;
                 if (!(viewportWidth > 0 && viewportHeight > 0 && width > 0 && height > 0)) return;
-                float scale = Mathf.Min(RetrobutionLayout.Scale(viewportHeight),
-                    Mathf.Min(viewportWidth * .9f / width, viewportHeight * .88f / height));
+                float scale = Mathf.Min(RetrobutionLayout.HudScale(viewportHeight),
+                    Mathf.Min(viewportWidth / (width + 24), viewportHeight / (height + 24)));
                 var center = new Vector2(viewportWidth / 2, viewportHeight / 2);
                 FFWidgets.ScaledRect(panel, new Rect(center.x - width / 2, center.y - height / 2, width, height), scale, center);
             }
@@ -34,17 +34,22 @@ namespace FFOne.UI
         internal static void Localize(VisualElement root, string language)
         {
             BindPlacement(root);
+            root.EnableInClassList("ff-journal-root--russian", language == "ru");
             root.Query<TextElement>().ForEach(text => text.enableRichText = false);
             root.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
             FFView.RequireClass<Button>(root, "ff-journal-action-close").tooltip = language == "ru" ? "Закрыть" : "Close";
             FFView.RequireClass<Button>(root, "ff-journal-action-help").tooltip = language == "ru" ? "Справка" : "Help";
+            var active = FFView.RequireClass<Label>(root, "ff-tab-active-label");
+            var completed = FFView.RequireClass<Label>(root, "ff-tab-completed-label");
+            FFWidgets.AutoFit(active);
+            FFWidgets.AutoFit(completed);
             if (language != "ru") return;
 
             FFView.RequireClass<Label>(root, "ff-journal-frame-label").text = "ЖУРНАЛ ЗАДАНИЙ";
             FFView.RequireClass<Label>(root, "ff-journal-empty-label").text = "Задание не выбрано";
             FFView.RequireClass<Label>(root, "ff-journal-active-background-label").text = "Текущие задания";
-            FFView.RequireClass<Label>(root, "ff-tab-active-label").text = "Текущие";
-            FFView.RequireClass<Label>(root, "ff-tab-completed-label").text = "Архив";
+            active.text = "Текущие";
+            completed.text = "Архив";
         }
 
         internal static void SetArchive(VisualElement root, bool archived)
@@ -72,8 +77,15 @@ namespace FFOne.UI
         {
             var row = FFView.InstantiateClass("ui/views/Retrobution/MissionRow", "ff-mission-row");
             row.Query<TextElement>().ForEach(text => text.enableRichText = false);
-            FFView.RequireClass<Label>(row, "ff-row-title-label").text = title;
-            FFView.RequireClass<Label>(row, "ff-row-objective-label").text = objective;
+            var titleLabel = FFView.RequireClass<Label>(row, "ff-row-title-label");
+            var objectiveLabel = FFView.RequireClass<Label>(row, "ff-row-objective-label");
+            titleLabel.text = title;
+            objectiveLabel.text = objective;
+            if (language != "ru")
+            {
+                FFWidgets.AutoFit(titleLabel);
+                FFWidgets.AutoFit(objectiveLabel);
+            }
             var icon = row.Q<Image>(className: "ff-mission-row-icon");
             if (icon != null)
             {
@@ -108,6 +120,19 @@ namespace FFOne.UI
             row.AddToClassList("ff-mission-row--selected");
         }
 
+        internal static string LevelText(WorldMissionDefinition rule, string language)
+        {
+            if (rule == null) return "";
+            bool russian = language == "ru";
+            string difficulty = rule.Difficulty switch
+            {
+                0 => russian ? "ЛЁГКО" : "EASY",
+                2 => russian ? "СЛОЖНО" : "HARD",
+                _ => russian ? "ОБЫЧНО" : "NORMAL"
+            };
+            return (russian ? "УРОВЕНЬ " : "LEVEL ") + rule.MinimumLevel + " " + difficulty;
+        }
+
         internal static void ShowDetails(VisualElement root, WorldMissionDefinition rule, string title,
             string description, string language, bool offered = false, bool completed = false, GameplayMissionRewards rewards = null,
             bool archived = false)
@@ -115,7 +140,9 @@ namespace FFOne.UI
             FFView.RequireClass<VisualElement>(root, "ff-journal-empty").style.display = DisplayStyle.None;
             var details = FFView.RequireClass<VisualElement>(root, "ff-journal-details");
             details.style.display = DisplayStyle.Flex;
-            FFView.RequireClass<Label>(details, "ff-mission-title-label").text = title;
+            var titleLabel = FFView.RequireClass<Label>(details, "ff-mission-title-label");
+            titleLabel.text = title;
+            FFWidgets.AutoFit(titleLabel);
             string heading = archived ? (language == "ru" ? "ЗАМЕТКИ" : "MISSION NOTES")
                 : language == "ru" ? (offered ? "ПРЕДЛОЖЕНИЕ ЗАДАНИЯ" : completed ? "ЗАВЕРШЕНИЕ ЗАДАНИЯ" : "ПОДРОБНОСТИ ЗАДАНИЯ")
                 : (offered ? "MISSION OFFER" : completed ? "MISSION COMPLETION" : "MISSION DETAILS");
@@ -125,9 +152,7 @@ namespace FFOne.UI
             icon.image = MissionIcon(rule);
             // The loaded banner contains its own category emblem.
             icon.style.display = banner || !icon.image ? DisplayStyle.None : DisplayStyle.Flex;
-            FFView.RequireClass<Label>(details, "ff-mission-level-label").text = rule != null
-                ? (language == "ru" ? "УРОВЕНЬ " : "LEVEL ") + rule.MinimumLevel.ToString("D2")
-                : "";
+            FFView.RequireClass<Label>(details, "ff-mission-level-label").text = LevelText(rule, language);
             var scroll = details.Q<ScrollView>(className: "mission-description");
             scroll.Q<Label>(className: "mission-description-copy").text = description;
             scroll.scrollOffset = Vector2.zero;
@@ -278,8 +303,12 @@ namespace FFOne.UI
             string key = "content.npc." + npc + ".name";
             string speaker = LocalizationCatalog.Lookup(key, language);
             if (speaker == key) speaker = WorldNpcCatalog.Load().Find(npc)?.Name ?? "";
-            FFView.RequireClass<Label>(contact, "mission-contact-name").text = speaker;
-            FFView.RequireClass<Label>(contact, "mission-contact-location").text = location;
+            var nameLabel = FFView.RequireClass<Label>(contact, "mission-contact-name");
+            var locationLabel = FFView.RequireClass<Label>(contact, "mission-contact-location");
+            nameLabel.text = speaker;
+            locationLabel.text = location;
+            FFWidgets.AutoFit(nameLabel);
+            FFWidgets.AutoFit(locationLabel);
             var portrait = ContactPortrait(npc);
             contact.EnableInClassList("mission-journal-contact--no-portrait", portrait == null);
             FFView.RequireClass<Image>(contact, "mission-contact-portrait").image = portrait;

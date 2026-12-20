@@ -3,6 +3,14 @@ using System.Collections.Generic;
 
 namespace FFOne.Network
 {
+    internal enum CorruptionOutcome : byte
+    {
+        None = 0,
+        Win = 4,
+        Tie = 8,
+        Lose = 16
+    }
+
     public static class ProtocolNpcSkill
     {
         public const uint Hit = 0x31000022, Corruption = 0x31000024;
@@ -38,6 +46,12 @@ namespace FFOne.Network
                 effect.NanoId = Protocol0104.Read16(p, o + 28); effect.NanoStamina = Protocol0104.Read16(p, o + 30);
                 effect.NanoDeactivated = ProtocolGameplay.I(p, o + 24) != 0; effect.Condition = ProtocolGameplay.I(p, o + 32);
                 if (effect.NanoId < 0 || effect.NanoStamina < 0) throw new ProtocolException("Invalid corruption Nano post-state.");
+                // A player without a Nano also receives the tie flag, with slot -1.
+                int slot = Protocol0104.Read16(p, o + 22);
+                var outcome = (CorruptionOutcome)p[o + 20];
+                if (effect.NanoId > 0 && slot is >= 0 and < 3 &&
+                    outcome is CorruptionOutcome.Win or CorruptionOutcome.Tie or CorruptionOutcome.Lose)
+                    effect.Corruption = outcome;
                 result[i] = effect;
             }
             effects = Array.AsReadOnly(result); return true;

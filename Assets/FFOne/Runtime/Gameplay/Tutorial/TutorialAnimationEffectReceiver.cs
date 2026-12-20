@@ -84,7 +84,7 @@ namespace FFOne.Tutorial
                 if (!deathEffectPlayed && (animation.ReachedEnd || animation.MotionTime >= animation.CurrentMotion.length - 1))
                 {
                     deathEffectPlayed = true;
-                    Effects.PresentSpawnDeath(dying, Owner.Player);
+                    Owner.PresentSpawnDeath(dying);
                 }
                 if (animation.ReachedEnd) Owner.RemoveActor(dying.RuntimeId);
                 return;
@@ -130,9 +130,7 @@ namespace FFOne.Tutorial
         {
             var sound = Definition?.AnimationSounds.FirstOrDefault(s => s.Cue == parameter);
             if (sound == null || sound.Variants.Length == 0) throw new InvalidOperationException("Unprepared animation sound: " + parameter);
-            int variant = UnityEngine.Random.Range(0, sound.Variants.Length);
-            var clip = Owner && Owner.VoiceRussian && sound.RussianVariants != null && sound.RussianVariants.Length > variant && sound.RussianVariants[variant]
-                ? sound.RussianVariants[variant] : sound.Variants[variant];
+            var clip = sound.SelectClip(Owner && Owner.VoiceRussian);
             if (clip && Owner) Owner.PlayAnimationSound(clip, transform.position);
         }
     }

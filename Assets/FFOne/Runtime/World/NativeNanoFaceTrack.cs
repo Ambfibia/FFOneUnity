@@ -23,8 +23,8 @@ namespace FFOne.World
 
         internal static void Attach(GameObject model, NanoPresentationCatalog.ModelData definition)
         {
-            if (definition?.clips == null || !definition.clips.Values.Any(events =>
-                events.Any(cue => cue.function == "emote_face_on"))) return;
+            if (definition?.clips == null || !definition.clips.Any(clip =>
+                clip.cues.Any(cue => cue.function == "emote_face_on"))) return;
             var animation = model.GetComponentInChildren<Animation>(true);
             if (!animation) return;
             var track = model.AddComponent<NativeNanoFaceTrack>();
@@ -59,8 +59,7 @@ namespace FFOne.World
                 Apply(null);
                 clip = dominant?.name;
                 cursor = 0;
-                cues = null;
-                if (clip != null) definition.clips.TryGetValue(clip, out cues);
+                cues = definition.FindCues(clip);
             }
             previousTime = time;
             while (cues != null && cursor < cues.Length && cues[cursor].time <= time)

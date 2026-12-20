@@ -19,7 +19,9 @@ namespace FFOne.UI
         Dictionary<int, GameplayLevelLimits> cachedLevelLimits;
         TradeUpdate appliedTradeReceipt;
         public GameplayUiState Snapshot { get; private set; } = GameplayUiState.Empty;
+        internal World.WorldCombatState Combat { get; private set; } = new();
         public event Action<GameplayUiState> Changed;
+        internal event Action<GameplayUiState> ContentChanged;
         internal event Action<GameplayUiState, GameplayUiState> RewardReceived;
         internal event Action<int, int, bool> QuestLootReceived;
 
@@ -44,14 +46,18 @@ namespace FFOne.UI
                 if (tutorial.HasValue) limits = new GameplayLevelLimits(limits.Value.MaxHp, tutorial.Value.MaxFusionMatter);
             }
             var next = Decode(entry, limits); appliedTradeReceipt = null;
+            Combat = new World.WorldCombatState();
             Publish(next.WithMissionFlags(entry.RawLoadData).WithCondition(ProtocolGameplay.I(entry.RawLoadData, 1676)));
-            completionBranches.Clear(); automaticMissionRequests.Clear();
+            completionBranches.Clear(); pendingMissionEnds.Clear();
+            pendingMissionSelections.Clear();
             if (entry.BootstrapPackets != null) foreach (var frame in entry.BootstrapPackets) ApplyFrame(frame);
         }
 
         public void Clear()
         {
-            automaticMissionRequests.Clear();
+            Combat = new World.WorldCombatState();
+            pendingMissionEnds.Clear();
+            pendingMissionSelections.Clear();
             appliedTradeReceipt = null;
             if (Snapshot.IsActive) Publish(GameplayUiState.Empty);
         }
@@ -166,12 +172,13 @@ namespace FFOne.UI
             RequireWorld();
             if (!Finite(position.x) || !Finite(position.y) || !Finite(position.z)) throw new ArgumentException("Position must be finite.", nameof(position));
             if (Snapshot.WorldPosition.Equals(position)) return;
-            Publish(Snapshot.WithPosition(position));
+            Snapshot = Snapshot.WithPosition(position);
+            Changed?.Invoke(Snapshot);
         }
 
         void RequireWorld() { if (!Snapshot.IsActive) throw new InvalidOperationException("A world entry is required before changing gameplay UI state."); }
         static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-        void Publish(GameplayUiState state) { Snapshot = state; Changed?.Invoke(state); }
+        void Publish(GameplayUiState state) { Snapshot = state; ContentChanged?.Invoke(state); Changed?.Invoke(state); }
 
         // Server schema: FFOneClient/ffone-protocol PcLoadData0104; RustyFusion Player.get_load_data.
         // This is the existing FusionClient 2688-byte server layout, not Retrobution's 2552-byte client struct.

@@ -10,6 +10,8 @@ namespace FFOne.UI
     {
         public VisualElement View { get; }
         public Image Portrait { get; }
+        // The name box spans the full bar even as the fill shrinks.
+        internal VisualElement HealthHint => name.parent;
         readonly VisualElement parent, topLeft, center, health, damage, expFrame, expFill;
         readonly VisualElement projectileTrajectory;
         readonly Vector2[] trajectoryPoints = new Vector2[33];
@@ -174,7 +176,7 @@ namespace FFOne.UI
         {
             float width = parent.resolvedStyle.width, height = parent.resolvedStyle.height;
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
-            float scale = RetrobutionLayout.Scale(height);
+            float scale = RetrobutionLayout.HudScale(height);
             foreach (var group in new[] { topLeft, center })
             {
                 group.style.transformOrigin = new TransformOrigin(0, 0);
@@ -194,7 +196,7 @@ namespace FFOne.UI
         {
             projectileTrajectory.generateVisualContent -= DrawProjectileTrajectory;
             View.UnregisterCallback(geometry);
-            Portrait.image = null;
+            if (Portrait.panel != null) Portrait.image = null;
             View.RemoveFromHierarchy();
         }
     }

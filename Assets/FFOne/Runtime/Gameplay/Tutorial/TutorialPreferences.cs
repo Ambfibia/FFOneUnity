@@ -5,6 +5,7 @@ namespace FFOne.Tutorial
 {
     public sealed partial class TutorialController
     {
+        bool allCharacterShadows;
         bool showComputressHints = true;
         bool tutorialBalloons = true;
         bool tutorialAnimatedNanos = true, tutorialNpcMessagesInChat = true;
@@ -12,12 +13,15 @@ namespace FFOne.Tutorial
         public void ApplyPreferences(JObject options, bool musicEnabled = true)
         {
             Russian = (string)options["text_locale"] == "ru";
+            if (worldStream) worldStream.ApplyGraphics(options["graphics"]);
+            allCharacterShadows = (int?)options["graphics"]?["shadow"] == 1;
+            foreach (var actor in actors.Values)
+                if (actor && actor.ContactShadow) actor.ContactShadow.enabled = allCharacterShadows;
             showComputressHints = (bool?)options["display"]?["game_hint"] ?? true;
             tutorialBalloons = (bool?)options["display"]?["balloon"] ?? true;
             tutorialAnimatedNanos = (bool?)options["display"]?["animated_nanos"] ?? true;
             tutorialNpcMessagesInChat = (bool?)options["display"]?["npc_messages_in_chat"] ?? true;
             tutorialNanoHud?.SetAnimated(tutorialAnimatedNanos);
-            tutorialRewards?.SetLanguage(Language);
             VoiceRussian = (string)options["voice_locale"] == "ru";
             mouseSensitivity = (float?)options["input"]?["sensitivity"] / 5 ?? 1;
             padSensitivity = (float?)options["input"]?["pad_sensitivity"] ?? 5;

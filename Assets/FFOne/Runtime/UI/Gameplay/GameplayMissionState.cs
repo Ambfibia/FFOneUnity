@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using FFOne.Network;
 using FFOne.World;
 
@@ -24,10 +25,17 @@ namespace FFOne.UI
             next.Guide = mentor; next.GuideCount = count; next.FusionMatter = fusionMatter;
             return next;
         }
-        internal GameplayUiState WithQuests(IEnumerable<GameplayQuestState> quests, int? tracked = null, int? completed = null)
+        // An empty journal after a hand-in differs from a server selection of zero.
+        internal bool ResumeMissionTracking { get; private set; }
+        internal GameplayUiState WithQuests(IEnumerable<GameplayQuestState> quests, int? tracked = null, int? completed = null,
+            bool resumeTracking = false)
         {
             var next = (GameplayUiState)MemberwiseClone(); next.RunningQuests = Array.AsReadOnly(quests.ToArray());
-            if (tracked.HasValue) next.CurrentMissionId = tracked.Value;
+            if (tracked.HasValue)
+            {
+                next.CurrentMissionId = tracked.Value;
+                next.ResumeMissionTracking = resumeTracking;
+            }
             if (completed > 0) next.CompletedMissions = Array.AsReadOnly(CompletedMissions.Concat(new[] { completed.Value }).Distinct().ToArray());
             return next;
         }
@@ -62,13 +70,76 @@ namespace FFOne.UI
     {
         internal void ConfirmMentor(int mentor, int count, int fusionMatter) => Publish(Snapshot.WithMentor(mentor, count, fusionMatter));
         readonly Dictionary<int, int> completionBranches = new();
-        readonly HashSet<int> automaticMissionRequests = new();
+        readonly List<int> pendingMissionSelections = new();
+
+        bool MissionIsRunning(int id) => id > 0 && Snapshot.RunningQuests.Any(
+            quest => quest.TaskId > 0 && MissionDefinition(quest.TaskId)?.MissionId == id);
+
+        internal async Task SelectMissionAsync(int missionId, Func<int, Task> send, bool automatic)
+        {
+            // A manual selection can be on the wire when a hand-in selects a fallback.
+            if (automatic && pendingMissionSelections.Count != 0 && MissionIsRunning(pendingMissionSelections[^1])) return;
+            pendingMissionSelections.Add(missionId);
+            try { await send(missionId); }
+            catch
+            {
+                pendingMissionSelections.Remove(missionId);
+                throw;
+            }
+        }
+
+        void ApplyMissionSelection(int missionId)
+        {
+            // Replies are ordered on the shard connection. A zero reply to SET means rejection.
+            if (pendingMissionSelections.Count > 0)
+            {
+                pendingMissionSelections.RemoveAt(0);
+                if (missionId == 0 || pendingMissionSelections.Count > 0) return;
+            }
+            if (missionId != 0 && !MissionIsRunning(missionId)) return;
+            Publish(Snapshot.WithQuests(Snapshot.RunningQuests, missionId));
+        }
+        // Manual and proximity completion can race. Keep ownership until the shard replies.
+        readonly Dictionary<int, bool> pendingMissionEnds = new();
         public Func<int, WorldMissionDefinition> MissionDefinition { get; set; } = id => WorldMissionCatalog.Load().Find(id);
-        public event Action<int> FollowUpTask;
+        // The second argument identifies the successful predecessor. Failure paths have none.
+        public event Action<int, WorldMissionDefinition> FollowUpTask;
         public event Action<int, GameplayMissionEdge> MissionEdge;
+        internal event Action<int> AutomaticMissionSelection;
         public event Action<int, int> MissionRejected;
+        internal const string RewardInventoryFull = "Not enough inventory space for the mission reward.";
         public event Action<string> ServerError;
-        public bool BeginAutomaticMissionEnd(int task) => Snapshot.RunningQuests.Any(q => q.TaskId == task) && automaticMissionRequests.Add(task);
+        public bool BeginAutomaticMissionEnd(int task) => BeginMissionEnd(task, true);
+        internal bool BeginMissionEnd(int task, bool automatic) => task > 0 &&
+            Snapshot.RunningQuests.Any(q => q.TaskId == task) && pendingMissionEnds.TryAdd(task, automatic);
+        internal void CancelMissionEnd(int task) => pendingMissionEnds.Remove(task);
+
+        void PublishTaskRemoval(IEnumerable<GameplayQuestState> remaining, WorldMissionDefinition removed,
+            bool completed = false, bool continues = false)
+        {
+            int? tracked = null;
+            // The shard tracks a slot and sends no selection update when the journal contracts.
+            // Keep the chosen mission across the gap between END and its next START.
+            if (!continues && removed?.MissionId > 0 && removed.MissionId == Snapshot.CurrentMissionId)
+            {
+                remaining = remaining.ToArray();
+                tracked = remaining.Where(q => q.TaskId > 0).Select(q => MissionDefinition(q.TaskId))
+                    .Where(rule => rule?.MissionId > 0)
+                    .OrderByDescending(rule => rule.MissionType == removed.MissionType)
+                    .FirstOrDefault()?.MissionId ?? 0;
+            }
+            Publish(Snapshot.WithQuests(remaining, tracked, completed ? removed.MissionId : null, resumeTracking: tracked == 0));
+            if (tracked > 0)
+                AutomaticMissionSelection?.Invoke(tracked.Value);
+            else if (!continues && removed?.MissionType == 3 && Snapshot.CurrentMissionId > 0)
+            {
+                // World slots compact after a removal. The selected ID can stay the same while its server slot changes.
+                var selected = Snapshot.RunningQuests.Where(q => q.TaskId > 0).Select(q => MissionDefinition(q.TaskId))
+                    .FirstOrDefault(rule => rule?.MissionId == Snapshot.CurrentMissionId);
+                if (selected?.MissionType == 3) AutomaticMissionSelection?.Invoke(selected.MissionId);
+            }
+        }
+
         bool ApplyMissionFrame(ProtocolFrame frame)
         {
             var p = frame.Payload;
@@ -80,7 +151,10 @@ namespace FFOne.UI
                     int slot = Enumerable.Range(0, 9).FirstOrDefault(i => quests.All(q => q.Slot != i));
                     if (quests.Count >= 9) throw new ProtocolException("Server started more than nine running tasks.");
                     quests.Add(new GameplayQuestState(slot, task, start.KillTypes, start.KillCounts, start.ItemIds, start.ItemCounts, ProtocolGameplay.I(p, 4)));
-                    Publish(Snapshot.WithQuests(quests)); MissionEdge?.Invoke(task, GameplayMissionEdge.Start); return true;
+                    bool resume = Snapshot.ResumeMissionTracking;
+                    Publish(Snapshot.WithQuests(quests, resume ? start.MissionId : null));
+                    if (resume) AutomaticMissionSelection?.Invoke(start.MissionId);
+                    MissionEdge?.Invoke(task, GameplayMissionEdge.Start); return true;
                 case 0x3100013f: // NativeCompletionBranch, supported by the current RustyFusion checkout
                     Protocol0104.RequireSize(p, 16); int branchTask = ProtocolGameplay.I(p, 0), next = ProtocolGameplay.I(p, 12);
                     RequireMission(branchTask); if (next < 0) throw new ProtocolException("Invalid mission completion branch.");
@@ -93,15 +167,17 @@ namespace FFOne.UI
                     // completion has no outgoing task. Serialized row order is
                     // not authoritative for nonnumeric chains (842: 5233 -> 5229).
                     bool final = outgoing == 0;
-                    automaticMissionRequests.Remove(ended);
-                    Publish(Snapshot.WithQuests(Snapshot.RunningQuests.Where(q => q.TaskId > 0 && MissionDefinition(q.TaskId)?.MissionId != definition.MissionId),
-                        completed: final ? definition.MissionId : null));
+                    pendingMissionEnds.Remove(ended);
+                    PublishTaskRemoval(Snapshot.RunningQuests.Where(q => q.TaskId > 0 && MissionDefinition(q.TaskId)?.MissionId != definition.MissionId),
+                        definition, completed: final, continues: !final);
                     MissionEdge?.Invoke(ended, final ? GameplayMissionEdge.Complete : GameplayMissionEdge.Success);
-                    if (outgoing > 0 && MissionDefinition(outgoing) != null) FollowUpTask?.Invoke(outgoing);
+                    if (outgoing > 0 && MissionDefinition(outgoing) != null) FollowUpTask?.Invoke(outgoing, definition);
                     return true;
                 case 0x3100002d: // TASK_STOP_SUCC
                     Protocol0104.RequireSize(p, 4); int stopped = ProtocolGameplay.I(p, 0);
-                    Publish(Snapshot.WithQuests(Snapshot.RunningQuests.Where(q => q.TaskId != stopped))); return true;
+                    pendingMissionEnds.Remove(stopped);
+                    PublishTaskRemoval(Snapshot.RunningQuests.Where(q => q.TaskId != stopped), MissionDefinition(stopped));
+                    return true;
                 case 0x31000034: // KILL_QUEST_NPCS_SUCC carries a TYPE, not a live NPC ID
                     Protocol0104.RequireSize(p, 4); int type = ProtocolGameplay.I(p, 0);
                     Publish(Snapshot.WithQuests(Snapshot.RunningQuests.Select(q => {
@@ -110,14 +186,16 @@ namespace FFOne.UI
                         return new GameplayQuestState(q.Slot, q.TaskId, q.KillNpcIds.ToArray(), remaining, q.NeededItemIds.ToArray(), q.NeededItemCounts.ToArray(), q.GrantedTimeSeconds);
                     }))); return true;
                 case 0x310000ef:
-                    Protocol0104.RequireSize(p, 4); Publish(Snapshot.WithQuests(Snapshot.RunningQuests, ProtocolGameplay.I(p, 0))); return true;
+                    Protocol0104.RequireSize(p, 4);
+                    ApplyMissionSelection(ProtocolGameplay.I(p, 0));
+                    return true;
                 case 0x31000039:
                     Protocol0104.RequireSize(p, 8); Publish(Snapshot.WithoutItem(ProtocolGameplay.I(p, 0), ProtocolGameplay.I(p, 4))); return true;
                 case 0x3100001f: // TASK_END_FAIL: terminal failures commit their authored failure edge.
                     Protocol0104.RequireSize(p, 8);
                     int failed = ProtocolGameplay.I(p, 0), reason = ProtocolGameplay.I(p, 4);
                     var failedDefinition = RequireMission(failed);
-                    bool automatic = automaticMissionRequests.Remove(failed);
+                    pendingMissionEnds.Remove(failed, out bool automatic);
                     MissionRejected?.Invoke(failed, reason);
                     // NotComplete (0) and InventoryFull (13) reject only the command.
                     // InstanceLeft (12) is emitted by RustyFusion's mission tick after
@@ -128,16 +206,18 @@ namespace FFOne.UI
                     {
                         var successor = failedDefinition.FailureTask > 0 ? MissionDefinition(failedDefinition.FailureTask) : null;
                         completionBranches.Remove(failed);
-                        Publish(Snapshot.WithQuests(Snapshot.RunningQuests.Where(q => q.TaskId != failed)));
+                        PublishTaskRemoval(Snapshot.RunningQuests.Where(q => q.TaskId != failed), failedDefinition,
+                            continues: successor != null);
                         MissionEdge?.Invoke(failed, GameplayMissionEdge.Failure);
                         // Source-owned dangling IDs fail closed; no guessed stage.
-                        if (successor != null) FollowUpTask?.Invoke(successor.TaskId);
+                        if (successor != null) FollowUpTask?.Invoke(successor.TaskId, null);
                         return true;
                     }
                     // Repeated tick notifications can arrive before TASK_START_SUCC.
                     if (terminal) return true;
                     if (automatic && reason == 0) return true;
-                    ServerError?.Invoke($"Task {failed} rejected: {reason}"); return true;
+                    ServerError?.Invoke(reason == 13 ? RewardInventoryFull : $"Task {failed} rejected: {reason}");
+                    return true;
                 case 0x3100001d:
                     Protocol0104.RequireSize(p, 8); ServerError?.Invoke($"Task {ProtocolGameplay.I(p, 0)} rejected: {ProtocolGameplay.I(p, 4)}"); return true;
                 case 0x3100002e:

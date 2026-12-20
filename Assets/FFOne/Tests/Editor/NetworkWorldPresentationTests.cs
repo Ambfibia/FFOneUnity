@@ -16,6 +16,34 @@ namespace FFOne.Tests
         GameObject owner, previousCamera, light;
         RenderTexture target;
 
+        [Test]
+        public void CastBufferGrowsAndIgnoresOldHitsAfterShorterQuery()
+        {
+            var owner = new GameObject("Cast buffer test");
+            try
+            {
+                const int layer = 30;
+                var origin = new Vector3(-10000, 8000, -10000);
+                for (int i = 1; i <= 40; i++)
+                {
+                    var go = new GameObject("Target");
+                    go.layer = layer;
+                    go.transform.SetParent(owner.transform);
+                    go.transform.position = origin + Vector3.forward * i * 2;
+                    go.AddComponent<BoxCollider>();
+                }
+                Physics.SyncTransforms();
+                var hits = new WorldCastBuffer();
+                var ray = new Ray(origin, Vector3.forward);
+                var ordered = hits.Ray(ray, 90, QueryTriggerInteraction.Collide, sorted: true);
+                Assert.AreEqual(40, ordered.Length);
+                for (int i = 1; i < ordered.Length; i++) Assert.Less(ordered[i - 1].distance, ordered[i].distance);
+                Assert.AreEqual(2, hits.Ray(ray, 5, QueryTriggerInteraction.Collide).Length);
+                Assert.AreEqual(40, new WorldCastBuffer().Sphere(origin, .1f, Vector3.forward, 90).Length);
+            }
+            finally { Object.DestroyImmediate(owner); }
+        }
+
         [UnityTest]
         public IEnumerator ImportedOverworldLoadsAtServerPositionAndRestoresPresentation()
         {
@@ -69,6 +97,22 @@ namespace FFOne.Tests
                 finally { RenderTexture.active = previousTarget; Object.Destroy(picture); }
                 world.View.targetTexture = null;
             }
+            // At this corner two cells enter while two old ones are still in the
+            // unload band. Keeping both old ones would require ten resident roots.
+            foreach (float x in new[] { 5876f, 5888f, 5900f })
+            {
+                world.Stream.Anchor = new Vector3(x, 0, 5888);
+                deadline = Time.realtimeSinceStartup + 120;
+                do
+                {
+                    yield return null;
+                    Assert.That(world.LastError, Is.Null.Or.Empty);
+                    Assert.Less(Time.realtimeSinceStartup, deadline, $"Blocked streaming at X={x}");
+                    Assert.LessOrEqual(world.Stream.MaximumObservedRoots, WorldStreamer.MaximumRoots);
+                } while (!world.IsReady);
+                Assert.IsTrue(world.Stream.CanMove);
+            }
+            CollectionAssert.Contains(world.Stream.LoadedTileIds, "map_12_12");
             world.SetServerPosition(-100, -100, 0);
             Assert.That(world.LastError, Does.Contain("no imported world"));
             Assert.That(world.MovementEnabled, Is.False);

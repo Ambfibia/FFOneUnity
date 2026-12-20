@@ -1,12 +1,34 @@
 using System.Linq;
 using FFOne.Editor;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace FFOne.Tests
 {
     public sealed class NativeCollisionRefinementTests
     {
+        [Test]
+        public void IslandPrefabUsesRefinedCollisionWithoutReplacingItsVisualMesh()
+        {
+            var path = AssetDatabase.GUIDToAssetPath("a9c2bf15abc1e734ba532358276e58cb");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var collider = prefab.GetComponentsInChildren<MeshCollider>(true).Single();
+            var visual = collider.GetComponent<MeshFilter>().sharedMesh;
+            var collision = collider.sharedMesh;
+            Assert.That(collision, Is.Not.Null);
+            Assert.That(collision, Is.Not.SameAs(visual));
+            Assert.That(AssetDatabase.GetAssetPath(collision), Is.EqualTo(AssetDatabase.GetAssetPath(visual)));
+            Assert.That(collision.HasPreBakeCollisionMesh(collider.convex), Is.True);
+            Assert.That(collision.triangles.Length, Is.GreaterThan(visual.triangles.Length));
+            var vertices = collision.vertices;
+            var triangles = collision.triangles;
+            for (int i = 0; i < triangles.Length; i += 3)
+                for (int k = 0; k < 3; k++)
+                    Assert.That(Vector3.Distance(vertices[triangles[i + k]], vertices[triangles[i + (k + 1) % 3]]),
+                        Is.LessThanOrEqualTo(256f));
+        }
+
         [Test]
         public void LargeTriangleKeepsItsAreaBoundaryAndUpwardCollisionAfterRefinement()
         {

@@ -11,27 +11,17 @@ namespace FFOne.Integration
     {
         public const string ServerVariable = "FFONE_DEV_SERVER";
         public const string ProfilesVariable = "FFONE_DEV_PROFILES";
-        public static bool Enabled {
-            get {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ServerVariable)) &&
-                    !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ProfilesVariable));
-#else
-                return false;
-#endif
-            }
-        }
+        public static bool Enabled => UnityEngine.Debug.isDebugBuild &&
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ServerVariable)) &&
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ProfilesVariable));
+
         public static string ProfilesPath(string ordinaryDirectory) => Path.Combine(Enabled ?
             Environment.GetEnvironmentVariable(ProfilesVariable) : ordinaryDirectory, "login-profiles.json");
 
         public static string OptionsPath(string ordinaryDirectory)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            var isolatedDirectory = Environment.GetEnvironmentVariable(ProfilesVariable);
-            if (!string.IsNullOrWhiteSpace(isolatedDirectory))
-                return Path.Combine(isolatedDirectory, "unity-options.json");
-#endif
-            return Path.Combine(ordinaryDirectory, "unity-options.json");
+            var isolatedDirectory = UnityEngine.Debug.isDebugBuild ? Environment.GetEnvironmentVariable(ProfilesVariable) : null;
+            return Path.Combine(string.IsNullOrWhiteSpace(isolatedDirectory) ? ordinaryDirectory : isolatedDirectory, "unity-options.json");
         }
         public static void SelectServer(LoginProfiles profiles)
         {

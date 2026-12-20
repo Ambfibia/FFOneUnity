@@ -7,10 +7,20 @@ namespace FFOne.Runtime.World
     {
         public float Distance = 80;
         MeshRenderer target;
+        Camera view;
+        bool vegetation = true;
+
+        internal void Configure(Camera camera, bool visible)
+        {
+            view = camera;
+            vegetation = visible;
+            if (target && !visible) target.enabled = false;
+        }
         void Awake() => target = GetComponent<MeshRenderer>();
         void LateUpdate()
         {
-            var camera = Camera.main;
+            if (!vegetation) return;
+            var camera = view ? view : Camera.main;
             if (!camera || !target) return;
             Bounds bounds = target.bounds;
             float end = Distance + bounds.extents.magnitude;

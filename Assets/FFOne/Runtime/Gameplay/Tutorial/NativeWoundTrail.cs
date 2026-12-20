@@ -17,6 +17,8 @@ namespace FFOne.Tutorial
         readonly Material trailMaterial;
         readonly float height, step;
         bool disposed;
+        float sampleInterval, previousAge, sampleAge;
+        Vector3 previousPosition;
 
         internal NativeWoundTrail(Transform parent, Material material, int count, float width, float samplingStep, Vector3 initial)
         {
@@ -43,19 +45,60 @@ namespace FFOne.Tutorial
             Renderer.sharedMaterial = trailMaterial;
             Present(0,null);
         }
+        internal void ConfigurePickup()
+        {
+            // The authored strip takes four samples per tick. Run that clock independently
+            // of rendering, or most of the strip fits inside the glow at high frame rates.
+            sampleInterval = step / 20f;
+            previousPosition = Points[^1];
+            var properties = new MaterialPropertyBlock();
+            properties.SetVector("_TintColor", trailMaterial.GetColor("_TintColor"));
+            properties.SetFloat("_LegacyAccumulationGain", 2);
+            Renderer.SetPropertyBlock(properties);
+        }
+
         internal void Update(Vector3 current, float age, Camera view)
         {
+            if (sampleInterval > 0)
+            {
+                SamplePickup(current, age);
+                Present(age, view);
+                return;
+            }
             Vector3 previous=Points[Points.Length-1];
             for(float fraction=step;fraction<1;fraction+=step) Push(Vector3.Lerp(previous,current,fraction));
             Push(current); Present(age,view);
         }
+        void SamplePickup(Vector3 current, float age)
+        {
+            // Only retain the last strip after a long frame. Keep the final point
+            // on the moving billboard between fixed samples.
+            float elapsed = age - previousAge;
+            int samples = Mathf.FloorToInt((age - sampleAge) / sampleInterval);
+            if (samples > 0 && elapsed > 0)
+            {
+                sampleAge += samples * sampleInterval;
+                for (int i = Mathf.Min(samples, Points.Length - 1) - 1; i >= 0; --i)
+                {
+                    float t = (sampleAge - i * sampleInterval - previousAge) / elapsed;
+                    Array.Copy(Points, 1, Points, 0, Points.Length - 2);
+                    Points[^2] = Vector3.Lerp(previousPosition, current, t);
+                }
+            }
+            Points[^1] = current;
+            previousAge = age;
+            previousPosition = current;
+        }
+
         void Push(Vector3 point) { Array.Copy(Points,1,Points,0,Points.Length-1);Points[Points.Length-1]=point; }
         void Present(float age, Camera view)
         {
             var bounds=new Bounds(Points[0],Vector3.zero);
             for(int i=0;i<Points.Length;i++) { var p=Points[i];upload[i]=new Vector4(p.x,p.y,p.z,0);bounds.Encapsulate(p); }
             history.SetData(upload);
-            Vector3 direction=(Points[Points.Length-1]-Points[Points.Length-2]).normalized;
+            // A fixed sample can coincide with the current tip.
+            var previous = sampleInterval > 0 && Points.Length > 2 ? Points[^3] : Points[^2];
+            Vector3 direction = (Points[^1] - previous).normalized;
             Vector3 right=view?view.transform.right:Vector3.right;
             trailMaterial.SetVector("_FFTrailShape",new Vector4(Points.Length,height,age*720,0));
             trailMaterial.SetVector("_FFTrailDirection",direction);

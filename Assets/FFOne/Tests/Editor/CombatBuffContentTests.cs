@@ -36,8 +36,7 @@ namespace FFOne.Tests
             var parent = new GameObject("Buff closure contract ES" + id);
             try
             {
-                var spawned = (GameObject)typeof(NativeCombatEffect).GetMethod("Spawn", BindingFlags.Static | BindingFlags.NonPublic)
-                    .Invoke(null, new object[] { parent.transform, id, 1f, false, null, -1f, null });
+                var spawned = NativeCombatEffect.Spawn(parent.transform, id, 1f, false, null, -1f);
                 Assert.That(spawned, Is.Not.Null);
                 var playback = spawned.GetComponent<TutorialEffectPlayback>();
                 Assert.That(playback, Is.Not.Null);

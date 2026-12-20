@@ -20,6 +20,7 @@ namespace FFOne.UI
             Body = this.Q<Label>(className: "nanocom-message-body");
             Body.text = body;
             Body.enableRichText = false;
+            AutoFit(Body);
             this.Q<Image>(className: "nanocom-message-icon").image = Texture(icon);
             if (frame == GameplayNanoComMessage.InvitationFrame || frame == GameplayNanoComMessage.NanoFrame)
             {

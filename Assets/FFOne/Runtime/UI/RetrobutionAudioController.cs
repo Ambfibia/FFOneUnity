@@ -24,7 +24,7 @@ namespace FFOne.UI
         public RetrobutionAudioChannel Ambient { get; private set; }
         public AudioSource Creator { get; private set; }
         public AudioSource UiEffects { get; private set; }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
         internal event Action<string> UiCuePlayed;
 #endif
         AudioSource serviceVoice;
@@ -84,23 +84,33 @@ namespace FFOne.UI
             string folder = cue switch {
                 "taros" => "environment",
                 "nano_creation" => "nano",
-                "transportation_warp" or "resurrectm_warp" or "dexbot_warp" or "fusionmatter" => "world_events",
+                "transportation_warp" or "resurrectm_warp" or "dexbot_warp" or "fusionmatter" or "sfx_bouncetech" => "world_events",
                 _ => "ui"
             };
             string address = "audio/sfx/" + folder + "/" + cue;
             var clip = ContentAssets.Load<AudioClip>(address);
             if (!clip) return;
             UiEffects.PlayOneShot(clip);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
             UiCuePlayed?.Invoke(address);
 #endif
         }
 
         Transform serviceVoiceSpeaker;
+        bool firstUseVoice;
+
+        internal void StopFirstUseVoice()
+        {
+            if (!firstUseVoice) return;
+            firstUseVoice = false;
+            ++voiceRequest;
+            serviceVoice.Stop();
+        }
 
         internal async Task PlayServiceVoice(string owner, string cue, string locale, float gain, CancellationToken cancellation, Transform speaker = null)
         {
             int request = ++voiceRequest;
+            firstUseVoice = cue.StartsWith("FirstUse", StringComparison.OrdinalIgnoreCase);
             serviceVoice.Stop();
             serviceVoiceSpeaker = speaker;
             serviceVoice.spatialBlend = speaker ? 1 : 0;
@@ -128,7 +138,7 @@ namespace FFOne.UI
             string Address(string language)
             {
                 string prefix = "audio/voice/" + language + "/" + folder + "/";
-                if (cue.StartsWith("FirstUse", StringComparison.OrdinalIgnoreCase))
+                if (firstUseVoice)
                 {
                     string exact = prefix + cue.ToLowerInvariant();
                     return ContentAssets.Known(exact) ? exact : null;

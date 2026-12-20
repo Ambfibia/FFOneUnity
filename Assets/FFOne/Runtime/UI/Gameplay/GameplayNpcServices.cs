@@ -45,8 +45,7 @@ namespace FFOne.UI
                         travelNpc=npc;crocView=false;travelStatus="";Windows.Open(GameplayWindow.Travel);
                     }));break;
             }
-            var missions=WorldMissionCatalog.Load();
-            if(missions.Tasks.Any(m=>m.GiverNpc==npc.NpcType && MissionOffered(m,missions,session.Snapshot)))
+            if (HasNpcMissions(npc.NpcType, WorldMissionCatalog.Load(), session.Snapshot))
                 rows.Add(("npc-missions",T("MISSIONS","ЗАДАНИЯ"),MissionServiceIcon,()=>OpenNpcConversation(npc)));
             rows.Add(("npc-dismiss",T("CLOSE","ЗАКРЫТЬ"),quest+"npcicon_exit",()=>Windows.Close()));
 
@@ -54,22 +53,13 @@ namespace FFOne.UI
         }
 
         const string ServiceMenuView = "ui/views/Retrobution/MissionJournal";
-        internal const string MissionServiceIcon = "ui/en/gameplay/mission/npc/current_mission";
+        internal const string MissionServiceIcon = "npc-service-journal";
         VisualElement serviceMenuPanel;
-
-        internal static Texture2D LoadServiceIcon(string address, string locale)
-        {
-            if (locale == "ru" && address == MissionServiceIcon)
-            {
-                var localized = Texture("ui/ru/gameplay/mission/npc/current_mission");
-                if (localized) return localized;
-            }
-            return Texture(address);
-        }
 
         VisualElement BuildServiceRows(WorldNpcDefinition definition, List<(string id,string label,string icon,Action run)> rows, Dictionary<string, Button> actions = null)
         {
             var root = FFView.InstantiateClass(ServiceMenuView, "npc-service-root");
+            root.EnableInClassList("npc-service-root--russian", language == "ru");
             var panel = FFView.RequireClass<VisualElement>(root, "npc-service-window");
             serviceMenuPanel = panel;
             panel.EnableInClassList("npc-service-window--compact", rows.Count <= 2);
@@ -81,8 +71,12 @@ namespace FFOne.UI
             {
                 var hit = (Button)FFView.InstantiateClass(ServiceMenuView, "npc-service-action");
                 hit.name = choice.id;
-                hit.text = FFStyle.Caption(choice.label);
-                FFView.RequireClass<Image>(hit, "npc-service-icon").image = LoadServiceIcon(choice.icon, language);
+                hit.text = FFStyle.Caption(choice.label).Trim();
+                var icon = FFView.RequireClass<Image>(hit, "npc-service-icon");
+                if (choice.icon == MissionServiceIcon)
+                    icon.AddToClassList(MissionServiceIcon);
+                else
+                    icon.image = Texture(choice.icon);
                 hit.clicked += () => {
                     if (!TravelAvailable) return;
                     playSound?.Invoke("button");
@@ -93,14 +87,14 @@ namespace FFOne.UI
                 AutoFit(hit);
             }
             FFView.RequireClass<Button>(panel, "npc-service-close").clicked += () => Windows.Close();
-            root.RegisterCallback<GeometryChangedEvent>(_ => ScaleServiceMenu(panel, root.resolvedStyle.height));
+            root.RegisterCallback<GeometryChangedEvent>(_ => ScaleServiceMenu(panel, root.resolvedStyle.width, root.resolvedStyle.height));
             return root;
         }
 
-        static void ScaleServiceMenu(VisualElement panel, float height)
+        static void ScaleServiceMenu(VisualElement panel, float width, float height)
         {
-            if (panel == null || !float.IsFinite(height) || height <= 0) return;
-            float scale = RetrobutionLayout.Scale(height);
+            if (panel == null || !(width > 0 && height > 0)) return;
+            float scale = RetrobutionLayout.ConversationScale(width, height);
             panel.style.scale = new Scale(new Vector3(scale, scale, 1));
         }
     }

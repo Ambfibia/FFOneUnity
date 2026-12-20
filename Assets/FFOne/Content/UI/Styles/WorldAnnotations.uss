@@ -31,11 +31,6 @@
 .world-speech--ordinary { background-image:url('../Artwork/en/gameplay/speech/barker_box.png'); }
 .world-speech--ordinary .world-speech-tail { background-image:url('../Artwork/en/gameplay/speech/barker_tail.png'); }
 .world-speech--quest { background-image:url('../Artwork/en/gameplay/speech/quick-chat-box.png'); }
-.world-speech-copy {
-    margin:0; padding:0; white-space:normal; font-size:14px; color:black;
-    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
-    -unity-text-align:middle-center;
-}
 .world-speech-tail {
     position:absolute; left:50%; top:100%; margin-left:-4px; width:5px; height:20px;
     -unity-background-scale-mode:stretch-to-fill;
@@ -43,6 +38,13 @@
 }
 .world-speech--quest .world-speech-tail { background-image:url('../Artwork/en/gameplay/speech/quick-chat-tail.png'); }
 .world-annotations--hidden { display:none; }
+.hud-portrait { left:7px; top:-2px; width:54px; height:60px; }
+.hud-free-chat {
+    left:3px; top:10px; width:19px; height:14px;
+    background-image:url("../Artwork/en/HUD/ab1775ff63a9347d746ec0ca.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-active-nano-track { position:absolute; left:18px; top:19px; width:104px; height:4px; }
 .ff-chat-message { color:rgb(200,204,205); }
 .ff-chat-message--receive { color:rgb(255,128,0); }
 .ff-chat-message--attack { color:rgb(96,194,255); }
@@ -68,6 +70,35 @@
 .world-launcher-gauge { position: absolute; width: 169px; height: 595px; left: 50%; top: 50%; translate: -509px -300px; background-image: url('../Artwork/en/launcher/gauge.png'); }
 .world-launcher-power { position: absolute; width: 87px; height: 31px; left: 42px; background-image: url('../Artwork/en/launcher/gauge-bar.png'); }
 /* The map starts 187px from the right and 4px above the screen. */
+/* cnGUINanocom.RenderMenu uses centerbox for the title and imagewindow for the goal. */
+.ff-current-objective {
+    position:absolute; left:29px; top:186px; width:148px; max-height:264px;
+    overflow:hidden;
+}
+.ff-current-objective > Label {
+    margin:0; padding:0; flex-shrink:0; white-space:normal;
+    -unity-text-align:upper-left; -unity-font-style:normal;
+    text-shadow:1px 1px 0px rgb(0,0,0);
+}
+.ff-current-objective .ff-objective-title {
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+    font-size:10px; color:rgb(255,235,4); margin-bottom:6px; max-height:70px;
+}
+.ff-current-objective .ff-objective-body {
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
+    font-size:12px; color:white; max-height:184px;
+}
+.ff-fusion-meter-track {
+    position:absolute; left:12px; top:3px; width:176px; height:176px;
+    background-image:url('../Artwork/en/gameplay/minimap/fusionmeter/back_left.png');
+}
+.ff-fusion-meter-track > .ff-fusion-meter-right,
+.ff-fusion-meter-track > .ff-fusion-meter-fill {
+    position:absolute; left:0; top:0; right:0; bottom:0;
+}
+.ff-fusion-meter-track > .ff-fusion-meter-right {
+    background-image:url('../Artwork/en/gameplay/minimap/fusionmeter/back_right.png');
+}
 .ff-minimap-clock {
     position:absolute; left:-21px; top:7px; width:119px; height:24px;
     background-image:url('../Artwork/en/gameplay/minimap/pingbar_bg.png');
@@ -82,3 +113,6 @@
     -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
     font-size:12px; -unity-text-align:middle-left;
 }
+
+.ff-clock-signal.ff-clock-fair { -unity-background-image-tint-color: rgb(255,205,65); }
+.ff-clock-signal.ff-clock-slow { -unity-background-image-tint-color: rgb(255,85,65); }

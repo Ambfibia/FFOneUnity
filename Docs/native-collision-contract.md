@@ -2,11 +2,22 @@
 
 Recorded on 2026-11-04 for the collision, jump and tutorial repair.
 
-The 170 authored world scenes own their physics. Their 59,635 standard Unity
-MeshCollider components use 6,444 scene-embedded Unity meshes. No runtime mesh
+The 170 authored world scenes own their physics. At migration, 59,636 standard
+MeshCollider components used 6,444 scene-embedded Unity meshes. No runtime mesh
 conversion is needed. Complex rocks, bridges, openings and invisible boundaries
 retain the accepted triangle surfaces; they must not be replaced by enclosing
 boxes or convex hulls, which would change the traversable routes.
+
+Unity 6.6 stores the triangle collision pre-bake setting on the mesh. Keep it
+enabled for scene meshes and terrain assets used by MeshColliders. For a GLB
+used by a prefab collider, set the importer's `userData` to
+`FFOne.PreBakeTriangleCollision=<mesh name>`. Use the mesh referenced by
+`sharedMesh` even when another mesh in the file is named `collision`.
+For oversized faces use `FFOne.RefineTriangleCollision=<mesh name>` and assign
+the generated `<mesh name> (collision)` sub-asset to the collider. The visual
+mesh retains its own indices and vertex attributes. `NativeGltfCollisionImport`
+reapplies these settings when glTFast recreates the meshes. The player build
+bakes the data without changing the triangle surface.
 
 Large faces that exceed PhysX's 500-unit edge guidance are bisected in the editor
 to a maximum edge of 256 units. Midpoints stay on the original edges and surfaces;
@@ -20,18 +31,25 @@ the tutorial's 441 placements had been published to separate `Collision/Cooked`
 assets. The native scene migration restored winding on 59,017 placements. Water
 retains its upward front face; terrain retains its existing Unity winding.
 
-For provenance, keep the accepted `Imported/Content.asset` manifests and source
-documents. They describe the former meshes and placement identities. Active
-authored scene MeshColliders reference their embedded meshes instead. Collision
-bindings, positions, rotations, scales, enabled state and trigger/convex flags
-are preserved. Do not associate a collider with a visual object by proximity.
+Use BoxCollider components on prefabs for proven rectangular solids.
+In `map_03_05`, 23 instances inherit prefab boxes in place of three equivalent
+embedded meshes. See `Tools/ContentMigration/box-colliders.csv` for retired
+sources. The collider rebuild reads the current scene and preserves the
+existing winding, including authored water and terrain surfaces.
+
+Cell publication reads saved scenes, their prefab instances and the serialized
+`EnvironmentCellBehaviour.Bindings`. Keep binding IDs and targets together.
+A missing gameplay target must fail validation even if its binding was removed.
+The 170 former Content manifests, their Unity metadata and a GUID/address index
+are archived in `Tools/ContentMigration/History/world-cell-manifests.zip`.
+The editor, player and build operate without this archive.
 
 WorldStreamer requires an authored scene address and does not reconstruct missing
-cells from legacy collision meshes. The moving downtown bus also owns its standard
-MeshCollider in the visual prefab: its 134-vertex, 531-index shape is embedded as a
-prefab subasset under the original collision node. NetworkWorldSlider no longer
-loads a separate collision GLB. `FFOne/World/Rebuild Native Slider Collider` retains
-that source shape and verifies the saved prefab; the old source remains provenance.
+cells from legacy collision meshes. The moving downtown bus has a standard
+MeshCollider on the original collision node of its visual prefab. Its sharedMesh
+references the 134-vertex, 531-index mesh in DT_ETC_Downtownbus_A_00.collision.glb.
+The collision GLB uses an identity transform. Keep the node transform in the
+prefab. NetworkWorldSlider loads only the visual prefab and uses that collider.
 
 `FFOne/World/Rebuild Native Scene Colliders` is the editor migration command.
 Run outside Play Mode, with cell scenes closed. It saves each scene, closes it,

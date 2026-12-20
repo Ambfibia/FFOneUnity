@@ -19,6 +19,20 @@ namespace FFOne.World
             return Mathf.Clamp(distance + change, 1, 15);
         }
 
+        float targetDistance = InitialDistance;
+        internal float UpdateDistance(float distance, float delta)
+        {
+            targetDistance = UI.GameplayInput.CameraDistance(targetDistance, delta);
+            return ApproachDistance(distance, targetDistance, delta);
+        }
+
+        internal static float ApproachDistance(float distance, float target, float delta)
+        {
+            // Accumulate detents on the target even when the previous step is still settling.
+            if (Mathf.Abs(target - distance) < .001f) return target;
+            return Mathf.Lerp(distance, target, 1 - Mathf.Exp(-18 * delta));
+        }
+
         bool captured;
         public bool Capture(bool gameplay)
         {

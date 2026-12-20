@@ -43,7 +43,7 @@ namespace FFOne.Editor
         static void PlacePreview()
         {
             if(!EditorApplication.isPlaying){EditorApplication.update-=PlacePreview;return;}
-            var stream=UnityEngine.Object.FindFirstObjectByType<WorldStreamer>();
+            var stream=UnityEngine.Object.FindAnyObjectByType<WorldStreamer>();
             if(!stream || !stream.Catalog)return;
             stream.Anchor=new Vector3(SessionState.GetFloat(Key+"X",0),SessionState.GetFloat(Key+"Y",0),SessionState.GetFloat(Key+"Z",0));
             EditorApplication.update-=PlacePreview;

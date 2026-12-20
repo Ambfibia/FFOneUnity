@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Linq;
 using System.Threading;
@@ -14,6 +14,7 @@ namespace FFOne.Content
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
         {
+            if (!Debug.isDebugBuild) return;
             if (Environment.GetCommandLineArgs().Contains("--content-request-smoke"))
                 new GameObject("Content request validation").AddComponent<ContentRequestSmoke>();
         }

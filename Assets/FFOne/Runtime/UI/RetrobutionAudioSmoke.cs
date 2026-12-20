@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -14,6 +14,7 @@ namespace FFOne.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
         {
+            if (!Debug.isDebugBuild) return;
             if (Environment.GetCommandLineArgs().Contains("--retrobution-audio-smoke"))
                 new GameObject("Retrobution audio validation").AddComponent<RetrobutionAudioSmoke>();
         }
@@ -25,7 +26,7 @@ namespace FFOne.UI
         async Task Run()
         {
             FrontendController frontend = null;
-            await Wait(() => { frontend = FindFirstObjectByType<FrontendController>(); return frontend && frontend.Root?.Q<Button>("create-character") != null; });
+            await Wait(() => { frontend = FindAnyObjectByType<FrontendController>(); return frontend && frontend.Root?.Q<Button>("create-character") != null; });
             var audio = frontend.GetComponent<RetrobutionAudioController>();
             Require(audio && audio.Catalog != null, "Audio catalog was not prepared before frontend presentation.");
             audio.SetGain(.5f, .5f, true);

@@ -9,6 +9,7 @@ namespace FFOne.UI
         readonly Label activeNanoName;
         readonly Image activeNanoSkill, combatFrame, combatDanger;
         readonly VisualElement stamina;
+        internal readonly NanoCooldownOverlay Cooldown;
         int nanoId, skillId;
         string language;
 
@@ -24,6 +25,7 @@ namespace FFOne.UI
             activeNanoName = Bind<Label>("active-nano-name");
             stamina = Bind<VisualElement>("active-nano-stamina");
             activeNanoSkill = Bind<Image>("active-nano-skill");
+            Cooldown = new NanoCooldownOverlay(template, "active");
             combatFrame.RemoveFromHierarchy();
             root.Insert(0, combatFrame);
             root.Add(template);
@@ -43,7 +45,7 @@ namespace FFOne.UI
             combatDanger.style.display = combat && !targetVisible ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        internal void BindNano(int id, int skill, float fraction, bool coolingDown = false)
+        internal void BindNano(int id, int skill, float fraction)
         {
             activeNanoInfo.style.display = id > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             if (id <= 0) return;
@@ -54,8 +56,7 @@ namespace FFOne.UI
                 activeNanoName.text = catalog.Nano(id, language)?.Name ?? "";
                 activeNanoSkill.image = FFWidgets.Texture(catalog.SkillIcon(skill));
             }
-            activeNanoSkill.tintColor = coolingDown ? Color.gray : Color.white;
-            stamina.style.width = 104 * Mathf.Clamp01(fraction);
+            stamina.style.width = Length.Percent(100 * Mathf.Clamp01(fraction));
         }
 
         internal void SetLanguage(string value)
@@ -69,7 +70,7 @@ namespace FFOne.UI
         internal void Layout(float width, float height)
         {
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
-            float scale = RetrobutionLayout.Scale(height);
+            float scale = RetrobutionLayout.HudScale(height);
             if (combatDanger.image)
                 FFWidgets.Rect(combatDanger, (width - combatDanger.image.width * scale) / 2, 0,
                     combatDanger.image.width * scale, combatDanger.image.height * scale);
@@ -77,8 +78,7 @@ namespace FFOne.UI
             activeNanoInfo.style.scale = new Scale(new Vector3(scale, scale, 1));
         }
 
-        internal static bool CombatActive(float lastResult, float now) => float.IsFinite(lastResult) && float.IsFinite(now)
-            && now >= lastResult && now - lastResult <= 5;
+        internal static bool CombatActive(float lastResult, float now) => World.WorldCombatState.WithinTimeout(lastResult, now);
 
         internal static float FrameAlpha(float realtime) => float.IsFinite(realtime) ? (Mathf.Sin(realtime * Mathf.PI * 2) + 1) * .5f : 0;
     }

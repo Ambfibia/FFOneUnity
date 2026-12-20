@@ -9,7 +9,7 @@
 .transport-scan-large { position:absolute; left:0px; top:-64px; width:590px; height:64px; background-image:url("../Artwork/en/world-map/overlays/line_main00.png"); -unity-background-scale-mode:stretch-to-fill; }
 .transport-scan-small { position:absolute; left:0px; top:0px; width:590px; height:4px; background-image:url("../Artwork/en/world-map/overlays/line_main01.png"); -unity-background-scale-mode:stretch-to-fill; }
 .transport-root .transport-title { position:absolute; left:10px; top:7px; width:300px; height:20px; -unity-text-align:middle-center; font-size:16px; }
-.transport-root .transport-subtitle { position:absolute; left:80px; top:29px; width:180px; height:18px; -unity-text-align:middle-center; font-size:12px; }
+.transport-root .transport-subtitle { position:absolute; left:18px; top:27px; width:335px; height:29px; white-space:normal; -unity-text-align:middle-center; font-size:12px; }
 .transport-npc { position:absolute; left:20px; top:34px; width:90px; height:90px; }
 .transport-bubble { position:absolute; left:127px; top:53px; width:200px; height:44px; background-image:url("../Artwork/en/transportation/decor/bubble.png"); -unity-background-scale-mode:stretch-to-fill; }
 .transport-root .transport-where { position:absolute; left:182px; top:65px; width:140px; height:20px; color:black; -unity-text-align:middle-left; font-size:16px; }
@@ -23,8 +23,16 @@
 .transport-turbo-controls { position:absolute; left:0; right:0; top:0; bottom:0; }
 .transport-turbo-background { position:absolute; left:30px; top:604px; width:26px; height:26px; background-image:url("../Artwork/en/character/selection/controls/blue_button_normal.png"); -unity-background-scale-mode:stretch-to-fill; }
 .transport-turbo-check { position:absolute; left:33px; top:607px; width:20px; height:20px; background-image:url("../Artwork/en/character/selection/controls/blue_button_over.png"); -unity-background-scale-mode:stretch-to-fill; }
-.transport-turbo-title { position:absolute; left:60px; top:610px; width:150px; height:26px; -unity-text-align:middle-left; }
+.transport-turbo-title { position:absolute; left:60px; top:604px; width:136px; height:26px; -unity-text-align:middle-left; }
 .transport-turbo { position:absolute; left:30px; top:604px; width:170px; height:26px; }
+.transport-turbo-hint { display:none; }
+.transport-turbo--unavailable .transport-turbo-background { opacity:0.45; }
+.transport-turbo--unavailable .transport-turbo-title { top:600px; width:145px; height:16px; font-size:9px; color:rgb(161,188,208); }
+.transport-turbo--unavailable .transport-turbo-hint {
+    display:flex; position:absolute; left:60px; top:616px; width:145px; height:17px;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    -unity-text-align:middle-left; font-size:11px; white-space:nowrap; color:rgb(193,220,238);
+}
 .transport-hidden { display:none; }
 .transport-marker { position:absolute; left:0px; top:0px; width:36px; height:36px; }
 .transport-route-row.ff-button { width:295px; height:75px; flex-shrink:0; margin:5px 0 2px 10px; background-image:url("../Artwork/en/gameplay/mission/npc/mission_back.png"); -unity-background-scale-mode:stretch-to-fill; }

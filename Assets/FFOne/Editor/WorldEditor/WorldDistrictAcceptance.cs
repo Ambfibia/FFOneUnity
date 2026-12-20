@@ -25,9 +25,8 @@ namespace FFOne.Editor
             if(ids.Length!=9)throw new InvalidDataException("District must contain nine cells");
             foreach(string id in ids)
             {
-                bool created=EnvironmentWorldWorkspace.CreateMissing(id);
                 EnvironmentWorldWorkspace.Publish(id);
-                Debug.Log("WORLD DISTRICT CELL: "+id+" created="+created);
+                Debug.Log("WORLD DISTRICT CELL: "+id);
             }
             EnvironmentWorldWorkspace.EnsureFolder(RegionFolder);
             string regionPath=RegionFolder+"/RegionDefinition.asset";
@@ -64,25 +63,26 @@ namespace FFOne.Editor
             foreach(string id in ids)
             {
                 string path=EnvironmentWorldWorkspace.ScenePath(id), before=EnvironmentWorldWorkspace.Hash(path);
-                if(EnvironmentWorldWorkspace.CreateMissing(id))throw new InvalidDataException("Existing scene was recreated");
-                var scene=EditorSceneManager.OpenScene(path,OpenSceneMode.Additive);
+                var scene=EditorSceneManager.OpenPreviewScene(path);
                 try
                 {
                     var roots=scene.GetRootGameObjects();
                     if(roots.Length!=1)throw new InvalidDataException(id+": expected one scene-owned cell root");
-                    var cell=roots[0].GetComponent<EnvironmentCellBehaviour>();
-                    if(!cell || !cell.Definition || cell.TileId!=id || cell.InitializeOnStart)throw new InvalidDataException("Invalid cell root "+id);
-                    var source=AssetDatabase.LoadAssetAtPath<WorldTileContent>(AssetDatabase.GUIDToAssetPath(cell.Definition.ImportedContentGuid));
-                    if(cell.Bindings.Length!=source.Visuals.Length+source.Colliders.Length || cell.Bindings.Any(b=>!b.Target))throw new InvalidDataException("Missing source binding "+id);
+                    var cell = EnvironmentCellBinding.Validate(scene, id);
+                    int visuals = cell.Bindings.Count(b => b.Visual);
+                    int colliders = cell.Bindings.Length - visuals;
+                    var expected = WholeWorldMigration.Catalog.Tiles.Single(t => t.Id == id);
+                    if (visuals != expected.Visuals || colliders != expected.Colliders)
+                        throw new InvalidDataException("Unexpected binding count for " + id);
                     if(roots[0].GetComponentsInChildren<Camera>(true).Length>0)throw new InvalidDataException("Cell contains a camera "+id);
                     foreach(var renderer in roots[0].GetComponentsInChildren<Renderer>(true))
                         if(renderer.sharedMaterials.Any(m=>!m))throw new InvalidDataException("Missing material "+id+"/"+renderer.name);
                     string guid=AssetDatabase.AssetPathToGUID(path);
                     var address=AddressableAssetSettingsDefaultObject.Settings.FindAssetEntry(guid);
                     if(address==null || address.address!=cell.Definition.SceneAddress)throw new InvalidDataException("Missing scene address "+id);
-                    rows.Add(new { id,scene=path,sceneAddress=address.address,visuals=source.Visuals.Length,colliders=source.Colliders.Length,sha256=before });
+                    rows.Add(new { id,scene=path,sceneAddress=address.address,visuals,colliders,sha256=before });
                 }
-                finally { EditorSceneManager.CloseScene(scene,true); }
+                finally { EditorSceneManager.ClosePreviewScene(scene); }
                 if(EnvironmentWorldWorkspace.Hash(path)!=before)throw new InvalidDataException("Reimport modified authored scene "+id);
                 EditorUtility.UnloadUnusedAssetsImmediate();
             }

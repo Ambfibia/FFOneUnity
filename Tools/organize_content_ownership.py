@@ -33,11 +33,10 @@ def nano_path(entry):
     else:
         name=nano_name(p[len(NANO):].removeprefix('Appearances/').split('/')[0]);variant=''
     ext=PurePosixPath(p).suffix; filename=PurePosixPath(p).name
-    if ext=='.glb':role='Models/Source/'
+    if ext in ('.glb','.asset'):role='Models/'
     elif ext=='.prefab':role='Prefabs/';filename=name+('_LegacyImport' if variant else '')+'.prefab'
     elif ext=='.anim':role='Animation/'
     elif ext=='.mat':role='Materials/'
-    elif ext=='.asset':role='Models/'
     elif ext=='.png':role='Textures/'
     else:role='Definitions/Source/'
     if '.mips/' in p:filename=p.split('/')[-2]+'/'+filename
@@ -78,7 +77,7 @@ def destination(e,uses):
         rest=p.split('/Source/shared/terrain/')[1];kind,_,tail=rest.partition('/')
         return CONTENT+('Environment/Vegetation/GroundCover/' if kind=='details' else 'Environment/Terrain/TextureLayers/')+tail,'terrain-'+kind
     if '/map/shared/editor/collision-box' in old:
-        role='Models/Source' if p.endswith('.glb') else ('Prefabs' if p.endswith('.prefab') else 'Models')
+        role='Prefabs' if p.endswith('.prefab') else 'Models'
         return CONTENT+'Environment/Technical/Collision/Box/'+role+'/'+name,'collision-tool'
     if '/Terrain/Shared/' in p:
         kind=name.split('_')[0];root=CONTENT+'Environment/Terrain/'
@@ -93,8 +92,8 @@ def destination(e,uses):
         prefix,tail=p.split('/shared/')
         category='HUD' if '/gameplay' in prefix else 'Controls'
         return prefix.removesuffix('/gameplay')+'/'+category+'/'+tail,'ui-'+category
-    if '/NPCs/nanomachine/' in p:
-        return CONTENT+'Characters/NPCs/nanomachine/Textures/'+texture_tail(p),'nanomachine'
+    if '/NPCs/nanomachine/' in p or '/NPCs/npc_nano_station/' in p:
+        return CONTENT+'Characters/NPCs/npc_nano_station/Textures/'+texture_tail(p),'nanomachine'
     owned=common_owner(uses.get(p,[]))
     if owned and owned.startswith(NANO):
         # Owners are measured before the move; translate the Nano family as well.

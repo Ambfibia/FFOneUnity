@@ -27,6 +27,7 @@ namespace FFOne.Tutorial
                 actor.MaxHp > 0 ? Mathf.Clamp01((float)actor.Hp / actor.MaxHp) : null, actor.Style,
                 nanoActive ? catalog.Nano(1)?.NanoStyle : null,
                 FFWidgets.Texture(catalog.NpcPortrait(actor.NpcType)), Language);
+            tutorialTargetHud.SetConditions(actor.StunUntil > Time.time ? 1 << 9 : 0);
             if (!actor.Hostile || InAttackRange(actor) || CanStun(actor))
                 tutorialTargetHud.AimAt(ViewCamera, actor.transform.position, actor.Height, actor.Hostile, CanStun(actor));
         }

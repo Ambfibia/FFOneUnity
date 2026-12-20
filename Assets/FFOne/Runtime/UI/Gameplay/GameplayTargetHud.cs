@@ -16,12 +16,33 @@ namespace FFOne.UI
         readonly VisualElement info, hpBar, damage, hostileDisk, friendlyDisk;
         readonly Image frame, portraitImage, affinityBack, affinityFront, affinityIcon, matchup, reticle, nanoReticle;
         readonly Label name, levelLabel;
+        readonly VisualElement conditions;
+        int conditionFlags;
+
+        internal void SetConditions(int flags)
+        {
+            if (conditionFlags == flags) return;
+            conditionFlags = flags;
+            conditions.Clear();
+            if (flags == 0) return;
+            var catalog = GameplayUiCatalog.Load();
+            for (int id = 1; id <= 25; id++)
+            {
+                if ((flags & (1 << (id - 1))) == 0) continue;
+                string address = catalog.BuffIcon(id);
+                if (string.IsNullOrEmpty(address)) continue;
+                var icon = new Image { pickingMode = PickingMode.Ignore, image = FFWidgets.Texture(address) };
+                icon.AddToClassList("ff-target-condition");
+                conditions.Add(icon);
+            }
+        }
         readonly VisualElement root;
         object owner;
         NetworkEntityView playerActor;
         GameplayNpcPortrait playerPortrait;
         string language;
         internal bool Visible => info.style.display.value == DisplayStyle.Flex;
+        internal VisualElement HealthHint => Visible && targetHostile ? info : null;
         float delayedHealth, hold;
         bool targetHostile;
         int tickFrame = -1;
@@ -32,6 +53,7 @@ namespace FFOne.UI
             var template = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-target-hud");
             root.Add(template);
             info = Bind<VisualElement>("info");
+            conditions = Bind<VisualElement>("conditions");
             frame = Bind<Image>("frame");
             hostileDisk = Bind<VisualElement>("hostile-disk");
             affinityBack = Bind<Image>("affinity-back");
@@ -136,13 +158,13 @@ namespace FFOne.UI
             if (!float.IsFinite(width) || !float.IsFinite(height)) return;
             reticle.image = FFWidgets.Texture(Art + (hostile ? "target_icon1a" : "target_icon2"));
             FFWidgets.Rect(reticle, FFOne.Tutorial.TutorialTargetHudLayout.Reticle(
-                new Vector2(point.x * width, (1 - point.y) * height), hostile, RetrobutionLayout.Scale(height)));
+                new Vector2(point.x * width, (1 - point.y) * height), hostile, RetrobutionLayout.HudScale(height)));
             float pulse = .5f + (Mathf.Sin(Time.time * 5) + 1) * .25f;
             reticle.tintColor = new Color(pulse, pulse, pulse, pulse);
             reticle.style.display = DisplayStyle.Flex;
             if (!nanoReady) return;
             nanoReticle.image = FFWidgets.Texture(Art + "nano_skill_target");
-            var size = new Vector2(74, 80) * RetrobutionLayout.Scale(height);
+            var size = new Vector2(74, 80) * RetrobutionLayout.HudScale(height);
             FFWidgets.Rect(nanoReticle, new Rect(new Vector2(point.x * width, (1 - point.y) * height) - size / 2, size));
             nanoReticle.style.display = DisplayStyle.Flex;
         }
@@ -151,7 +173,7 @@ namespace FFOne.UI
         {
             float width = root.resolvedStyle.width, height = root.resolvedStyle.height;
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
-            float scale = RetrobutionLayout.Scale(height), panelWidth = targetHostile ? 290 : 255;
+            float scale = RetrobutionLayout.HudScale(height), panelWidth = targetHostile ? 290 : 255;
             FFWidgets.Rect(info, width / 2 - panelWidth * scale / 2, 5 * scale, panelWidth, targetHostile ? 76 : 66);
             frame.style.width = panelWidth;
             info.style.scale = new Scale(new Vector3(scale, scale, 1));

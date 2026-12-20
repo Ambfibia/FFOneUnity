@@ -131,10 +131,13 @@ namespace FFOne.Tests
         public void LocalChangesAreExplicitAndClearingPreventsCrossCharacterStateLeaks()
         {
             var session = new GameplayUiSession(_ => null); int changes = 0; session.Changed += _ => changes++;
+            int contentChanges = 0;
+            session.ContentChanged += _ => contentChanges++;
             Assert.Throws<InvalidOperationException>(() => session.SetTutorialHealth(100, 100));
             session.SetWorld(Entry());
             session.SetLocalPosition(new Vector3(1, 3, 2)); Assert.That(changes, Is.EqualTo(1));
             session.SetLocalPosition(Vector3.zero); Assert.That(changes, Is.EqualTo(2));
+            Assert.That(contentChanges, Is.EqualTo(1), "Movement must not rebind inventory, HUD and Nano.");
             Assert.Throws<ArgumentException>(() => session.SetLocalPosition(new Vector3(float.NaN, 0, 0)));
             Assert.Throws<ArgumentOutOfRangeException>(() => session.SetTutorialHealth(101, 100));
             session.Clear(); session.Clear();

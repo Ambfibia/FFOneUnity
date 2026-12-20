@@ -18,6 +18,8 @@ def mappings():
     for e in layout()['entries']:
         result[e['old']]=e['path']; result[e['old']+'.meta']=e['path']+'.meta'
     for previous,original in layout().get('previousPaths',{}).items():
+        # Match ContentPaths.Ensure for retired sources that no longer have an asset.
+        if original not in result:continue
         result[previous]=result[original];result[previous+'.meta']=result[original+'.meta']
     result.update(layout().get('directories',{}))
     return result
@@ -37,6 +39,8 @@ def files(root,pattern='*',recursive=True):
     prefix=relative.rstrip('/')+'/'
     matches=[]
     for e in layout()['entries']:
+        # A sub-asset has an identity but no standalone file of the requested type.
+        if e.get('glbLocalId'):continue
         if not e['old'].startswith(prefix):continue
         tail=e['old'][len(prefix):]
         if not recursive and '/' in tail:continue

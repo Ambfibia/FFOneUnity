@@ -12,7 +12,7 @@ namespace FFOne.Tutorial
     {
         static readonly int[] EffectIds = { 3, 4, 10, 21, 38, 50, 372, 503, 530, 566, 592, 593,
             547, 548, 668, 705, 734, 736, 737, 739, 740, 741, 742, 750, 751, 767, 768, 769, 771 };
-        static readonly int[] PreparedEffectIds = EffectIds.Concat(new[] { 15, 391, 366, 710, 865, 866 }).ToArray();
+        static readonly int[] PreparedEffectIds = EffectIds.Concat(TutorialOniProjectile.EffectIds).Concat(new[] { 366, 710, 865, 866 }).ToArray();
         static readonly int[] AnimationEffectIds = { 3, 4, 21, 38, 50, 503, 530, 547, 548, 566, 592, 593, 734, 736, 737, 751, 768, 769 };
         public int RootAnimationEffectsPlayed { get; private set; }
         public int NativeProjectileTrailsSpawned { get; private set; }
@@ -70,7 +70,7 @@ namespace FFOne.Tutorial
                 // publication; the accepted native tree has no model carrier.
                 if (model != null && id != 768) yield return model + ".glb";
             }
-            foreach (int id in new[] { 15, 391 })
+            foreach (int id in TutorialOniProjectile.EffectIds)
             {
                 yield return "map/shared/projectiles/effects/es" + id + ".closure.json";
                 yield return ModelPath(id) + ".glb";
@@ -108,7 +108,7 @@ namespace FFOne.Tutorial
             root.transform.SetParent(transform, false);
             root.transform.position = location;
             root.transform.localScale = Vector3.one * scale;
-            try { root.AddComponent<TutorialEffectPlayback>().Initialize(assets[id], scale, view, faceModelBillboards: id is 15 or 391); }
+            try { root.AddComponent<TutorialEffectPlayback>().Initialize(assets[id], scale, view, pickup: id is 15 or 391); }
             catch { TutorialEffectAssets.Release(root); throw; }
             instances.Add(root);
             if (track) tracked.Add(root);
@@ -205,22 +205,30 @@ namespace FFOne.Tutorial
             instance.transform.localPosition = Vector3.zero;
             return instance;
         }
-        internal void PresentSpawnDeath(TutorialActor actor, Transform player)
+
+        internal void PresentSpawnDeath(TutorialActor actor, Transform player, Action onPickup)
         {
             var source = actor.transform;
             var burst = Spawn(372, source.position, actor.Radius * 2);
             burst.transform.rotation = source.rotation;
-            ProjectilePair(source.position, () => player.position, false);
+            ProjectilePair(source.position, () => player.position, false, onPickup);
         }
 
-        public void ProjectilePair(Vector3 source, Func<Vector3> target, bool reverse)
+        public void ProjectilePair(Vector3 source, Func<Vector3> target, bool reverse, Action onPickup = null)
         {
-            foreach (int id in new[] { 15, 391 })
+            foreach (int id in TutorialOniProjectile.EffectIds)
             {
                 var instance = Spawn(id, source, track: true);
                 var playback = instance.GetComponent<TutorialEffectPlayback>();
                 if (playback.Trail != null && playback.Trail.Renderer) NativeProjectileTrailsSpawned++;
-                instance.AddComponent<TutorialOniProjectile>().Initialize(target, reverse);
+                instance.AddComponent<TutorialOniProjectile>().Initialize(target, reverse, PickUp);
+            }
+
+            // Either trail can reach a moving player first.
+            void PickUp()
+            {
+                onPickup?.Invoke();
+                onPickup = null;
             }
         }
         void OnDestroy()
@@ -231,33 +239,50 @@ namespace FFOne.Tutorial
         }
     }
 
-    // A direct transcription of the accepted OniMoveScript state transition.
+    // OniMoveScript launches two independent trails which can overshoot the player.
     public sealed class TutorialOniProjectile : MonoBehaviour
     {
+        internal static readonly int[] EffectIds = { 15, 391 };
         Func<Vector3> target;
+        Action onPickup;
         bool reverse, stopped;
         Vector3 velocity;
         float speed = 1, age, stoppedTime;
-        public void Initialize(Func<Vector3> destination, bool reversed)
+        public void Initialize(Func<Vector3> destination, bool reversed, Action pickup = null)
         {
-            target = destination; reverse = reversed;
+            target = destination; reverse = reversed; onPickup = pickup;
             float x = UnityEngine.Random.Range(-10f, 10f), z = UnityEngine.Random.Range(-10f, 10f);
             velocity = new Vector3(x, reverse ? 0 : UnityEngine.Random.Range(5f, 10f), z);
         }
-        void Update()
+        void Update() => Step(Time.deltaTime);
+
+        internal void Step(float dt)
         {
-            float dt = Time.deltaTime;
             if (stopped) { stoppedTime += dt; if (stoppedTime > .5f) Destroy(gameObject); return; }
-            Vector3 destination = target(), delta = destination - transform.position;
+            // Bounce at the player's feet, but collect at the centre of the avatar.
+            Vector3 destination = target();
+            float floor = destination.y;
+            if (!reverse) destination.y += .8f;
+            Vector3 delta = destination - transform.position;
             float distance = delta.magnitude;
             if (distance <= dt * (speed + dt * 5) || distance < .3f)
-            { transform.position = destination; stopped = true; return; }
+            {
+                transform.position = destination;
+                stopped = true;
+                onPickup?.Invoke();
+                return;
+            }
             if (distance > 50 || age > 5) { stopped = true; return; }
             Vector3 previous = transform.position;
             if (reverse)
             {
                 velocity *= 1 - dt * 2; velocity += delta * dt * 4;
                 transform.position += velocity * dt;
+            }
+            // Preserve the initial flyby, then settle on the avatar even at low frame rates.
+            else if (age >= 2 && distance < 1.5f)
+            {
+                transform.position = Vector3.MoveTowards(previous, destination, speed * dt);
             }
             else
             {
@@ -266,8 +291,13 @@ namespace FFOne.Tutorial
                 velocity += delta * dt * 2; velocity.y -= 9.8f * dt;
                 Vector3 planar = new Vector3(velocity.x, 0, velocity.z).normalized * speed;
                 planar.y = velocity.y; transform.position += planar * dt;
-                if (transform.position.y < destination.y)
-                { var point = transform.position; point.y = destination.y; transform.position = point; velocity.y *= -.5f; }
+                if (velocity.y < 0 && transform.position.y < floor)
+                {
+                    var point = transform.position;
+                    point.y = floor;
+                    transform.position = point;
+                    velocity.y *= -.5f;
+                }
             }
             Vector3 movement = transform.position - previous;
             if (movement.sqrMagnitude > .0000001f) transform.rotation = Quaternion.LookRotation(movement);

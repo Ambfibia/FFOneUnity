@@ -33,7 +33,7 @@ namespace FFOne.UI
             return Localize("content.tabledata.guide.guide_string." + line + ".sz_string", mentorStrings[line], language);
         }
 
-        void ReadGuide(NativeDataDocument document)
+        void ReadGuide(NativeDataDocument.RowReader document)
         {
             int help = Child(document, 0, "m_pHelpTable");
             int[] Table(string key) => Rows(document, Child(document, help, key));

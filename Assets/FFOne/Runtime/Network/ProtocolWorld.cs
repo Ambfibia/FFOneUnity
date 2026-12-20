@@ -28,6 +28,7 @@ namespace FFOne.Network
         public int LocalZ { get; internal set; }
         public bool Jumping { get; internal set; }
         internal bool Ziplining { get; set; }
+        internal int SlopeId { get; set; }
         public ulong ServerTime { get; internal set; }
         public CharacterInfo Character { get; internal set; }
         public int NanoId { get; internal set; }
@@ -54,6 +55,7 @@ namespace FFOne.Network
     {
         public const uint PlayerEnter = 0x31000003, PlayerLeave = 0x31000006, PlayersAround = 0x31000007;
         public const uint PlayerMove = 0x31000008, PlayerStop = 0x31000009, PlayerJump = 0x3100000a;
+        public const uint PlayerJumpPad = 0x31000075;
         public const uint NpcEnter = 0x3100000b, NpcLeave = 0x3100000c, NpcMove = 0x3100000d, NpcNew = 0x3100000e;
         public const uint NpcsAround = 0x3100000f, PlayersLeave = 0x31000010, NpcsLeave = 0x31000011;
 
@@ -83,7 +85,11 @@ namespace FFOne.Network
                             Speed = stop ? 0 : I(p, 40), Jumping = frame.PacketType == PlayerJump,
                             ServerTime = unchecked((ulong)Protocol0104.Read64(p, stop ? 24 : 48)) } });
                     break;
+                case PlayerJumpPad: case ProtocolLauncher.Broadcast:
+                    result.Add(ProtocolLauncher.ReadBroadcast(p, jumpPad: frame.PacketType == PlayerJumpPad));
+                    break;
                 case ProtocolZipline.Broadcast: result.Add(ProtocolZipline.ReadBroadcast(p)); break;
+                case ProtocolSlope.Broadcast: result.Add(ProtocolSlope.ReadBroadcast(p)); break;
                 case NpcMove:
                     Size(p, 24);
                     result.Add(new WorldUpdate { Kind = WorldUpdateKind.Move,

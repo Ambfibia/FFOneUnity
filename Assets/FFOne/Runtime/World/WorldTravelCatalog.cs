@@ -36,7 +36,8 @@ namespace FFOne.World
         {
             var c = new WorldTravelCatalog();
             IEnumerable<int> Rows(int n) => n < 0 ? Array.Empty<int>() : d.Children(n);
-            int Child(int n, string key) => Rows(n).Where(i => d.Nodes[i].Key == key).DefaultIfEmpty(-1).First();
+            var fields = new NativeDataDocument.RowReader(d);
+            int Child(int n, string key) => fields.Child(n, key);
             string Text(int n, string key) { int i = Child(n, key); return i < 0 ? "" : d.Nodes[i].Value ?? ""; }
             int N(int n, string key) => int.TryParse(Text(n, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : 0;
             float F(int n, string key) => float.TryParse(Text(n, key), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : 0;
@@ -69,10 +70,13 @@ namespace FFOne.World
             foreach (int r in Rows(Child(t, "m_pWarpData")))
             {
                 int id = N(r, "m_iWarpNumber"); if (id <= 0) continue;
-                c.Warps.Add(new NpcWarp { Id = id, Npc = N(r, "m_iNpcNumber"), Map = N(r, "m_iToMapNum"), X = N(r, "m_iToX"), Y = N(r, "m_iToY"), Z = N(r, "m_iToZ"),
+                // Warp names belong to destination instances. The route number only identifies the request.
+                int map = N(r, "m_iToMapNum");
+                string name = map > 0 && map < warpNames.Length ? Text(warpNames[map], "m_pstrNameString").Trim() : "";
+                c.Warps.Add(new NpcWarp { Id = id, Npc = N(r, "m_iNpcNumber"), Map = map, X = N(r, "m_iToX"), Y = N(r, "m_iToY"), Z = N(r, "m_iToZ"),
                     Level = N(r, "m_iLimit_Level"), Task = N(r, "m_iLimit_TaskID"), RequiredType = N(r, "m_iLimit_ItemType"), RequiredItem = N(r, "m_iLimit_ItemID"),
                     ConsumedType = N(r, "m_iLimit_UseItemType"), ConsumedItem = N(r, "m_iLimit_UseItemID"), Cost = N(r, "m_iCost"), Group = N(r, "m_iWarpGroupType") != 0,
-                    Name = id < warpNames.Length ? Text(warpNames[id], "m_pstrNameString") : id.ToString() });
+                    Name = name == "Unknown Warp (Please fill in)" ? "" : name });
             }
             foreach (int r in Rows(Child(Child(0, "m_pCombiningTable"), "m_pCombiningData")))
                 c.Croc[N(r, "m_iLevelGap")] = new CrocOdds { LooksCost = N(r, "m_iLookConstant"), StatsCost = N(r, "m_iStatConstant"), Base = F(r, "m_fLevelGapStandard") / 100,

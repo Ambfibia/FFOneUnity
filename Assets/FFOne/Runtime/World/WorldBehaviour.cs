@@ -20,6 +20,7 @@ namespace FFOne.World
         public int MissingBindings, UnsupportedBehaviours, RetainedUnusedMaterialCurves;
         public int UnrenderedMaterialCurves;
         public int SourceCoverageGaps;
+        internal int ParticleQuality { get; set; } = 2;
         public int ActiveParticles => particles == null ? 0 : particles.ParticleCount;
         public int ParticleBudgetDeferrals => particles == null ? 0 : particles.BudgetDeferrals;
         public int RetainedExpiredParticles => particles == null ? 0 : particles.RetainedExpiredParticles;
@@ -43,6 +44,7 @@ namespace FFOne.World
         internal FFOne.Content.NativeWorldEffectLibrary NativeEffects;
         WorldBehaviourParticles particles;
         WorldBehaviourEpEffects elementEffects;
+        bool barriersBound;
         Dictionary<string, List<Transform>> legacy, source;
         Camera view;
         bool acceptedOlderTile;
@@ -66,6 +68,8 @@ namespace FFOne.World
         internal static readonly List<RaceRing> RaceRings = new();
         readonly List<RaceRing> cellRings = new();
         readonly List<WorldZipline> cellZiplines = new();
+        internal readonly List<WorldJumpPad> JumpPads = new();
+        internal readonly Dictionary<Collider, WorldSlope> Slopes = new();
         readonly List<WorldLauncher> cellLaunchers = new();
 
         internal void AddAuthoredLaunchers(WorldLauncherPlacement[] placements)
@@ -156,19 +160,30 @@ namespace FFOne.World
                 BindEffect(record); if (timer.ElapsedMilliseconds >= 3) { yield return null; timer.Restart(); }
             }
             particles.Complete();
-            var ziplineTriggers = new Dictionary<string, JToken>();
+            var movementTriggers = new Dictionary<string, JToken>();
+            Dictionary<string, JToken> waypoints = null;
             foreach (var record in document["triggers"] ?? new JArray())
             {
                 if ((string)record["kind"] == "platform") BindPlatform(record);
+                if ((string)record["kind"] == "slope" && (bool?)record["enabled"] != false)
+                {
+                    waypoints ??= (document["waypoints"] ?? new JArray()).ToDictionary(w => (string)w["node"]);
+                    var slope = WorldSlope.Read(this, record, waypoints);
+                    if (slope == null) Problem("Invalid slope path " + (string)record["node"]);
+                    else
+                        foreach (var model in Resolve(record))
+                            foreach (var surface in model.GetComponentsInChildren<Collider>(true))
+                                if (!surface.isTrigger) Slopes[surface] = slope;
+                }
                 if ((string)record["kind"] == "launcher" && (bool?)record["enabled"] != false)
                 {
                     var launcher = new WorldLauncher(this, view, record);
                     cellLaunchers.Add(launcher);
                     WorldLauncher.Loaded.Add(launcher);
                 }
-                if ((string)record["kind"] == "zipline" && (bool?)record["enabled"] != false &&
-                    (string)record["node"] is string ziplineNode)
-                    ziplineTriggers[ziplineNode] = record;
+                if ((string)record["kind"] is "zipline" or "jumppad" && (bool?)record["enabled"] != false &&
+                    (string)record["node"] is string movementNode)
+                    movementTriggers[movementNode] = record;
                 if ((string)record["kind"] == "ring")
                 {
                     var matrix = NativeMatrix(record["worldMatrix"]);
@@ -182,11 +197,18 @@ namespace FFOne.World
                 }
                 if (timer.ElapsedMilliseconds >= 3) { yield return null; timer.Restart(); }
             }
-            if (ziplineTriggers.Count != 0)
+            if (movementTriggers.Count != 0)
                 foreach (var volume in document["triggerVolumes"] ?? new JArray())
                 {
                     if ((bool?)volume["enabled"] == false || (bool?)volume["isTrigger"] != true ||
-                        (string)volume["node"] is not string node || !ziplineTriggers.TryGetValue(node, out var record)) continue;
+                        (string)volume["node"] is not string node || !movementTriggers.TryGetValue(node, out var record)) continue;
+                    if ((string)record["kind"] == "jumppad")
+                    {
+                        var pad = new WorldJumpPad(this, record, volume);
+                        if (!pad.Valid || (string)volume["kind"] != "sphere") continue;
+                        JumpPads.Add(pad);
+                        continue;
+                    }
                     var route = new WorldZipline(this, view, record, volume);
                     float length = Vector3.Distance(route.Start, route.End);
                     if (!float.IsFinite(length) || length <= .01f || !float.IsFinite(route.Speed) || route.Speed <= 0) continue;
@@ -312,6 +334,16 @@ namespace FFOne.World
             EffectRecords++;
             if ((bool?)record["enabled"] == false) return;
             string name = (string)record["effectName"];
+            if (name == "EPbarrier")
+            {
+                // All generators share a field. Do not start the legacy radial particle emitter.
+                if (!barriersBound && source != null)
+                {
+                    WorldBarrierField.Bind(source);
+                    barriersBound = true;
+                }
+                return;
+            }
             var root = Pivot("Effect " + name, record["worldMatrix"]);
             particles.Bind(record, root);
             elementEffects.Bind(record, root);

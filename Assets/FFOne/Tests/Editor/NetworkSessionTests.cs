@@ -20,6 +20,32 @@ namespace FFOne.Tests
 {
     public sealed partial class NetworkSessionTests
     {
+        [Test]
+        public void QueueBudgetCountsStalePacketsAndOverflowKeepsDisconnect()
+        {
+            using var client = new FusionClient();
+            var enqueue = typeof(FusionClient).GetMethod("Enqueue", BindingFlags.NonPublic | BindingFlags.Instance);
+            void Send(NetworkEvent value) => enqueue.Invoke(client, new object[] { value });
+            var frame = new ProtocolFrame(1, Array.Empty<byte>());
+            var packet = new NetworkEvent(false, frame);
+            Send(new NetworkEvent(true, frame, -1));
+            for (int i = 1; i < 4096; i++) Send(packet);
+            Assert.That(Assert.Throws<TargetInvocationException>(() => Send(packet)).InnerException, Is.TypeOf<ProtocolException>());
+            var disconnected = new NetworkEvent(false, new IOException("closed"));
+            Send(disconnected);
+            int budget = 1;
+            Assert.IsFalse(client.TryDequeueEvent(out _, ref budget));
+            Assert.AreEqual(0, budget);
+            for (int i = 1; i < 4096; i++)
+            {
+                Assert.IsTrue(client.TryDequeueEvent(out var next));
+                Assert.AreSame(packet, next);
+            }
+            Assert.IsTrue(client.TryDequeueEvent(out var last));
+            Assert.AreSame(disconnected, last);
+            Assert.IsFalse(client.TryDequeueEvent(out _));
+        }
+
         [UnityTest]
         public IEnumerator LoginFormRecoversFromInterruptedLoginAndRosterRequest()
         {

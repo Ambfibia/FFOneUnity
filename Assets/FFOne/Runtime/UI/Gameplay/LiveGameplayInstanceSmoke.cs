@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -71,7 +71,7 @@ namespace FFOne.UI
                 var endpoint = LoginServer.Parse(Environment.GetEnvironmentVariable(DevelopmentConnection.ServerVariable)).Endpoint;
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Instance acceptance requires the isolated loopback server.");
                 port = endpoint.Port;
-                await Wait(() => (frontend = FindFirstObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
+                await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
                 image = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32); image.Create();
                 foreach (var item in plan.cases.Where(c => c.disposition == "eligible"))
                 {
@@ -212,7 +212,7 @@ namespace FFOne.UI
             }
             finally { Destroy(owner); await WaitForSceneTeardown(item); }
         }
-        Task WaitForSceneTeardown(Case item) => Wait(() => !FindObjectsByType<EnvironmentCellBehaviour>(FindObjectsSortMode.None).Any(),
+        Task WaitForSceneTeardown(Case item) => Wait(() => !FindObjectsByType<EnvironmentCellBehaviour>().Any(),
             $"map {item.map}: all preceding Addressable cell roots unload before a fresh world is admitted");
         async Task Wait(Func<bool> condition, string description, Func<string> error = null)
         {
@@ -260,7 +260,7 @@ namespace FFOne.UI
         void LateUpdate()
         {
             if (!image) return;
-            foreach (var camera in FindObjectsByType<Camera>(FindObjectsSortMode.None))
+            foreach (var camera in FindObjectsByType<Camera>())
             {
                 if (!camera.enabled || !camera.targetTexture) continue;
                 var request = new UniversalRenderPipeline.SingleCameraRequest { destination = camera.targetTexture };

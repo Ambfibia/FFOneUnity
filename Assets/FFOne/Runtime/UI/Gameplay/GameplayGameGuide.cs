@@ -32,6 +32,8 @@ namespace FFOne.UI
             FFView.RequireClass<Label>(view, "guide-choose-topic").text = FFStyle.Caption(GuideCaption("choose_topic", "CHOOSE A TOPIC:"));
             previous.text = FFStyle.Caption(GuideCaption("previous_section", "< PREVIOUS SECTION"));
             next.text = FFStyle.Caption(GuideCaption("next_section", "NEXT SECTION >"));
+            FFWidgets.AutoFit(previous);
+            FFWidgets.AutoFit(next);
             previous.clicked += () => Step(-1);
             next.clicked += () => Step(1);
             close.clicked += () => CloseGuide(true);

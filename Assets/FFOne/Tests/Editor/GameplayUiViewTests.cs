@@ -19,13 +19,58 @@ namespace FFOne.Tests
         RenderTexture target;
         GameplayUiController ui;
 
-        [TestCase("en", "ui/en/gameplay/mission/npc/current_mission")]
-        [TestCase("ru", "ui/ru/gameplay/mission/npc/current_mission")]
-        public void NpcAndTravelServiceMenusUseThePublishedMissionIconForTheTextLocale(string locale, string address)
+        [Test]
+        public void JournalPreviewSearchDistinguishesTaskMissionAndSpeakerIds()
         {
-            var expected = ContentAssets.Load<Texture2D>(address);
-            Assert.That(expected, Is.Not.Null);
-            Assert.That(GameplayUiController.LoadServiceIcon(GameplayUiController.MissionServiceIcon, locale), Is.SameAs(expected));
+            var rule = FFOne.World.WorldMissionCatalog.Load().Find(657);
+            bool Matches(string query) => FFOne.Editor.Integration.MissionJournalPreview.MatchesTask(rule, "657  Going Places", query);
+            Assert.True(Matches("task 657"));
+            Assert.True(Matches("ЭТАП 657"));
+            Assert.True(Matches("миссия 533"));
+            Assert.True(Matches("npc 967"));
+            Assert.False(Matches("task 65"));
+            Assert.False(Matches("mission 657"));
+            Assert.False(Matches("нпс 0"));
+            Assert.True(Matches("places"));
+        }
+
+        [Test]
+        public void OhBrotherHasSeparateEnglishAndRussianJournalText()
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var english = catalog.Mission(5261, "en");
+            var russian = catalog.Mission(5261, "ru");
+            StringAssert.Contains("Numbuh 750", english.Objective);
+            StringAssert.Contains("750", russian.Objective);
+            Assert.AreNotEqual(english.OfferDescription, russian.OfferDescription);
+            foreach (var task in FFOne.World.WorldMissionCatalog.Load().Tasks.Where(t => t.MissionId is >= 921 and <= 923))
+            {
+                var copy = catalog.Mission(task.TaskId, "en");
+                foreach (var field in new[] { copy.Title, copy.Objective, copy.OfferDescription, copy.ActiveDescription,
+                    copy.CompletionDescription, copy.CompletedSummary })
+                    StringAssert.DoesNotMatch("[А-Яа-яЁё]", field ?? "", $"Task {task.TaskId}");
+            }
+        }
+
+        [Test]
+        public void RewardGainIgnoresAppearanceAndTimeLimitChanges()
+        {
+            var before = new GameplayItemState(2, 9, 1, 3, 0);
+            Assert.True(before.IsGainOver(default));
+            Assert.True(new GameplayItemState(2, 9, 1, 4, 0).IsGainOver(before));
+            Assert.True(new GameplayItemState(2, 9, 2, 1, 0).IsGainOver(before));
+            Assert.False(new GameplayItemState(2, 9, 1, 0x10003, 50).IsGainOver(before));
+            Assert.False(new GameplayItemState(2, 9, 1, 2, 0).IsGainOver(before));
+            Assert.False(default(GameplayItemState).IsGainOver(before));
+        }
+
+        [Test]
+        public void MissionIconUsesServiceFrameAndLetsTheButtonHandleInput()
+        {
+            var row = FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "npc-service-action");
+            var icon = FFView.RequireClass<Image>(row, "npc-service-icon");
+            Assert.That(icon.pickingMode, Is.EqualTo(PickingMode.Ignore));
+            Assert.That(icon.Query<VisualElement>(className: "npc-service-line").ToList().Count, Is.EqualTo(3));
         }
 
         [UnityTest]
@@ -43,8 +88,9 @@ namespace FFOne.Tests
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
                 UnityEditor.SceneManagement.NewSceneMode.Single);
             yield return new EnterPlayMode();
-            var root = CreateOffscreenDocument().rootVisualElement;
-            yield return null;
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
             var map = new GameplayMinimap(root, "tutorial", "Сквер технологий");
             map.Update(new Vector3(555.82f, -105, 654.2f), 8, .35f, 90, 90);
             var clock = FFView.RequireClass<VisualElement>(map.View, "ff-minimap-clock");
@@ -57,7 +103,7 @@ namespace FFOne.Tests
             {
                 root.style.width = size.x;
                 root.style.height = size.y;
-                float scale = RetrobutionLayout.Scale(size.y);
+                float scale = size.y / 704f;
                 GameplayMinimap.Layout(map.View, size.x, size.y);
                 GameplayNanoComMessage.Place(message, .2f);
                 yield return null;
@@ -92,6 +138,69 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator RaceHudClearsNanoComMessagesAndTrackedObjectives()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
+            root.styleSheets.Add(ContentAssets.Load<StyleSheet>("ui/styles/Gameplay"));
+            var map = new GameplayMinimap(root, "hud", "Пич-Крик");
+            map.Update(new Vector3(555.82f, -105, 654.2f), 8, .35f, 90, 90);
+            map.SetObjective(new GameplayMissionPresentation { Title = "Гонка", Objective = "Доберитесь до финиша" }, true);
+            var objective = FFView.RequireClass<VisualElement>(map.View, "ff-current-objective");
+            var message = GameplayNanoComMessage.Create(map, "Номер Два", "Продолжай в том же духе!",
+                GameplayNanoComMessage.NpcFrame, GameplayUiCatalog.Load().NpcPortrait(2671));
+            GameplayNanoComMessage.Place(message, GameplayNanoComMessage.RevealSeconds);
+
+            const string hud = "ui/views/Retrobution/GameplayHud";
+            var travel = FFView.InstantiateClass(hud, "ff-time-machine");
+            travel.AddToClassList("ff-time-machine--below-message");
+            travel.style.display = DisplayStyle.Flex;
+            map.View.Add(travel);
+            var timer = FFView.InstantiateClass(hud, "ff-race-hud");
+            map.View.Add(timer);
+            var pod = FFView.RequireClass<Image>(timer, "ff-race-hud-pod");
+            var back = FFView.RequireClass<VisualElement>(timer, "ff-race-hud-pod-back");
+            var count = FFView.RequireClass<Label>(timer, "ff-race-hud-count");
+            var clock = FFView.RequireClass<Label>(timer, "ff-race-hud-clock");
+            var limit = FFView.RequireClass<Label>(timer, "ff-race-hud-limit");
+            foreach (var locale in new[] { "ru", "en" })
+            {
+                string Copy(string key) => LocalizationCatalog.Lookup("ui.race.hud." + key, locale);
+                count.text = Copy("pods").Replace("{pods}", "002");
+                clock.text = Copy("time").Replace("{time}", "00:00:00");
+                limit.text = Copy("limit").Replace("{time}", "10:00");
+                foreach (var size in new[] { new Vector2(1024, 768), new Vector2(1920, 1080) })
+                {
+                    root.style.width = size.x;
+                    root.style.height = size.y;
+                    GameplayMinimap.Layout(map.View, size.x, size.y);
+                    yield return null;
+                    yield return null;
+                    Assert.That(timer.worldBound.xMin, Is.GreaterThan(0));
+                    Assert.That(timer.worldBound.xMax, Is.LessThan(map.View.worldBound.xMin));
+                    Assert.That(timer.worldBound.yMin, Is.GreaterThan(message.worldBound.yMax));
+                    Assert.That(timer.worldBound.yMin, Is.GreaterThan(travel.worldBound.yMax));
+                    Assert.That(timer.worldBound.Overlaps(objective.worldBound), Is.False);
+                    foreach (var label in new[] { count, clock, limit })
+                    {
+                        float width = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined,
+                            0, VisualElement.MeasureMode.Undefined).x;
+                        Assert.That(width, Is.LessThanOrEqualTo(label.contentRect.width + 1), label.text);
+                    }
+                    var art = pod.resolvedStyle.backgroundImage;
+                    Assert.That(art.texture != null || art.sprite != null, Is.True);
+                    Assert.That(back.resolvedStyle.backgroundColor.a, Is.GreaterThan(.8f));
+                    Assert.That(back.worldBound.Contains(pod.worldBound.center), Is.True);
+                    SavePreview("race-hud-" + locale + "-" + size.x);
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator GroupInvitationWaitsForGuideAndExternalModalThenOpensOnce()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -103,9 +212,9 @@ namespace FFOne.Tests
         // Create the sound counter's closure after the play mode domain reload.
         IEnumerator ExerciseGroupInvitation()
         {
-            var document = CreateOffscreenDocument();
-            yield return null;
-            var root = document.rootVisualElement;
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
             int shown = 0;
             ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "ru", () => { }, () => { },
                 cue => { if (cue == "comm_slidein") shown++; });
@@ -148,9 +257,9 @@ namespace FFOne.Tests
 
         IEnumerator ExerciseQuickChat()
         {
-            var document = CreateOffscreenDocument();
-            yield return null;
-            var root = document.rootVisualElement;
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
             root.style.width = 1264;
             root.style.height = 681;
             foreach (string locale in new[] { "en", "ru" })
@@ -204,7 +313,7 @@ namespace FFOne.Tests
             Assert.That(width, Is.EqualTo(longestWithPadding).Within(1), "Rows fit the widest actual caption and its padding.");
         }
 
-        UIDocument CreateOffscreenDocument()
+        PanelTestRig CreateOffscreenPanel()
         {
             // UI Toolkit needs a stencil buffer for the circular minimap clip.
             target = new RenderTexture(1920, 1080, 24); target.Create();
@@ -212,15 +321,14 @@ namespace FFOne.Tests
             settings.targetTexture = target; settings.scaleMode = PanelScaleMode.ConstantPixelSize; settings.scale = 1;
             settings.clearColor = true; settings.colorClearValue = Color.clear;
             owner = new GameObject("Gameplay UI acceptance"); owner.SetActive(false);
-            var document = owner.AddComponent<UIDocument>(); document.panelSettings = settings; owner.SetActive(true);
-            return document;
+            return new PanelTestRig(owner, settings);
         }
 
         IEnumerator Exercise()
         {
-            var document = CreateOffscreenDocument();
-            yield return null;
-            var root = document.rootVisualElement;
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
             var session = GameplayUiValidationData.Session();
             int settingsRequests = 0, quitRequests = 0, gateChanges = 0;
             ui = new GameplayUiController(root, session, "ru", () => settingsRequests++, () => quitRequests++);
@@ -253,11 +361,11 @@ namespace FFOne.Tests
                     yield return null;
                 yield return null; yield return null;
                 var chat = FFView.RequireClass<VisualElement>(root, "ff-chat-window");
-                Assert.That(chat.resolvedStyle.width, Is.EqualTo(440));
-                Assert.That(chat.resolvedStyle.height, Is.EqualTo(150));
-                Assert.That(root.Q("chat-friend").resolvedStyle.left, Is.EqualTo(95));
-                Assert.That(root.Q("chat-group").resolvedStyle.left, Is.EqualTo(230));
-                float scale = RetrobutionLayout.Scale(size.y);
+                Assert.That(chat.resolvedStyle.width, Is.EqualTo(325));
+                Assert.That(chat.resolvedStyle.height, Is.EqualTo(135));
+                Assert.That(root.Q("chat-friend").resolvedStyle.left, Is.EqualTo(71));
+                Assert.That(root.Q("chat-group").resolvedStyle.left, Is.EqualTo(182));
+                float scale = size.y / 704f;
                 Assert.That(root.Q<Label>("hud-name").text, Is.EqualTo("UI Validation"));
                 Assert.That(root.Q("hud-hp").worldBound.width, Is.EqualTo(186 * .7f * scale).Within(.8), "Allow UI Toolkit's logical pixel rounding before the source transform.");
                 Assert.That(root.Q("hud-exp-frame").worldBound.width, Is.EqualTo(size.x * scale).Within(.2));

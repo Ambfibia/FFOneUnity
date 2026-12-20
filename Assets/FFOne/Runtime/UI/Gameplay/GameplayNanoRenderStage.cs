@@ -217,7 +217,8 @@ namespace FFOne.UI
 
         static void Release(Slot slot)
         {
-            if (slot.Target != null && slot.Target.image == slot.Texture) slot.Target.image = null;
+            // The renderer may have detached its tree before OnDestroy runs.
+            if (slot.Target?.panel != null && slot.Texture && slot.Target.image == slot.Texture) slot.Target.image = null;
             if (slot.Camera) { slot.Camera.enabled = false; slot.Camera.targetTexture = null; ReleaseObject(slot.Camera.gameObject); }
             if (slot.Model) { slot.Model.SetActive(false); ReleaseObject(slot.Model); }
             if (slot.Texture) { slot.Texture.Release(); ReleaseObject(slot.Texture); }

@@ -133,6 +133,10 @@ namespace FFOne.UI
             return null;
         }
         internal static string District(Location place, string language) => place == null ? "" : Localize(place.District, language);
+        internal static string JournalLocation(Location place, string language) => place == null ? "" :
+            LocalizationCatalog.Lookup("ui.character_select.location.hyphen", language)
+                .Replace("{district}", Localize(place.District, language)).Replace("{zone}", Localize(place.Zone, language));
+
         static string Localize(string text, string language)
         {
             string key = "content.location.world." + Regex.Replace(text.ToLowerInvariant(), "[^a-z0-9]+", "_").Trim('_');

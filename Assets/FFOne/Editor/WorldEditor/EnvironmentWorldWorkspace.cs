@@ -1,15 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using FFOne.Content;
 using FFOne.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
 
 namespace FFOne.Editor
 {
@@ -38,79 +35,24 @@ namespace FFOne.Editor
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
         }
         // Existing scenes are authoritative, including deletions, names, overrides and bindings.
-        public static bool CreateMissing(string tile)
+        static string RequireScenePath(string tile)
         {
-            string path=ScenePath(tile);
-            if(File.Exists(path))return false;
-            if(File.Exists(DefinitionPath(tile)))throw new IOException("Definition exists but scene is missing; restore the authored scene: "+tile);
-            var catalog=AssetDatabase.LoadAssetAtPath<WorldCatalog>(WorldPath);
-            var reference=catalog.Tiles.Single(t=>t.Id==tile);
-            string sourcePath=ContentPaths.ResourcePath(reference.Resource);
-            var content=AssetDatabase.LoadAssetAtPath<WorldTileContent>(sourcePath);
-            if(!content || !content.Terrain)throw new InvalidDataException("Missing accepted terrain: "+tile);
-            EnsureFolder(Folder(tile)+"/Terrain"); EnsureFolder(Folder(tile)+"/Navigation");
-            var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);
-            bool saved=false;
-            try
-            {
-                var root=new GameObject(tile); SceneManager.MoveGameObjectToScene(root,scene);
-                var cell=root.AddComponent<EnvironmentCellBehaviour>(); cell.TileId=tile; cell.InitializeOnStart=false;
-                var terrain=(GameObject)PrefabUtility.InstantiatePrefab(content.Terrain,scene);
-                terrain.name="Terrain"; terrain.transform.SetParent(root.transform,false);
-                foreach(var foliage in terrain.GetComponentsInChildren<Terrain>(true))
-                {
-                    var data=Object.Instantiate(foliage.terrainData); data.name=tile+" Authored Vegetation";
-                    AssetDatabase.CreateAsset(data,AssetDatabase.GenerateUniqueAssetPath(Folder(tile)+"/Terrain/Vegetation.asset"));
-                    foliage.terrainData=data;
-                    var collider=foliage.GetComponent<TerrainCollider>();
-                    if(collider){collider.terrainData=data;PrefabUtility.RecordPrefabInstancePropertyModifications(collider);}
-                    PrefabUtility.RecordPrefabInstancePropertyModifications(foliage);
-                }
-                var visuals=new GameObject("Environment"); visuals.transform.SetParent(root.transform,false);
-                var collision=new GameObject("Collision"); collision.transform.SetParent(root.transform,false);
-                var markers=new GameObject("Gameplay Markers"); markers.transform.SetParent(root.transform,false);
-                var bindings=new List<EnvironmentCellBehaviour.Binding>();
-                foreach(var placement in content.Visuals)
-                {
-                    var model=NativeModelAssets.Resolve(placement.Model);
-                    if(!model)throw new InvalidDataException("Missing model: "+placement.Name);
-                    var instance=(GameObject)PrefabUtility.InstantiatePrefab(model,scene);
-                    instance.name=placement.Name;instance.transform.SetParent(visuals.transform,false);
-                    instance.transform.SetLocalPositionAndRotation(placement.Position,placement.Rotation);instance.transform.localScale=placement.Scale;
-                    WorldModelBasis.ApplySource(instance);
-                    foreach(var child in instance.GetComponentsInChildren<Transform>(true))PrefabUtility.RecordPrefabInstancePropertyModifications(child);
-                    var basis=instance.GetComponent<WorldModelBasis>();if(basis)PrefabUtility.RecordPrefabInstancePropertyModifications(basis);
-                    bindings.Add(new EnvironmentCellBehaviour.Binding { LegacyId=placement.LegacyId,SourceNode=placement.SourceNode,Target=instance.transform,Visual=true,PresentationEnd=placement.CpuPresentationEnd });
-                }
-                foreach(var placement in content.Colliders)
-                {
-                    var instance=new GameObject(placement.Name);instance.transform.SetParent(collision.transform,false);
-                    instance.transform.SetLocalPositionAndRotation(placement.Position,placement.Rotation);instance.transform.localScale=placement.Scale;
-                    var collider=instance.AddComponent<MeshCollider>();collider.sharedMesh=placement.Mesh;collider.enabled=!placement.Trigger;
-                    bindings.Add(new EnvironmentCellBehaviour.Binding { LegacyId=placement.LegacyId,SourceNode=placement.SourceNode,Target=instance.transform });
-                }
-                cell.Bindings=bindings.ToArray();
-                var definition=ScriptableObject.CreateInstance<WorldCellDefinition>();
-                definition.TileId=tile;definition.Grid=new Vector2Int(reference.X,reference.Z);definition.Minimum=reference.Minimum;definition.Maximum=reference.Maximum;
-                definition.ImportedContentGuid=AssetDatabase.AssetPathToGUID(sourcePath);definition.ImportedContentSha256=Hash(sourcePath);
-                definition.AuthoringNotes="Saved scene owns placements and prefab overrides. Reimport never replaces it. Review changed source in a staging project.";
-                WorldCellPublication.Prepare(definition);
-                AssetDatabase.CreateAsset(definition,DefinitionPath(tile));cell.Definition=definition;
-                if(!EditorSceneManager.SaveScene(scene,path))throw new IOException("Failed saving "+path);
-                definition.SceneAddress="ffone/"+AssetDatabase.AssetPathToGUID(path);EditorUtility.SetDirty(definition);AssetDatabase.SaveAssetIfDirty(definition);
-                saved=true;return true;
-            }
-            finally
-            {
-                EditorSceneManager.CloseScene(scene,true);
-                if(!saved)Debug.LogError("Cell preparation incomplete: "+tile+". Existing authored files were not overwritten.");
-            }
+            string path = ScenePath(tile);
+            if (!File.Exists(path))
+                throw new FileNotFoundException("Missing authored cell. Restore its scene before opening.", path);
+            return path;
         }
+
+        public static Scene OpenPreview(string tile)
+        {
+            return EditorSceneManager.OpenPreviewScene(RequireScenePath(tile));
+        }
+
         public static void Open(string tile)
         {
-            CreateMissing(tile);
-            var scene=SceneManager.GetSceneByPath(ScenePath(tile));
-            if(!scene.IsValid() || !scene.isLoaded)scene=EditorSceneManager.OpenScene(ScenePath(tile),OpenSceneMode.Additive);
+            string path = RequireScenePath(tile);
+            var scene=SceneManager.GetSceneByPath(path);
+            if(!scene.IsValid() || !scene.isLoaded)scene=EditorSceneManager.OpenScene(path,OpenSceneMode.Additive);
             SceneManager.SetActiveScene(scene);
         }
         public static string[] Neighbors(string tile)

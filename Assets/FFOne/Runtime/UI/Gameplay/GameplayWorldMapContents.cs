@@ -36,6 +36,8 @@ namespace FFOne.UI
         bool mapContentsDirty, mapProjectionDirty, mapSnapshotStarted, filtersVisible = true;
         ulong mapLastSync;
         float lastPresenceRequest = -5;
+        double? presenceSent;
+        int? mapRoundTrip;
         VisualElement mapMarkers;
         VisualElement mapFilterStrip;
         VisualTreeAsset mapMarkerTemplate;
@@ -156,6 +158,7 @@ namespace FFOne.UI
                 return;
             }
             lastPresenceRequest = Time.unscaledTime;
+            presenceSent = Time.realtimeSinceStartupAsDouble;
             try { await travelClient.RequestMapPresenceAsync(mapLastSync, travelToken); }
             catch (OperationCanceledException) when (travelToken.IsCancellationRequested) { }
             catch (Exception e) { if (!disposed) Error?.Invoke(e.Message); }
@@ -165,12 +168,20 @@ namespace FFOne.UI
             if (f.PacketType == ProtocolTravel.WarpOk || f.PacketType == ProtocolGameplay.RegenSuccess || f.PacketType == 0x31000141)
             {
                 presentNpcTypes.Clear(); pendingPlacements.Clear(); serverPlacements = null;
+                presenceSent = null;
+                mapRoundTrip = null;
                 mapSnapshotStarted = false; mapContentsDirty = true; mapLastSync = 0;
                 if (Windows.Current == GameplayWindow.Map) _ = RequestMapPresence();
                 return f.PacketType == 0x31000141;
             }
             bool types = f.PacketType == 0x31000137;
             if (!types && f.PacketType != 0x3100013b) return false;
+            if (presenceSent.HasValue)
+            {
+                double elapsed = Time.realtimeSinceStartupAsDouble - presenceSent.Value;
+                if (elapsed >= 0 && elapsed < 10) mapRoundTrip = (int)(elapsed * 1000);
+                presenceSent = null;
+            }
             var bytes = f.Payload;
             if (bytes.Length < 8) throw new ProtocolException("Truncated map presence header.");
             int flags = Protocol0104.Read32(bytes, 0), count = Protocol0104.Read32(bytes, 4);
@@ -209,23 +220,42 @@ namespace FFOne.UI
         string JournalContactDistrict(int type)
         {
             if (missionNpc?.NpcType == type)
-                return CharacterLocations.District(CharacterLocations.Resolve(missionNpc.X, missionNpc.Y), language);
+                return CharacterLocations.JournalLocation(CharacterLocations.Resolve(missionNpc.X, missionNpc.Y), language);
             LoadAuthoredPlacements();
             var points = (serverPlacements ?? Array.Empty<(int type, Vector3 position)>()).Where(p => p.type == type);
             if (!points.Any()) points = authoredPlacements.Where(p => p.type == type);
             var place = points.OrderBy(p => (p.position - session.Snapshot.WorldPosition).sqrMagnitude)
                 .Select(p => CharacterLocations.ResolveWorld(p.position)).FirstOrDefault(p => p != null);
-            return CharacterLocations.District(place, language);
+            return CharacterLocations.JournalLocation(place, language);
         }
+        readonly HashSet<int> offers = new(), advance = new();
+        readonly Dictionary<int, Texture2D> minimapIcons = new();
+        bool missionIconsDirty = true;
+
+        void RefreshMissionIcons()
+        {
+            if (!missionIconsDirty) return;
+            missionIconsDirty = false;
+            offers.Clear();
+            advance.Clear();
+            var rules = WorldMissionCatalog.Load();
+            var state = session.Snapshot;
+            foreach (var rule in rules.Tasks)
+                if (rule.GiverNpc > 0 && MissionOffered(rule, rules, state)) offers.Add(rule.GiverNpc);
+            foreach (var quest in state.RunningQuests)
+                if (quest.TaskId > 0 && GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory))
+                    advance.Add(rules.Find(quest.TaskId)?.EndNpc ?? 0);
+        }
+
+        int NpcIcon(int type, WorldNpcDefinition npc) =>
+            advance.Contains(type) ? 16 : offers.Contains(type) ? 15 : npc.MapIcon;
+
         void RefreshMapItems()
         {
             mapContentsDirty = false; mapProjectionDirty = true; mapItems.Clear();
             if (presentNpcTypes.Count == 0) return;
-            var rules = WorldMissionCatalog.Load(); var state = session.Snapshot;
-            var offers = new HashSet<int>(rules.Tasks.Where(r => MissionOffered(r, rules, state)).Select(r => r.GiverNpc));
-            var advance = new HashSet<int>(state.RunningQuests.Where(q => q.TaskId > 0 && GameplayMissionProgression.ObjectivesReady(q, state.QuestInventory))
-                .Select(q => rules.Find(q.TaskId)?.EndNpc ?? 0));
-            bool radar = state.HasBuff(13);
+            RefreshMissionIcons();
+            bool radar = session.Snapshot.HasBuff(13);
             var catalog = WorldNpcCatalog.Load();
             void Add(int type, Vector3 point)
             {
@@ -235,7 +265,7 @@ namespace FFOne.UI
                 if (zone != RetrobutionMapLayout.Overworld && zone != mapZone) return;
                 var place = CharacterLocations.ResolveWorld(point);
                 if (place == null || place.District.IndexOf("unknown", StringComparison.OrdinalIgnoreCase) >= 0) return;
-                int icon = advance.Contains(type) ? 16 : offers.Contains(type) ? 15 : npc.MapIcon;
+                int icon = NpcIcon(type, npc);
                 if (icon > 0 && icon <= 34) mapItems.Add((point, icon, npc.Name));
             }
             if (serverPlacements != null) foreach (var p in serverPlacements) Add(p.type, p.position);
@@ -271,6 +301,88 @@ namespace FFOne.UI
                 mapProjectionDirty = true;
             }
             minimap.SetGroup(mapGroupMembers, state.WorldPosition, minimapRatio);
+            UpdateNearbyMarkers(world, state);
+        }
+
+        Texture2D MinimapIcon(int icon)
+        {
+            if (!minimapIcons.TryGetValue(icon, out var texture))
+                minimapIcons[icon] = texture = Texture(MapIconRoute(icon));
+            return texture;
+        }
+
+        void UpdateNearbyMarkers(NetworkWorldController world, GameplayUiState state)
+        {
+            RefreshMissionIcons();
+            Vector3 player = state.WorldPosition;
+            Vector3? goal = null;
+            bool radar = state.HasBuff(13);
+            foreach (var actor in world.Replicas.Actors)
+            {
+                var npc = actor.Definition;
+                var entity = actor.Entity;
+                if (npc == null || entity.Kind != WorldEntityKind.Npc || entity.Hidden || entity.Hp <= 0) continue;
+                Vector3 position = actor.transform.position;
+                if (entity.NpcType == objectiveNpcType && (!goal.HasValue ||
+                    (position - player).sqrMagnitude < (goal.Value - player).sqrMagnitude)) goal = position;
+                if (npc.Category == 0 && npc.Sound != 2 && !radar && !entity.MapIcon) continue;
+                var offset = GameplayMinimap.Project(position - player, minimapRatio);
+                if (offset.sqrMagnitude > 65 * 65) continue;
+                int icon = NpcIcon(entity.NpcType, npc);
+                if (icon is > 0 and <= 34) minimap.AddMarker(offset, MinimapIcon(icon));
+            }
+            if (CurrentMapZone() >= 0)
+            {
+                if (objectiveNpcType > 0 && !goal.HasValue) goal = FindObjectivePoint(player);
+                for (int i = 0; i < savedMap.positions.Length; i++)
+                {
+                    if ((savedMap.occupied & (1 << i)) == 0) continue;
+                    var p = savedMap.positions[i];
+                    var mark = GameplayMinimap.Waypoint(GameplayMinimap.Project(new Vector3(p.x, 0, p.y) - player, minimapRatio));
+                    minimap.AddMarker(mark.offset, WaypointTexture(mark.edge ? 3 : 2, i), mark.angle);
+                }
+            }
+            if (goal.HasValue)
+            {
+                var mark = GameplayMinimap.Waypoint(GameplayMinimap.Project(goal.Value - player, minimapRatio));
+                minimap.AddMarker(mark.offset, MinimapIcon(mark.edge ? 3 : 2), mark.angle);
+            }
+            minimap.FinishMarkers();
+        }
+
+        readonly List<Vector3> objectivePoints = new();
+        int cachedObjectiveNpc;
+        (int type, Vector3 position)[] cachedPlacements;
+
+        Vector3? FindObjectivePoint(Vector3 player)
+        {
+            // A waypoint may refer to several spawns. Filter the full placement
+            // table once, then choose the nearest candidate as the player moves.
+            if (cachedObjectiveNpc != objectiveNpcType || cachedPlacements != serverPlacements)
+            {
+                cachedObjectiveNpc = objectiveNpcType;
+                cachedPlacements = serverPlacements;
+                objectivePoints.Clear();
+                if (serverPlacements != null)
+                    foreach (var entry in serverPlacements)
+                        if (entry.type == objectiveNpcType) objectivePoints.Add(entry.position);
+                if (objectivePoints.Count == 0)
+                {
+                    LoadAuthoredPlacements();
+                    foreach (var entry in authoredPlacements)
+                        if (entry.type == objectiveNpcType) objectivePoints.Add(entry.position);
+                }
+            }
+            Vector3? closest = null;
+            float distance = float.MaxValue;
+            foreach (var position in objectivePoints)
+            {
+                float d = (position - player).sqrMagnitude;
+                if (d >= distance) continue;
+                distance = d;
+                closest = position;
+            }
+            return closest;
         }
 
         void DrawMapContents(Rect draw)

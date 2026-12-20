@@ -30,6 +30,36 @@ namespace FFOne.Tests
             }
             finally {ShaderUtil.allowAsyncCompilation=previous;}
         }
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(165)]
+        public void PickupHistoryFollowsElapsedTimeAndCollapsesAfterArrival(int fps)
+        {
+            var root = new GameObject("Pickup history");
+            var material = new Material(Shader.Find("FFOne/TutorialParticle"));
+            try
+            {
+                using var trail = new NativeWoundTrail(root.transform, material, 16, .3f, .25f, Vector3.zero);
+                trail.ConfigurePickup();
+                for (int frame = 1; frame <= fps; ++frame)
+                {
+                    float age = (float)frame / fps;
+                    trail.Update(Vector3.forward * (age * 10), age, null);
+                }
+                Assert.That(trail.Points[^1].z, Is.EqualTo(10).Within(.001f));
+                Assert.That(trail.Points[0].z, Is.InRange(8.10f, 8.26f));
+                for (int i = 1; i < trail.Points.Length; ++i)
+                    Assert.GreaterOrEqual(trail.Points[i].z, trail.Points[i - 1].z);
+                trail.Update(Vector3.forward * 10, 1.25f, null);
+                Assert.That(trail.Points.All(p => p == Vector3.forward * 10), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(material);
+            }
+        }
+
         [Test]
         public void LineRendererOwnsFixedTopologyAndSourceHistorySurvivesMovement()
         {

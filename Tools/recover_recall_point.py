@@ -1,7 +1,7 @@
-"""Recover the exact primary RXcom asset directly to editable Unity files.
+"""Recover the RXcom hierarchy and source clips directly to editable Unity files.
 
-The source has a MeshFilter but no Renderer. Preserve that distinction: the
-unrendered Box is source geometry, not an invitation to add a visible cube.
+Validate the historical Box geometry in memory. Only its empty Transform is
+needed for the original animation paths.
 No extraction/cache/project or intermediate JSON is created. --check is read-only;
 an existing different destination (including an edited publication) is a conflict.
 """
@@ -9,7 +9,6 @@ import argparse
 import copy
 import hashlib
 import re
-import struct
 from pathlib import Path
 
 import UnityPy
@@ -20,7 +19,7 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 SOURCE_SHA = '748e1ede36aafe2586c8c3e8e970a738b874a56c17b2bb5af38fc8757055663f'
 ASSET = 'CustomAssetBundle-74b5d4666b65a47518510d30c66283ee'
-ROOT = Path('Assets/FFOne/Content/Characters/NPCs/rxcom')
+ROOT = Path('Assets/FFOne/Content/Characters/NPCs/npc_recall_point')
 COMMON = {'m_ObjectHideFlags': 0, 'm_CorrespondingSourceObject': {'fileID': 0},
           'm_PrefabInstance': {'fileID': 0}, 'm_PrefabAsset': {'fileID': 0}}
 
@@ -49,11 +48,11 @@ def unity_yaml(records):
 def meta(name, prefab=False):
     importer = 'PrefabImporter' if prefab else 'NativeFormatImporter'
     return (f'fileFormatVersion: 2\nguid: {guid(name)}\n{importer}:\n'
-            '  externalObjects: {}\n' + ('' if prefab else '  mainObjectFileID: ' + ('4300000' if name.endswith('.asset') else '7400000') + '\n') +
+            '  externalObjects: {}\n' + ('' if prefab else '  mainObjectFileID: 7400000\n') +
             '  userData: \n  assetBundleName: \n  assetBundleVariant: \n').encode()
 
 
-def mesh_asset(obj):
+def validate_source_box(obj):
     # UnityPy's old (<3.5) process() assumes a VertexData member absent in 2.5.
     # Invoke its existing old-mesh decoder directly, using the actual source version.
     version = tuple(int(n) for n in re.match(r'(\d+)\.(\d+)\.(\d+)', obj.assets_file.unity_version).groups()) + (0,)
@@ -69,31 +68,6 @@ def mesh_asset(obj):
     triangles = decoded.get_triangles()
     if decoded.m_VertexCount != 24 or len(triangles) != 1 or len(triangles[0]) != 12:
         raise ValueError('Unexpected source Box geometry')
-    vertices = b''.join(struct.pack('<6f', *p, *n) for p, n in zip(decoded.m_Vertices, decoded.m_Normals))
-    indices = b''.join(struct.pack('<3H', *tri) for tri in triangles[0])
-    bounds = obj.read_typetree()['m_LocalAABB']
-    channels = [{'stream': 0, 'offset': 0, 'format': 0, 'dimension': 0} for _ in range(14)]
-    channels[0] = {'stream': 0, 'offset': 0, 'format': 0, 'dimension': 3}
-    channels[1] = {'stream': 0, 'offset': 12, 'format': 0, 'dimension': 3}
-    empty_float = {'m_NumItems': 0, 'm_Range': 0, 'm_Start': 0, 'm_Data': '', 'm_BitSize': 0}
-    empty_int = {'m_NumItems': 0, 'm_Data': '', 'm_BitSize': 0}
-    compressed = {name: copy.deepcopy(empty_float if name in ('m_Vertices', 'm_UV', 'm_Normals', 'm_Tangents', 'm_FloatColors') else empty_int)
-                  for name in ('m_Vertices', 'm_UV', 'm_Normals', 'm_Tangents', 'm_Weights', 'm_NormalSigns', 'm_TangentSigns', 'm_FloatColors', 'm_BoneIndices', 'm_Triangles')}
-    compressed['m_UVInfo'] = 0
-    body = {**COMMON, 'm_Name': 'Box', 'serializedVersion': 12,
-            'm_SubMeshes': [{'serializedVersion': 2, 'firstByte': 0, 'indexCount': 36, 'topology': 0, 'baseVertex': 0,
-                             'firstVertex': 0, 'vertexCount': 24, 'localAABB': bounds}],
-            'm_Shapes': {'vertices': [], 'shapes': [], 'channels': [], 'fullWeights': []},
-            'm_BindPose': [], 'm_BoneNameHashes': '', 'm_RootBoneNameHash': 0, 'm_BonesAABB': [],
-            'm_VariableBoneCountWeights': {'m_Data': ''}, 'm_MeshCompression': 0, 'm_IsReadable': 1,
-            'm_KeepVertices': 1, 'm_KeepIndices': 1, 'm_IndexFormat': 0, 'm_IndexBuffer': indices.hex(),
-            'm_VertexData': {'serializedVersion': 3, 'm_VertexCount': 24, 'm_Channels': channels,
-                             'm_DataSize': len(vertices), '_typelessdata': vertices.hex()},
-            'm_CompressedMesh': compressed, 'm_LocalAABB': bounds, 'm_MeshUsageFlags': 0,
-            'm_CookingOptions': 30, 'm_BakedConvexCollisionMesh': '', 'm_BakedTriangleCollisionMesh': '',
-            'm_MeshMetrics[0]': 1, 'm_MeshMetrics[1]': 1, 'm_MeshOptimizationFlags': 1,
-            'm_StreamData': {'serializedVersion': 2, 'offset': 0, 'size': 0, 'path': ''}}
-    return unity_yaml([(43, 4300000, 'Mesh', body)])
 
 
 def animation_asset(source):
@@ -150,7 +124,10 @@ def prepare(bundle):
             raise ValueError('Source ownership changed')
         if any(kind not in (4, 111, 33) or ptr['m_FileID'] != 0 for kind, ptr in go['m_Component']):
             raise ValueError('Source RXcom now has a Renderer/unsupported component')
-        components = [{'component': reference(ptr['m_PathID'])} for _, ptr in go['m_Component']]
+        filters = [ptr['m_PathID'] for kind, ptr in go['m_Component'] if kind == 33]
+        if filters != ([6751] if owner == 4743 else []):
+            raise ValueError('Unexpected RXcom MeshFilter ownership')
+        components = [{'component': reference(ptr['m_PathID'])} for kind, ptr in go['m_Component'] if kind != 33]
         records.append((1, owner, 'GameObject', {**COMMON, 'serializedVersion': 6,
             'm_Component': components, 'm_Layer': go['m_Layer'], 'm_Name': name, 'm_TagString': 'Untagged',
             'm_Icon': reference(0), 'm_NavMeshLayer': 0, 'm_StaticEditorFlags': 0, 'm_IsActive': go['m_IsActive']}))
@@ -164,14 +141,15 @@ def prepare(bundle):
         'm_Animations': [reference(7400000, 'nif-default.anim'), reference(7400000, 'stand1.anim')],
         'm_WrapMode': animation['m_WrapMode'], 'm_PlayAutomatically': int(animation['m_PlayAutomatically']),
         'm_AnimatePhysics': int(animation['m_AnimatePhysics']), 'm_CullingType': 0}))
-    records.append((33, 6751, 'MeshFilter', {**COMMON, 'm_GameObject': reference(4743), 'm_Mesh': reference(4300000, 'Box.asset')}))
-    outputs = {ROOT / 'Prefabs/rxcom/model.prefab': unity_yaml(records),
-               ROOT / 'Models/rxcom/Box.asset': mesh_asset(objects[571])}
+    if objects[6751].read_typetree()['m_Mesh']['m_PathID'] != 571:
+        raise ValueError('Unexpected source Box mesh')
+    validate_source_box(objects[571])
+    outputs = {ROOT / 'Prefabs/npc_recall_point.prefab': unity_yaml(records)}
     for path_id in (1051, 1052):
         clip = objects[path_id].read_typetree()
-        outputs[ROOT / ('Animation/rxcom/' + clip['m_Name'] + '.anim')] = animation_asset(clip)
+        outputs[ROOT / ('Animation/npc_recall_point/' + clip['m_Name'] + '.anim')] = animation_asset(clip)
     for path in list(outputs):
-        outputs[Path(str(path) + '.meta')] = meta(path.name, path.suffix == '.prefab')
+        outputs[Path(str(path) + '.meta')] = meta('model.prefab' if path.suffix == '.prefab' else path.name, path.suffix == '.prefab')
     return outputs
 
 

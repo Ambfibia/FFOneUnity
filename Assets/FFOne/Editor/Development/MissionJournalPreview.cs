@@ -75,7 +75,7 @@ namespace FFOne.Editor.Integration
             canvas = Control<VisualElement>("canvas");
             search = Control<TextField>("search");
             search.label = "Поиск";
-            search.tooltip = "Название или ID задания";
+            search.tooltip = "Название или ID этапа. Точный поиск по связям — mission 533, npc 967, task 657";
             picker = Control<ListView>("catalog");
             selection = Control<Label>("selection");
             add = Control<Button>("add");
@@ -92,7 +92,7 @@ namespace FFOne.Editor.Integration
             {
                 var row = (Label)element;
                 row.text = Caption(filtered[index]);
-                row.tooltip = row.text;
+                row.tooltip = DescribeTask(filtered[index]);
             };
             picker.selectionChanged += items =>
             {
@@ -137,12 +137,38 @@ namespace FFOne.Editor.Integration
 
         string Caption(int id) => string.IsNullOrWhiteSpace(titles[id]) ? id.ToString() : $"{id}  {titles[id]}";
 
+        string DescribeTask(int id)
+        {
+            var rule = rules[id];
+            string contact = rule.GiverNpc > 0 ? $"Выдаёт NPC {rule.GiverNpc}" : "Без NPC выдачи";
+            string target = rule.EndNpc > 0 ? $"Сдать NPC {rule.EndNpc}" : "Без NPC сдачи";
+            string reward = rule.RewardId > 0 ? $"Награда {rule.RewardId}" : "Без награды за этап";
+            string next = rule.NextTask > 0 ? $"Следующий этап {rule.NextTask}" : "Конец цепочки";
+            if (rule.FailureTask > 0) next += $"\nПри провале — этап {rule.FailureTask}";
+            return $"{Caption(id)}\nМиссия {rule.MissionId}\n{contact}\n{target}\n{reward}\n{next}";
+        }
+
+        internal static bool MatchesTask(WorldMissionDefinition rule, string caption, string query)
+        {
+            int space = query.IndexOf(' ');
+            if (space > 0 && int.TryParse(query.Substring(space + 1), out int id))
+            {
+                switch (query.Substring(0, space).ToLowerInvariant())
+                {
+                    case "task": case "этап": return rule.TaskId == id;
+                    case "mission": case "миссия": return rule.MissionId == id;
+                    case "npc": case "нпс": return id > 0 && (rule.GiverNpc == id || rule.EndNpc == id);
+                }
+            }
+            return caption.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         void Refilter()
         {
             string query = search.value?.Trim() ?? "";
             filtered.Clear();
             foreach (int id in rules.Keys.OrderBy(id => id))
-                if (Caption(id).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                if (MatchesTask(rules[id], Caption(id), query))
                     filtered.Add(id);
             picker.RefreshItems();
             SyncPicker();
@@ -256,7 +282,7 @@ namespace FFOne.Editor.Integration
 
             bool listed = Tasks.Contains(shownTask);
             selection.text = shownTask > 0 ? Caption(shownTask) : "Задание не выбрано";
-            selection.tooltip = selection.text;
+            selection.tooltip = shownTask > 0 ? DescribeTask(shownTask) : selection.text;
             add.SetEnabled(!listed && CanAdd(shownTask, Tasks));
             remove.SetEnabled(listed);
             deselect.SetEnabled(shownTask > 0);

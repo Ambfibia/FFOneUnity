@@ -85,9 +85,7 @@ namespace FFOne.UI
             if (reward.IsTutorial || !showNpcMessagesInChat) return;
             foreach (var item in reward.Inventory)
             {
-                if (item.IsEmpty || item.ItemType != 9) continue;
-                var old = previous.Inventory[item.Slot];
-                if (old.ItemType == item.ItemType && old.ItemId == item.ItemId && old.Quantity >= item.Quantity) continue;
+                if (item.ItemType != 9 || !item.IsGainOver(previous.Inventory[item.Slot])) continue;
                 int? kind = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.ChestKind;
                 if (kind is 0 or 1) AppendChat(ChatChannel.All, FFOne.Content.LocalizationCatalog.Lookup(
                     kind == 0 ? "ui.hud.chat.reward.crate" : "ui.hud.chat.reward.egg", language));
@@ -206,7 +204,7 @@ namespace FFOne.UI
             }, TrickleDown.TrickleDown);
             resize.RegisterCallback<PointerMoveEvent>(e => {
                 if (!resize.HasPointerCapture(e.pointerId) || e.pressedButtons == 0) return;
-                Vector2 delta = ((Vector2)e.position - initialPointer) / RetrobutionLayout.Scale(parent.resolvedStyle.height);
+                Vector2 delta = ((Vector2)e.position - initialPointer) / RetrobutionLayout.HudScale(parent.resolvedStyle.height);
                 window.style.width = Mathf.Clamp(initialSize.x + delta.x, 325, 550); window.style.height = Mathf.Clamp(initialSize.y - delta.y, 135, 250);
             });
             resize.RegisterCallback<PointerUpEvent>(e => { if (resize.HasPointerCapture(e.pointerId)) resize.ReleasePointer(e.pointerId); });
@@ -325,7 +323,7 @@ namespace FFOne.UI
             rewardCounters.Layout(parent.resolvedStyle.width, height, size);
             if (buddyPanel != null) {
                 var panel = FFView.Require<VisualElement>(chatView, "chat-window");
-                float scale = RetrobutionLayout.Scale(height);
+                float scale = RetrobutionLayout.HudScale(height);
                 if (!float.IsFinite(panel.resolvedStyle.width) || !float.IsFinite(height) || height <= 0) return;
                 buddyPanel.style.left = panel.resolvedStyle.width * scale; buddyPanel.style.top = height - 150 * scale;
                 buddyPanel.style.transformOrigin = new TransformOrigin(0, 0); buddyPanel.style.scale = new Scale(new Vector3(scale, scale, 1));
@@ -386,7 +384,7 @@ namespace FFOne.UI
             float w = panel.resolvedStyle.width;
             if (!(w > 0)) w = panel.style.width.value.value;
             if (!float.IsFinite(height) || height <= 0 || !(h > 0) || !(w > 0)) return default;
-            float scale = RetrobutionLayout.Scale(height);
+            float scale = RetrobutionLayout.HudScale(height);
             panel.style.left = 0;
             panel.style.top = height - h * scale;
             panel.style.transformOrigin = new TransformOrigin(0, 0);
@@ -430,9 +428,6 @@ namespace FFOne.UI
 
         public static void Configure(VisualElement root)
         {
-            // CnGuiChat.Start replaces serialized WindowRect with the display
-            // option defaults (440 x 150), before GUILayout places its tabs.
-            // Apply after instantiation so existing shipped UXML is corrected too.
             SetActive(root, false);
             var history = FFView.RequireClass<ScrollView>(root, "ff-chat-history");
             history.horizontalScrollerVisibility = ScrollerVisibility.Hidden;

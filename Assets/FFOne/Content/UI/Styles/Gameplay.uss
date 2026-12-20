@@ -73,11 +73,11 @@
     background-image:url('../Artwork/en/character/selection/controls/red_button_over.png');
 }
 .nanocom-invitation-accept {
-    left:334px; background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
+    left:334px; background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png');
     -unity-slice-left:6; -unity-slice-bottom:4; -unity-slice-right:6; -unity-slice-top:6;
 }
 .nanocom-invitation-accept:hover, .nanocom-invitation-accept:focus, .nanocom-invitation-accept:active {
-    background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
+    background-image:url('../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png');
 }
 
 .npc-service-window,
@@ -95,9 +95,12 @@
     background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
     -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
 }
-.npc-service-action:hover,
-.npc-service-action:focus,
-.npc-service-action:active { background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png'); }
+.npc-service-root .npc-service-action:hover,
+.npc-service-root .npc-service-action:focus,
+.npc-service-root .npc-service-action:active {
+    background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
+    color:rgb(0,36,67);
+}
 .npc-service-band { position:absolute; left:0; right:0; height:15.673982%; background-color:black; }
 .npc-service-band--top { top:0; }
 .npc-service-band--bottom { bottom:0; }
@@ -112,12 +115,27 @@
 }
 .ff-target-nano-reticle { position:absolute; display:none; }
 .npc-service-name {
-    position:absolute; left:15px; top:10px; width:187px; height:40px; -unity-text-align:middle-left;
+    position:absolute; left:15px; top:10px; width:187px; height:40px; -unity-text-align:middle-left; white-space:normal;
 }
 .npc-service-root .npc-service-action {
-    width:212px; height:48px; margin-bottom:6px; padding-left:50px; -unity-text-align:middle-left;
+    width:212px; height:48px; margin-bottom:6px; padding:0 12px 0 50px; -unity-text-align:middle-left;
 }
+.npc-service-root--russian .npc-service-window { width:272px; }
+.npc-service-root--russian .npc-service-name { width:217px; }
+.npc-service-root--russian .npc-service-action { width:242px; font-size:12px; white-space:normal; }
 .npc-service-icon { position:absolute; left:9px; top:7.5px; width:38px; height:33px; }
+.npc-service-journal {
+    align-items:center; justify-content:center;
+    background-color:rgb(0,77,127); border-radius:6px;
+    border-width:1px; border-color:rgb(0,255,255);
+}
+.npc-service-page {
+    display:none; width:19px; height:22px; padding-left:2px; justify-content:center;
+    border-width:2px; border-color:white; border-radius:2px;
+}
+.npc-service-journal > .npc-service-page { display:flex; }
+.npc-service-line { width:11px; height:2px; margin-top:1px; margin-bottom:1px; background-color:white; }
+.npc-service-line--short { width:7px; }
 .npc-service-root .npc-service-close {
     position:absolute; right:5px; top:.5px; width:32px; height:32px; margin:0; padding:0;
     background-image:url('../Artwork/en/user-equip/close.png'); -unity-background-scale-mode:stretch-to-fill;
@@ -154,7 +172,7 @@
 .inventory-screen .inventory-nanos-tab { background-image:url('../Artwork/en/user-equip/nano-tab.png'); }
 .inventory-screen .inventory-equipment-tab.inventory-tab-selected { background-image:url('../Artwork/en/user-equip/item-tab.png'); }
 .inventory-screen .inventory-nanos-tab.inventory-tab-selected { background-image:url('../Artwork/en/user-equip/nano-tab.png'); }
-.inventory-screen .inventory-tab > .retro-text { top:5px; bottom:9px; color:rgb(203,255,255); -unity-text-align:upper-left; }
+.inventory-screen .inventory-tab > .retro-text { top:5px; bottom:9px; color:rgb(203,255,255); -unity-text-align:middle-left; }
 .inventory-screen .inventory-equipment-tab > .retro-text { left:10px; right:27px; }
 .inventory-screen .inventory-nanos-tab > .retro-text { left:39px; right:30px; }
 .inventory-screen .inventory-tab-selected > .retro-text { color:white; }
@@ -187,7 +205,16 @@
 .mail-item-attached { border-width:2px; border-color:rgb(255,241,0); }
 
 
-.nanocom-actions .retro-text { -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; }
+.nanocom-shortcuts {
+    position:absolute; left:0; width:170px; height:127px; transform-origin:left bottom;
+    background-image:url('../Artwork/en/gameplay/journal/menuchat_box2.png');
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.nanocom-shortcuts > Button { position:absolute; left:10px; width:155px; height:25px; }
+.nanocom-action-leave { top:22px; }
+.nanocom-action-warp-away { top:52px; }
+.nanocom-action-vehicle { top:82px; }
+.nanocom-actions .retro-text { -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; white-space:nowrap; }
 .nanocom-zoom-locked .nanocom-zoom-in, .nanocom-zoom-locked .nanocom-zoom-out { display:none; }
 
 .tutorial-npc-mission-top {
@@ -229,8 +256,8 @@
 .ff-journal-details--dialog .mission-primary > .mission-primary-copy { left:34px; right:34px; }
 .ff-mission-actions > .mission-primary:hover > .mission-primary-copy { color:rgb(69,255,203); }
 .ff-mission-actions > .mission-primary:active > .mission-primary-copy { color:white; }
-.ff-journal-details { top:10px; }
-.ff-journal-root--tutorial .ff-journal-details { top:26px; }
+.ff-journal-details { top:26px; }
+.ff-journal-root--dialog .ff-journal-details { top:10px; }
 .ff-journal-root--dialog .ff-tab-active,
 .ff-journal-root--dialog .ff-tab-completed,
 .ff-journal-root--dialog .ff-journal-frame-label { display:none; }
@@ -284,7 +311,15 @@
     color:rgb(8,60,107); font-size:8px; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
     -unity-text-align:middle-left; white-space:nowrap;
 }
-.ff-mission-row--russian .ff-mission-row-current-caption { display:flex; }
+.ff-mission-row--russian .ff-mission-row-current {
+    width:auto; height:17px; padding-left:8px; padding-right:12px; background-image:none;
+    background-color:rgb(203,255,255); border-top-left-radius:6px; border-top-right-radius:12px;
+}
+.ff-mission-row--russian .ff-mission-row-current-caption {
+    display:flex; position:relative; left:auto; top:auto; height:17px; width:auto;
+    background-color:rgba(0,0,0,0); font-size:11px;
+    -unity-text-align:middle-center;
+}
 .ff-mission-row--current .ff-mission-row-title { top:17px; }
 .ff-mission-row--current .ff-mission-row-objective { top:49px; }
 .ff-mission-row--current .ff-mission-row-icon { top:27px; }
@@ -467,9 +502,10 @@
 .ff-journal-root .ff-tab-completed { left:680px; }
 .ff-journal-root .ff-tab-active > .ff-tab-active-label,
 .ff-journal-root .ff-tab-completed > .ff-tab-completed-label {
-    left:0; right:0; top:0; bottom:8px; padding:0; margin:0;
+    left:0; right:0; top:0; bottom:8px; padding:0 6px; margin:0;
     -unity-text-align:middle-center; white-space:nowrap; font-size:12px;
 }
+.ff-journal-root .ff-tab-active > .ff-tab-active-label { right:12px; }
 .ff-journal-root .ff-tab-completed > .ff-tab-completed-label { left:16px; }
 .ff-journal-root .ff-tab-active.retro-on > .retro-background,
 .ff-journal-root .ff-tab-completed.retro-on > .retro-background { display:none; }
@@ -486,9 +522,15 @@
 }
 .ff-journal-root .ff-journal-active-background-label,
 .ff-journal-root .ff-journal-completed-background-label { display:none; }
+.ff-hud--journal { display:none; }
+.ff-hud--conversation { visibility:hidden; }
+.ff-hud--conversation .ff-player-status { display:none; }
+.ff-hud--conversation .world-annotations { visibility:visible; }
 .ff-journal-underlay {
-    position:absolute; left:2px; top:2px; right:2px; bottom:2px;
-    background-color:rgb(5,19,32);
+    position:absolute; left:50%; top:50%; translate:-50% -50%;
+    width:1920px; height:1440px;
+    background-image:url("../Artwork/en/Controls/panelback.png");
+    -unity-background-scale-mode:stretch-to-fill;
 }
 .ff-journal-root .ff-journal-frame-label { top:0; height:14px; font-size:10px; -unity-text-align:middle-left; }
 .ff-journal-root--tutorial .ff-journal-frame-label { top:4px; height:19px; font-size:13px; -unity-text-align:middle-left; }
@@ -499,6 +541,7 @@
 .ff-journal-details .mission-contact-name, .ff-journal-details .mission-contact-location { left:64px; }
 .ff-journal-details .mission-contact-name { top:5px; }
 .ff-journal-details .mission-contact-location { top:26px; }
+.ff-journal-root--tutorial .mission-contact-location { right:auto; max-width:80%; }
 .ff-journal-details .mission-contact-name { color:rgb(255,235,4); }
 .ff-journal-details--dialog .mission-journal-contact > .mission-contact-name,
 .ff-journal-details--dialog .mission-journal-contact > .mission-contact-location { left:76px; }
@@ -598,6 +641,36 @@
 .ff-journal-root--dialog .ff-mission-row--current .ff-mission-row-title { top:22px; }
 .ff-journal-root--dialog .ff-mission-row--current .ff-mission-row-objective { top:48px; }
 .ff-journal-root--dialog .ff-mission-row .ff-row-title-label { white-space:nowrap; }
+/* Reserve the same type size for both Russian actions, including the glow on the right. */
+.ff-journal-root--russian .ff-mission-actions > .ff-tutorial-mission-decline,
+.ff-journal-root--russian .ff-mission-actions > .ff-mission-abandon {
+    width:214px; font-size:12px; white-space:nowrap;
+}
+.ff-journal-root--russian .ff-mission-actions > .mission-primary { width:300px; }
+.ff-journal-root--russian .ff-mission-dialog-caption { top:1px; height:18px; }
+.ff-journal-root--russian .ff-mission-reward-intro { height:21px; margin-top:8px; }
+.ff-journal-root--russian .mission-description-copy,
+.ff-journal-root--russian .ff-mission-reward-intro,
+.ff-mission-row--russian .ff-row-objective-label { font-size:14px; }
+.ff-journal-root--russian .ff-mission-reward-name { font-size:12px; }
+.ff-journal-root--russian .ff-mission-reward-card--currency .ff-mission-reward-detail { font-size:13px; }
+/* Long objectives wrap at the normal reading size and grow the row inside the list. */
+.ff-journal-root--russian .ff-mission-row {
+    height:auto; min-height:74px; padding:9px 47px 15px 44px;
+}
+.ff-journal-root--russian .ff-mission-row--portrait { min-height:94px; padding-left:85px; }
+.ff-journal-root--russian .ff-mission-row--no-icon { padding-left:17px; }
+.ff-journal-root--russian.ff-journal-root--dialog .ff-mission-row { min-height:66px; padding:9px 38px 15px 16px; }
+.ff-journal-root--russian .ff-mission-row.ff-mission-row--current { padding-top:24px; min-height:84px; }
+.ff-journal-root--russian .ff-mission-row--current.ff-mission-row--portrait { min-height:108px; }
+.ff-journal-root--russian .ff-mission-row .ff-mission-row-title,
+.ff-journal-root--russian .ff-mission-row .ff-mission-row-objective,
+.ff-journal-root--russian .ff-mission-row .ff-row-title-label,
+.ff-journal-root--russian .ff-mission-row .ff-row-objective-label {
+    position:relative; left:auto; right:auto; top:auto; bottom:auto; height:auto;
+    flex-shrink:0; white-space:normal;
+}
+.ff-journal-root--russian .ff-mission-row .ff-mission-row-objective { margin-top:5px; }
 .ff-journal-root--dialog .ff-mission-row > .ff-track-mission,
 .ff-journal-root--dialog .ff-mission-row > .ff-mission-row-tracked { left:auto; right:12px; top:18px; }
 .ff-journal-root--dialog .ff-mission-row--current > .ff-track-mission,
@@ -612,25 +685,32 @@
 .ff-rank-location:focus > .ff-rank-location-copy,
 .ff-rank-section-caption { color:rgb(0,38,66); }
 
-/* The minimap's transform scales the timer and objective together. The timer
-   sits next to the map while the tracked mission has the space underneath. */
+/* The minimap scales all three areas. The message and time-machine control
+   end at y=173. The tracked objective starts at x=29 in the column to the right. */
 .ff-race-hud {
-    position:absolute; left:-199px; top:100px; width:199px; height:64px;
+    position:absolute; left:-264px; top:182px; width:256px; height:80px;
+    background-color:rgba(0,24,46,0.84); border-radius:8px;
+    border-width:1px; border-color:rgba(30,211,232,0.75);
+}
+.ff-race-hud-pod-back {
+    position:absolute; left:5px; top:4px; width:38px; height:70px;
+    background-color:rgb(144,209,226); border-radius:5px;
 }
 .ff-race-hud-pod {
-    position:absolute; left:0; top:2px; width:37px; height:60px;
+    position:absolute; left:1px; top:2px; width:46px; height:74px;
     background-image:url('../Artwork/en/race/race_hud_pod.png');
     -unity-background-scale-mode:scale-to-fit;
 }
 .ff-race-hud-copy {
-    position:absolute; left:41px; right:0; height:20px; font-size:14px;
+    position:absolute; left:50px; right:7px; height:20px; font-size:14px;
     -unity-text-align:middle-left;
     color:rgb(255,230,31); text-shadow:1.5px 1.5px 0 black;
 }
-.ff-race-hud-count { top:2px; }
-.ff-race-hud-clock { top:22px; }
-.ff-race-hud-limit { top:42px; color:rgb(255,78,68); }
+.ff-race-hud-count { top:8px; }
+.ff-race-hud-clock { top:29px; }
+.ff-race-hud-limit { top:50px; color:rgb(255,99,85); }
 
+.ff-chat-inactive-hint, .ff-chat-input .unity-text-input { -unity-text-align:middle-left; white-space:nowrap; }
 .ff-chat-all, .ff-chat-active-tab { left:-40px; }
 .ff-chat-friend, .ff-chat-channel-friend .ff-chat-active-tab { left:95px; }
 .ff-chat-group, .ff-chat-channel-group .ff-chat-active-tab { left:230px; }
@@ -658,8 +738,8 @@
 .reward-counters { position:absolute; left:50%; bottom:0; width:0; height:0; overflow:visible; transform-origin:0 0; }
 .reward-drop { position:absolute; top:0; width:178px; height:142px; display:none; -unity-background-scale-mode:stretch-to-fill; }
 .reward-drop--visible { display:flex; }
-.reward-drop--crate { left:-225px; background-image:url("../Artwork/en/gameplay/rewards/crate.png"); }
-.reward-inventory-full { left:-225px; background-image:url("../Artwork/en/gameplay/rewards/inventory-full.png"); }
+.reward-drop--crate, .reward-inventory-full { left:-225px; background-image:url("../Artwork/en/gameplay/rewards/crate.png"); }
+.reward-inventory-full-icon { position:absolute; left:64px; top:66px; width:40px; height:41px; background-image:url("../Artwork/en/gameplay/rewards/inventory-full.png"); }
 .reward-quest-notice { display:none; position:absolute; top:25%; align-self:center; font-size:14px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-font-style:normal; -unity-text-align:middle-center; text-shadow:1px 1px 0px black; }
 .reward-quest-notice--found { color:rgb(166, 176, 255); }
 .reward-quest-notice--missing { color:rgb(234, 52, 36); }
@@ -679,3 +759,16 @@
 }
 .nanocom-message-body { font-size: 11px; }
 .tutorial-mission-call .nanocom-message-body { font-size: 15px; white-space: normal; }
+.ff-race-result {
+    position:absolute; left:319px; top:109.5px; width:398px; height:434px;
+}
+.ff-race-result > .ff-race-result-best {
+    position:absolute; left:198px; top:44px; width:184px; height:17px;
+    padding-left:4px; padding-right:4px; border-top-left-radius:8px; border-top-right-radius:8px;
+    color:rgb(8,60,107); background-color:rgb(203,255,255); font-size:11px; -unity-text-align:middle-center;
+}
+.ff-race-result > .ff-race-result-reward {
+    position:absolute; left:4px; top:195px; width:384px; height:18px;
+    padding-left:9px; background-color:rgb(203,255,255);
+    color:rgb(8,60,107); font-size:12px; -unity-text-align:middle-left;
+}

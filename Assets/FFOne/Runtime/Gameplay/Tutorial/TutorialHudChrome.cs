@@ -26,6 +26,10 @@ namespace FFOne.Tutorial
         const string TutorialMissionSymbol = "Tutorial mission symbol", TutorialMissionGoal = "Tutorial mission goal";
         GameObject missionSymbol, missionGoal;
         int missionSymbolEffect;
+        SkinnedMeshRenderer missionSymbolMesh;
+        // The animated marker pivots at its base. Aim at the visible glyph.
+        Vector3 MissionSymbolCenter => missionSymbolMesh ? missionSymbolMesh.bounds.center : missionSymbol.transform.position;
+
         GameObject tutorialMovementMarker;
         Vector3 tutorialMovementMarkerPosition;
 
@@ -49,7 +53,9 @@ namespace FFOne.Tutorial
                 .Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal);
             await Task.WhenAll(addresses.Select(value => (Task)ContentAssets.GetAsync<Texture2D>(value, cancellation))
                 .Append(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/ChatRow", cancellation))
-                .Concat(new[] { "mission_completed", "comm_slidein", "comm_slideout" }
+                .Concat(new[] { "mission_completed", "mission_accepted", "task_completed", "comm_slidein", "comm_slideout",
+                    "open_screen", "close_screen", "tab_click01", "zoom_in", "zoom_out",
+                    "mouse_click01", "mouse_click02", "mouse_click03", "mouse_click04", "mouse_click05" }
                     .Select(cue => ContentAssets.GetAsync<AudioClip>("audio/sfx/ui/" + cue, cancellation)))
                 .Append(TutorialEffectAssets.PreloadAsync(865, cancellation))
                 .Append(TutorialEffectAssets.PreloadAsync(866, cancellation)));
@@ -105,7 +111,9 @@ namespace FFOne.Tutorial
             missionCall?.RemoveFromHierarchy();
             missionCall = null;
             pendingNanoMissionAccent = false;
-            var finished = missions.Find(currentTask)?.SuccessDialogue;
+            var previous = missions.Find(currentTask);
+            if (previous != null && next > 0 && !previous.IsFinal) playHudSound?.Invoke("task_completed");
+            var finished = previous?.SuccessDialogue;
             QueueTutorialCall(finished);
             PublishTutorialMissionBubble(finished, !beginsCinematic);
             currentTask = next;
@@ -152,16 +160,7 @@ namespace FFOne.Tutorial
                     var point = ViewCamera.WorldToViewportPoint(bubbleSpeaker.transform.position + Vector3.up * anchor);
                     missionBubble.EnableInClassList("world-annotation--visible", tutorialBalloons && point.z > 0 &&
                         point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1);
-                    float width = tutorialHudRoot.resolvedStyle.width;
-                    float height = tutorialHudRoot.resolvedStyle.height;
-                    float scale = RetrobutionLayout.Scale(height);
-                    float halfWidth = missionBubble.layout.width * scale * .5f;
-                    if (float.IsFinite(halfWidth) && float.IsFinite(height))
-                    {
-                        missionBubble.style.scale = new Scale(new Vector3(scale, scale, 1));
-                        missionBubble.style.left = Mathf.Clamp(point.x * width, halfWidth, width - halfWidth);
-                        missionBubble.style.top = Mathf.Max(missionBubble.layout.height * scale, (1 - point.y) * height - 20 * scale);
-                    }
+                    GameplayWorldAnnotations.PlaceAnnotation(missionBubble, tutorialHudRoot, point, 20, speech: true);
                 }
             }
             bool canPresent = !journal && interacting == 0 && auxiliaryMessageTime <= 0;
@@ -229,7 +228,10 @@ namespace FFOne.Tutorial
             bool combat = interacting == 0 && playerHp > 0 && TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
             tutorialHudStatus.ShowCombat(combat, tutorialTargetHud?.Visible == true, eventScene);
             tutorialHudStatus.BindNano(equipped && nanoActive ? 1 : 0, 1,
-                nanoMaxStamina > 0 ? (float)nanoStamina / nanoMaxStamina : 0, Time.time < nanoReadyAt);
+                nanoMaxStamina > 0 ? (float)nanoStamina / nanoMaxStamina : 0);
+            float cooldown = equipped && nanoSkill?.Cooldown > 0 ? Mathf.Clamp01((nanoReadyAt - Time.time) / nanoSkill.Cooldown) : 0;
+            tutorialHudStatus.Cooldown.Set(cooldown);
+            tutorialNanoHud.ShowCooldown(0, cooldown);
             // cntutorialscript's Social lock keeps chat read-only, including when
             // Enter opens the NanoCom during the journal lesson.
             tutorialChat.style.display = interacting == 0 && !journal ? DisplayStyle.Flex : DisplayStyle.None;
@@ -263,8 +265,7 @@ namespace FFOne.Tutorial
             float width = tutorialHudRoot.resolvedStyle.width, height = tutorialHudRoot.resolvedStyle.height;
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
             tutorialHudStatus.Layout(width, height);
-            var chatSize = GameplayChatPresentation.Place(tutorialChat, height);
-            tutorialRewards?.Layout(width, height, chatSize);
+            GameplayChatPresentation.Place(tutorialChat, height);
         }
 
         void TickTutorialMovementMarker()
@@ -292,12 +293,15 @@ namespace FFOne.Tutorial
             if (missionSymbolEffect != symbolEffect)
             {
                 if (effects) effects.DestroyNamed(TutorialMissionSymbol);
-                missionSymbol = null;
+                missionSymbol = null; missionSymbolMesh = null;
                 missionSymbolEffect = symbolEffect;
             }
             Transform iconAnchor = npc ? npc.MissionIconAnchor : null;
+            var previousSymbol = missionSymbol;
             BindTutorialMarker(TutorialMissionSymbol, ref missionSymbol, iconAnchor ? iconAnchor : npc ? npc.transform : null,
                 symbolEffect, 1, npc && !iconAnchor ? npc.Height * .85f : 0);
+            if (previousSymbol != missionSymbol)
+                missionSymbolMesh = missionSymbol ? missionSymbol.GetComponentInChildren<SkinnedMeshRenderer>() : null;
 
             Transform goal = null;
             if (inMissionLesson)
@@ -351,7 +355,7 @@ namespace FFOne.Tutorial
             bubbleSpeaker = null;
             if (tutorialMovementMarker && effects) effects.DestroyNamed("Tutorial movement marker");
             if (effects) { effects.DestroyNamed(TutorialMissionSymbol); effects.DestroyNamed(TutorialMissionGoal); }
-            missionSymbol = missionGoal = null; missionSymbolEffect = 0;
+            missionSymbol = missionGoal = null; missionSymbolEffect = 0; missionSymbolMesh = null;
             missionCallAge = 0; missionCallFrame = -1; pendingNanoMissionAccent = false;
             tutorialMovementMarker = null; tutorialChat = tutorialNpcMessage = null; tutorialHudStatus = null;
             tutorialChatHistory = null; lastComputressGuidance = lastTutorialInstruction = null;

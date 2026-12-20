@@ -79,25 +79,16 @@ namespace FFOne.Tutorial
             if (!contentRequest.Result) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
             await Task.WhenAll(PreloadTutorialHudAsync(contentRequest.Result, cancellation),
                 PreloadTutorialWeaponPresentationAsync(contentRequest.Result, cancellation),
-                GameplayRewardAssetsAsync(cancellation),
                 Task.WhenAll(Enumerable.Range(1, TutorialPanPlayer.FrameCount).Select(i =>
                     ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + i, cancellation))),
                 ContentAssets.GetAsync<UnityEngine.TextCore.Text.FontAsset>("fonts/jeffe-sdf", cancellation),
                 ContentAssets.GetAsync<UnityEngine.TextCore.Text.FontAsset>("fonts/chaletbook-regular-sdf", cancellation),
                 LocalizationCatalog.PreloadAsync("en", cancellation), LocalizationCatalog.PreloadAsync("ru", cancellation));
-            // Asset handles may complete before background audio decoding.
-            foreach (var clip in contentRequest.Result.Audio.SelectMany(a => new[] { a.English, a.Russian }).Where(c => c).Distinct())
-            {
-                if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
-                float deadline = Time.realtimeSinceStartup + 30;
-                while (clip.loadState == AudioDataLoadState.Loading)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Tutorial audio is not ready: " + clip.name);
-                    await Task.Yield();
-                }
-                if (clip.loadState != AudioDataLoadState.Loaded) throw new InvalidOperationException("Tutorial audio failed: " + clip.name);
-            }
+            var animationClips = contentRequest.Result.Actors.SelectMany(actor => actor.AnimationSounds)
+                .SelectMany(cue => (cue.Variants ?? Array.Empty<AudioClip>()).Concat(cue.RussianVariants ?? Array.Empty<AudioClip>()));
+            foreach (var clip in contentRequest.Result.Audio.SelectMany(a => new[] { a.English, a.Russian })
+                .Concat(animationClips).Where(c => c).Distinct())
+                await PrepareAudioAsync(clip, cancellation);
 #if UNITY_EDITOR
             // The editor may have authored model overrides in addition to the shipped assets.
             foreach (var actor in contentRequest.Result.Actors)
@@ -109,11 +100,6 @@ namespace FFOne.Tutorial
             }
 #endif
         }
-
-        static Task GameplayRewardAssetsAsync(CancellationToken token) => Task.WhenAll(
-            FFOne.UI.GameplayRewardCounters.PreloadAsync("en", token),
-            FFOne.UI.GameplayRewardCounters.PreloadAsync("ru", token),
-            ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/fusionmatter", token));
 
         static async Task PreloadTutorialWeaponPresentationAsync(TutorialContent content, CancellationToken token)
         {
@@ -132,9 +118,27 @@ namespace FFOne.Tutorial
                 .Where(route => route.Item1 > 0).Distinct().Select(route =>
                     (Task)ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(route.Item1, route.Item2), token));
             var audio = weapon.AttackSounds.Concat(weapon.ChargedAttackSounds).Concat(bullets.Where(b => b != null).Select(b => b.ImpactSound))
-                .Select(NativeCombatEffect.CombatAudioAddress).Where(address => address != null).Distinct()
-                .Select(address => (Task)ContentAssets.GetAsync<AudioClip>(address, token));
+                .Select(NativeCombatEffect.CombatAudioAddress).Where(address => address != null).Append(FusionMatterCue).Distinct()
+                .Select(async address =>
+                {
+                    var clip = await ContentAssets.GetAsync<AudioClip>(address, token);
+                    if (clip) await PrepareAudioAsync(clip, token);
+                });
             await Task.WhenAll(visuals.Concat(audio));
+        }
+
+        // Asset handles may complete before background audio decoding.
+        static async Task PrepareAudioAsync(AudioClip clip, CancellationToken cancellation)
+        {
+            if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+            float deadline = Time.realtimeSinceStartup + 30;
+            while (clip.loadState == AudioDataLoadState.Loading)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Tutorial audio is not ready: " + clip.name);
+                await Task.Yield();
+            }
+            if (clip.loadState != AudioDataLoadState.Loaded) throw new InvalidOperationException("Tutorial audio failed: " + clip.name);
         }
 
         static async Task PrepareActorAnimationsAsync(TutorialContent content, CancellationToken token)
@@ -187,9 +191,9 @@ namespace FFOne.Tutorial
                 oldAmbient = RenderSettings.ambientLight; ambientCaptured = true;
                 CaptureEnvironment();
                 worldRoot = new GameObject("Tutorial world");
-                foreach (var camera in FindObjectsByType<Camera>(FindObjectsSortMode.None))
+                foreach (var camera in FindObjectsByType<Camera>())
                     if (camera.enabled) { previousCameras.Add(camera); camera.enabled = false; }
-                foreach (var listener in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+                foreach (var listener in FindObjectsByType<AudioListener>())
                     if (listener.enabled) { previousListeners.Add(listener); listener.enabled = false; }
                 cameraRoot = new GameObject("Tutorial camera"); cameraRoot.tag = "MainCamera";
                 ViewCamera = cameraRoot.AddComponent<Camera>(); cameraRoot.AddComponent<AudioListener>();
@@ -319,15 +323,21 @@ namespace FFOne.Tutorial
         public static WorldCatalog CreateWorldCatalog(WorldCatalog source)
         {
             if (!source) throw new InvalidOperationException("World catalog is missing.");
-            var tile = source.Tiles.SingleOrDefault(t => t.Id == WorldTileId);
-            if (tile == null || string.IsNullOrEmpty(tile.SceneAddress))
-                throw new InvalidOperationException("The authored tutorial cell is missing from the world catalog: " + WorldTileId);
+            WorldTileReference RequireTile(string id)
+            {
+                var tile = source.Tiles.SingleOrDefault(t => t.Id == id);
+                if (tile == null || string.IsNullOrEmpty(tile.SceneAddress))
+                    throw new InvalidOperationException("The authored tutorial cell is missing from the world catalog: " + id);
+                return tile;
+            }
+            // The bridge flyover looks east past the animated towers into the sunken apartments.
+            var tiles = new[] { RequireTile(WorldTileId), RequireTile("map_02_01") };
             var result = ScriptableObject.CreateInstance<WorldCatalog>();
-            result.name = "Tutorial authored world"; result.Tiles = new[] { tile };
+            result.name = "Tutorial authored world";
+            result.Tiles = tiles;
             result.Atmospheres = source.Atmospheres;
-            // The authored cell owns its own surface. Admit the surrounding
-            // tutorial poison surfaces through the ordinary asynchronous loader.
-            result.NeighborWater = source.NeighborWater.Where(t => t.Id != tile.Id).ToArray();
+            // WorldNeighborWater retires each placeholder as soon as its scene is presented.
+            result.NeighborWater = source.NeighborWater.Where(t => t.Id != WorldTileId).ToArray();
             return result;
         }
 

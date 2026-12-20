@@ -5,16 +5,16 @@ NPC ID 1386 and mesh-row 260 remain unchanged. `WorldNpcCatalog` resolves the ex
 the accepted native character routes contain no RXcom entry. An existing canonical
 route takes precedence. The prefab loads through `NativeModelAssets`; the normal
 Addressables catalog rebuild registers its stable GUID address in the existing
-`Characters-NPCs-rxcom` group.
+`Characters-NPCs-npc_recall_point` group.
 
-The primary model is **renderless**. It has an actual Box MeshFilter and compressed
-source geometry, but no MeshRenderer or SkinnedMeshRenderer. Publishing a visible
-cube or substituting another NPC would change the original. The recovered asset
-preserves all four named Transform owners, their local TRS/layer/activity, the
-unrendered 24-vertex/12-triangle Box, both source clips, packed quaternion payloads,
+The primary model is **renderless**. The historical Box MeshFilter held a
+24-vertex, 12-triangle mesh with no renderer or collider. In Unity the inactive
+Box is an empty GameObject at the original animation path. The prefab preserves
+all four named Transform owners, their local TRS/layer/activity, both source
+clips, packed quaternion payloads,
 position/scale keys and tangents, and the `stand1` `end` event at 0.7166666985 s.
-The saved root name is `RXcom`; Unity's loaded main prefab object is named `model`
-after `model.prefab`. The source `Box01` animation's packed quaternion
+The saved root name is `RXcom`; Unity's loaded main prefab object is named `npc_recall_point`
+after `npc_recall_point.prefab`. The source `Box01` animation's packed quaternion
 `0x7fdfed9f` decodes to `(0.702544031311, -0.002932551320, -0.000977517107,
 -0.711633563481)`, rather than its static bind rotation. The two source keys are
 identical; tests compare the full orientation with quaternion sign equivalence.
@@ -42,7 +42,7 @@ python Tools/recover_recall_point.py --check
 ```
 
 The source container is immutable and decoded in memory. The importer writes only
-the four final Unity assets and their metas, preserves equal existing files, and
+the initial prefab, two source clips and their metas, preserves equal existing files, and
 rejects a different existing destination before any write. It does not weaken the
 generic FusionForge `contains no publishable mesh` guard: that exporter follows
 renderers and correctly finds none here.
@@ -142,7 +142,7 @@ Protocol regressions reject zero identities, truncated and trailing replies.
 The native player smoke checks the existing server placement 569 in instance 75
 at `(130715, 223861, -16066)`, between the normal instance entry and exit checks.
 It moves through `FrontendController.LiveMoveTo`, waits for the actual NPC type
-1386 in server interest, checks the renderless body and original geometry, and
+1386 in server interest, checks the renderless body and empty Box transform, and
 requires both ES446 particle surfaces to generate real mesh data with supported
 materials. It captures `recall-point-446.png`, submits the actual registration
 button and requires a RustyFusion success, the exact selected NPC identity,

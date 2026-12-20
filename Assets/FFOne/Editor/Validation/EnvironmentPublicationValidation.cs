@@ -19,7 +19,7 @@ namespace FFOne.Editor
         public static void Begin()
         {
             if (Running) return;
-            pending = new Queue<string>(ContentPaths.GetFiles(NativeAssetPublisher.ManifestRoot + "/objects", "publication.json", SearchOption.AllDirectories));
+            pending = new Queue<string>(ContentPaths.GetFiles(GlbPrefabAuthoring.ManifestRoot + "/objects", "publication.json", SearchOption.AllDirectories));
             passed = 0; failures.Clear(); EditorApplication.update += Advance;
         }
         static void Advance()
@@ -31,8 +31,8 @@ namespace FFOne.Editor
                 string file = pending.Dequeue();
                 try
                 {
-                    var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
-                    var plan = NativeAssetPublisher.Preflight(manifest.SourcePath);
+                    var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(ContentPaths.FilePath(file)));
+                    var plan = GlbPrefabAuthoring.Preflight(manifest.SourcePath);
                     if (!plan.AlreadyPublished) throw new InvalidDataException("Missing publication");
                     passed++;
                 }

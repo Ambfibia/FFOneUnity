@@ -30,15 +30,17 @@ namespace FFOne.Tutorial
 
         void RebuildTutorialWindow()
         {
+            bool wasOpen = tutorialWindow != null;
+            bool wasJournal = tutorialWindowPanel?.ClassListContains("ff-journal-window") == true;
             tutorialWindowHintTarget = null;
             tutorialWindowHintDirection = TutorialPointerDirection.Right;
             if (!journal) tutorialJournalArchive = false;
             if (tutorialMinimap != null && tutorialMinimap.parent != tutorialHudRoot) tutorialHudRoot.Add(tutorialMinimap);
-            bool conversation = interacting != 0 && (TutorialServiceOpen || TutorialMissionSelect);
-            var gameplayDisplay = conversation ? DisplayStyle.None : DisplayStyle.Flex;
+            bool showHud = interacting == 0 && !journal;
+            var gameplayDisplay = showHud ? DisplayStyle.Flex : DisplayStyle.None;
             if (tutorialMinimap != null) tutorialMinimap.style.display = gameplayDisplay;
             if (tutorialNanoHud != null) tutorialNanoHud.View.style.display = gameplayDisplay;
-            tutorialHud?.SetVisible(!conversation);
+            tutorialHud?.SetVisible(showHud);
             tutorialWindow?.RemoveFromHierarchy(); tutorialWindow = tutorialWindowPanel = null;
             if (interacting != 0)
             {
@@ -55,8 +57,16 @@ namespace FFOne.Tutorial
                 tutorialWindow.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
                 tutorialWindow.RegisterCallback<PointerDownEvent>(_ => hudInputFrame = Time.frameCount, TrickleDown.TrickleDown);
                 if (TutorialBriefingOpen) missionBubble?.BringToFront();
-                LayoutTutorialHud();
             }
+            // NanoCom hosts the disk at local (0,0) with unit scale. Closing the menu
+            // also needs layout, even when the size of the HUD has not changed.
+            LayoutTutorialHud();
+            if (tutorialWindow == null)
+            {
+                if (wasOpen) playHudSound?.Invoke("close_screen");
+            }
+            else if (!wasOpen || !wasJournal && tutorialWindowPanel.ClassListContains("ff-journal-window"))
+                playHudSound?.Invoke("open_screen");
         }
 
         void BuildTutorialNanoCom()
@@ -68,9 +78,9 @@ namespace FFOne.Tutorial
             {
                 tutorialMapRatio = Mathf.Clamp(tutorialMapRatio + delta, 4, 16);
                 TickTutorialMinimap();
-            }), Stage.Allows(8));
+            }, rebuild: false, cue: delta < 0 ? "zoom_in" : "zoom_out"), Stage.Allows(8));
             GameplayNanoComView.AttachMinimap(tutorialWindow, tutorialMinimap);
-            foreach (string name in new[] { "inventory", "mail", "map", "settings", "guide", "quit" })
+            foreach (string name in new[] { "inventory", "mail", "map", "settings", "guide", "quit", "leave", "warp-away", "vehicle" })
                 GameplayNanoComView.Action(tutorialWindow, name).SetEnabled(false);
             var journalButton = GameplayNanoComView.Action(tutorialWindow, "journal");
             journalButton.SetEnabled(Stage.Allows(11));
@@ -104,9 +114,12 @@ namespace FFOne.Tutorial
         {
             const string view = "ui/views/Retrobution/MissionJournal";
             tutorialWindow = FFView.InstantiateClass(view, "npc-service-root");
+            tutorialWindow.EnableInClassList("npc-service-root--russian", Russian);
             tutorialWindowPanel = FFView.RequireClass<VisualElement>(tutorialWindow, "npc-service-window");
             tutorialWindowPanel.AddToClassList("npc-service-window--compact");
-            FFView.RequireClass<Label>(tutorialWindowPanel, "npc-service-name").text = TutorialWarpOpen ? FFStyle.Caption(npcName) : npcName;
+            var title = FFView.RequireClass<Label>(tutorialWindowPanel, "npc-service-name");
+            title.text = TutorialWarpOpen ? FFStyle.Caption(npcName) : npcName;
+            FFWidgets.AutoFit(title);
             var rows = FFView.RequireClass<VisualElement>(tutorialWindowPanel, "npc-service-rows");
             if (TutorialWarpOpen)
             {
@@ -114,7 +127,11 @@ namespace FFOne.Tutorial
                 if (warp.enabledSelf) tutorialWindowHintTarget = warp;
             }
             var close = AddAction(Russian ? "ЗАКРЫТЬ" : "CLOSE", "npcicon_exit", CloseTutorialService, TutorialServiceCanClose);
-            if (TutorialBriefingOpen && TutorialServiceCanClose) tutorialWindowHintTarget = close;
+            if (TutorialBriefingOpen && TutorialServiceCanClose)
+            {
+                tutorialWindowHintTarget = close;
+                tutorialWindowHintDirection = TutorialPointerDirection.Left;
+            }
             var corner = FFView.RequireClass<Button>(tutorialWindowPanel, "npc-service-close");
             corner.SetEnabled(TutorialServiceCanClose);
             corner.clicked += () => TutorialUiAction(CloseTutorialService);
@@ -175,8 +192,8 @@ namespace FFOne.Tutorial
             bool tabsEnabled = !npc && TutorialWindowCanClose;
             activeTab.SetEnabled(tabsEnabled);
             completedTab.SetEnabled(tabsEnabled);
-            activeTab.clicked += () => TutorialUiAction(() => tutorialJournalArchive = false);
-            completedTab.clicked += () => TutorialUiAction(() => tutorialJournalArchive = true);
+            activeTab.clicked += () => TutorialUiAction(() => tutorialJournalArchive = false, cue: "tab_click01");
+            completedTab.clicked += () => TutorialUiAction(() => tutorialJournalArchive = true, cue: "tab_click01");
             FFView.RequireClass<Button>(tutorialWindow, "ff-journal-action-help").SetEnabled(false);
             var close = FFView.RequireClass<Button>(tutorialWindow, "ff-journal-action-close");
             close.SetEnabled(TutorialWindowCanClose || npc && (TutorialMissionAccept || TutorialMissionReward));
@@ -200,13 +217,18 @@ namespace FFOne.Tutorial
                 tutorialWindowHintTarget = Stage.Step switch
                 {
                     8 => row,
-                    9 => tutorialWindow.Q(className: "ff-mission-title-label"),
+                    9 => tutorialWindow.Q(className: "mission-contact-location"),
                     10 => tutorialWindow.Q(className: "mission-description-copy"),
-                    11 => tutorialWindow.Q(className: "ff-mission-reward"),
+                    11 => tutorialWindow.Q(className: "ff-mission-reward-card"),
                     12 => close,
                     _ => null
                 };
-                tutorialWindowHintDirection = Stage.Step == 8 ? TutorialPointerDirection.Up : TutorialPointerDirection.Left;
+                tutorialWindowHintDirection = Stage.Step switch
+                {
+                    8 => TutorialPointerDirection.Up,
+                    12 => TutorialPointerDirection.Right,
+                    _ => TutorialPointerDirection.Left
+                };
             }
             if (npc)
             {
@@ -224,8 +246,7 @@ namespace FFOne.Tutorial
                     if (enabled)
                     {
                         tutorialWindowHintTarget = accept;
-                        // Keep the offer's Nano power descriptions unobstructed.
-                        tutorialWindowHintDirection = offering ? TutorialPointerDirection.Right : TutorialPointerDirection.Down;
+                        tutorialWindowHintDirection = TutorialPointerDirection.Down;
                     }
                 }
             }
@@ -272,7 +293,7 @@ namespace FFOne.Tutorial
                 GameplayJournalView.ShowDetails(tutorialWindow, detailsRule, presentation?.Title ?? "",
                     details, Language, offer, reward || archive, rewards, archived: archive);
                 GameplayJournalView.BindContact(tutorialWindow, detailsRule?.JournalNpc ?? 0,
-                    Russian ? "Сквер технологий" : "Tech Square", Language);
+                    CharacterLocations.JournalLocation(CharacterLocations.ResolveWorld(StartPosition), Language), Language);
             }
         }
 

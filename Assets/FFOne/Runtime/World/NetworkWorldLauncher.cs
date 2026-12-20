@@ -25,6 +25,8 @@ namespace FFOne.World
         internal bool TryStartLauncher()
         {
             if (!HasLauncherTarget) return false;
+            StopSlope();
+            ResetJumpPad();
             launcher = WorldLauncher.Find(View, Player.position);
             launcherPower = launcher.MinPower;
             launcherAim = Vector2.zero;

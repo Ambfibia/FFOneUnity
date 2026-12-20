@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -21,17 +21,11 @@ namespace FFOne.UI
                 "fixture starts with Dexter as its existing guide at the requested level");
             var world = frontend.LiveWorld;
             world.Replicas.ContentError += contentErrors.Add;
-            var document = frontend.GetComponent<UIDocument>();
             int width = UiSmokeLaunch.Dimension("-screen-width", 1280);
             int height = UiSmokeLaunch.Dimension("-screen-height", 720);
             uiTexture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
             uiTexture.Create();
-            panel = Instantiate(document.panelSettings);
-            panel.targetTexture = uiTexture;
-            panel.scaleMode = PanelScaleMode.ConstantPixelSize;
-            panel.clearColor = true;
-            panel.colorClearValue = Color.clear;
-            document.panelSettings = panel;
+            panel = frontend.CreateCapturePanel(uiTexture);
 
             NetworkEntityView npc = null;
             await Wait(() => (npc = world.Replicas.Actors.FirstOrDefault(actor => actor.Entity.Kind == WorldEntityKind.Npc

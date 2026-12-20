@@ -44,7 +44,8 @@ namespace FFOne.UI
 
             var state = session.Snapshot;
             worldAnnotations.Tick(world, blocked, state.PlayerId, state.DisplayName,
-                ActorNameRole, showMyName, hasNames, language);
+                ActorNameRole, showMyName, hasNames, language,
+                !interactionSuspended && prompt == null && gameGuide == null ? ConversationNpcId : null);
         }
 
         string ActorNameRole(NetworkEntityView actor)
@@ -138,7 +139,8 @@ namespace FFOne.UI
             public float Start, Expiry;
             public Vector3 LastPoint;
             public bool HasPoint;
-            public bool NpcWasClose;
+            public bool NpcWasClose, Quest;
+            public Queue<string> PendingQuests;
         }
 
         readonly Func<int, int?> maxHealth;
@@ -230,8 +232,19 @@ namespace FFOne.UI
                 }
                 bubbles[key] = mark = CreateMark("world-speech", bubbleLayer);
             }
+            else if (mark.Quest && Time.unscaledTime < mark.Expiry)
+            {
+                if (quest && mark.Text.text != message)
+                {
+                    mark.PendingQuests ??= new Queue<string>();
+                    if (mark.PendingQuests.Count < MaxBubbles && !mark.PendingQuests.Contains(message))
+                        mark.PendingQuests.Enqueue(message);
+                }
+                return;
+            }
             mark.ActorId = actor;
             mark.NpcType = npcType;
+            mark.Quest = quest;
             mark.Kind = key.Item1;
             mark.NpcWasClose = false;
             mark.Text.text = message;
@@ -273,7 +286,7 @@ namespace FFOne.UI
         }
 
         internal void Tick(NetworkWorldController world, bool blocked, int localId, string localName,
-            Func<NetworkEntityView, string> nameRole, bool self, bool hasNames, string language)
+            Func<NetworkEntityView, string> nameRole, bool self, bool hasNames, string language, int? speakingNpc)
         {
             if (lastWorld != world || replicaSet != world?.Replicas || world && mapNumber != world.MapNumber)
             {
@@ -288,7 +301,7 @@ namespace FFOne.UI
             }
 
             bool ready = world && world.IsReady && world.View && world.Player && replicaSet;
-            overlay.EnableInClassList("world-annotations--hidden", !ready || blocked);
+            overlay.EnableInClassList("world-annotations--hidden", !ready || blocked && !speakingNpc.HasValue);
             float now = Time.unscaledTime;
             if (ready && !blocked && hasNames) TickNames(world, localId, localName, nameRole, self, language);
             else ClearNames();
@@ -322,6 +335,12 @@ namespace FFOne.UI
             foreach (var item in bubbles)
             {
                 var mark = item.Value;
+                if (now >= mark.Expiry && mark.PendingQuests?.Count > 0)
+                {
+                    mark.Text.text = mark.PendingQuests.Dequeue();
+                    mark.Start = now;
+                    mark.Expiry = now + MinSpeechTime;
+                }
                 if (mark.View.resolvedStyle.height > 0)
                     mark.Expiry = mark.Start + Mathf.Max(MinSpeechTime, mark.View.resolvedStyle.height / 5);
                 if (now >= mark.Expiry)
@@ -331,6 +350,11 @@ namespace FFOne.UI
                     continue;
                 }
                 if (!ready) continue;
+                if (blocked && !(mark.Kind == WorldEntityKind.Npc && mark.ActorId == speakingNpc))
+                {
+                    mark.View.RemoveFromClassList("world-annotation--visible");
+                    continue;
+                }
                 bool selfSpeech = mark.Kind == WorldEntityKind.Player && mark.ActorId == localId;
                 var actor = selfSpeech ? null : FindActor(mark.Kind, mark.ActorId);
                 bool visible = selfSpeech || VisibleActor(actor);
@@ -345,7 +369,9 @@ namespace FFOne.UI
                 }
                 if (visible && !selfSpeech)
                     visible = !Physics.Linecast(world.View.transform.position, point, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-                Draw(mark.View, visible && !blocked, world.View, point, role != null || selfSpeech && self ? 15 : 0);
+                bool conversation = mark.Kind == WorldEntityKind.Npc && mark.ActorId == speakingNpc;
+                Draw(mark.View, visible, world.View, point, 20 + (role != null || selfSpeech && self ? 15 : 0),
+                    speech: true, conversation: conversation);
             }
             foreach (var key in removed) bubbles.Remove(key);
         }
@@ -419,18 +445,32 @@ namespace FFOne.UI
             return screen.z > 0 && screen.x >= 0 && screen.x <= 1 && screen.y >= 0 && screen.y <= 1;
         }
 
-        void Draw(VisualElement view, bool visible, Camera camera, Vector3 position, float lift)
+        void Draw(VisualElement view, bool visible, Camera camera, Vector3 position, float lift, bool speech = false, bool conversation = false)
         {
             Vector3 screen = default;
             visible = visible && TryProject(camera, position, out screen);
             view.EnableInClassList("world-annotation--visible", visible);
-            if (!visible) return;
-            float width = overlay.resolvedStyle.width, height = overlay.resolvedStyle.height;
-            if (width > 0 && height > 0)
+            if (visible) PlaceAnnotation(view, overlay, screen, lift, speech, conversation);
+        }
+
+        internal static void PlaceAnnotation(VisualElement view, VisualElement host, Vector3 viewport, float lift, bool speech, bool conversation = false)
+        {
+            float width = host.resolvedStyle.width, height = host.resolvedStyle.height;
+            if (!(width > 0 && height > 0)) return;
+            float scale = conversation ? RetrobutionLayout.ConversationScale(width, height) : RetrobutionLayout.HudScale(height);
+            float x = viewport.x * width;
+            float y = (1 - viewport.y) * height - lift * scale;
+            if (speech && float.IsFinite(view.layout.width) && float.IsFinite(view.layout.height))
             {
-                view.style.left = screen.x * width;
-                view.style.top = (1 - screen.y) * height - lift;
+                float halfWidth = Mathf.Min(width, view.layout.width * scale) * .5f;
+                x = Mathf.Clamp(x, halfWidth, width - halfWidth);
+                // Keep the speaker's greeting inside the unobscured part of the frame.
+                float top = conversation ? height * .16f : 0;
+                y = Mathf.Max(top + view.layout.height * scale, y);
             }
+            view.style.scale = new Scale(new Vector3(scale, scale, 1));
+            view.style.left = x;
+            view.style.top = y;
         }
 
         void ClearNames()

@@ -71,7 +71,7 @@ namespace FFOne.World
             float speed = ResolveBuffSpeed(baseSpeed, Buffs.Value(1), slow, vehicleSpeed);
             return slow == 0 && Buffs.Has(8) ? speed * .5f : speed;
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
         // Like vehicle acceptance: bypass window focus, retain the actual speed
         // resolver, CharacterController collision and normal movement notification.
         internal Vector3 AcceptBuffMotorStep(float forward, float delta)

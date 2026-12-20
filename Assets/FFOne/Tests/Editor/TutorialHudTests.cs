@@ -12,6 +12,24 @@ namespace FFOne.Tests
 {
     public sealed class TutorialHudTests
     {
+        [TestCase("ru", "ПОКИНУТЬ ГРУППУ", "ТЕЛЕПОРТАЦИЯ", "НА ТРАНСПОРТ")]
+        [TestCase("en", "LEAVE GROUP", "WARP AWAY", "HOP ON VEHICLE")]
+        public void MenuShortcutsShareTheChatEdgeAndDoNotScaleWithTheMap(string language, string leave, string warp, string vehicle)
+        {
+            var menu = GameplayNanoComView.Instantiate();
+            GameplayNanoComView.Localize(menu, language);
+            var map = new VisualElement();
+            GameplayNanoComView.AttachMinimap(menu, map);
+            GameplayNanoComView.Place(menu, 1920, 1080);
+            var shortcuts = menu.Q(className: "nanocom-shortcuts");
+            Assert.AreSame(menu, shortcuts.parent);
+            Assert.AreEqual(leave, GameplayNanoComView.Action(menu, "leave").Q<Label>().text);
+            Assert.AreEqual(warp, GameplayNanoComView.Action(menu, "warp-away").Q<Label>().text);
+            Assert.AreEqual(vehicle, GameplayNanoComView.Action(menu, "vehicle").Q<Label>().text);
+            Assert.That(shortcuts.style.scale.value.value.x, Is.EqualTo(RetrobutionLayout.Scale(1080)));
+            Assert.That(map.style.scale.value.value.x, Is.EqualTo(1));
+        }
+
         [TestCase(960, 440)]
         [TestCase(1024, 550)]
         [TestCase(1210, 550)]
@@ -225,6 +243,20 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void FusionMeterKeepsBothTrackHalvesBehindTheNonInteractiveFill()
+        {
+            var minimap = new GameplayMinimap(new VisualElement(), "tutorial", "Tech Square");
+            var track = minimap.View.Q(className: "ff-fusion-meter-track");
+            Assert.That(track, Is.Not.Null);
+            Assert.That(track.pickingMode, Is.EqualTo(PickingMode.Ignore));
+            Assert.That(track[0].ClassListContains("ff-fusion-meter-right"), Is.True);
+            Assert.That(track[0].pickingMode, Is.EqualTo(PickingMode.Ignore));
+            var fill = minimap.View.Q<TutorialFusionMeter>();
+            Assert.That(track[1], Is.SameAs(fill));
+            Assert.That(fill.pickingMode, Is.EqualTo(PickingMode.Ignore));
+        }
+
+        [Test]
         public void TutorialMinimapSamplesTheCorrectOriginalTileAtStart()
         {
             var samples = new List<TutorialMinimapLayout.Sample>();
@@ -345,6 +377,8 @@ namespace FFOne.Tests
         {
             Assert.That(TutorialInstructionLayout.Text(1280, 720, false, 1), Is.EqualTo(new Rect(0, 180, 1280, 60)));
             Assert.That(TutorialInstructionLayout.Text(1280, 720, true, 1), Is.EqualTo(new Rect(0, 0, 1280, 60)));
+            var scaledText = TutorialInstructionLayout.Text(3840, 2160, false, 3);
+            Assert.That(scaledText, Is.EqualTo(new Rect(0, 540, 3840, 180)));
             var mouse = TutorialInstructionLayout.Illustration("tut_mouse", new Vector2(116, 154), 720, 1);
             Assert.That(mouse, Is.EqualTo(new Rect(112, 300, 116, 154)));
             var jump = TutorialInstructionLayout.Illustration("tut_jump", new Vector2(298, 91), 720, 1);

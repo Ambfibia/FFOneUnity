@@ -159,22 +159,27 @@ namespace FFOne.Tests
             var selected = TutorialController.CreateWorldCatalog(world);
             try
             {
-                Assert.That(selected.Tiles.Select(t => t.Id), Is.EqualTo(new[] { "map_01_01" }));
-                Assert.That(selected.Tiles[0].SceneAddress, Is.Not.Empty, "Tutorial must load the editable authored scene.");
+                Assert.That(selected.Tiles.Select(t => t.Id), Is.EqualTo(new[] { "map_01_01", "map_02_01" }));
+                Assert.That(selected.Tiles.All(t => !string.IsNullOrEmpty(t.SceneAddress)), Is.True,
+                    "Both the playable cell and the sunken skyline must come from editable scenes.");
+                Assert.That(selected.Tiles[1].DistanceSquared(new Vector3(907, 11, 715)),
+                    Is.LessThan(WorldStreamer.LoadDistance * WorldStreamer.LoadDistance));
                 Assert.That(selected.Atmospheres, Is.SameAs(world.Atmospheres), "Keep all registered neighbor ambience colors.");
                 Assert.That(selected.NeighborWater, Is.EquivalentTo(world.NeighborWater.Where(t => t.Id != TutorialController.WorldTileId)),
                     "Keep the surrounding tutorial water surfaces while the authored scene owns its own water.");
                 Assert.That(selected.NeighborWater.Any(t => Mathf.Abs(t.X - 1) <= 1 && Mathf.Abs(t.Z - 1) <= 1), Is.True);
             }
             finally { UnityEngine.Object.DestroyImmediate(selected); }
-            var cell = FFOne.Content.ContentAssets.Load<WorldTileContent>("World/Tiles/map_01_01/Content");
-            Assert.That(cell, Is.Not.Null);
-            Assert.That(cell.Colliders.Length, Is.EqualTo(441));
-            Assert.That(cell.Terrain.GetComponent<MeshCollider>().sharedMesh, Is.Not.Null);
-            var terrain = cell.Terrain.GetComponent<MeshRenderer>();
-            Assert.That(terrain, Is.Not.Null);
-            Assert.That(terrain.sharedMaterial.shader.name, Is.EqualTo("FFOne/WorldTerrain"));
-            Assert.That(cell.Terrain.transform.localPosition, Is.EqualTo(new Vector3(512, -300, 512)));
+            EnvironmentCellBinding.Read("map_01_01", cell =>
+            {
+                Assert.That(cell.Bindings.Count(b => !b.Visual), Is.EqualTo(441));
+                var terrain = cell.GetComponentInChildren<FFOne.Runtime.World.WorldTerrainParameters>(true);
+                Assert.That(terrain, Is.Not.Null);
+                Assert.That(terrain.GetComponent<MeshCollider>().sharedMesh, Is.Not.Null);
+                Assert.That(terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name, Is.EqualTo("FFOne/WorldTerrain"));
+                Assert.That(terrain.transform.localPosition, Is.EqualTo(new Vector3(512, -300, 512)));
+                return true;
+            });
             Assert.That(content.Skybox, Is.Not.Null, "The Retrobution six-sided tutorial sky must be published.");
             Assert.That(content.Skybox.shader.name, Is.EqualTo("FFOne/TutorialSkybox"));
             foreach (string face in new[] { "Front", "Back", "Left", "Right", "Up", "Down" })

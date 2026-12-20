@@ -29,7 +29,30 @@ namespace FFOne.Tutorial
     }
 
     [Serializable] public sealed class TutorialTextureBinding { public string Material; public Texture2D Texture; }
-    [Serializable] public sealed class TutorialAnimationSound { public string Cue; public AudioClip[] Variants, RussianVariants; }
+    [Serializable]
+    public sealed class TutorialAnimationSound
+    {
+        public string Cue;
+        public AudioClip[] Variants, RussianVariants;
+
+        internal AudioClip SelectClip(bool russian)
+        {
+            if (Variants == null || Variants.Length == 0) return null;
+            int index = UnityEngine.Random.Range(0, Variants.Length);
+            return russian && RussianVariants != null && index < RussianVariants.Length && RussianVariants[index]
+                ? RussianVariants[index] : Variants[index];
+        }
+
+        internal static void ConfigureSpatialAudio(AudioSource source, float range, float cameraOffset)
+        {
+            // The listener rides the camera even when distance is measured from the player.
+            source.spatialBlend = 1;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.dopplerLevel = 0;
+            source.minDistance = 2 + cameraOffset;
+            source.maxDistance = range + cameraOffset;
+        }
+    }
     [Serializable] public sealed class TutorialFaceTexture { public string Name; public Texture2D Texture; }
 
     [Serializable]
@@ -50,6 +73,7 @@ namespace FFOne.Tutorial
         public float StunUntil;
         public float AttackRange, Height, Radius, VerticalVelocity;
         internal float AttackDelay;
+        internal Characters.PlayerContactShadow ContactShadow;
         internal TutorialAnimationEffectReceiver[] Animations;
         internal Transform MissionIconAnchor;
         internal TutorialNpcPose AnimationPose;

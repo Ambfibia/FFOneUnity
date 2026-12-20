@@ -85,6 +85,7 @@ namespace FFOne.UI
             if (networkWorld)
             {
                 networkWorld.Preferences = value;
+                networkWorld.ApplyGraphics();
                 networkWorld.SetDanceMusicGain(playMusic ? AudioGain(value, "music") : 0);
                 networkWorld.MouseSensitivity = (float)value["input"]["sensitivity"] / 5;
                 networkWorld.InvertMouseY = (bool)value["input"]["invert_y"];
@@ -128,6 +129,7 @@ namespace FFOne.UI
             bool blocked = modal || gameplayUi?.InputBlocked == true || revivePrompt != null || gameplayState?.Snapshot.Hp == 0;
             if (networkWorld)
             {
+                networkWorld.ConversationNpcId = gameplayUi?.ConversationNpcId;
                 networkWorld.InputBlocked = blocked;
                 networkWorld.MenuAutoRun = !modal && revivePrompt == null && gameplayState?.Snapshot.Hp > 0 && gameplayUi?.AllowsMenuAutoRun == true;
                 networkWorld.InventoryOpen = gameplayUi?.Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos or GameplayWindow.Journal;

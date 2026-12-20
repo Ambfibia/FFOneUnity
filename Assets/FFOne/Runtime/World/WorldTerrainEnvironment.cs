@@ -16,11 +16,11 @@ namespace FFOne.Runtime.World
         public static bool TutorialScope;
         struct Entry { public float FogDepth; public Color Fog, Sky, Light; }
         static readonly Dictionary<Vector2Int, Entry> Entries = new();
-        static readonly Dictionary<EntityId, Vector4> CameraFogRestore = new();
+        static readonly Dictionary<EntityId, (Vector4 fog, Vector4 light)> CameraRestore = new();
         static int appliedFrame = -1;
         static int enabledEnvironments;
         static Camera fogCamera;
-        static Vector4 frameFog;
+        static Vector4 frameFog, previousLight;
         static readonly int LightId = Shader.PropertyToID("_FFWorldAmbienceLight");
         static readonly int FogId = Shader.PropertyToID("_FFWorldFog");
 
@@ -29,7 +29,7 @@ namespace FFOne.Runtime.World
         {
             RenderPipelineManager.beginCameraRendering -= BeginCamera;
             RenderPipelineManager.endCameraRendering -= EndCamera;
-            Entries.Clear(); CameraFogRestore.Clear(); enabledEnvironments = 0;
+            Entries.Clear(); CameraRestore.Clear(); enabledEnvironments = 0;
             appliedFrame = -1; fogCamera = null; frameFog = Vector4.zero;
             SamplingTarget = null; ViewOverride = null; TutorialScope = false;
         }
@@ -40,6 +40,7 @@ namespace FFOne.Runtime.World
         void OnEnable()
         {
             if (enabledEnvironments++ != 0) return;
+            previousLight = Shader.GetGlobalVector(LightId);
             RenderPipelineManager.beginCameraRendering += BeginCamera;
             RenderPipelineManager.endCameraRendering += EndCamera;
         }
@@ -47,23 +48,29 @@ namespace FFOne.Runtime.World
         {
             if (--enabledEnvironments > 0) return;
             enabledEnvironments = 0;
+            Shader.SetGlobalVector(LightId, previousLight);
             RenderPipelineManager.beginCameraRendering -= BeginCamera;
             RenderPipelineManager.endCameraRendering -= EndCamera;
         }
         static void BeginCamera(ScriptableRenderContext context, Camera camera)
         {
             if (!fogCamera) return;
-            // Portraits and other render-texture cameras share the character
-            // shaders, but do not belong to cnPlayerCamera's world fog volume.
-            CameraFogRestore[camera.GetEntityId()] = Shader.GetGlobalVector(FogId);
+            // A portrait may share world materials, but its own lighting must
+            // remain independent of the district behind the gameplay camera.
+            CameraRestore[camera.GetEntityId()] = (Shader.GetGlobalVector(FogId), Shader.GetGlobalVector(LightId));
             var value = frameFog;
-            if (camera != fogCamera) value.w = 0;
+            if (camera != fogCamera)
+            {
+                value.w = 0;
+                Shader.SetGlobalVector(LightId, Vector4.one);
+            }
             Shader.SetGlobalVector(FogId, value);
         }
         static void EndCamera(ScriptableRenderContext context, Camera camera)
         {
-            if (!CameraFogRestore.Remove(camera.GetEntityId(), out var previous)) return;
-            Shader.SetGlobalVector(FogId, previous);
+            if (!CameraRestore.Remove(camera.GetEntityId(), out var previous)) return;
+            Shader.SetGlobalVector(FogId, previous.fog);
+            Shader.SetGlobalVector(LightId, previous.light);
         }
 
         void Start() => Register(Grid, FogDepth, FogColor, SkyColor, LightColor);

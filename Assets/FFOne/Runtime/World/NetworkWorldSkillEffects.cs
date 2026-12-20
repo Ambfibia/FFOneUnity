@@ -11,30 +11,36 @@ namespace FFOne.World
     {
         static WorldNanoEffectLibrary library;
         static bool attempted;
-        internal static NativeEffectDefinition Find(int id)
+        internal static NativeEffectDefinition Find(int id, int fallback = 0)
         {
+            if (id <= 0) return null;
             if (!attempted) { attempted = true; library = Resources.Load<WorldNanoEffectLibrary>("WorldCombatEffects"); }
             if (library)
                 foreach (var effect in library.Effects) if (effect && effect.Id == id) return effect;
-            return null;
+            return fallback > 0 ? Find(fallback) : null;
         }
     }
     public sealed partial class NetworkWorldController
     {
         sealed class SkillProjectile
         {
-            internal int Particle, Impact;
+            internal int Particle, Impact, ParticleFallback, ImpactFallback;
             internal float Duration, Delay, Scale, ImpactScale;
-            internal string SourceLink, TargetLink;
+            internal string SourceLink, TargetLink, ImpactSound;
         }
         static Dictionary<int, SkillProjectile> skillProjectiles;
         static Dictionary<int, SkillProjectile> ReadSkillProjectiles()
         {
+            // The editable Unity table adds skill routes beyond the initial import.
+            // Use the original effect whenever available, otherwise its published substitute.
             var rows = NativeData.Object("effects/skill-hits/projectiles")["projectiles"];
             return rows.ToDictionary(r => (int)r["id"], r => new SkillProjectile {
                 Particle = (int)r["particle"], Impact = (int)r["impact"], Duration = (float)r["duration_seconds"],
                 Delay = (float)r["hide_seconds"], Scale = (float)r["scale"], ImpactScale = (float)r["impact_scale"],
-                SourceLink = (string)r["source_link"], TargetLink = (string)r["target_link"] });
+                SourceLink = (string)r["source_link"], TargetLink = (string)r["target_link"],
+                ParticleFallback = (int?)r["particle_fallback"] ?? 0,
+                ImpactFallback = (int?)r["impact_fallback"] ?? 0,
+                ImpactSound = (string)r["impact_sound"] });
         }
 
         internal void PresentSkill(int skill, WorldEntityKind casterKind, int casterId, IReadOnlyList<NanoSkillEffect> results, int styleOffset = 0)
@@ -117,9 +123,9 @@ namespace FFOne.World
 
         IEnumerator SkillFlight(GameObject owner, SkillProjectile row, Vector3 start, Vector3 end)
         {
-            var carried = WorldCombatEffects.Find(row.Particle);
-            var impact = WorldCombatEffects.Find(row.Impact);
-            if (!carried && !impact) yield break;
+            var carried = WorldCombatEffects.Find(row.Particle, row.ParticleFallback);
+            var impact = WorldCombatEffects.Find(row.Impact, row.ImpactFallback);
+            if (!carried && !impact && string.IsNullOrEmpty(row.ImpactSound)) yield break;
             var flight = carried ? NativeCombatEffect.Spawn(owner.transform, carried, View, start, row.Scale) : null;
             float elapsed = 0;
             while (owner && owner == ownedRoot && elapsed < row.Duration)
@@ -128,7 +134,15 @@ namespace FFOne.World
                 if (flight) flight.transform.position = Vector3.Lerp(start, end, Mathf.Clamp01((elapsed - row.Delay) / Mathf.Max(.001f, row.Duration - row.Delay)));
             }
             if (flight) Destroy(flight);
-            if (owner && owner == ownedRoot && impact) NativeCombatEffect.Spawn(owner.transform, impact, View, end, row.ImpactScale);
+            if (!owner || owner != ownedRoot) yield break;
+            if (impact) NativeCombatEffect.Spawn(owner.transform, impact, View, end, row.ImpactScale);
+            if (!string.IsNullOrEmpty(row.ImpactSound)) PlaySkillSound(owner.transform, row.ImpactSound, end);
+        }
+
+        void PlaySkillSound(Transform parent, string cue, Vector3 point)
+        {
+            float volume = FFOne.UI.FrontendController.AudioGain(Preferences, "effects");
+            NativeCombatEffect.PlayImpactSound(parent, cue, point, volume);
         }
 
         internal void PresentHealingTick(IReadOnlyList<NanoSkillEffect> results)

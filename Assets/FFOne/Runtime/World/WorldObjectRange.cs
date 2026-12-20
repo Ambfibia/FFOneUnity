@@ -15,11 +15,17 @@ namespace FFOne.World
             internal Transform Tile;
             internal readonly List<WorldObjectRange> Members = new();
             internal Vector4 CenterEnd;
+            internal float AuthoredEnd;
             internal bool Finalized, Unbounded, Applied, ResidencyPending;
         }
         static readonly Dictionary<(EntityId Tile, string PrefabOwner, EntityId Model), Group> Groups = new();
-        static readonly MaterialPropertyBlock Block = new();
-        static readonly int RangeId = Shader.PropertyToID("_FFObjectRange");
+        // Unity may deserialize this component on a loading thread after script reload.
+        // Allocate native rendering state only when the main thread updates a renderer.
+        static class RangeProperties
+        {
+            internal static readonly MaterialPropertyBlock Block = new();
+            internal static readonly int RangeId = Shader.PropertyToID("_FFObjectRange");
+        }
         static int updatedFrame = -1;
         static Vector3 previousCamera;
         static bool hasCamera, contractsChanged;
@@ -87,21 +93,32 @@ namespace FFOne.World
                     }
                     if (!hasBounds || !TryContract(minimum, maximum, out group.CenterEnd)) group.Unbounded = true;
                 }
+                group.AuthoredEnd = group.CenterEnd.w;
                 ApplyRange(group);
             }
         }
 
         // Only scenery already in the outermost distance band moves with the horizon.
         // Small props keep their authored fade distance during camera flyovers.
-        internal static void SetHorizon(Transform cell, float distance)
+        internal static void SetHorizon(Transform cell, float distance, float visibility = 5)
         {
             foreach (var group in Groups.Values)
             {
-                if (!group.Finalized || group.Unbounded || !group.Tile || !group.Tile.IsChildOf(cell) ||
-                    group.CenterEnd.w < DefaultHorizon || group.CenterEnd.w == distance) continue;
-                group.CenterEnd.w = distance;
+                if (!group.Finalized || group.Unbounded || !group.Tile || !group.Tile.IsChildOf(cell)) continue;
+                float end = group.AuthoredEnd >= DefaultHorizon ? distance :
+                    Mathf.Min(distance, group.AuthoredEnd * (.5f + visibility * .1f));
+                if (group.CenterEnd.w == end) continue;
+                group.CenterEnd.w = end;
                 ApplyRange(group);
             }
+        }
+
+        static void SetRange(Renderer renderer, Vector4 value)
+        {
+            var block = RangeProperties.Block;
+            renderer.GetPropertyBlock(block);
+            block.SetVector(RangeProperties.RangeId, value);
+            renderer.SetPropertyBlock(block);
         }
 
         static void ApplyRange(Group group)
@@ -112,9 +129,7 @@ namespace FFOne.World
                 foreach (var renderer in member.renderers)
                 {
                     if (!renderer || group.Unbounded && !group.Applied) continue;
-                    renderer.GetPropertyBlock(Block);
-                    Block.SetVector(RangeId, group.Unbounded ? Vector4.zero : group.CenterEnd);
-                    renderer.SetPropertyBlock(Block);
+                    SetRange(renderer, group.Unbounded ? Vector4.zero : group.CenterEnd);
                 }
             }
             group.ResidencyPending = true;
@@ -142,7 +157,7 @@ namespace FFOne.World
                     if (!renderer) continue;
                     renderer.forceRenderingOff = false;
                     if (!group.Applied) continue;
-                    renderer.GetPropertyBlock(Block); Block.SetVector(RangeId, Vector4.zero); renderer.SetPropertyBlock(Block);
+                    SetRange(renderer, Vector4.zero);
                 }
             }
             group.Applied = false;

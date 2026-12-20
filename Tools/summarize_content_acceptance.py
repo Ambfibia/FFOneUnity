@@ -46,7 +46,6 @@ def main():
         'testNote': 'The two initial EnvironmentSharingTests failures were fixed; their entire fixture and ContentLayoutTests were rerun. The full suite was not rerun after the fixes.',
         'playerSmoke': {key: smoke[key] for key in ('passed', 'exitCode', 'seconds', 'errors', 'knownBaselineDiagnostics')},
         'limitations': [
-            'Authored cell scenes do not yet replace WorldTileContent in the runtime streamer.',
             'NPC/Nano animation state fidelity, typed gameplay definitions, audio events/mixers and trigger semantics remain unfinished.',
             'Ambiguous content still requires manual classification; mass source deduplication was not performed.',
             'The player smoke validates loading, not visual fidelity, network gameplay or mobile performance.',

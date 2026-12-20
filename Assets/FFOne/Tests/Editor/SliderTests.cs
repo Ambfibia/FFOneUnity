@@ -52,7 +52,15 @@ namespace FFOne.Tests
             Assert.AreEqual(134, mesh.vertexCount); Assert.AreEqual(531, mesh.triangles.Length);
             var native = prefab.GetComponentsInChildren<MeshCollider>(true).Single();
             Assert.IsTrue(native.enabled); Assert.IsFalse(native.convex); Assert.IsFalse(native.isTrigger);
-            Assert.AreEqual(UnityEditor.AssetDatabase.GetAssetPath(prefab), UnityEditor.AssetDatabase.GetAssetPath(native.sharedMesh));
+            Assert.AreSame(mesh, native.sharedMesh);
+            Assert.IsTrue(UnityEditor.PhysicsEditorMeshExtensions.HasPreBakeCollisionMesh(mesh, native.convex));
+            StringAssert.EndsWith(".collision.glb", UnityEditor.AssetDatabase.GetAssetPath(mesh));
+            Assert.IsFalse(UnityEditor.AssetDatabase.LoadAllAssetsAtPath(UnityEditor.AssetDatabase.GetAssetPath(prefab)).OfType<Mesh>().Any());
+            foreach (var filter in prefab.GetComponentsInChildren<MeshFilter>(true))
+                StringAssert.EndsWith(".glb", UnityEditor.AssetDatabase.GetAssetPath(filter.sharedMesh));
+            var clip = prefab.GetComponent<Animation>().GetClip("stand1");
+            Assert.IsTrue(clip.legacy);
+            StringAssert.EndsWith(".glb", UnityEditor.AssetDatabase.GetAssetPath(clip));
             CollectionAssert.AreEqual(mesh.triangles, native.sharedMesh.triangles);
             CollectionAssert.AreEqual(mesh.vertices, native.sharedMesh.vertices);
         }

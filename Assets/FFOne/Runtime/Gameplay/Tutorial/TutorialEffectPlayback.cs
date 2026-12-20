@@ -32,7 +32,7 @@ namespace FFOne.Tutorial
         float age, scale, materialDuration;
 
         internal void Initialize(TutorialEffectAssets definition, float effectScale, Camera camera,
-            bool scaleMesh = false, bool faceModelBillboards = false)
+            bool scaleMesh = false, bool pickup = false)
         {
             assets = definition; scale = effectScale; view = camera;
             previousPosition = transform.position;
@@ -40,7 +40,7 @@ namespace FFOne.Tutorial
             {
                 model = Instantiate(assets.Model, transform, false);
                 if (scaleMesh) model.transform.localScale *= effectScale;
-                if (faceModelBillboards)
+                if (pickup)
                     foreach (var node in model.GetComponentsInChildren<Transform>(true))
                         if (node.name.Contains("BillboardCamera", StringComparison.Ordinal)) cameraBillboards.Add(node);
                 foreach (var animation in model.GetComponentsInChildren<Animation>(true))
@@ -90,37 +90,54 @@ namespace FFOne.Tutorial
                 child.transform.SetParent(transform, false);
                 int capacity=Mathf.Max(16,Mathf.CeilToInt(plan.Rate*plan.Lifetime+2)*Mathf.CeilToInt(plan.Count));
                 var material = assets.ParticleMaterial(plan);
-                // The lesson beacon intersects the terrain, and the departure
-                // flash is centred inside the avatar. Keep both cards visible.
                 if (!assets.WorldShader && assets.Id is 750 or 394)
                 {
-                    material = new Material(material) { renderQueue = (int)UnityEngine.Rendering.RenderQueue.Overlay };
-                    material.SetInt("_DepthTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+                    material = new Material(material);
                     if (assets.Id == 750)
                     {
-                        // The beacon uses two superimposed additive flares in the legacy gamma pass.
+                        // Both flares belong in the world. The player and ledges occlude them.
                         material.SetColor("_TintColor", new Color(.55f, .9f, 1, .5f));
                         material.SetFloat("_LegacyAccumulationGain", 5);
                     }
                     else
                     {
+                        // The departure flash starts inside the avatar.
+                        material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Overlay;
+                        material.SetInt("_DepthTest", (int)UnityEngine.Rendering.CompareFunction.Always);
                         material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                         material.SetFloat("_LegacyAccumulationGain", 2);
                     }
                     materials.Add(material);
                 }
+                if (assets.Id == 769)
+                {
+                    // This opaque DXT1 debris texture otherwise multiplies the whole quad by zero.
+                    material = new Material(material);
+                    material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    material.SetColor("_TintColor", new Color(.5f, .5f, .5f, .1f));
+                    materials.Add(material);
+                }
                 // The explosion and combat sheets start on the upper row. Starting
                 // on the smoke frames loses the flash while the particles are brightest.
                 bool sourceParticles = assets.Id is 4 or 366 or 710 or 774 or 767 or 743 or 800 or 653 or 372;
+                // The authored gain compensates additive layers in encoded space. Preserve
+                // their neutral tint instead of multiplying a converted linear tint again.
+                bool encodedTint = sourceParticles || plan.TutorialMaterial &&
+                    plan.TutorialMaterial.GetFloat("_LegacyAccumulationGain") > 1;
+                // The defeat burst stacks many dim green sprites in the original gamma pass.
+                // Linear additive blending otherwise loses the column behind the pickups.
+                float burstGain = assets.Id == 372 && !assets.WorldShader ? 4 : 1;
                 var native = new FFOne.World.NativeParticleEmitter(child, material, plan.Lifetime, plan.InitialSize,
                     plan.Width, plan.Height, plan.Rotation, plan.Force, scale, plan.RenderMode, plan.XTiles, plan.YTiles,
-                    plan.Cycles, sourceParticles, plan.AnimateColor, plan.Colors, capacity, useSourceTint: sourceParticles);
+                    plan.Cycles, sourceParticles, plan.AnimateColor, plan.Colors, capacity, useSourceTint: encodedTint,
+                    accumulationGain: burstGain);
                 emitters.Add(new Emitter { Plan = plan, Native = native, Transform = child.transform });
             }
             if (assets.TrailMaterial != null)
             {
                 trail = new NativeWoundTrail(transform, assets.TrailMaterial, assets.TrailLength,
                     assets.TrailHeight * scale, assets.TrailStep, transform.position);
+                if (pickup) trail.ConfigurePickup();
             }
         }
         void LateUpdate()

@@ -1,57 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.Network;
 using FFOne.UI;
-using Newtonsoft.Json;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
 namespace FFOne.World
 {
-    // The editable companion prefabs carry the animation curves. Their original
-    // timed gameplay callbacks and the accepted localized audio routes live here.
-    internal sealed class NanoPresentationCatalog
-    {
-        internal sealed class Cue
-        {
-            public float time;
-            public string function, payload, voiceOwner;
-            public string[] voices, sfx;
-        }
-        internal sealed class ModelData
-        {
-            public string voiceOwner;
-            public string[] dismiss;
-            public Dictionary<string, Cue[]> clips;
-        }
-
-        public Dictionary<string, ModelData> models;
-        static NanoPresentationCatalog cached;
-
-        internal static ModelData Find(string modelPath)
-        {
-            if (cached == null)
-            {
-                var asset = Resources.Load<TextAsset>("WorldNanoPresentation");
-                if (!asset) throw new InvalidDataException("Missing WorldNanoPresentation catalog.");
-                cached = JsonConvert.DeserializeObject<NanoPresentationCatalog>(asset.text);
-            }
-            string key = Path.GetFileNameWithoutExtension(modelPath).ToLowerInvariant();
-            return cached.models.TryGetValue(key, out var model) ? model : null;
-        }
-    }
-
     internal sealed partial class WorldNanoCompanion
     {
         internal event Action<string, AudioSource> AudioStarted;
         internal event Action<int, GameObject> EffectSpawned;
         NanoPresentationCatalog.ModelData presentation;
         NanoPresentationCatalog.Cue[] events;
-        string activeClip, activeAssetClip, pendingSkill;
+        string activeClip, activeAssetClip, pendingAction;
         int cursor, sceneGeneration;
         bool clipEnded;
         float clipStarted;
@@ -66,16 +32,32 @@ namespace FFOne.World
             for (int i = 0; i < tunes.Count && i < 3; i++)
             {
                 if (tunes[i].Skill != skillId) continue;
-                pendingSkill = "skill" + (i + 1);
-                if (Model && !calling) PlayPendingSkill();
+                QueueAction("skill" + (i + 1));
                 return;
             }
         }
 
-        bool PlayPendingSkill()
+        internal void ShowCorruption(int nanoId, CorruptionOutcome outcome)
         {
-            string next = pendingSkill;
-            pendingSkill = null;
+            if (nanoId <= 0 || nanoId != NanoId || withdrawing) return;
+            switch (outcome)
+            {
+                case CorruptionOutcome.Win: QueueAction("win"); break;
+                case CorruptionOutcome.Tie: QueueAction("tie"); break;
+                case CorruptionOutcome.Lose: QueueAction("lose"); break;
+            }
+        }
+
+        void QueueAction(string clip)
+        {
+            pendingAction = clip;
+            if (Model && !calling) PlayPendingAction();
+        }
+
+        bool PlayPendingAction()
+        {
+            string next = pendingAction;
+            pendingAction = null;
             return next != null && Play(next);
         }
 
@@ -84,8 +66,8 @@ namespace FFOne.World
             activeClip = clip;
             activeAssetClip = assetClip;
             clipStarted = Time.time;
-            cursor = 0; clipEnded = false; events = null;
-            presentation?.clips?.TryGetValue(assetClip, out events);
+            cursor = 0; clipEnded = false;
+            events = presentation?.FindCues(assetClip);
         }
 
         void AdvanceEvents()
@@ -99,7 +81,7 @@ namespace FFOne.World
                 if (cue.function == "end") clipEnded = true;
                 else if (cue.function == "sound")
                 {
-                    if (cue.voices?.Length > 0) QueueVoice(cue.voiceOwner ?? presentation.voiceOwner, cue.voices, false);
+                    if (cue.voices?.Length > 0) QueueVoice(string.IsNullOrEmpty(cue.voiceOwner) ? presentation.voiceOwner : cue.voiceOwner, cue.voices, false);
                     if (cue.sfx?.Length > 0) QueueSound(cue.sfx[Random.Range(0, cue.sfx.Length)], false, false);
                 }
                 else if (cue.function is "particle" or "tag_p")

@@ -4,6 +4,7 @@ using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
+using UnityEngine.UIElements;
 
 namespace FFOne.Tests
 {
@@ -25,10 +26,43 @@ namespace FFOne.Tests
                 KillTypes = new int[3], KillCounts = new int[3], ItemIds = new int[3], ItemCounts = new int[3] };
             s.SetWorld(Protocol0104.DecodeWorldEntry(p, 123)); s.ApplyFrame(Frame(0x3100001c, 5226)); return s;
         }
+        [TestCase(657, 967, true)]
+        [TestCase(658, 968, true)]
+        [TestCase(660, 967, false)]
+        [TestCase(5261, 2572, true)]
+        [TestCase(44, 713, false)]
+        public void ServiceNpcOffersRunningTasksButOnlyReadyRewardlessRowsSubmitImmediately(int task, int npc, bool direct)
+        {
+            var session = GameplayUiValidationData.Session();
+            var catalog = WorldMissionCatalog.Load();
+            var rule = catalog.Find(task);
+            Assert.False(GameplayUiController.CanHandInDirectly(rule, npc, session.Snapshot));
+            session.ApplyFrame(Frame(0x3100001c, task));
+            Assert.True(GameplayUiController.HasNpcMissions(npc, catalog, session.Snapshot));
+            Assert.AreEqual(direct, GameplayUiController.CanHandInDirectly(rule, npc, session.Snapshot));
+            Assert.False(GameplayUiController.CanHandInDirectly(rule, npc + 1, session.Snapshot));
+        }
+
+        [Test]
+        public void ManualAndProximityCompletionWaitForTheSameDecision()
+        {
+            var session = Session();
+            Assert.True(session.BeginMissionEnd(5226, false));
+            Assert.False(session.BeginAutomaticMissionEnd(5226));
+            Assert.False(session.BeginMissionEnd(5226, false));
+            session.ApplyFrame(Frame(0x3100001f, 5226, 13));
+            Assert.True(session.BeginAutomaticMissionEnd(5226));
+            Assert.False(session.BeginMissionEnd(5226, false));
+            session.CancelMissionEnd(5226);
+            Assert.True(session.BeginMissionEnd(5226, false));
+            session.ApplyFrame(Frame(0x3100001e, 5226));
+            Assert.False(session.BeginMissionEnd(5226, false));
+        }
+
         [TestCase(1)] [TestCase(11)] [TestCase(12)]
         public void TerminalFailureFollowsAuthoredFailureWithoutCompletingMissionAndDeduplicatesTick(int reason)
         {
-            var s = Session(); int followup = 0, calls = 0; s.FollowUpTask += id => { followup = id; calls++; };
+            var s = Session(); int followup = 0, calls = 0; s.FollowUpTask += (id, completed) => { Assert.IsNull(completed); followup = id; calls++; };
             s.ApplyFrame(Frame(0x3100001f, 5226, reason)); s.ApplyFrame(Frame(0x3100001f, 5226, reason));
             Assert.AreEqual(5227, followup); Assert.AreEqual(1, calls);
             Assert.False(s.Snapshot.RunningQuests.Any(q => q.TaskId == 5226));
@@ -40,9 +74,22 @@ namespace FFOne.Tests
         public void RejectedHandInPreservesRunningTaskWithoutFollowingFailureEdge(int reason)
         {
             var s = Session(); var before = s.Snapshot; int calls = 0; string message = null;
-            s.FollowUpTask += _ => calls++; s.ServerError += error => message = error;
+            s.FollowUpTask += (_, _) => calls++; s.ServerError += error => message = error;
             s.ApplyFrame(Frame(0x3100001f, 5226, reason));
             Assert.AreSame(before, s.Snapshot); Assert.AreEqual(0, calls); Assert.IsNotNull(message);
+        }
+
+        [TestCase("ru", "место для награды")]
+        [TestCase("en", "space for the reward")]
+        public void FullInventoryExplainsHowToRetryWithoutLosingTheTask(string language, string expected)
+        {
+            var session = Session();
+            var root = new VisualElement();
+            using var ui = new GameplayUiController(root, session, language, null, null);
+            ui.Windows.Open(GameplayWindow.Journal);
+            session.ApplyFrame(Frame(0x3100001f, 5226, 13));
+            StringAssert.Contains(expected, root.Q<Label>(className: "gameplay-prompt-body").text);
+            Assert.True(session.BeginMissionEnd(5226, false));
         }
         [Test] public void PublishedMissionCatalogKeepsTheOriginalCrossMapAndEscortContracts()
         {
@@ -57,7 +104,7 @@ namespace FFOne.Tests
             var s = Session();
             s.MissionDefinition = task => new WorldMissionDefinition { TaskId = task, MissionId = 842, IsFinal = task == 5233,
                 NextTask = task == 5233 ? 5229 : 5230, KillTypes = new int[3], KillCounts = new int[3], ItemIds = new int[3], ItemCounts = new int[3] };
-            s.ApplyFrame(Frame(0x3100001c, 5233)); int followup = 0; s.FollowUpTask += id => followup = id;
+            s.ApplyFrame(Frame(0x3100001c, 5233)); int followup = 0; s.FollowUpTask += (id, _) => followup = id;
             s.ApplyFrame(Frame(0x3100001e, 5233));
             Assert.AreEqual(5229, followup); Assert.False(s.Snapshot.CompletedMissions.Contains(842));
         }

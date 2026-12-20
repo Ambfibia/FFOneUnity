@@ -8,7 +8,7 @@ d=json.loads(p.read_text(encoding='utf-8'));changes=[]
 for e in d['entries']:
     new=e['path']
     if e['old']=='Assets/Resources/characters/nano/nano_eddy.glb':
-        new='Assets/FFOne/Content/Characters/Nanos/nano_eddy/Models/Source/nano_eddy.glb'
+        new='Assets/FFOne/Content/Characters/Nanos/nano_eddy/Models/nano_eddy.glb'
     prefix='Assets/FFOne/Content/Audio/Source/ambient/'
     if new.startswith(prefix):new='Assets/FFOne/Content/Audio/Ambience/'+new[len(prefix):]
     if e['old']=='Assets/Resources/World/Catalog.asset':new='Assets/FFOne/Worlds/Overworld/WorldDefinition.asset'
@@ -29,7 +29,11 @@ for e in d['entries']:
         if e['old'].startswith(prefix):
             parts=e['old'][len(prefix):].split('/')
             if len(parts)>=3:
-                new='Assets/FFOne/Content/Characters/Humanoids/Equipment/'+'/'.join(parts[:2])+'/'+role(e['old'])+'/'+'/'.join(parts[2:])
+                tail='/'.join(parts[2:])
+                if tail.endswith('.glb'):
+                    # The source filename is often just model.glb, with the variant in its parent.
+                    tail=parts[-2]+'.glb' if parts[-1]=='model.glb' else parts[-1]
+                new='Assets/FFOne/Content/Characters/Humanoids/Equipment/'+'/'.join(parts[:2])+'/'+role(e['old'])+'/'+tail
         for branch,owner in [('projectiles','Projectiles'),('effects','World')]:
             prefix='Assets/Resources/'+published+'map/shared/'+branch+'/'
             if e['old'].startswith(prefix):

@@ -52,7 +52,7 @@ namespace FFOne.World
             WorldStreamer stream=null;float until=Time.realtimeSinceStartup+180;
             while(!stream || !stream.Catalog)
             {
-                stream=FindFirstObjectByType<WorldStreamer>();if(Time.realtimeSinceStartup>until)throw new TimeoutException("World initialization");yield return null;
+                stream=FindAnyObjectByType<WorldStreamer>();if(Time.realtimeSinceStartup>until)throw new TimeoutException("World initialization");yield return null;
             }
             foreach(var probe in plan.probes)
             {

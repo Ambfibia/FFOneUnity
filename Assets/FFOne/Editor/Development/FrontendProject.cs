@@ -56,11 +56,16 @@ namespace FFOne.Editor
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(.65f, .65f, .65f);
             var client = new GameObject("FFOne Client");
-            var document = client.AddComponent<UIDocument>();
-            client.AddComponent<FrontendController>();
+            var document = client.AddComponent<PanelRenderer>();
+            document.panelSettings = panel;
+            var frontend = client.AddComponent<FrontendController>();
+            using (var serialized = new SerializedObject(frontend))
+            {
+                serialized.FindProperty("document").objectReferenceValue = document;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
             client.AddComponent<PreviewStage>();
             client.AddComponent<CharacterCreationController>();
-            document.panelSettings = panel;
             EditorUtility.SetDirty(document);
             EditorSceneManager.SaveScene(scene, ContentPaths.Resolve(ScenePath));
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

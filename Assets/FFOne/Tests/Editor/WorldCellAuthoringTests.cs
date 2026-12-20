@@ -19,23 +19,26 @@ namespace FFOne.Tests
             const string id="map_98_98";
             string folder=EnvironmentWorldWorkspace.Folder(id),path=EnvironmentWorldWorkspace.ScenePath(id);
             Assert.That(Directory.Exists(folder),Is.False,"Fixture directory must not contain user work");
-            var previous=SceneManager.GetActiveScene();Scene scene=default;
+            // Import a saved fixture twice without saving or replacing the open scenes.
+            const string fixture = "Tools/Validation/Fixtures/AuthoredCell.unity";
+            Scene preview = default;
             try
             {
                 EnvironmentWorldWorkspace.EnsureFolder(folder);
-                scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-                var root=new GameObject("Authored Cell");SceneManager.MoveGameObjectToScene(root,scene);
-                var original=new GameObject("Original Imported Object");original.transform.SetParent(root.transform);
-                UnityEngine.Object.DestroyImmediate(original);
-                var added=new GameObject("Hand placed marker");added.transform.SetParent(root.transform);
-                added.transform.localPosition=new Vector3(12.25f,3,-15.75f);added.transform.localRotation=Quaternion.Euler(5,37,0);added.SetActive(false);
-                Assert.That(EditorSceneManager.SaveScene(scene,path),Is.True);
-                EditorSceneManager.CloseScene(scene,true);
-                string before=EnvironmentWorldWorkspace.Hash(path),guid=AssetDatabase.AssetPathToGUID(path);
-                Assert.That(EnvironmentWorldWorkspace.CreateMissing(id),Is.False);
-                EnvironmentWorldWorkspace.Open(id);scene=SceneManager.GetSceneByPath(path);
-                Assert.That(scene.isDirty,Is.False);
-                var children=scene.GetRootGameObjects().Single().GetComponentsInChildren<Transform>(true);
+                File.Copy(fixture, path);
+                string before = EnvironmentWorldWorkspace.Hash(fixture);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                Assert.That(guid, Is.Not.Empty);
+                preview = EnvironmentWorldWorkspace.OpenPreview(id);
+                Assert.That(preview.isLoaded, Is.True);
+                EditorSceneManager.ClosePreviewScene(preview);
+                preview = default;
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                preview = EnvironmentWorldWorkspace.OpenPreview(id);
+                Assert.That(preview.isDirty, Is.False);
+                var children = preview.GetRootGameObjects().Single(r => r.name == "Authored Cell")
+                    .GetComponentsInChildren<Transform>(true);
                 Assert.That(children.Any(t=>t.name=="Original Imported Object"),Is.False);
                 var marker=children.Single(t=>t.name=="Hand placed marker");
                 Assert.That(marker.localPosition,Is.EqualTo(new Vector3(12.25f,3,-15.75f)));
@@ -46,17 +49,16 @@ namespace FFOne.Tests
             }
             finally
             {
-                if(scene.IsValid() && scene.isLoaded)EditorSceneManager.CloseScene(scene,true);
-                if(previous.IsValid() && previous.isLoaded)SceneManager.SetActiveScene(previous);
+                if (preview.IsValid()) EditorSceneManager.ClosePreviewScene(preview);
                 AssetDatabase.DeleteAsset(folder);
             }
         }
         [Test]
-        public void FullReimportIsRejectedBeforeTouchingTheAcceptedCatalog()
+        public void MissingSceneIsNeverReconstructedFromAnImport()
         {
-            string before=EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.WorldPath);
-            var exception=Assert.Throws<InvalidOperationException>(()=>WorldContentImport.Import("does-not-exist"));
-            Assert.That(exception.Message,Does.Contain("protected"));
+            string before = EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.WorldPath);
+            Assert.Throws<FileNotFoundException>(() => EnvironmentWorldWorkspace.Open("map_99_99"));
+            Assert.IsFalse(File.Exists(EnvironmentWorldWorkspace.ScenePath("map_99_99")));
             Assert.That(EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.WorldPath),Is.EqualTo(before));
         }
         [Test]
@@ -71,7 +73,8 @@ namespace FFOne.Tests
                 Assert.That(definition,Is.Not.Null,tile.Id);
                 Assert.That(tile.SceneAddress,Is.EqualTo("ffone/"+AssetDatabase.AssetPathToGUID(EnvironmentWorldWorkspace.ScenePath(tile.Id))),tile.Id);
                 Assert.That(definition.SceneAddress,Is.EqualTo(tile.SceneAddress));
-                Assert.That(definition.ImportedContentGuid,Is.Not.Empty);
+                Assert.That(definition.TileId, Is.EqualTo(tile.Id));
+                Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(EnvironmentWorldWorkspace.ScenePath(tile.Id)), Is.Not.Null);
             }
         }
         [Test]

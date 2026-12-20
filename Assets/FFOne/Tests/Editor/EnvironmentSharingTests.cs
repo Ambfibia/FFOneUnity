@@ -16,7 +16,7 @@ namespace FFOne.Tests
     public sealed class EnvironmentSharingTests
     {
         string identity, directory, previousIndex;
-        HashSet<string> originalPool;
+        readonly List<string> createdOverrides = new();
         readonly List<string> publications = new();
         [SetUp] public void Setup()
         {
@@ -26,18 +26,18 @@ namespace FFOne.Tests
             directory = "Assets/Resources/" + identity;
             EnvironmentLibraryBuilder.Folder(directory + "/models/a");
             EnvironmentLibraryBuilder.Folder(directory + "/models/b");
-            originalPool = ContentPaths.Legacy(AssetDatabase.GetAllAssetPaths()).Where(p => p.StartsWith(EnvironmentSharedAssets.Root + "/")).ToHashSet();
+            createdOverrides.Clear();
         }
         [TearDown] public void Cleanup()
         {
-            var index = AssetDatabase.LoadAssetAtPath<NativeModelCatalog>(ContentPaths.Resolve(NativeAssetPublisher.DefaultDestination + "/Index.asset"));
+            var index = AssetDatabase.LoadAssetAtPath<NativeModelCatalog>(ContentPaths.Resolve(GlbPrefabAuthoring.DefaultDestination + "/Index.asset"));
             if (index) { index.Bindings = index.Bindings.Where(b => !b.OriginalResource.StartsWith(identity + "/")).ToArray(); EditorUtility.SetDirty(index); AssetDatabase.SaveAssetIfDirty(index); }
             foreach (string path in publications.Distinct()) AssetDatabase.DeleteAsset(ContentPaths.Resolve(path));
-            AssetDatabase.DeleteAsset(ContentPaths.Resolve(NativeAssetPublisher.ManifestRoot + "/" + identity));
+            AssetDatabase.DeleteAsset(ContentPaths.Resolve(GlbPrefabAuthoring.ManifestRoot + "/" + identity));
             AssetDatabase.DeleteAsset(ContentPaths.Resolve(directory));
             foreach (string folder in publications.Select(Path.GetDirectoryName).Distinct())
                 if (folder.Replace('\\', '/').EndsWith("/" + identity.Split('/').Last(), StringComparison.Ordinal)) AssetDatabase.DeleteAsset(ContentPaths.Resolve(folder));
-            foreach (string path in ContentPaths.Legacy(AssetDatabase.GetAllAssetPaths()).Where(p => p.StartsWith(EnvironmentSharedAssets.Root + "/") && !originalPool.Contains(p)).OrderByDescending(p => p.Length)) AssetDatabase.DeleteAsset(ContentPaths.Resolve(path));
+            foreach (string path in createdOverrides) AssetDatabase.DeleteAsset(ContentPaths.Resolve(path));
             if (previousIndex != null) File.WriteAllText(ContentPaths.FilePath(EnvironmentSharedAssets.IndexPath), previousIndex);
             EnvironmentSharedAssets.ResetIndex();
         }
@@ -45,15 +45,30 @@ namespace FFOne.Tests
         {
             EnvironmentLibraryBuilder.Folder(directory + "/models/" + name);
             string path = directory + "/models/" + name + "/model.glb";
-            NativeAssetPublisherTests.WriteFixture(path, extent);
+            GlbPrefabAuthoringTests.WriteFixture(path, extent);
             AssetDatabase.ImportAsset(ContentPaths.Resolve(path), ImportAssetOptions.ForceSynchronousImport);
-            publications.Add(NativeAssetPublisher.Preflight(path).Directory);
+            publications.Add(GlbPrefabAuthoring.Preflight(path).Directory);
             return path;
         }
+        // Shared editable overrides are opt-in. The default variant inherits its GLB.
+        void ShareOverrides(GameObject[] prefabs)
+        {
+            EnvironmentSharedAssets.BeginBatch();
+            foreach (var prefab in prefabs)
+            {
+                using var scope = new PrefabUtility.EditPrefabContentsScope(AssetDatabase.GetAssetPath(prefab));
+                var skin = scope.prefabContentsRoot.GetComponentInChildren<SkinnedMeshRenderer>();
+                skin.sharedMesh = (Mesh)EnvironmentSharedAssets.Acquire(skin.sharedMesh, createdOverrides, out _);
+                skin.sharedMaterial = (Material)EnvironmentSharedAssets.Acquire(skin.sharedMaterial, createdOverrides, out _);
+            }
+            EnvironmentSharedAssets.SaveIndex();
+        }
+
         [Test] public void EqualResourcesShareAcrossModelsAndAuthoredChangesSurviveReimport()
         {
             string a = Fixture("a"), b = Fixture("b");
-            var prefabs = NativeAssetPublisher.PublishBatch(new[] { a, b });
+            var prefabs = GlbPrefabAuthoring.PublishBatch(new[] { a, b });
+            ShareOverrides(prefabs);
             var first = prefabs[0].GetComponentInChildren<SkinnedMeshRenderer>();
             var second = prefabs[1].GetComponentInChildren<SkinnedMeshRenderer>();
             Assert.That(first.sharedMesh, Is.SameAs(second.sharedMesh));
@@ -63,17 +78,17 @@ namespace FFOne.Tests
             first.sharedMaterial.renderQueue = 2459;
             first.sharedMesh.vertices = new[] { Vector3.zero, Vector3.right * 7, Vector3.up };
             EditorUtility.SetDirty(first.sharedMaterial); EditorUtility.SetDirty(first.sharedMesh); AssetDatabase.SaveAssets();
-            var plan = NativeAssetPublisher.Preflight(a);
-            var manifest = JsonConvert.DeserializeObject<NativeAssetPublisher.Manifest>(File.ReadAllText(ContentPaths.FilePath(plan.ManifestPath)));
+            var plan = GlbPrefabAuthoring.Preflight(a);
+            var manifest = JsonConvert.DeserializeObject<GlbPrefabAuthoring.Manifest>(File.ReadAllText(ContentPaths.FilePath(plan.ManifestPath)));
             manifest.SourceDependencyHash = "previous importer revision";
             File.WriteAllText(ContentPaths.FilePath(plan.ManifestPath), JsonConvert.SerializeObject(manifest));
             foreach (string source in new[] { a, b }) AssetDatabase.ImportAsset(ContentPaths.Resolve(source), ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-            NativeAssetPublisher.PublishBatch(new[] { a, b });
+            GlbPrefabAuthoring.PublishBatch(new[] { a, b });
             Assert.That(first.sharedMaterial.renderQueue, Is.EqualTo(2459));
             Assert.That(first.sharedMesh.vertices[1].x, Is.EqualTo(7));
             Assert.That(AssetDatabase.AssetPathToGUID(ContentPaths.Resolve(ContentPaths.Legacy(AssetDatabase.GetAssetPath(first.sharedMesh)))), Is.EqualTo(meshGuid));
-            Assert.That(NativeAssetPublisher.Preflight(a).AlreadyPublished, Is.True);
-            var fresh = NativeAssetPublisher.Publish(Fixture("c")).GetComponentInChildren<SkinnedMeshRenderer>();
+            Assert.That(GlbPrefabAuthoring.Preflight(a).AlreadyPublished, Is.True);
+            var fresh = GlbPrefabAuthoring.Publish(Fixture("c")).GetComponentInChildren<SkinnedMeshRenderer>();
             Assert.That(fresh.sharedMesh, Is.Not.SameAs(first.sharedMesh), "An edited shared mesh must not be reused for unchanged source geometry.");
             Assert.That(Mathf.Abs(fresh.sharedMesh.vertices[1].x), Is.EqualTo(1));
             Assert.That(fresh.sharedMaterial.renderQueue, Is.Not.EqualTo(2459));
@@ -81,7 +96,8 @@ namespace FFOne.Tests
         }
         [Test] public void DifferentGeometryKeepsItsMeshWhileMaterialsAreShared()
         {
-            var prefabs = NativeAssetPublisher.PublishBatch(new[] { Fixture("a"), Fixture("b", 3) });
+            var prefabs = GlbPrefabAuthoring.PublishBatch(new[] { Fixture("a"), Fixture("b", 3) });
+            ShareOverrides(prefabs);
             var first = prefabs[0].GetComponentInChildren<SkinnedMeshRenderer>();
             var second = prefabs[1].GetComponentInChildren<SkinnedMeshRenderer>();
             Assert.That(first.sharedMesh, Is.Not.SameAs(second.sharedMesh));

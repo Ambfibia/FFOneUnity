@@ -9,8 +9,8 @@ R=ROOT/'Tools/ContentMigration'
 if (R/'unassigned-texture-plan.json').exists():raise SystemExit('Accepted plan already exists; preserve it. Use finish_unassigned_textures.py verify.')
 def read(p):return json.loads(p.read_text(encoding='utf-8-sig'))
 evidence=read(R/'unassigned-texture-evidence.json')['textures']
-xdt=read(ROOT/'Assets/FFOne/Data/Gameplay/Source/tables/xdt.json')
-catalog=read(ROOT/'Assets/FFOne/Data/Gameplay/Source/tables/npc_texture_overrides.json')['textures']
+xdt=read(ROOT/'Tools/SourceData/data/tables/xdt.json')
+catalog=read(ROOT/'Tools/SourceData/data/tables/npc_texture_overrides.json')['textures']
 entries=layout()['entries'];byold={e['old']:e for e in entries}
 models=defaultdict(set)
 for e in entries:
@@ -58,11 +58,11 @@ primary={
     'fusion_gunter':'Characters/Fusions/fusion_gunter',
     'mob_fuselord':'Characters/Mobs/mob_fuselord',
     'npc_ampfibian':'Characters/NPCs/npc_ampfibian',
-    'npc_bigbilly':'Characters/NPCs/npc_bigbilly',
-    'npc_boomerbango':'Characters/NPCs/npc_bomerbango',
-    'npc_boomerbango_glass':'Characters/NPCs/npc_bomerbango',
+    'npc_bigbilly':'Characters/NPCs/npc_big_billy',
+    'npc_boomerbango':'Characters/NPCs/npc_monkey_skyway_agent_purple',
+    'npc_boomerbango_glass':'Characters/NPCs/npc_monkey_skyway_agent_purple',
     'npc_penguin':'Characters/NPCs/npc_penguin',
-    'npc_sourron':'Characters/NPCs/npc_sourron'}
+    'npc_sourron':'Characters/NPCs/npc_sour_ron'}
 effect={
     'bubble2':'Characters/Humanoids/Equipment/collections/back_fish/Textures/EffectImports',
     'bubble2_variant_02':'Characters/Humanoids/Equipment/collections/back_dexstar/Textures/EffectImports',
