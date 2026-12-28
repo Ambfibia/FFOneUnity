@@ -10,24 +10,25 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        FusionClient vehicleClient;
+        Func<bool, CancellationToken, Task> sendVehicle;
         CancellationToken vehicleToken;
         Func<bool> vehicleWorldGate;
         uint vehiclePending;
+        Action afterDismount;
         float vehicleDeadline;
         string vehicleStatus = "";
         public bool VehicleBusy => vehiclePending != 0;
-        public void ConfigureVehicle(FusionClient client, CancellationToken token, Func<bool> worldGate)
+        public void ConfigureVehicle(Func<bool, CancellationToken, Task> send, CancellationToken token, Func<bool> worldGate)
         {
-            vehicleClient = client; vehicleToken = token; vehicleWorldGate = worldGate;
+            sendVehicle = send; vehicleToken = token; vehicleWorldGate = worldGate;
             RefreshVehicle();
         }
         bool VehicleAvailable => !Windows.IsOpen && CanToggleVehicle;
-        bool CanToggleVehicle => vehicleClient != null && !disposed && !interactionSuspended && !VehicleBusy && !TravelBusy && !MailBusy &&
+        bool CanToggleVehicle => sendVehicle != null && !disposed && !interactionSuspended && !VehicleBusy && !TravelBusy && !MailBusy &&
             !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive && prompt == null &&
             trade?.Snapshot.Phase != GameplayTradePhase.OutgoingOffer && trade?.Snapshot.Phase != GameplayTradePhase.IncomingOffer &&
             session.Snapshot.Hp > 0 && vehicleWorldGate?.Invoke() == true;
-        public async Task ToggleVehicle()
+        public async Task ToggleVehicle(Action onDismounted = null)
         {
             if (!VehicleAvailable) return;
             var state = session.Snapshot; bool mounted = !state.VehicleMounted;
@@ -40,31 +41,41 @@ namespace FFOne.UI
                 return;
             }
             vehiclePending = mounted ? ProtocolVehicle.OnSuccess : ProtocolVehicle.OffSuccess;
+            afterDismount = mounted ? null : onDismounted;
             vehicleDeadline = Time.unscaledTime + 3; vehicleStatus = T("Waiting for server…", "Ожидание сервера…"); RefreshVehicle();
-            try { await vehicleClient.SetVehicleAsync(mounted, vehicleToken); }
-            catch (Exception e) { if (!disposed) { vehiclePending = 0; vehicleStatus = e.Message; RefreshVehicle(); Error?.Invoke(e.Message); } }
+            try { await sendVehicle(mounted, vehicleToken); }
+            catch (Exception e) { if (!disposed) { ClearVehicleRequest(); vehicleStatus = e.Message; RefreshVehicle(); Error?.Invoke(e.Message); } }
+        }
+        void ClearVehicleRequest()
+        {
+            vehiclePending = 0;
+            afterDismount = null;
         }
         public void ReceiveVehicle(ProtocolFrame frame)
         {
             if (!ProtocolVehicle.TryDecode(frame, out var v)) { if (frame.PacketType == ProtocolVehicle.ExpiredItems) RefreshVehicle(); return; }
-            if (v.Type == ProtocolVehicle.StateChanged)
+            bool broadcast = v.Type == ProtocolVehicle.StateChanged;
+            if (broadcast && v.PlayerId != session.Snapshot.PlayerId) return;
+            // Either the direct reply or our own state broadcast can arrive first.
+            bool complete = broadcast ? vehiclePending == (v.Mounted ? ProtocolVehicle.OnSuccess : ProtocolVehicle.OffSuccess)
+                : VehicleBusy && (v.Type == vehiclePending || v.Type == vehiclePending + 1 || v.Type == ProtocolVehicle.OffSuccess);
+            Action resume = null;
+            if (complete)
             {
-                if (v.PlayerId != session.Snapshot.PlayerId) return;
-                // State broadcasts are authoritative too; a missing direct reply must not keep the key locked.
-                if (vehiclePending == (v.Mounted ? ProtocolVehicle.OnSuccess : ProtocolVehicle.OffSuccess)) vehiclePending = 0;
-            }
-            else if (vehiclePending != 0 && (v.Type == vehiclePending || v.Type == vehiclePending + 1 || v.Type == ProtocolVehicle.OffSuccess))
-            {
-                if (v.Failed && vehiclePending == ProtocolVehicle.OnSuccess) playSound?.Invoke("action_failure01");
-                vehiclePending = 0;
+                if (v.Failed) playSound?.Invoke("action_failure01");
+                else if (!v.Mounted && !session.Snapshot.VehicleMounted && Time.unscaledTime < vehicleDeadline)
+                    resume = afterDismount;
+                ClearVehicleRequest();
             }
             vehicleStatus = v.Failed ? T("Server rejected vehicle toggle: ", "Сервер отклонил транспорт: ") + v.Error : "";
             RefreshVehicle();
+            if (resume != null && !vehicleToken.IsCancellationRequested && VehicleAvailable) resume();
         }
         void TickVehicle()
         {
+            if (afterDismount != null && (interactionSuspended || InputBlocked || vehicleWorldGate?.Invoke() != true)) afterDismount = null;
             if (vehiclePending != 0 && Time.unscaledTime >= vehicleDeadline)
-            { vehiclePending = 0; vehicleStatus = T("No vehicle acknowledgement; confirmed state retained.", "Нет подтверждения транспорта; сохранено подтверждённое состояние."); }
+            { ClearVehicleRequest(); vehicleStatus = T("No vehicle acknowledgement; confirmed state retained.", "Нет подтверждения транспорта; сохранено подтверждённое состояние."); }
             RefreshVehicle();
         }
         void RefreshVehicle()
@@ -77,7 +88,7 @@ namespace FFOne.UI
             menuVehicle.tooltip = vehicleStatus.Length > 0 ? vehicleStatus : T("Vehicle toggle", "Транспорт") + " (V)";
             menuVehicleCaption.text = state.VehicleMounted ? T("HOP OFF VEHICLE", "СЛЕЗТЬ") : T("HOP ON VEHICLE", "НА ТРАНСПОРТ");
         }
-        void DisposeVehicle() { vehicleClient = null; vehicleWorldGate = null; vehiclePending = 0; }
+        void DisposeVehicle() { sendVehicle = null; vehicleWorldGate = null; ClearVehicleRequest(); }
     }
     public sealed partial class FrontendController
     {

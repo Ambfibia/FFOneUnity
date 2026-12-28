@@ -9,6 +9,30 @@ namespace FFOne.Tests
 {
     public sealed class SettingsPreferencesTests
     {
+        [Test]
+        public void StandardGraphicsEnableNpcShadowsAndKeepCustomChoice()
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var prefs = new SettingsPreferences(file);
+                Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(1));
+                for (int i = 0; i < 5; i++)
+                {
+                    prefs.Preset(i);
+                    Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(i < 3 ? 1 : 0));
+                }
+                prefs.Set("graphics.detail", 2);
+                prefs.Apply();
+                Assert.That(new SettingsPreferences(file).Get<int>("graphics.shadow"), Is.EqualTo(1));
+                prefs.Set("graphics.detail", 5);
+                prefs.Set("graphics.shadow", 0);
+                prefs.Apply();
+                Assert.That(new SettingsPreferences(file).Get<int>("graphics.shadow"), Is.Zero);
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
         [TestCase(1366, 768, 1366, 768)]
         [TestCase(1920, 1080, 1920, 1080)]
         [TestCase(2560, 1440, 2560, 1440)]
@@ -103,12 +127,15 @@ namespace FFOne.Tests
                 Assert.That(preferences.Get<bool>("display.balloon"), Is.False);
                 Assert.That(preferences.Get<float>("chat.width"), Is.EqualTo(325));
                 Assert.That(preferences.Get<float>("chat.height"), Is.EqualTo(135));
+                Assert.That(preferences.Get<bool>("chat.show_in_game"), Is.True);
                 preferences.SaveChatSize(new UnityEngine.Vector2(471.5f, 215.25f));
+                preferences.SaveChatVisibility(false);
                 preferences.Set("display.chat_timestamp", true);
                 preferences.Cancel();
                 var reopened = new SettingsPreferences(file);
                 Assert.That(reopened.Get<float>("chat.width"), Is.EqualTo(471.5f));
                 Assert.That(reopened.Get<float>("chat.height"), Is.EqualTo(215.25f));
+                Assert.That(reopened.Get<bool>("chat.show_in_game"), Is.False);
                 Assert.That(reopened.Get<bool>("display.chat_timestamp"), Is.False);
                 Assert.That(JObject.Parse(File.ReadAllText(file)).SelectToken("display.new_chat"), Is.Null);
             }

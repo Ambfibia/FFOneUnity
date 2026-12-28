@@ -17,7 +17,7 @@ namespace FFOne.UI
         internal Action<string> FirstUseVoice;
         Func<int, System.Threading.Tasks.Task> recordFirstUse;
         readonly ulong[] seenFirstUse = new ulong[2];
-        readonly Queue<int> firstUseHints = new();
+        readonly Queue<(int condition, bool playVoice)> firstUseHints = new();
         bool firstUseHintsEnabled = true;
         VisualElement worldWelcome;
         float welcomeSecondsLeft;
@@ -38,7 +38,16 @@ namespace FFOne.UI
                 CheckFirstUse(2);
         }
 
-        internal void CheckFirstUse(int condition)
+        internal void WelcomeToWorld(bool fromTutorial)
+        {
+            var state = session.Snapshot;
+            // The tutorial already introduces the destination. Keep the written objective
+            // without a second voice-over or the returning player's login greeting.
+            if (!fromTutorial) QueueGuideMessage(state.Guide, false, login: true);
+            if (state.Level <= 1 && state.MapNumber == 0) CheckFirstUse(46, playVoice: !fromTutorial);
+        }
+
+        internal void CheckFirstUse(int condition, bool playVoice = true)
         {
             if (!firstUseHintsEnabled || recordFirstUse == null || session.Snapshot.IsTutorial || condition < 1 || condition > 128) return;
             int index = (condition - 1) / 64;
@@ -46,7 +55,7 @@ namespace FFOne.UI
             if ((seenFirstUse[index] & mask) != 0 || string.IsNullOrEmpty(GameplayUiCatalog.Load().FirstUseMessage(condition, language).message)) return;
             seenFirstUse[index] |= mask;
             _ = RecordFirstUse(condition, index, mask);
-            firstUseHints.Enqueue(condition);
+            firstUseHints.Enqueue((condition, playVoice));
         }
 
         async System.Threading.Tasks.Task RecordFirstUse(int condition, int index, ulong mask)
@@ -91,6 +100,8 @@ namespace FFOne.UI
         readonly Queue<MissionCall> missionLines = new();
         VisualElement missionDialogue;
         WorldEntity conversationNpc;
+        VisualElement conversationBlackout;
+        IVisualElementScheduledItem conversationReveal;
 
         // Only the letterboxed menus own the world view. Vendor, barber and
         // transport screens use their own portraits and preview cameras.
@@ -124,8 +135,10 @@ namespace FFOne.UI
             var previous = conversationNpc;
             ClearConversation();
             conversationNpc = next;
-            if (ConversationNpcId.HasValue && Windows.View != null)
-                RevealConversation(Windows.View);
+            if (ConversationNpcId.HasValue || previous != null &&
+                previousWindow is GameplayWindow.NpcServices or GameplayWindow.NpcMissions or GameplayWindow.Journal &&
+                ConversationCamera.FadeOnExit(WorldNpcCatalog.Load().Find(previous.NpcType)?.Category ?? 0))
+                RevealConversation();
             if (next == null)
             {
                 if (previous != null)
@@ -162,32 +175,29 @@ namespace FFOne.UI
             ServiceVoice?.Invoke(next, quest ? "QGreeting" : "Greeting");
         }
 
-        static void RevealConversation(VisualElement view)
+        void RevealConversation()
         {
-            var top = view.Q(className: "npc-service-band--top");
-            var bottom = view.Q(className: "npc-service-band--bottom");
-            var panel = view.Q(className: "npc-mission-panel") ?? view.Q(className: "npc-service-window");
-            if (top == null || bottom == null || panel == null) return;
-            // The bars slide in first. Keep the world visible throughout the camera move.
-            view.AddToClassList("npc-conversation-entering");
-            float age = 0;
-            void Place()
+            // The blackout covers the menu and survives closing or replacing it.
+            if (conversationBlackout == null)
             {
-                float slide = Mathf.SmoothStep(100, 0, age / .4f);
-                top.style.translate = new Translate(0, Length.Percent(-slide));
-                bottom.style.translate = new Translate(0, Length.Percent(slide));
-                panel.style.visibility = age <= .32f ? Visibility.Hidden : Visibility.Visible;
-                panel.style.opacity = Mathf.SmoothStep(0, 1, (age - .32f) / .18f);
+                conversationBlackout = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "tutorial-fade");
+                conversationBlackout.RemoveFromClassList("ui-suppressed");
+                conversationBlackout.AddToClassList("npc-conversation-entering");
             }
-            Place();
-            IVisualElementScheduledItem reveal = null;
-            reveal = view.schedule.Execute(() =>
+            conversationReveal?.Pause();
+            if (conversationBlackout.parent == null) layers.Add(conversationBlackout, UiLayer.Cinematic);
+            conversationBlackout.style.opacity = 1;
+            // Loading the menu can span a slow frame. Start at the first panel
+            // update so the cut is always covered, even on first interaction.
+            float? start = null;
+            conversationReveal = conversationBlackout.schedule.Execute(() =>
             {
-                age += Mathf.Min(Time.unscaledDeltaTime, .05f);
-                Place();
-                if (age < ConversationCamera.ApproachTime) return;
-                view.RemoveFromClassList("npc-conversation-entering");
-                reveal.Pause();
+                start ??= Time.unscaledTime;
+                float opacity = ConversationCamera.FadeOpacity(Time.unscaledTime - start.Value);
+                conversationBlackout.style.opacity = opacity;
+                if (opacity > 0) return;
+                conversationReveal.Pause();
+                conversationBlackout.RemoveFromHierarchy();
             }).Every(1);
         }
         static readonly string[] BarkFields = { "str_name", "str_comment", "str_comment1", "str_comment2" };
@@ -413,7 +423,8 @@ namespace FFOne.UI
             }
             if (worldWelcome == null && firstUseHints.Count > 0)
             {
-                var hint = GameplayUiCatalog.Load().FirstUseMessage(firstUseHints.Dequeue(), language);
+                var (condition, playVoice) = firstUseHints.Dequeue();
+                var hint = GameplayUiCatalog.Load().FirstUseMessage(condition, language);
                 welcomeSecondsLeft = hint.duration > 0 ? hint.duration : 15;
                 worldWelcome = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-world-welcome");
                 FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-body").text = hint.message;
@@ -422,7 +433,7 @@ namespace FFOne.UI
                 dismiss.clicked += DismissWorldWelcome;
                 layers.Add(worldWelcome, UiLayer.Hint);
                 if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(730), hint.message);
-                if (!string.IsNullOrWhiteSpace(hint.cue)) FirstUseVoice?.Invoke(hint.cue);
+                if (playVoice && !string.IsNullOrWhiteSpace(hint.cue)) FirstUseVoice?.Invoke(hint.cue);
             }
             if (worldWelcome == null) return;
             float height = parent.resolvedStyle.height;
@@ -514,6 +525,8 @@ namespace FFOne.UI
 
         void DisposeMissionDialogue()
         {
+            conversationReveal?.Pause();
+            conversationBlackout?.RemoveFromHierarchy();
             DismissWorldWelcome();
             missionDialogue?.RemoveFromHierarchy();
             missionDialogue = null;

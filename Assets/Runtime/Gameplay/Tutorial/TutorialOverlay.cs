@@ -45,6 +45,8 @@ namespace FFOne.Tutorial
             readonly Dialogue scripted, voice;
             readonly Button skip;
             int hintChapter = -1, hintStep = -1;
+            int conversationSpeaker;
+            float conversationStart = float.NegativeInfinity;
             JToken displayedPicture;
 
             public TutorialOverlayView(TutorialController owner)
@@ -116,8 +118,18 @@ namespace FFOne.Tutorial
                 UpdatePicture(width, height, scale);
                 UpdateAuxiliary(width, height, scale);
                 UpdateSubtitles(width, height, scale);
-                Show(blackout, owner.fade > 0);
-                blackout.style.opacity = owner.fade;
+                // Briefing and mission pages share a speaker. Only the camera
+                // cut needs a reveal, and the warp sequence owns its own fade.
+                int speaker = owner.TutorialWarpOpen ? 0 : owner.interacting;
+                if (speaker != conversationSpeaker)
+                {
+                    conversationSpeaker = speaker;
+                    conversationStart = Time.unscaledTime;
+                }
+                if (cinematic) conversationStart = float.NegativeInfinity;
+                float opacity = Mathf.Max(owner.fade, ConversationCamera.FadeOpacity(Time.unscaledTime - conversationStart));
+                Show(blackout, opacity > 0);
+                blackout.style.opacity = opacity;
                 Show(skip, cinematic);
                 if (cinematic)
                 {

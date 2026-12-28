@@ -116,7 +116,8 @@ namespace FFOne.UI
         bool CurrentWorldOperation(CancellationTokenSource operation) =>
             this != null && operation != null && operation == worldLifetime && !operation.IsCancellationRequested;
 
-        async Task PrepareOverworldAsync(CharacterInfo character, WorldEntry entry, CancellationTokenSource operation, FusionClient session)
+        async Task PrepareOverworldAsync(CharacterInfo character, WorldEntry entry, CancellationTokenSource operation,
+            FusionClient session, bool fromTutorial = false)
         {
             if (audio) await audio.PreloadWorldAsync(WorldCoordinates.FromServer(entry.X, entry.Y, entry.Z), entry.MapNumber != 0, operation.Token, entry.MapNumber);
             if (!CurrentWorldOperation(operation)) return;
@@ -171,8 +172,7 @@ namespace FFOne.UI
             audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
             audio?.SetMode(RetrobutionAudioController.Mode.World);
             HideLoading();
-            gameplayUi.QueueGuideMessage(gameplayState.Snapshot.Guide, false, login: true);
-            if (entry.Level <= 1 && entry.MapNumber == 0) gameplayUi.CheckFirstUse(46);
+            gameplayUi.WelcomeToWorld(fromTutorial);
         }
 
         static FrontendLoadingStage WorldResourceStage(CharacterInfo character) => IsFuture(character.X, character.Y, character)
@@ -438,7 +438,7 @@ namespace FFOne.UI
                 WorldEntered?.Invoke(entry);
                 await PrepareWorldAssetsAsync(SelectedCharacter, operation.Token);
                 if (!CurrentWorldOperation(operation)) return;
-                await PrepareOverworldAsync(SelectedCharacter, entry, operation, session);
+                await PrepareOverworldAsync(SelectedCharacter, entry, operation, session, fromTutorial: true);
                 if (CurrentWorldOperation(operation))
                 {
                     worldTransition = false;

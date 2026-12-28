@@ -7,14 +7,19 @@ namespace FFOne.World
     {
         public Vector3 Momentum { get; private set; }
         float directionalSpeedCap;
-        public void Reset() { Momentum = Vector3.zero; directionalSpeedCap = 0; }
+        public void Reset(Vector3 velocity = default)
+        {
+            // VehicleToggle carries the rider's movement into vehicleMomentum.
+            Momentum = new Vector3(velocity.x, 0, velocity.z);
+            directionalSpeedCap = 0;
+        }
         public Vector3 Step(float side, float forward, float yaw, float speed, bool grounded, float delta)
         {
             if (speed <= 0) { Reset(); return Momentum; }
             if (Mathf.Abs(side) < .0001f && Mathf.Abs(forward) < .0001f)
             {
-                // The original decay is per Update, including its separate airborne coefficient.
-                Momentum = Momentum.magnitude > .1f ? Momentum * (grounded ? .98f : .997f) : Vector3.zero;
+                // Preserve the original 60 Hz coast even on high-refresh displays.
+                Momentum = Momentum.magnitude > .1f ? Momentum * Mathf.Pow(grounded ? .98f : .997f, 60 * delta) : Vector3.zero;
                 return Momentum;
             }
             float acceleration, multiplier;

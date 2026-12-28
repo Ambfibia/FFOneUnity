@@ -42,24 +42,26 @@ namespace FFOne
 
     internal sealed class ConversationCamera
     {
-        internal const float ApproachTime = .75f;
-        const float ReturnTime = .35f;
         readonly List<Renderer> hidden = new();
         Transform player, subject;
-        float subjectHeight, elapsed;
-        Vector3 startPosition, approachDirection;
-        Quaternion startRotation, initialFacing, facing;
-        bool returning;
+        float subjectHeight;
+        Quaternion facing;
         bool rewardCloseup;
         GameObject companion;
 
         internal float HeadTop => subject ? subject.position.y + subjectHeight : float.NegativeInfinity;
 
+        // NpcIconMode requests GameFrame fade type 1 after the cut. The first
+        // frame is black, then the whole screen is revealed in half a second.
+        internal static float FadeOpacity(float elapsed) => Mathf.Clamp01(1 - 2 * elapsed);
+
+        // NpcIconMode.EndMode skips the second fade for gates and transport.
+        internal static bool FadeOnExit(int category) => category is not (5 or 101 or 15 or 16);
+
         // Only undo overrides installed by this conversation. The avatar, equipment
         // and companion keep animating while the world camera faces the speaker.
         internal void Restore()
         {
-            returning = false;
             if (player is null) return;
             foreach (var renderer in hidden)
                 if (renderer) renderer.forceRenderingOff = false;
@@ -79,8 +81,8 @@ namespace FFOne
             }
         }
 
-        // NPC table height describes the interaction capsule. Sample the posed
-        // meshes once so an idle gesture cannot move the camera up and down.
+        // Anchor the speech bubble above the visible pose, independently of
+        // the table dimensions used to frame the conversation.
         static float VisibleHeight(Transform speaker, float capsuleHeight)
         {
             // Renderer.bounds includes the full animation envelope on imported rigs.
@@ -112,8 +114,8 @@ namespace FFOne
             return top > 0 ? top : capsuleHeight;
         }
 
-        internal void Frame(Camera view, Transform avatar, Transform speaker, float height,
-            GameObject nano = null, bool tutorial = false, float delta = ApproachTime, bool turnSpeaker = true)
+        internal void Frame(Camera view, Transform avatar, Transform speaker, float height, float radius,
+            GameObject nano = null, bool turnSpeaker = true)
         {
             if (player != avatar || companion != nano || subject != speaker)
             {
@@ -124,28 +126,19 @@ namespace FFOne
                 if (nano) Hide(nano.transform);
 
                 subject = speaker;
-                subjectHeight = tutorial ? height : VisibleHeight(speaker, height);
-                initialFacing = speaker.rotation;
+                subjectHeight = VisibleHeight(speaker, height);
+                // NpcIconMode sets the heading before it captures the camera angle.
+                // Use the same angle for installations without turning their models.
                 Vector3 towardPlayer = Vector3.ProjectOnPlane(avatar.position - speaker.position, Vector3.up);
-                facing = !tutorial && turnSpeaker && towardPlayer.sqrMagnitude > .0001f
-                    ? Quaternion.LookRotation(towardPlayer) : initialFacing;
-                BeginMove(view);
-                // A machine keeps its authored rotation. The camera approaches
-                // from the viewing side for both fixed and turning speakers.
-                var fromCamera = Vector3.ProjectOnPlane(startPosition - speaker.position, Vector3.up);
-                approachDirection = fromCamera.sqrMagnitude > .0001f ? fromCamera.normalized : facing * Vector3.forward;
+                facing = towardPlayer.sqrMagnitude > .0001f ? Quaternion.LookRotation(towardPlayer) : speaker.rotation;
             }
-            height = Mathf.Max(tutorial ? 1f : .3f, subjectHeight);
-            float slope = Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f);
-            // Preserve tutorial pointer placement. In the conversation shot the
-            // head is 39% from the top and the bottom band covers the feet.
-            var focus = speaker.position + Vector3.up * (height * (tutorial ? .48f : .78f));
-            var offset = (tutorial ? speaker.forward : approachDirection) * (height * (tutorial ? .79f : 1.02f) / slope);
-            float pan = tutorial ? Mathf.Atan(.2f * view.aspect * slope) * Mathf.Rad2Deg : 0;
-            elapsed += delta;
-            if (!tutorial && turnSpeaker) speaker.rotation = Quaternion.Slerp(initialFacing, facing, elapsed / .3f);
-            Move(view, avatar, focus, offset, Quaternion.LookRotation(-offset) * Quaternion.Euler(0, pan, 0),
-                elapsed / ApproachTime);
+            if (turnSpeaker) speaker.rotation = facing;
+            // NpcIconMode.SetCameraAngle and cnPlayerCamera.SubTargetCamera cut
+            // directly to a level shot using the unscaled NPC table dimensions.
+            var focus = speaker.position + Vector3.up * (.6f * (height > 0 ? height : 2));
+            var offset = facing * Vector3.forward * (radius > 0 ? radius * 3 : 2);
+            view.transform.SetPositionAndRotation(focus + NativePlayerCamera.ResolveOffset(view, avatar, focus, offset),
+                Quaternion.LookRotation(-offset));
         }
 
         internal void FrameWarp(Camera view, Transform avatar, float yaw)
@@ -220,40 +213,10 @@ namespace FFOne
             }
         }
 
-        void BeginMove(Camera view)
+        internal void FollowPlayer(Camera view, Transform avatar, Vector3 focus, Vector3 offset, Quaternion rotation)
         {
-            startPosition = view.transform.position;
-            startRotation = view.transform.rotation;
-            elapsed = 0;
-        }
-
-        void Move(Camera view, Transform avatar, Vector3 focus, Vector3 offset, Quaternion rotation, float progress)
-        {
-            if (progress < 1)
-            {
-                float t = Mathf.SmoothStep(0, 1, progress);
-                offset = Vector3.Lerp(startPosition - focus, offset, t);
-                rotation = Quaternion.Slerp(startRotation, rotation, t);
-            }
-            offset = NativePlayerCamera.ResolveOffset(view, avatar, focus, offset);
-            view.transform.SetPositionAndRotation(focus + offset, rotation);
-        }
-
-        internal void FollowPlayer(Camera view, Transform avatar, Vector3 focus, Vector3 offset, Quaternion rotation, float delta)
-        {
-            if (player is not null)
-            {
-                bool canReturn = subject && avatar == player && (avatar.position - subject.position).sqrMagnitude < 100;
-                Restore();
-                returning = canReturn;
-                if (returning) BeginMove(view);
-            }
-            if (returning)
-            {
-                elapsed += delta;
-                returning = elapsed < ReturnTime;
-            }
-            Move(view, avatar, focus, offset, rotation, returning ? elapsed / ReturnTime : 1);
+            Restore();
+            view.transform.SetPositionAndRotation(focus + NativePlayerCamera.ResolveOffset(view, avatar, focus, offset), rotation);
         }
     }
 

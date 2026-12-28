@@ -48,6 +48,10 @@ namespace FFOne.UI
                         display.Remove("scale_ui");
                     }
                     Validate(merged);
+                    // Early profiles filled every preset with player-only shadows.
+                    // Choosing shadows manually moves the UI to Custom (5).
+                    if ((int)merged["graphics"]["detail"] < 3)
+                        merged["graphics"]["shadow"] = 1;
                     var bindings = merged["input"]["bindings"];
                     foreach (var action in GameplayInput.Map.actions)
                     {
@@ -66,7 +70,7 @@ namespace FFOne.UI
             var defaults = JObject.Parse(@"{
           'schema':'ffone.unity-options.v1', 'text_locale':'en', 'voice_locale':'en',
           'graphics':{'width':1920,'height':1080,'windowed':false,'detail':2,'visibility':5,'particles':2,
-            'toon':true,'glow':true,'anisotropic':true,'fade':true,'vegetation':true,'shadow':0,'texture':0},
+            'toon':true,'glow':true,'anisotropic':true,'fade':true,'vegetation':true,'shadow':1,'texture':0},
           'sound':{'master':5,'effects':5,'voice':5,'ambient':5,'music':5,
             'master_enabled':true,'effects_enabled':true,'voice_enabled':true,'ambient_enabled':true,'music_enabled':true},
           'display':{'my_name':false,'other_name':false,'group_name':false,'npc_name':false,'monster_name':false,
@@ -74,7 +78,7 @@ namespace FFOne.UI
             'nanocom_clock':true,'chat_timestamp':false,
             'npc_messages_in_chat':true,'combat_in_chat':false,'animated_nanos':true},
           'colors':{'general':1,'buddy':2,'group':3},
-          'chat':{'width':440,'height':150},
+          'chat':{'width':440,'height':150,'show_in_game':true},
           'social':{'group':true,'buddy':true,'trade':true},
           'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5,'pad_profile':0}
         }");
@@ -118,7 +122,7 @@ namespace FFOne.UI
             Set("graphics.particles", new[] { 3, 3, 2, 1, 0 }[index]);
             foreach (var key in new[] { "toon", "glow" }) Set("graphics." + key, index < 4);
             foreach (var key in new[] { "anisotropic", "fade" }) Set("graphics." + key, index < 3);
-            Set("graphics.vegetation", index < 2); Set("graphics.shadow", 0);
+            Set("graphics.vegetation", index < 2); Set("graphics.shadow", index < 3 ? 1 : 0);
             Set("graphics.texture", index < 3 ? 0 : index - 2);
         }
         public void Apply() { Committed = Copy(Draft); Persist(); Clean = true; }
@@ -139,6 +143,13 @@ namespace FFOne.UI
                 snapshot["chat"]["width"] = size.x;
                 snapshot["chat"]["height"] = size.y;
             }
+            Persist(false);
+        }
+        internal void SaveChatVisibility(bool visible)
+        {
+            if (LoadError != null || (bool)Committed["chat"]["show_in_game"] == visible) return;
+            foreach (var snapshot in new[] { Committed, Draft, opening })
+                snapshot["chat"]["show_in_game"] = visible;
             Persist(false);
         }
         void Persist(bool notify = true)

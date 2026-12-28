@@ -5,6 +5,10 @@ slot 8, item type 10 is inventory ownership; a mount becomes active only after
 the server's vehicle success or the local player's state bit 8. The V binding
 and HUD button share the same request, modal gates and acknowledgement timeout.
 Mounting is unavailable in tutorial, instances, Skyway or on a Slider.
+When the gamepad's A button targets a nearby NPC, the client requests a
+dismount and waits for confirmation. It rechecks the world, target, range
+and window state before starting that conversation. A rejected request,
+timeout or intervening window cancels the conversation.
 
 ## Evidence
 
@@ -29,7 +33,9 @@ Mounting is unavailable in tutorial, instances, Skyway or on a Slider.
   Their original GLB event metadata retains the source `end` boundaries:
   .683333337 jumpstart, .350000083 jumpend/landrun, .816666722 run/back,
   1.350000024 idle/jump. Every source curve key and its full length is preserved;
-  jumpstart/jumpend sound events fire at .25 seconds.
+  jumpstart/jumpend sound events fire at .25 seconds. FFOne also plays the
+  landing cue at .25 seconds for jumplandrun. Local mount and dismount
+  transitions use the separate vehicle_geton and vehicle_getoff effects.
 * The callback distinguishes event presence from a transition. Primary
   `cnAvatarAnimation.MakeUperLayer` (`0x0600008e`, IL_05cb–05ef) assigns Loop
   to board/scooter stand1, run, runback and jump. `EndAnimation` (`0x06000088`,
@@ -54,8 +60,12 @@ Mounting is unavailable in tutorial, instances, Skyway or on a Slider.
   `UpdateVehicleCoasting` and `UpdateVehicleMovement`: forward/diagonal/back/
   strafe speed caps are 1.35/1.215/0.54/0.9 times `m_iUp_runSpeed`; acceleration
   uses the original grounded/airborne Lerp rates, then an alignment Lerp.
-  Coasting multiplies momentum by .98 grounded/.997 airborne per Update until
-  its magnitude falls below .1. A short forward obstacle probe applies a 7.5
+  `cnAvatarAttack.VehicleToggle` saves movement with `SetTempkMove` and
+  initializes vehicle momentum via `SetMomentumToTempKM`. FFOne carries
+  horizontal velocity into a confirmed mount. Retrobution multiplies momentum
+  by .98 grounded/.997 airborne per Update until its magnitude falls below .1.
+  FFOne scales these factors by elapsed time using 60 Hz as the reference.
+  A short forward obstacle probe applies a 7.5
   reverse impulse, followed by the current input's speed cap. Primary
   `UpdateVehicleAcceleration` (`0x0600013d`, IL_0259–0279, IL_02ed–0384)
   performs that cap after the response: reverse and strafe at the 7.5 base
@@ -107,6 +117,8 @@ and 3. Both player GLBs contain the additive turn curves.
 `UserMoveController.ConformVehicleToSlope` (0x06000c17) turns the visual
 model after movement. A four-metre downward ray samples the active map from
 two metres above the rider. The collision capsule keeps its heading.
+FFOne applies the slope to the board at its foot socket after animation,
+keeping the rider upright. Scooters retain whole-model alignment.
 `UpdateTurnLean` limits bank to 2.5 degrees multiplied by 0.1, 0.35 or 1
 for equipment types 1, 2 or 3. Unity preserves the visual rotation between
 frames, so the previous additive bank is removed before the next slope blend.

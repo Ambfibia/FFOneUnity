@@ -394,6 +394,17 @@ namespace FFOne.World
             root && !string.IsNullOrEmpty(name) ? root.GetComponentsInChildren<Transform>(true)
                 .FirstOrDefault(node => string.Equals(node.name, name, StringComparison.OrdinalIgnoreCase)) : null;
 
+        internal static void PresentNpcAttack(Transform parent, Transform attacker, float height, Transform target,
+            float targetHeight, WorldBulletDefinition bullet, Camera view, float gain, bool flash = true)
+        {
+            if (bullet == null) return;
+            var muzzle = FindLink(attacker, bullet.FireLink);
+            var socket = FindLink(target, bullet.ImpactLink);
+            var source = muzzle ? muzzle.position : attacker.position + Vector3.up * (height * .5f);
+            var contact = socket ? socket.position : target.position + Vector3.up * targetHeight;
+            PresentBullet(parent, bullet, source, contact, view, gain, target: socket ? socket : target, flash: flash);
+        }
+
         // SoundUtil.IsPlayable measures from the listening player when one exists.
         internal static bool InAvatarSoundRange(Transform listener, Vector3 source) =>
             listener && (source - listener.position).sqrMagnitude < 18 * 18;

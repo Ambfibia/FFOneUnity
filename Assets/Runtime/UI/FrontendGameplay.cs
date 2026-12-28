@@ -128,6 +128,7 @@ namespace FFOne.UI
             };
 
             gameplayUi.ChatResized += preferences.SaveChatSize;
+            gameplayUi.ChatVisibilityChanged += preferences.SaveChatVisibility;
             gameplayUi.ApplyDisplayPreferences(preferences.Committed);
 
             gameplayUi.ConfigureFirstUse(entry, id => activeSession.SetFirstUseAsync(id, operation.Token));
@@ -190,7 +191,7 @@ namespace FFOne.UI
 
             gameplayUi.ConfigureRankProvider(profiles.Current?.Endpoint.Host);
 
-            gameplayUi.ConfigureVehicle(activeSession, operation.Token, () => networkWorld && networkWorld.IsReady && !worldTransition && !networkWorld.Riding && networkWorld.SliderId == 0);
+            gameplayUi.ConfigureVehicle(activeSession.SetVehicleAsync, operation.Token, () => networkWorld && networkWorld.IsReady && !worldTransition && !networkWorld.Riding && networkWorld.SliderId == 0);
 
             gameplayUi.ConfigureSocial(activeSession, operation.Token,
 
@@ -345,7 +346,7 @@ namespace FFOne.UI
                 !WorldActionsBlocked() && networkWorld.IsReady && !worldTransition &&
                 !gameplayUi.WeaponChangePending && networkWorld.SliderId == 0 && TryInteract(networkWorld.Target()))
             {
-                padWorldInteractFrame = Time.frameCount;
+                networkWorld.ConsumeHudInput();
                 CancelProjectileInput();
             }
         }
@@ -403,7 +404,7 @@ namespace FFOne.UI
 
             if (!targetBlocked) gameplayUi.TickAmbientBarks(networkWorld);
 
-            if (WorldActionsBlocked() || padWorldInteractFrame == Time.frameCount)
+            if (WorldActionsBlocked() || networkWorld.HudConsumedInput)
             {
                 CancelProjectileInput();
                 return;
@@ -540,8 +541,29 @@ namespace FFOne.UI
 
         bool TryInteract(NetworkEntityView target)
         {
-            if (!target || target.Entity.Kind != WorldEntityKind.Player) return TryTalkToNpc(target);
-            return InInteractionRange(target.Entity) && gameplayUi.OpenPlayer(target.Entity);
+            if (!target) return false;
+            if (target.Entity.Kind == WorldEntityKind.Player)
+                return InInteractionRange(target.Entity) && gameplayUi.OpenPlayer(target.Entity);
+            if (!CanTalkToNpc(target)) return false;
+            // A also jumps. Consume repeated presses while the shard confirms the toggle.
+            if (gameplayUi.VehicleBusy) return true;
+            if (!gameplayState.Snapshot.VehicleMounted) return TryTalkToNpc(target);
+            if (gameplayCommandSending) return true;
+
+            var operation = worldLifetime;
+            var world = networkWorld;
+            var ui = gameplayUi;
+            int map = world.MapNumber;
+            int npcId = target.Entity.Id;
+            _ = ui.ToggleVehicle(() =>
+            {
+                if (!CurrentWorldOperation(operation) || gameplayUi != ui || networkWorld != world ||
+                    WorldActionsBlocked() || worldTransition || !world.IsReady || world.MapNumber != map ||
+                    world.PersonalVehicleMounted || world.SliderId != 0 || ui.WeaponChangePending ||
+                    !target || target.Entity.Id != npcId || world.Target() != target) return;
+                TryTalkToNpc(target);
+            });
+            return true;
         }
 
         bool InInteractionRange(WorldEntity target)
@@ -552,21 +574,19 @@ namespace FFOne.UI
             return x*x + y*y + z*z < 801d*801d;
         }
 
+        bool CanTalkToNpc(NetworkEntityView target) =>
+            target && target.Entity.Kind == WorldEntityKind.Npc && target.Definition?.Team == 1 &&
+            target.Entity.Hp > 0 && !target.Entity.Hidden && target.CanInteract && InInteractionRange(target.Entity);
+
         internal bool TryTalkToNpc(NetworkEntityView target)
-
         {
-
-            if (!target || target.Entity.Kind != WorldEntityKind.Npc || target.Definition?.Team != 1 ||
-
-                target.Entity.Hp <= 0 || target.Entity.Hidden || !target.CanInteract) return false;
-
+            if (!CanTalkToNpc(target)) return false;
             var npc = target.Entity;
-            if (!InInteractionRange(npc)) return false;
 
             if (gameplayUi.OpenNpcTravel(npc, target.Definition)) return true;
 
-            if (target.Definition.IsBank || target.Definition.IsVendor) gameplayUi.OpenNpcService(npc, target.Definition);
-
+            if (target.Definition.IsVendor) return false;
+            if (target.Definition.IsBank) gameplayUi.OpenNpcService(npc, target.Definition);
             else gameplayUi.OpenNpcConversation(npc);
 
             return true;
@@ -1023,8 +1043,6 @@ namespace FFOne.UI
 
                 gameplayUi.ReceiveNanoStation(value.Frame);
 
-                gameplayUi.ReceiveVehicle(value.Frame);
-
                 HandleTravelFrame(value.Frame);
 
                 if (gameplayUi == null) return;
@@ -1076,6 +1094,7 @@ namespace FFOne.UI
                 RefreshGameplayEquipmentAppearance();
 
                 RefreshPersonalVehicle();
+                gameplayUi.ReceiveVehicle(value.Frame);
 
             }
 

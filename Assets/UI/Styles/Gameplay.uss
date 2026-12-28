@@ -504,6 +504,12 @@
     background-image:url('../Artwork/en/gameplay/chat/resize-hover.png');
 }
 .ff-chat-root--active .ff-chat-resize { display:flex; }
+.ff-chat-quick { display:none; left:76px; top:0; width:31px; height:19px; }
+.ff-chat-root--active .ff-chat-quick { display:flex; }
+.ff-chat-root .ff-chat-quick > .retro-text { color:rgb(0,51,95); top:-7px; }
+.ff-chat-root .ff-chat-toggle--hidden > .retro-background {
+    background-image:url('../Artwork/en/gameplay/chat/menuChatButton_Sel.png');
+}
 .ff-location-debug {
     display:none; position:absolute; left:3px; bottom:100%; margin-bottom:4px;
     background-image:url("../Artwork/en/gameplay/chat/emote-menu-box.png");
@@ -557,7 +563,7 @@
 }
 .ff-chat-example { color:cyan; }
 
-.ff-quick-menu { position:absolute; left:40px; bottom:14px; flex-direction:row; align-items:flex-end; }
+.ff-quick-menu { position:absolute; left:110px; bottom:14px; flex-direction:row; align-items:flex-end; }
 .ff-quick-menu--emotes { left:72px; }
 .ff-quick-choice-column {
     align-items:stretch; flex-shrink:0; padding-right:20px; padding-bottom:5px;
@@ -877,7 +883,7 @@
 
 .ff-chat-inactive-hint, .ff-chat-input .unity-text-input { -unity-text-align:middle-left; white-space:nowrap; }
 .retro-screen .ff-chat-input {
-    position:absolute; left:75px; right:78px; top:-3px; height:23px; margin:0; padding:0;
+    position:absolute; left:110px; right:78px; top:-3px; height:23px; margin:0; padding:0;
     background-image:url('../Artwork/en/shared/5400a573681be0497f449381.png');
     -unity-slice-left:2; -unity-slice-right:2; -unity-slice-top:2; -unity-slice-bottom:2;
     background-color:transparent; border-width:0; min-width:0;
@@ -886,6 +892,9 @@
     flex-grow:1; min-width:0; margin:0; padding:0 6px;
     background-image:none; background-color:transparent; border-width:0;
     color:white; -unity-text-align:middle-left; white-space:nowrap;
+}
+.retro-screen .ff-chat-input, .retro-screen .ff-chat-input > .unity-base-text-field__input {
+    --unity-cursor-color:white; --unity-selection-color:rgba(30,160,220,.65);
 }
 .ff-chat-alert {
     display:none;

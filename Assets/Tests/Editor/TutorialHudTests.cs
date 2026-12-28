@@ -539,6 +539,11 @@ namespace FFOne.Tests
                     "ui/" + (russian ? "ru" : "en") + "/gameplay/shared/danger")));
                 typeof(TutorialController).GetMethod("RecordTutorialCombatResult", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(tutorial, null);
                 Tick();
+                Assert.That(root.Q("tutorial-combat-frame").style.display.value, Is.EqualTo(DisplayStyle.None));
+                Assert.That(root.Q("tutorial-combat-danger").style.display.value, Is.EqualTo(DisplayStyle.None));
+                typeof(TutorialController).GetMethod("ReceiveTutorialDamage", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(tutorial, new object[] { 1, FFOne.Content.AvatarDamage.Hit });
+                Tick();
                 Assert.That(root.Q("tutorial-combat-frame").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                 Assert.That(root.Q("tutorial-combat-danger").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                 Assert.That(root.ElementAt(0).name, Is.EqualTo("tutorial-combat-danger"));
@@ -548,7 +553,7 @@ namespace FFOne.Tests
                 Assert.That(root.Q("tutorial-combat-frame").style.display.value, Is.EqualTo(DisplayStyle.None));
                 Set("eventScene", false); Tick();
                 Assert.That(root.Q("tutorial-combat-frame").style.display.value, Is.EqualTo(DisplayStyle.Flex), "Suppressing an event scene must not clear the live combat lease.");
-                Set("tutorialLastCombatResult", Time.realtimeSinceStartup - 5.1f); Tick();
+                Set("tutorialLastDamage", Time.realtimeSinceStartup - 5.1f); Tick();
                 Assert.That(root.Q("tutorial-combat-frame").style.display.value, Is.EqualTo(DisplayStyle.None));
                 Assert.That(root.Q("tutorial-combat-danger").style.display.value, Is.EqualTo(DisplayStyle.None));
             }

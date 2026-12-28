@@ -5,7 +5,7 @@ namespace FFOne.Tutorial
 {
     public sealed partial class TutorialController
     {
-        bool allCharacterShadows;
+        bool allCharacterShadows = true;
         bool showComputressHints = true;
         bool tutorialBalloons = true;
         bool tutorialAnimatedNanos = true, tutorialNpcMessagesInChat = true;
@@ -17,7 +17,7 @@ namespace FFOne.Tutorial
         {
             Russian = (string)options["text_locale"] == "ru";
             if (worldStream) worldStream.ApplyGraphics(options["graphics"]);
-            allCharacterShadows = (int?)options["graphics"]?["shadow"] == 1;
+            allCharacterShadows = (int?)options["graphics"]?["shadow"] != 0;
             foreach (var actor in actors.Values)
                 if (actor && actor.ContactShadow) actor.ContactShadow.enabled = allCharacterShadows;
             showComputressHints = (bool?)options["display"]?["game_hint"] ?? true;

@@ -362,6 +362,10 @@ namespace FFOne.UI
         internal static bool VisibleActor(NetworkEntityView actor) => actor && actor.isActiveAndEnabled && actor.Entity != null &&
             !actor.Entity.Hidden && actor.Definition?.HiddenMarker != true;
 
+        // Location probes have a replicated position but no visible model or health.
+        // Include only NPCs in this exception. Hidden players stay hidden.
+        internal static bool DiagnosticActor(NetworkEntityView actor) => actor && (actor.IsNpc || VisibleActor(actor));
+
         static Vector3 Head(NetworkEntityView actor, float fraction)
         {
             var point = actor.transform.position + Vector3.up * ((actor.Definition?.Height ?? actor.TargetHeight) * actor.transform.lossyScale.y * fraction);
@@ -458,9 +462,13 @@ namespace FFOne.UI
                 bool visible = selfSpeech || VisibleActor(actor) && (mark.Kind != WorldEntityKind.Npc || actor.Entity.NpcType == mark.NpcType);
                 Vector3 point = selfSpeech ? world.Player.position + Vector3.up * PlayerHeight * .9f
                     : visible ? Head(actor, mark.Kind == WorldEntityKind.Npc ? .8f : .9f) : default;
-                // The greeting follows the speaker, not the quest marker above the head.
+                // The menu can open before LateUpdate has cut to the speaker.
+                // Projecting with the previous camera puts the greeting behind the menu.
                 if (visible && conversation)
-                    point.y = float.IsFinite(world.ConversationHeadTop) ? world.ConversationHeadTop : actor.NpcHeadTop;
+                {
+                    point.y = world.ConversationHeadTop;
+                    visible = float.IsFinite(point.y);
+                }
                 string role = actor && !blocked ? nameRole(actor) : null;
                 if (!conversation && mark.Kind == WorldEntityKind.Npc)
                 {
@@ -520,21 +528,24 @@ namespace FFOne.UI
 
             foreach (var actor in replicaSet.Actors)
             {
-                if (!VisibleActor(actor)) continue;
+                if (!DiagnosticActor(actor)) continue;
                 var entity = actor.Entity;
                 if (entity.Kind == WorldEntityKind.Player && entity.Id == localId) continue;
                 string subject = ChatLocation.ActorSubject(actor);
                 var location = actor == target ? locations?.For("target") : null;
                 location ??= locations?.For(subject, entity.Id);
-                if (entity.Hp <= 0 && !(location.HasValue && entity.Kind == WorldEntityKind.Transportation)) continue;
+                bool probe = !VisibleActor(actor);
+                if (probe && !debugIds && !location.HasValue) continue;
+                if (!probe && entity.Hp <= 0 && !(location.HasValue && entity.Kind == WorldEntityKind.Transportation)) continue;
                 var position = actor.transform.position;
                 if ((position - player.position).sqrMagnitude > NpcDistance * NpcDistance) continue;
-                string role = nameRole(actor);
+                string role = probe && !debugIds ? null : nameRole(actor);
                 if (role == null && !location.HasValue) continue;
-                var point = location.HasValue ? Head(actor, 1) + Vector3.up * .1f
+                var point = probe ? position + Vector3.up * .6f
+                    : location.HasValue ? Head(actor, 1) + Vector3.up * .1f
                     : Head(actor, entity.Kind == WorldEntityKind.Player ? .9f : .8f);
                 if (!TryProject(world.View, point, out _)) continue;
-                if (Physics.Linecast(world.View.transform.position, point, out var obstruction,
+                if (!probe && Physics.Linecast(world.View.transform.position, point, out var obstruction,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
                     !obstruction.transform.IsChildOf(actor.transform) && !obstruction.transform.IsChildOf(player)) continue;
                 string name = role == null ? null : debugIds ? DebugId(actor) : ActorName(entity, language, actor.Definition);
@@ -634,17 +645,19 @@ namespace FFOne.UI
             return name == key ? (definition ?? WorldNpcCatalog.Load().Find(npc))?.Name ?? "" : name;
         }
 
-        static bool TryProject(Camera camera, Vector3 point, out Vector3 screen)
+        static bool TryProject(Camera camera, Vector3 point, out Vector3 screen, bool conversation = false)
         {
             screen = camera.WorldToViewportPoint(point);
-            return screen.z > 0 && screen.x >= 0 && screen.x <= 1 && screen.y >= 0 && screen.y <= 1;
+            // A tall speaker can extend above the fixed conversation shot.
+            // PlaceAnnotation keeps the bubble below the upper letterbox bar.
+            return screen.z > 0 && screen.x >= 0 && screen.x <= 1 && screen.y >= 0 && (conversation || screen.y <= 1);
         }
 
         void Draw(VisualElement view, bool visible, Camera camera, Vector3 position, float lift, VisualElement tail = null,
             bool conversation = false, VisualElement objective = null)
         {
             Vector3 screen = default;
-            visible = visible && TryProject(camera, position, out screen);
+            visible = visible && TryProject(camera, position, out screen, conversation);
             view.EnableInClassList("world-annotation--visible", visible);
             if (visible)
             {

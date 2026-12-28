@@ -54,12 +54,7 @@ namespace FFOne.Tutorial
 
         internal void PresentMobAttack(TutorialActor attacker, Transform player, WorldBulletDefinition bullet, float volume)
         {
-            if (bullet == null) return;
-            var muzzle = NativeCombatEffect.FindLink(attacker.transform, bullet.FireLink);
-            Vector3 source = muzzle ? muzzle.position : attacker.transform.position + Vector3.up * (attacker.Height * .5f);
-            var playerSocket = NativeCombatEffect.FindLink(player, bullet.ImpactLink);
-            Vector3 target = playerSocket ? playerSocket.position : player.position + Vector3.up * .8f;
-            NativeCombatEffect.PresentBullet(transform, bullet, source, target, view, volume);
+            NativeCombatEffect.PresentNpcAttack(transform, attacker.transform, attacker.Height, player, .8f, bullet, view, volume);
         }
 
         public static IEnumerable<string> RequiredNativePaths()

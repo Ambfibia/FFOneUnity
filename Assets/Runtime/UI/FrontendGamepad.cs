@@ -15,7 +15,6 @@ namespace FFOne.UI
         Vector2 padDirection;
         float padNextMove, padNextSubmit;
         bool padOwnsFocus, sendingPadEvent, padHooks;
-        int padWorldInteractFrame = -1;
         string padControlName;
         GameplayUiController.PadCursor menuCursor;
         bool menuCursorActive;
@@ -27,7 +26,7 @@ namespace FFOne.UI
             if (menuCursor != null) menuCursor.RemoveFromHierarchy();
         }
 
-        bool NavigateMenuCursor(Gamepad pad, VisualElement scope, float scrollAxis)
+        bool NavigateMenuCursor(Gamepad pad, VisualElement scope, float scrollAxis, bool submit)
         {
             // The stick click switches between the established button navigation and a freely positioned cursor.
             if (pad.leftStickButton.wasPressedThisFrame)
@@ -54,7 +53,7 @@ namespace FFOne.UI
             if (button != null && scope.Contains(button) && VisiblePadElement(button))
             {
                 if (button != padControl || padFocusFrame?.parent == null) SelectPadControl(button);
-                if (pad.buttonSouth.wasPressedThisFrame) SubmitPadControl(button);
+                if (submit) SubmitPadControl(button);
             }
             else { HidePadFocus(); padControl = null; }
             padOwnsFocus = true; padScope = scope;
@@ -179,6 +178,10 @@ namespace FFOne.UI
         void SubmitPadControl(VisualElement element)
         {
             if (element == null || !element.enabledInHierarchy) return;
+            // A submit handler can close the window and release the input gate
+            // before the motor reads the same South press as Jump.
+            if (networkWorld) networkWorld.ConsumeHudInput();
+            if (tutorial) tutorial.ConsumeHudInput();
             sendingPadEvent = true;
             try { using var evt = NavigationSubmitEvent.GetPooled(); evt.target = element; element.SendEvent(evt); }
             finally { sendingPadEvent = false; }
@@ -279,7 +282,8 @@ namespace FFOne.UI
             if (raw.sqrMagnitude == 0) raw = gamepad.leftStick.ReadValue();
             Vector2 dir = Mathf.Max(Mathf.Abs(raw.x), Mathf.Abs(raw.y)) < .55f ? Vector2.zero :
                 Mathf.Abs(raw.x) > Mathf.Abs(raw.y) ? new Vector2(Mathf.Sign(raw.x), 0) : new Vector2(0, -Mathf.Sign(raw.y));
-            bool south = gamepad.buttonSouth.wasPressedThisFrame && padWorldInteractFrame != Time.frameCount, back = gamepad.buttonEast.wasPressedThisFrame;
+            bool south = gamepad.buttonSouth.wasPressedThisFrame && (!networkWorld || !networkWorld.HudConsumedInput);
+            bool back = gamepad.buttonEast.wasPressedThisFrame;
             bool shoulders = gamepad.leftShoulder.wasPressedThisFrame || gamepad.rightShoulder.wasPressedThisFrame;
             bool input = raw != Vector2.zero || look != Vector2.zero || south || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
             if (Mouse.current?.delta.ReadValue().sqrMagnitude > 4 && !input)
@@ -307,7 +311,7 @@ namespace FFOne.UI
             if (ControlPadPreview(scope, look)) look = Vector2.zero;
             var returning = gameplayUi?.TakeDetailFocus(scope);
             if (returning != null) HideMenuCursor();
-            if (NavigateMenuCursor(gamepad, scope, look.y)) return;
+            if (NavigateMenuCursor(gamepad, scope, look.y, south)) return;
             if (scope == gameplayUi?.Windows.View && gameplayUi.NavigateMap(gamepad, Time.unscaledDeltaTime))
             {
                 HidePadFocus();

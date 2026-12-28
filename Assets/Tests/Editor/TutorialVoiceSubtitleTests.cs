@@ -14,7 +14,7 @@ namespace FFOne.Tests
     public sealed class TutorialVoiceSubtitleTests
     {
         [UnityTest]
-        public System.Collections.IEnumerator AdvancingTheLessonLetsTheActiveLineFinishBeforePlayingTheNextOne()
+        public System.Collections.IEnumerator GuidanceWaitsWithinAnInstructionButStopsWhenThePlayerCompletesIt()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
                 UnityEditor.SceneManagement.NewSceneMode.Single);
@@ -32,7 +32,9 @@ namespace FFOne.Tests
                 data.Audio = new[]
                 {
                     new TutorialAudioDefinition { Cue = "first", English = first },
-                    new TutorialAudioDefinition { Cue = "next", English = next }
+                    new TutorialAudioDefinition { Cue = "next", English = next },
+                    new TutorialAudioDefinition { Cue = "Computress_Tut30", English = first },
+                    new TutorialAudioDefinition { Cue = "Computress_Tut31", English = next }
                 };
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
                 var type = typeof(TutorialController);
@@ -47,6 +49,26 @@ namespace FFOne.Tests
                 Assert.That(tutorial.GuidanceVoiceFinished, Is.False, "A waiting line still owns the lesson.");
                 type.GetMethod("TickAuxiliary", flags).Invoke(tutorial, new object[] { 0f });
                 Assert.That(source.clip, Is.SameAs(next));
+
+                type.GetProperty(nameof(TutorialController.Player)).SetValue(tutorial, host.transform);
+                void SetStage(int chapter, int step) =>
+                    type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { chapter, step, false });
+                SetStage(3, 6);
+                Assert.That(source.clip, Is.SameAs(next), "A different speaker should finish before the instruction.");
+                source.Stop();
+                type.GetMethod("TickAuxiliary", flags).Invoke(tutorial, new object[] { 0f });
+                Assert.That(source.clip, Is.SameAs(first));
+                SetStage(3, 7);
+                Assert.That(source.isPlaying, Is.True, "The player still needs to select Journal after opening the menu.");
+                type.GetField("journal", flags).SetValue(tutorial, true);
+                type.GetMethod("Evaluate", flags).Invoke(tutorial, null);
+                Assert.That(tutorial.Stage.Step, Is.EqualTo(8));
+                Assert.That(source.clip, Is.SameAs(next), "The journal introduction must start immediately.");
+                Assert.That(source.isPlaying, Is.True);
+                SetStage(1, 0);
+                Assert.That(source.isPlaying, Is.False, "A completed instruction continued into a silent step.");
+                Assert.That(tutorial.GuidanceVoiceFinished, Is.True);
+                Assert.That(tutorial.VoiceSubtitleText, Is.Empty);
             }
             finally
             {

@@ -27,8 +27,10 @@ namespace FFOne.UI
         PreviewStage appearancePreview;
         float mailAlarmUntil, minimapRatio = GameplayMinimap.DefaultRatio;
         CharacterLocations.Location lastOverworldLocation, minimapLocation;
+        const float LocationCaptionDuration = 2;
         Label locationCaption;
-        float locationCaptionUntil;
+        float locationCaptionRemaining;
+        int locationCaptionPath;
         string minimapLanguage;
         string objectiveLanguage;
         int objectiveMissionId, objectiveNpcType;
@@ -86,10 +88,6 @@ namespace FFOne.UI
                 hudStatus.Layout(Hud.View.resolvedStyle.width, Hud.View.resolvedStyle.height);
             });
             minimap = new GameplayMinimap(Hud.View, "hud", "");
-            timeMachineButton = (Button)FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-time-machine");
-            FFView.RequireClass<Label>(timeMachineButton, "ff-time-caption").text = "К МАШИНЕ\nВРЕМЕНИ";
-            timeMachineButton.clicked += GoToTimeLab;
-            minimap.View.Add(timeMachineButton);
             mailAlarm = FFWidgets.Image(minimap.View, "hud-new-mail", GameplayMinimap.Art + "new-mail", 145.5f, 158, 19, 14);
             mailAlarm.style.display = DisplayStyle.None;
             Windows = new GameplayWindowHost(layers.Host(UiLayer.Window),
@@ -172,6 +170,7 @@ namespace FFOne.UI
 
         void WindowChanged()
         {
+            afterDismount = null;
             if (Windows.Current != GameplayWindow.Contacts) selectedPeer = null;
             if (previousWindow == GameplayWindow.Barber && Windows.Current != GameplayWindow.Barber) appearancePreview?.EndDraft();
             UpdateNpcConversation();
@@ -274,6 +273,7 @@ namespace FFOne.UI
             TickFirstUse(delta);
             TickMissionCalls();
             Hud.Tick(delta);
+            TickLocationCaption(delta);
             // Reward notifications live above the HUD, which hides itself during conversations.
             bool showRewards = conversationNpc == null && Windows.Current != GameplayWindow.NanoCom &&
                 !rewardPreview && !interactionSuspended;
@@ -382,6 +382,7 @@ namespace FFOne.UI
             if (!state.IsActive || boundState.PlayerId != state.PlayerId || boundState.CharacterUid != state.CharacterUid)
             {
                 lastOverworldLocation = null;
+                HideLocationCaption();
                 handInLetters.Clear();
                 announcedGuideMail.Clear();
                 guideMailPending = false;
@@ -525,14 +526,67 @@ namespace FFOne.UI
             }
         }
 
+        void ShowLocationCaption(CharacterLocations.Location location)
+        {
+            if (locationCaption == null)
+            {
+                locationCaption = FFView.OptionalClass("ui/views/Retrobution/GameplayHud", "world-location-caption") as Label;
+                if (locationCaption == null) return;
+                FFWidgets.AutoFit(locationCaption);
+                locationCaption.RegisterValueChangedCallback(_ => FFWidgets.FitTree(locationCaption));
+                Hud.View.Add(locationCaption);
+            }
+            locationCaption.text = CharacterLocations.District(location, language);
+            locationCaption.style.display = DisplayStyle.Flex;
+            locationCaptionRemaining = LocationCaptionDuration;
+            locationCaptionPath = UnityEngine.Random.Range(0, 4);
+            TickLocationCaption(0);
+        }
+
+        void HideLocationCaption()
+        {
+            if (locationCaptionRemaining <= 0) return;
+            locationCaptionRemaining = 0;
+            locationCaption.style.display = DisplayStyle.None;
+        }
+
+        void TickLocationCaption(float delta)
+        {
+            if (locationCaptionRemaining <= 0) return;
+            if (delta >= locationCaptionRemaining)
+            {
+                HideLocationCaption();
+                return;
+            }
+            locationCaptionRemaining -= delta;
+            float width = Hud.View.resolvedStyle.width, height = Hud.View.resolvedStyle.height;
+            if (!(width > 0 && height > 0)) return;
+            float scale = RetrobutionLayout.HudScale(height);
+            if (locationCaption.layout.width > 0)
+                scale = Mathf.Min(scale, width / locationCaption.layout.width);
+            locationCaption.style.scale = new Scale(new Vector3(scale, scale, 1));
+
+            // cnDisplayMapName pauses near the middle of the flight. Its four
+            // curved paths bring the wave back as the title leaves the screen.
+            float t = 1 - locationCaptionRemaining / LocationCaptionDuration;
+            t += .1f * Mathf.Sin(2 * Mathf.PI * t);
+            float travel = t - .5f + .15f * Mathf.Sin(2 * Mathf.PI * t);
+            float wave = .1f * Mathf.Sin(6 * Mathf.PI * t) * Mathf.Abs(Mathf.Cos(Mathf.PI * t));
+            if ((locationCaptionPath & 1) != 0) travel = -travel;
+            locationCaption.style.translate = locationCaptionPath < 2
+                ? new Translate(width * travel, height * (wave - .25f))
+                : new Translate(width * wave, height * travel);
+            locationCaption.style.opacity = Mathf.Clamp01(2 * (1 - t));
+        }
+
         void UpdateMinimap()
         {
             var state = session.Snapshot;
             bool visible = state.IsActive && !state.IsTutorial;
             minimap.View.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!visible || state.MapNumber != 0) HideLocationCaption();
             if (!visible) return;
             var position = state.WorldPosition;
-            RefreshTimeLab(state);
             minimap.SetRoundTrip(mapRoundTrip ?? travelClient?.LastRoundTrip ?? -1);
             bool mapAvailable = CurrentMapZone() != RetrobutionMapLayout.Unavailable;
             if (menuMap != null && menuMap.enabledSelf != mapAvailable) menuMap.SetEnabled(mapAvailable);
@@ -543,25 +597,13 @@ namespace FFOne.UI
             if (!inInstance && location != null)
             {
                 if (lastOverworldLocation != null && lastOverworldLocation.District != location.District)
-                {
-                    if (locationCaption == null)
-                    {
-                        locationCaption = FFView.OptionalClass("ui/views/Retrobution/GameplayHud", "world-location-caption") as Label;
-                        if (locationCaption != null) Hud.View.Add(locationCaption);
-                    }
-                    if (locationCaption != null) locationCaption.text = CharacterLocations.District(location, language);
-                    locationCaptionUntil = Time.unscaledTime + 3;
-                }
+                    ShowLocationCaption(location);
                 lastOverworldLocation = location;
-            }
-            if (locationCaption != null)
-            {
-                float left = locationCaptionUntil - Time.unscaledTime;
-                locationCaption.style.display = !inInstance && left > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                locationCaption.style.opacity = Mathf.Clamp01(left * 2);
             }
             if (location != minimapLocation || language != minimapLanguage)
             {
+                if (locationCaptionRemaining > 0 && language != minimapLanguage)
+                    locationCaption.text = CharacterLocations.District(lastOverworldLocation, language);
                 minimapLocation = location;
                 minimapLanguage = language;
                 minimap.PlaceName.text = CharacterLocations.District(location, language);
@@ -715,8 +757,8 @@ namespace FFOne.UI
             nanoComSlide?.Cancel();
             layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--journal");
             ChatResized = null;
+            ChatVisibilityChanged = null;
             layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--conversation");
-            timeMachineButton.clicked -= GoToTimeLab;
             Windows.Dispose(); Hud.Dispose(); NanoHud.Dispose(); chatView.RemoveFromHierarchy();
             if (gameplayStyle) parent.styleSheets.Remove(gameplayStyle);
             InputGateChanged = null; InventoryAvatarChanged = null; Error = null;

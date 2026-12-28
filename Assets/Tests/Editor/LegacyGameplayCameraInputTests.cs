@@ -1,7 +1,10 @@
 using System.Collections;
+using System.Reflection;
+using FFOne.Tutorial;
 using FFOne.UI;
 using FFOne.World;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
 using NUnit.Framework;
 using UnityEngine;
@@ -11,6 +14,18 @@ namespace FFOne.Tests
 {
     public sealed class LegacyGameplayCameraInputTests
     {
+        [Test]
+        public void ConversationCutRevealsBlackInHalfASecondAndSkipsThePortalExit()
+        {
+            Assert.That(ConversationCamera.FadeOpacity(0), Is.EqualTo(1));
+            Assert.That(ConversationCamera.FadeOpacity(.25f), Is.EqualTo(.5f));
+            Assert.That(ConversationCamera.FadeOpacity(.5f), Is.Zero);
+            Assert.That(ConversationCamera.FadeOpacity(1), Is.Zero);
+            Assert.That(ConversationCamera.FadeOnExit(3), Is.True);
+            foreach (int category in new[] { 5, 101, 15, 16 })
+                Assert.That(ConversationCamera.FadeOnExit(category), Is.False);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void WarpReleasesTheNpcCloseupBeforeMovementStops(bool wallBehind)
@@ -40,7 +55,7 @@ namespace FFOne.Tests
                     wall.size = new Vector3(8, 5, .3f);
                     Physics.SyncTransforms();
                 }
-                camera.Frame(view, player, speaker, 2);
+                camera.Frame(view, player, speaker, 2, 1);
                 Assert.True(body.forceRenderingOff);
                 camera.FrameWarp(view, player, 0);
                 Assert.False(body.forceRenderingOff);
@@ -132,7 +147,7 @@ namespace FFOne.Tests
         [TestCase(false, 1386)]
         [TestCase(false, 3134)]
         [TestCase(false, 3193)]
-        public void TutorialAndFixedStationsApproachWithoutTurningTheSpeaker(bool tutorial, int npcType)
+        public void TutorialAndFixedStationsCutToThePlayerSideWithoutTurningTheSpeaker(bool tutorial, int npcType)
         {
             var definition = WorldNpcCatalog.Load().Find(npcType);
             var player = new GameObject("Player");
@@ -145,24 +160,17 @@ namespace FFOne.Tests
                 view.enabled = false;
                 speaker.transform.position = Vector3.one * 1000;
                 player.transform.position = speaker.transform.position + Vector3.right * 4;
-                var start = player.transform.position + Vector3.back * 3 + Vector3.up;
-                view.transform.position = start;
+                view.transform.position = player.transform.position + Vector3.back * 3 + Vector3.up;
                 var heading = speaker.transform.rotation = Quaternion.Euler(0, 37, 0);
-                void Advance() => conversation.Frame(view, player.transform, speaker.transform, 1.8f,
-                    tutorial: tutorial, delta: ConversationCamera.ApproachTime / 2, turnSpeaker: !definition.FixedConversationHeading);
-                Advance();
-                var halfway = view.transform.position;
-                Assert.That(Quaternion.Angle(speaker.transform.rotation, heading), Is.LessThan(.01f));
-                Advance();
-                Assert.That(Vector3.Distance(start, halfway), Is.GreaterThan(.1f));
-                Assert.That(Vector3.Distance(halfway, view.transform.position), Is.GreaterThan(.1f));
-                Assert.That(Quaternion.Angle(speaker.transform.rotation, heading), Is.LessThan(.01f));
-                if (!tutorial)
+                var target = speaker.transform.position + Vector3.up * (.6f * definition.Height);
+                var expected = target + Vector3.right * (3 * definition.Radius);
+                for (int frame = 0; frame < 2; frame++)
                 {
-                    var direct = Vector3.ProjectOnPlane(start - speaker.transform.position, Vector3.up).normalized;
-                    var end = Vector3.ProjectOnPlane(view.transform.position - speaker.transform.position, Vector3.up);
-                    Assert.That(Vector3.Dot(direct, end.normalized), Is.GreaterThan(.999f));
-                    Assert.That(Vector3.Distance(halfway, Vector3.Lerp(start, view.transform.position, .5f)), Is.LessThan(.001f));
+                    conversation.Frame(view, player.transform, speaker.transform, definition.Height, definition.Radius,
+                        turnSpeaker: !tutorial && !definition.FixedConversationHeading);
+                    Assert.That(Quaternion.Angle(speaker.transform.rotation, heading), Is.LessThan(.01f));
+                    Assert.That(Vector3.Distance(view.transform.position, expected), Is.LessThan(.001f));
+                    Assert.That(Vector3.Dot(view.transform.forward, Vector3.left), Is.GreaterThan(.999f));
                 }
             }
             finally
@@ -185,7 +193,7 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void ClosingASideConversationDoesNotOrbitTheNewFocus()
+        public void ClosingASideConversationRestoresTheOriginalViewOnTheFirstFrame()
         {
             var player = new GameObject("Player");
             var speaker = new GameObject("Speaker");
@@ -198,13 +206,12 @@ namespace FFOne.Tests
                 speaker.transform.position = player.transform.position + Vector3.right * 6;
                 var focus = player.transform.position + Vector3.up;
                 var offset = Vector3.back * 5;
-                conversation.Frame(view, player.transform, speaker.transform, 1.8f);
-                var start = view.transform.position;
-                var end = focus + offset;
-                conversation.FollowPlayer(view, player.transform, focus, offset, Quaternion.identity, .175f);
-                Assert.That(Vector3.Distance(view.transform.position, Vector3.Lerp(start, end, .5f)), Is.LessThan(.001f));
-                conversation.FollowPlayer(view, player.transform, focus, offset, Quaternion.identity, .175f);
-                Assert.That(view.transform.position, Is.EqualTo(end));
+                conversation.Frame(view, player.transform, speaker.transform, 1.8f, 1.2f);
+                Assert.That(Vector3.Dot(speaker.transform.forward, Vector3.left), Is.GreaterThan(.999f));
+                Assert.That(Vector3.Dot(view.transform.forward, Vector3.right), Is.GreaterThan(.999f));
+                conversation.FollowPlayer(view, player.transform, focus, offset, Quaternion.identity);
+                Assert.That(view.transform.position, Is.EqualTo(focus + offset));
+                Assert.That(view.transform.rotation, Is.EqualTo(Quaternion.identity));
             }
             finally
             {
@@ -240,10 +247,11 @@ namespace FFOne.Tests
                 speaker.transform.rotation = Quaternion.Euler(0, 57, 0);
                 foreach (float height in new[] { 1f, 1.8f, 3f })
                 {
-                    conversation.Frame(view, player.transform, speaker.transform, height, companion);
-                    var top = view.WorldToViewportPoint(speaker.transform.position + Vector3.up * height);
-                    Assert.That(top.x, Is.EqualTo(.5f).Within(.002));
-                    Assert.That(top.y, Is.InRange(.56f, .65f));
+                    conversation.Frame(view, player.transform, speaker.transform, height, 1.2f, companion);
+                    var center = view.WorldToViewportPoint(speaker.transform.position + Vector3.up * (.6f * height));
+                    Assert.That(center.x, Is.EqualTo(.5f).Within(.002));
+                    Assert.That(center.y, Is.EqualTo(.5f).Within(.002));
+                    Assert.That(center.z, Is.EqualTo(3.6f).Within(.002));
                     Assert.That(view.fieldOfView, Is.EqualTo(45));
                     Assert.That(body.forceRenderingOff && nano.forceRenderingOff, Is.True);
                     conversation.Restore();
@@ -262,7 +270,7 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void ClosingDuringApproachReturnsSmoothlyAndRevealsPlayerImmediately()
+        public void SwitchingSpeakersCutsDirectlyBetweenViewsAndClosingRevealsThePlayer()
         {
             var player = new GameObject("Player");
             var speaker = new GameObject("Speaker");
@@ -277,14 +285,18 @@ namespace FFOne.Tests
                 Vector3 focus = player.transform.position + Vector3.up;
                 Vector3 offset = Vector3.back * 5;
                 view.transform.position = focus + offset;
-                conversation.Frame(view, player.transform, speaker.transform, 1.8f, delta: ConversationCamera.ApproachTime / 2);
-                float halfway = Vector3.Distance(view.transform.position, focus + offset);
-                Assert.That(halfway, Is.InRange(1f, 4f));
+                conversation.Frame(view, player.transform, speaker.transform, 1.8f, 1.2f);
+                Assert.That(Vector3.Distance(view.transform.position,
+                    speaker.transform.position + Vector3.up * 1.08f + Vector3.back * 3.6f), Is.LessThan(.001f));
+                var second = new GameObject("Second speaker").transform;
+                second.SetParent(speaker.transform);
+                second.position = player.transform.position + Vector3.left * 3;
+                conversation.Frame(view, player.transform, second, 2, 2);
+                Assert.That(Vector3.Distance(view.transform.position,
+                    second.position + Vector3.up * 1.2f + Vector3.right * 6), Is.LessThan(.001f));
                 Assert.That(body.forceRenderingOff, Is.True);
-                conversation.FollowPlayer(view, player.transform, focus, offset, Quaternion.identity, .12f);
+                conversation.FollowPlayer(view, player.transform, focus, offset, Quaternion.identity);
                 Assert.That(body.forceRenderingOff, Is.False);
-                Assert.That(Vector3.Distance(view.transform.position, focus + offset), Is.InRange(.1f, halfway - .1f));
-                conversation.FollowPlayer(view, player.transform, focus, offset, Quaternion.identity, .3f);
                 Assert.That(view.transform.position, Is.EqualTo(focus + offset));
                 Assert.That(float.IsFinite(conversation.HeadTop), Is.False);
             }
@@ -297,13 +309,81 @@ namespace FFOne.Tests
             }
         }
 
-        [Test]
-        public void CloseZoomLowersFocusWithoutChangingTheNormalView()
+        [TestCase(1, 1.02f, .3f)]
+        [TestCase(3, 1.265f, .428f)]
+        [TestCase(5, 2, .5f)]
+        [TestCase(15, 2, .5f)]
+        public void ZoomMovesOverTheRightShoulderWithoutTurningTheReticle(float distance, float height, float screenX)
         {
-            Assert.That(LegacyGameplayCameraInput.FocusAtDistance(1), Is.EqualTo(1));
-            Assert.That(LegacyGameplayCameraInput.FocusAtDistance(3), Is.EqualTo(1.5f).Within(.001f));
-            Assert.That(LegacyGameplayCameraInput.FocusAtDistance(5), Is.EqualTo(2));
-            Assert.That(LegacyGameplayCameraInput.FocusAtDistance(15), Is.EqualTo(2));
+            var view = new GameObject("Orbit").AddComponent<Camera>();
+            try
+            {
+                view.fieldOfView = 45;
+                var rotation = Quaternion.Euler(LegacyGameplayCameraInput.DefaultPitch, 73, 0);
+                var focus = Vector3.up * LegacyGameplayCameraInput.FocusAtDistance(distance);
+                Assert.That(focus.y, Is.EqualTo(height).Within(.001f));
+                foreach (float aspect in new[] { 16f / 9, 4f / 3 })
+                {
+                    view.aspect = aspect;
+                    var offset = rotation * LegacyGameplayCameraInput.OffsetAtDistance(view, distance);
+                    view.transform.SetPositionAndRotation(focus + offset, rotation);
+                    var projected = view.WorldToViewportPoint(focus);
+                    Assert.That(projected.x, Is.EqualTo(screenX).Within(.001f));
+                    Assert.That(projected.y, Is.EqualTo(.5f).Within(.001f));
+                    Assert.That(projected.z, Is.EqualTo(distance == 1 ? 1.4f : distance).Within(.001f));
+                    if (distance == 1)
+                        Assert.That(view.transform.position.y, Is.LessThan(1.31f));
+                    if (distance == 3)
+                        Assert.That(view.WorldToViewportPoint(Vector3.zero).y, Is.GreaterThan(0), "Feet should be visible at medium zoom.");
+                    var ray = view.ViewportPointToRay(new Vector3(.5f, .5f));
+                    Assert.That(Vector3.Angle(ray.direction, rotation * Vector3.forward), Is.LessThan(.1f));
+                }
+            }
+            finally { Object.DestroyImmediate(view.gameObject); }
+        }
+
+        [TestCase(1f)]
+        [TestCase(5f)]
+        public void TutorialShotsTurnTheAvatarWithoutPullingTheCameraTowardsTheTarget(float distance)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(TutorialController);
+            var player = new GameObject("Tutorial shooter");
+            var camera = new GameObject("Orbit").AddComponent<Camera>();
+            var enemy = new GameObject("Off-centre target").AddComponent<TutorialActor>();
+            try
+            {
+                var tutorial = player.AddComponent<TutorialController>();
+                type.GetProperty(nameof(TutorialController.Player)).SetValue(tutorial, player.transform);
+                type.GetProperty(nameof(TutorialController.ViewCamera)).SetValue(tutorial, camera);
+                type.GetField("cameraDistance", flags).SetValue(tutorial, distance);
+                type.GetField("tutorialWeapon", flags).SetValue(tutorial, new WorldWeaponDefinition());
+                player.transform.position = new Vector3(-8000, 8000, -8000);
+                enemy.Hp = 1000;
+                enemy.Animations = System.Array.Empty<TutorialAnimationEffectReceiver>();
+                var update = type.GetMethod("UpdateCamera", flags);
+                var attack = type.GetMethod("Attack", flags);
+                tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
+                update.Invoke(tutorial, null);
+                var position = camera.transform.position;
+                var rotation = camera.transform.rotation;
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var direction = new Vector3(8, 0, side);
+                    enemy.transform.position = player.transform.position + direction;
+                    attack.Invoke(tutorial, new object[] { enemy });
+                    update.Invoke(tutorial, null);
+                    Assert.That(Vector3.Angle(player.transform.forward, direction), Is.LessThan(.1f));
+                    Assert.That(Vector3.Distance(camera.transform.position, position), Is.LessThan(.001f));
+                    Assert.That(Quaternion.Angle(camera.transform.rotation, rotation), Is.LessThan(.1f));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(player);
+                Object.DestroyImmediate(camera.gameObject);
+                Object.DestroyImmediate(enemy.gameObject);
+            }
         }
 
         [UnityTest]
@@ -322,16 +402,9 @@ namespace FFOne.Tests
             {
                 forward.Enable();
                 fire.Enable();
-                InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Left));
+                yield return CheckWarpInterruption(mouse.leftButton, GameplayAction.Fire1, new MouseState().WithButton(MouseButton.Left));
                 yield return null;
-                Assert.That(GameplayInput.Held(GameplayAction.Fire1), Is.True);
-                Assert.That(GameplayUiController.WarpInputInterrupted(), Is.True);
-                InputSystem.QueueStateEvent(mouse, new MouseState());
-                yield return null;
-                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.W));
-                yield return null;
-                Assert.That(GameplayInput.Held(GameplayAction.Up), Is.True);
-                Assert.That(GameplayUiController.WarpInputInterrupted(), Is.True);
+                yield return CheckWarpInterruption(keys.wKey, GameplayAction.Up, new KeyboardState(Key.W));
             }
             finally
             {
@@ -341,6 +414,33 @@ namespace FFOne.Tests
                 InputSystem.RemoveDevice(keys);
             }
             yield return new ExitPlayMode();
+        }
+
+        static IEnumerator CheckWarpInterruption<T>(ButtonControl button, GameplayAction action, T state)
+            where T : struct, IInputStateTypeInfo
+        {
+            bool sampled = false, pressed = false, held = false, interrupted = false;
+            void AfterInput()
+            {
+                if (sampled || InputState.currentUpdateType != InputUpdateType.Dynamic) return;
+                sampled = true;
+                // In batch mode the Editor can route queued mouse and keyboard events away from the Game view.
+                InputState.Change(button.device, state);
+                pressed = button.isPressed;
+                held = GameplayInput.Held(action);
+                interrupted = GameplayUiController.WarpInputInterrupted();
+                InputState.Change(button.device, default(T));
+            }
+            InputSystem.onAfterUpdate += AfterInput;
+            try
+            {
+                for (int i = 0; i < 30 && !sampled; i++) yield return null;
+                Assert.That(sampled, Is.True, "No player input update.");
+                Assert.That(pressed, Is.True, $"No {action} press in the player input update.");
+                Assert.That(held, Is.True);
+                Assert.That(interrupted, Is.True);
+            }
+            finally { InputSystem.onAfterUpdate -= AfterInput; }
         }
 
         [Test]

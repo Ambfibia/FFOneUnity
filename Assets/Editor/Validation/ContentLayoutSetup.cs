@@ -17,15 +17,16 @@ namespace FFOne.Editor
         const string UiIcons = "Assets/UI/Icons/";
 
         [InitializeOnLoadMethod]
-        static void RegisterPlayerAssetLookup()
+        static void RegisterPublishedAssetLookup()
         {
-            ContentPaths.PlayerAssetPath = key =>
+            ContentPaths.PublishedAssetPath = key =>
             {
                 var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
                 if (!settings) return null;
+                bool sound = key.StartsWith("audio/", StringComparison.Ordinal);
                 foreach (var group in settings.groups)
                 {
-                    if (!group || !group.Name.StartsWith("Characters-Player-", StringComparison.Ordinal)) continue;
+                    if (!group || (sound ? group.Name != "Audio-SFX" : !group.Name.StartsWith("Characters-Player-", StringComparison.Ordinal))) continue;
                     foreach (var entry in group.entries)
                         if (entry.address == key) return entry.AssetPath;
                 }
@@ -124,6 +125,7 @@ namespace FFOne.Editor
                 Register(guid, graph.Item2, "ffone/" + guid);
             }
             Register(AssetDatabase.AssetPathToGUID(clipCatalog), "Data-Catalogs", EmbeddedAnimationLocator.Catalog);
+            Register(AssetDatabase.AssetPathToGUID("Assets/Data/Catalogs/NpcAnimationCues.txt"), "Data-Catalogs", NpcAnimationCues.Catalog);
             foreach (var model in clips.GroupBy(e => e.guid))
             {
                 string path = ContentPaths.CurrentPath(model.First());
@@ -214,12 +216,17 @@ namespace FFOne.Editor
                 Register(guid, Group(path), "ffone/" + guid);
             }
             // Terrain detail shaders otherwise become implicit copies in every cell
-            // containing Unity vegetation. Keep the package-owned originals shared.
-            foreach(string shader in new[]{"TerrainDetailLit.shader","WavingGrass.shader","WavingGrassBillboard.shader"})
+            // containing Unity vegetation. Keep the original addresses and share
+            // the billboard shader referenced by newly built TerrainData too.
+            const string terrainShaders = "Packages/com.unity.render-pipelines.universal/Shaders/Terrain/";
+            foreach (string path in new[]
             {
-                string path="Packages/com.unity.render-pipelines.universal/Shaders/Terrain/"+shader;
+                terrainShaders + "TerrainDetailLit.shader", terrainShaders + "WavingGrass.shader",
+                terrainShaders + "WavingGrassBillboard.shader", "Assets/Rendering/Shaders/WorldTerrainBillboard.shader"
+            })
+            {
                 string guid=AssetDatabase.AssetPathToGUID(path);
-                if(string.IsNullOrEmpty(guid))throw new InvalidDataException("Missing URP terrain shader: "+path);
+                if(string.IsNullOrEmpty(guid))throw new InvalidDataException("Missing terrain shader: "+path);
                 Register(guid, "Rendering-TerrainShaders", "ffone/" + guid);
             }
             const string hologram = "Assets/Rendering/Shaders/DexterShipHologram.shader";

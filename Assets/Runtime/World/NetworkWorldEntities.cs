@@ -784,6 +784,18 @@ namespace FFOne.World
                             if (target && attacker.FaceNpcTarget(target.position)) break;
                         }
                         attacker.PlayNpcAction(true, Time.time);
+                        if (world && world.View && !attacker.Entity.Hidden && attacker.Entity.Hp > 0 &&
+                            attacker.Definition is { Effect: > 0 } npc && WorldWeaponCatalog.Load().Bullet(npc.Effect) is { } bullet)
+                        {
+                            bool flash = true;
+                            foreach (var hit in combat.Hits)
+                            {
+                                var target = CombatTarget(hit, out var victim);
+                                if (!target) continue;
+                                StartCoroutine(PresentNpcAttack(attacker, target, victim?.Definition?.Height * .5f ?? .8f, bullet, flash));
+                                flash = false;
+                            }
+                        }
                     }
                     // Projectile launches already played their own animation and sound on FIRE.
                     else if (projectile == null && attacker.Entity.Hp > 0 && !attacker.Entity.Hidden)
@@ -800,6 +812,20 @@ namespace FFOne.World
             if (!local && (!view || view.Entity.Hidden)) return null;
             var target = local ? world?.Player : view.transform;
             return target && target.gameObject.activeInHierarchy ? target : null;
+        }
+
+        IEnumerator PresentNpcAttack(NetworkEntityView attacker, Transform target, float targetHeight,
+            WorldBulletDefinition bullet, bool flash)
+        {
+            if (bullet.NpcWindUp > 0) yield return new WaitForSeconds(bullet.NpcWindUp);
+            if (!world || !world.View || !attacker || attacker.Entity.Hidden || attacker.Entity.Hp <= 0 ||
+                !target || !target.gameObject.activeInHierarchy) yield break;
+            try
+            {
+                NativeCombatEffect.PresentNpcAttack(transform, attacker.transform, attacker.Definition.Height,
+                    target, targetHeight, bullet, world.View, UI.FrontendController.AudioGain(world.Preferences, "effects"), flash);
+            }
+            catch (Exception error) { ContentFailure("NPC attack " + bullet.Id + ": " + error.Message); }
         }
 
         void PresentPeerAttack(NetworkEntityView attacker, IReadOnlyList<CombatHit> hits)

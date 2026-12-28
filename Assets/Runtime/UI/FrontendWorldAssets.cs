@@ -29,6 +29,7 @@ namespace FFOne.UI
                 NativeAvatarPreview.PreloadAsync(NativeAvatarPreview.Snapshot(character), cancellation),
                 NativeAvatarPreview.PreloadMovementVoicesAsync(character, (string)preferences.Committed["voice_locale"], cancellation),
                 ContentAssets.GetAsync<WorldCatalog>("World/Catalog", cancellation),
+                ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/player/character_info", cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/ru/gameplay/player/character_info", cancellation),
                 GameplayRewardCounters.PreloadAsync(language, cancellation),
                 ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tables/xdt"), cancellation),

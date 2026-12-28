@@ -12,7 +12,8 @@ namespace FFOne.Content
         public static async Task PrepareWorldAsync(CancellationToken cancellation)
         {
             var skillCatalog = NativeData.ObjectAsync("effects/skills/catalog", cancellation);
-            await Task.WhenAll(NativeData.ObjectAsync("map/shared/projectiles/catalog",cancellation), skillCatalog,
+            await Task.WhenAll(ContentAssets.GetAsync<UnityEngine.TextAsset>(NpcAnimationCues.Catalog, cancellation),
+                NativeData.ObjectAsync("map/shared/projectiles/catalog",cancellation), skillCatalog,
                 WorldNanoEffectLibrary.PrepareAsync(cancellation));
             var addresses=new HashSet<string>();
             void Add(int id,bool projectile=false){if(id>0)addresses.Add(NativeEffectDefinition.Resource(id,projectile));}

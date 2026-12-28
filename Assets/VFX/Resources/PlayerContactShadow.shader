@@ -23,7 +23,9 @@ Shader "FFOne/PlayerContactShadow"
             half4 Frag(Varyings input) : SV_Target
             {
                 float radius = length(input.uv);
-                float alpha = lerp(.30, .21, saturate(radius / .4483)) * saturate((1 - radius) / .5517);
+                // Blending is linear. Keep a dark core wide enough to show
+                // around both boots and soften only the outer edge.
+                float alpha = .66 * (1 - smoothstep(.40, 1, radius));
                 return half4(0, 0, 0, alpha);
             }
             ENDHLSL

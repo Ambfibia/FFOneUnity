@@ -211,15 +211,11 @@ namespace FFOne.UI
         async Task CapturePortalConversation(Edge edge, NetworkEntityView npc)
         {
             var world = frontend.LiveWorld;
-            // LiveMoveTo freezes movement. Let the normal camera complete its approach
-            // under the portal menu's input gate before selecting the destination.
+            // LiveMoveTo freezes the camera loop. Resume it and wait for the menu to finish opening.
             world.MovementEnabled = true;
-            float elapsed = 0;
-            while (elapsed < ConversationCamera.ApproachTime)
-            {
-                await Task.Yield();
-                elapsed += Mathf.Min(Time.unscaledDeltaTime, .05f);
-            }
+            await Wait(() => float.IsFinite(world.ConversationHeadTop) &&
+                frontend.Root.Q(className: "npc-conversation-entering") == null,
+                $"warp {edge.warp}: portal menu appeared");
             var body = world.Player.GetComponentsInChildren<SkinnedMeshRenderer>().Where(r => r.enabled).ToArray();
             Check(world.ConversationNpcId == npc.Entity.Id && float.IsFinite(world.ConversationHeadTop) &&
                 body.Length > 0 && body.All(r => r.forceRenderingOff),

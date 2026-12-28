@@ -337,13 +337,20 @@ namespace FFOne.Tutorial
             actor.Invulnerable && nanoSkill != null && Time.time >= nanoReadyAt &&
             Vector3.Distance(Player.position, actor.transform.position) <= nanoSkill.Range + actor.Radius;
 
+        // The weapon cone can select an enemy off the crosshair. Only the
+        // avatar turns towards it; scripted FacePlayer also turns the camera.
+        void FaceCombatTarget(TutorialActor actor)
+        {
+            Player.rotation = TutorialCinematicExpressions.Heading(Player.position, actor.transform.position, Player.rotation);
+        }
+
         void UseNanoPower(TutorialActor actor)
         {
             // The local virtual server consumes 20 stamina with a 50-point floor.
             nanoStamina = Mathf.Max(50, nanoStamina - 20);
             nanoRestoreAt = Time.time + 5;
             nanoReadyAt = Time.time + nanoSkill.Cooldown;
-            FacePlayer(TutorialCinematicExpressions.Heading(Player.position, actor.transform.position, Player.rotation));
+            FaceCombatTarget(actor);
             companion.ShowSkill(1, nanoSkill.Id);
             StunEnemy(actor, nanoSkill.Duration);
             nanoPowerUsed = true;
@@ -400,7 +407,8 @@ namespace FFOne.Tutorial
 
         readonly ConversationCamera conversationCamera = new();
 
-        void UpdateCamera() => PositionCamera(LegacyGameplayCameraInput.FocusAtDistance(cameraDistance), Vector3.back * cameraDistance);
+        void UpdateCamera() => PositionCamera(LegacyGameplayCameraInput.FocusAtDistance(cameraDistance),
+            LegacyGameplayCameraInput.OffsetAtDistance(ViewCamera, cameraDistance));
 
         void PositionCamera(float focusHeight, Vector3 localOffset)
         {
@@ -408,14 +416,14 @@ namespace FFOne.Tutorial
             if (interacting != 0 && !TutorialWarpOpen &&
                 actors.TryGetValue(interacting, out var speaker) && speaker)
             {
-                conversationCamera.Frame(ViewCamera, Player, speaker.transform, speaker.Height,
-                    tutorial: true, delta: Mathf.Min(Time.unscaledDeltaTime, .05f));
+                conversationCamera.Frame(ViewCamera, Player, speaker.transform, speaker.Height, speaker.Radius,
+                    turnSpeaker: false);
                 return;
             }
             Vector3 focus = Player.position + Vector3.up * focusHeight;
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0);
             Vector3 offset = rotation * localOffset;
-            conversationCamera.FollowPlayer(ViewCamera, Player, focus, offset, rotation, Mathf.Min(Time.unscaledDeltaTime, .05f));
+            conversationCamera.FollowPlayer(ViewCamera, Player, focus, offset, rotation);
         }
         // Outside the current objective a friendly NPC has no dialogue transition or close action.
         internal bool CanTarget(TutorialActor actor) =>
@@ -465,7 +473,7 @@ namespace FFOne.Tutorial
             RecordTutorialCombatResult();
             actor.Damaged = true; damageNpc++;
             actor.Hp = Mathf.Max(0, actor.Hp - VirtualDamage(nanoActive ? 1 : -1, actor.Style, actor.Invulnerable));
-            FacePlayer(TutorialCinematicExpressions.Heading(Player.position, actor.transform.position, Player.rotation));
+            FaceCombatTarget(actor);
             var playerAnimation = avatar?.PlayerAnimation;
             if (playerAnimation) playerAnimation.Play("rifleattack1upper", true);
             else Animate(Player.gameObject, "rifleattack1");
@@ -522,8 +530,8 @@ namespace FFOne.Tutorial
         {
             // Melee uses an invisible timed projectile. Resolve the impact socket after
             // the wind-up so the sound, hit reaction and FX follow the moving player.
-            if (bullet != null && bullet.Particle <= 0 && bullet.Lifetime > 0)
-                yield return new WaitForSeconds(bullet.Lifetime);
+            if (bullet != null && bullet.NpcWindUp > 0)
+                yield return new WaitForSeconds(bullet.NpcWindUp);
             if (!actor || actor.Hp <= 0 || !Player || !IsReady || ending || IsCinematic ||
                 actor.StunUntil > Time.time || Actor(actor.RuntimeId) != actor.gameObject) yield break;
             damageUser++;
@@ -666,6 +674,7 @@ namespace FFOne.Tutorial
             if (sound && cue) sound.PlayOneShot(cue);
         }
 
+        bool voiceIsInstruction;
         bool GuidancePlaying => voice && voice.isPlaying && voice.volume > 0 && AudioListener.volume > 0;
         internal bool GuidanceVoiceFinished => pendingGuidance.cue == null && !GuidancePlaying;
         internal float GuidanceSecondsLeft => GuidancePlaying && voice.clip ? Mathf.Max(0, voice.clip.length - voice.time) : 0;
@@ -676,9 +685,11 @@ namespace FFOne.Tutorial
             bool localizedVoice = VoiceRussian && row != null && row.Russian && row.Russian != row.English;
             var clip = localizedVoice ? row.Russian : row?.English;
             voiceSubtitles.Play(cue, Russian, Localized, localizedVoice ? clip.length : 0);
-            AppendComputressGuidance(cue);
+            bool computress = cue?.StartsWith("Computress_", StringComparison.OrdinalIgnoreCase) == true;
+            if (computress) AppendComputressGuidance();
             if (!clip || !voice) { Debug.LogWarning("Missing tutorial voice " + cue); return; }
             voice.Stop();
+            voiceIsInstruction = computress && Stage.Scene == TutorialScene.None;
             voice.clip = clip; voice.Play();
         }
         public void PlaySound(string cue, bool loop = false)

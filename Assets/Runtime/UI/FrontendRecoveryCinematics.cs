@@ -652,8 +652,15 @@ namespace FFOne.UI
             Capture("hud-combat-target");
             Require(frontend.Root.Q("tutorial-target-info")?.resolvedStyle.display == DisplayStyle.Flex &&
                 frontend.Root.Q<Image>("tutorial-target-portrait")?.image, "The actual hostile target HUD did not render its frame and portrait.");
-            Require(frontend.Root.Q("tutorial-combat-frame")?.resolvedStyle.display == DisplayStyle.Flex,
-                "An actual tutorial attack did not activate the source combat frame.");
+            Require(frontend.Root.Q("tutorial-combat-frame")?.resolvedStyle.display == DisplayStyle.None &&
+                frontend.Root.Q("tutorial-combat-danger")?.resolvedStyle.display == DisplayStyle.None,
+                "The player's tutorial shot displayed an incoming damage warning.");
+            type.GetMethod("ReceiveTutorialDamage", flags).Invoke(tutorial, new object[] { 1, AvatarDamage.Hit });
+            await Frames(2);
+            Require(frontend.Root.Q("tutorial-combat-frame")?.resolvedStyle.display == DisplayStyle.Flex &&
+                frontend.Root.Q("tutorial-combat-danger")?.resolvedStyle.display == DisplayStyle.Flex,
+                "Incoming tutorial damage did not activate the warning.");
+            Capture("tutorial-combat-danger");
 
             tutorial.RemoveActor(7000);
             var friendly = tutorial.SpawnActor(7001, 2671, tutorial.Player.position + Vector3.forward * 3);

@@ -12,6 +12,52 @@ namespace FFOne.Tests
 {
     public sealed class WeaponCombatProtocolTests
     {
+        [TestCase("mob_almonster", "melee1", .25f, "audio/sfx/creatures/almonster/melee1")]
+        [TestCase("mob_anispingtus", "melee1", .1f, "audio/sfx/creatures/anispingtus_cc/melee1_1|audio/sfx/creatures/anispingtus_cc/melee1_2")]
+        [TestCase("mob_anispingtus", "melee1 (Once)", .1f, "audio/sfx/creatures/anispingtus_cc/melee1_1|audio/sfx/creatures/anispingtus_cc/melee1_2")]
+        [TestCase("fusion_bubbles", "stand1 (Loop)", .25f, "audio/voice/en/fusionbubbles/stand1")]
+        [TestCase("mob_almonster", "death", .25f, "audio/sfx/creatures/almonster/death")]
+        [TestCase("mob_almonster", "death (Once)", .25f, "audio/sfx/creatures/almonster/death")]
+        [TestCase("mob_weeper", "corruptak", .1f, "audio/sfx/creatures/weeper/corruptak_1|audio/sfx/creatures/weeper/corruptak_2|audio/sfx/creatures/weeper/corruptak_3")]
+        [TestCase("mob_weeper", "death", .1f, "audio/sfx/creatures/weeper/death")]
+        public void MobSoundsUseOriginalClipTimeAndVariantBank(string controller, string motion, float at, string address)
+        {
+            var clip = new AnimationClip { name = motion };
+            try
+            {
+                var cues = NpcAnimationCues.ForMotion(controller, NativeNpcAnimator.MotionName(clip));
+                var sound = cues.Single(e => e.functionName == nameof(NativeNpcAnimator.FFOneNpcSound));
+                Assert.That(sound.time, Is.EqualTo(at).Within(.00001f));
+                Assert.That(sound.stringParameter, Is.EqualTo(address));
+                foreach (var cue in address.Split('|')) Assert.IsTrue(ContentAssets.Load<AudioClip>(cue), cue);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
+        public void FusionSkillRetainsBothItsVoiceAndParticleEvent()
+        {
+            var events = NpcAnimationCues.ForMotion("fusion_bubbles", "corruptak");
+            var effect = events.Single(e => e.functionName == nameof(NativeNpcAnimator.FFOneParticleEffect));
+            Assert.That(effect.stringParameter, Is.EqualTo("545"));
+            Assert.That(effect.time, Is.EqualTo(.25f));
+            Assert.That(events.Single(e => e.functionName == nameof(NativeNpcAnimator.FFOneNpcSound)).time, Is.EqualTo(effect.time));
+        }
+
+        [TestCase(66, .3f, 17, 653)]
+        [TestCase(106, .3f, 0, 653)]
+        [TestCase(108, .2f, 17, 653)]
+        [TestCase(118, .2f, 729, 503)]
+        public void NpcAttackUsesOneWindUpThenTheOriginalFlightAndImpact(int id, float delay, int flight, int impact)
+        {
+            var bullet = WorldWeaponCatalog.Load().Bullet(id);
+            Assert.That(bullet.NpcWindUp, Is.EqualTo(delay).Within(.00001f));
+            Assert.That(bullet.Particle, Is.EqualTo(flight));
+            Assert.That(bullet.Impact, Is.EqualTo(impact));
+            if (flight > 0) Assert.IsTrue(ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(flight, true)));
+            Assert.IsTrue(ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(impact)));
+        }
+
         [Test]
         public void DirectAttackCarriesOnePrimaryAndTwoDistinctSecondaryNpcIds()
         {

@@ -23,15 +23,17 @@ namespace FFOne.World
             if (!applied || previous != mounted)
             {
                 StopSlope();
-                vehicleMotion.Reset();
+                vehicleMotion.Reset(mounted > 0 ? Velocity : default);
                 ConfigureVehicleEngine(mounted);
+                if (applied && (previous == 0) != (mounted == 0))
+                    PlayMotionCue(avatar, mounted > 0 ? "vehicles/vehicle_geton" : "vehicles/vehicle_getoff", 1);
             }
         }
         float GroundSpeed(float forward) => BuffGroundSpeed(NativePlayerMotor.GroundSpeed(forward) * runSpeed / NativePlayerMotor.RunSpeed);
-        Vector3 HorizontalMovement(float side, float forward, float delta)
+        Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true)
         {
             if (!PersonalVehicleMounted) return Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized * GroundSpeed(forward);
-            var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, motor.isGrounded, delta);
+            var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, grounded, delta);
             if ((side != 0 || forward != 0) && movement.sqrMagnitude > .001f)
                 foreach (var hit in worldHits.Ray(new Ray(Player.position + Vector3.up, movement.normalized), .5f, QueryTriggerInteraction.Ignore))
                 {
@@ -99,7 +101,7 @@ namespace FFOne.World
         internal Vector3 AcceptVehicleMotorStep(float side, float forward, float delta)
         {
             if (!PersonalVehicleMounted || !IsReady || delta <= 0 || delta > .1f) throw new System.InvalidOperationException("Vehicle motor acceptance is not ready.");
-            var horizontal = HorizontalMovement(side, forward, delta); var before = Player.position;
+            var horizontal = HorizontalMovement(side, forward, delta, NativePlayerMotor.IsGrounded(motor, vertical)); var before = Player.position;
             motor.Move((horizontal + Vector3.down * .1f) * delta);
             Velocity = (Player.position - before) / delta; MoveDirection = WorldCoordinates.Direction(side, forward);
             avatar.UpdateVehicleTravel(side, forward, true, false, delta);

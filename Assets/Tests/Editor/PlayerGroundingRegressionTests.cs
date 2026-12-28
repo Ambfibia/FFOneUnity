@@ -150,13 +150,26 @@ namespace FFOne.Tests
         {
             Assert.That(NativePlayerMotor.AdvanceJump(4, true, .1f, .02f), Is.EqualTo(3.6f).Within(.0001f));
             Assert.That(NativePlayerMotor.AdvanceJump(4, true, .49f, .02f), Is.EqualTo(3.7f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(4, false, .49f, .02f), Is.EqualTo(.6f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(4, false, .49f, .02f), Is.EqualTo(1.3411f).Within(.0001f));
             Assert.That(NativePlayerMotor.AdvanceJump(4, true, .49f, .02f, false), Is.EqualTo(3.8f).Within(.0001f));
             Assert.That(NativePlayerMotor.AdvanceJump(.85f, true, .51f, .01f), Is.EqualTo(.75f).Within(.0001f));
             Assert.That(NativePlayerMotor.AdvanceJump(.6f, true, .4f, .05f), Is.EqualTo(.3f).Within(.0001f));
             Assert.That(NativePlayerMotor.AdvanceJump(.6f, true, .4f, .05f, false), Is.EqualTo(.1f).Within(.0001f));
             Assert.That(NativePlayerMotor.AdvanceJump(-9.9f, true, 1, .02f), Is.EqualTo(-10));
             Assert.That(NativePlayerMotor.AdvanceJump(-19.9f, false, 1, .02f), Is.EqualTo(-20));
+        }
+
+        [Test]
+        public void ReleasingJumpBrakesOverMultipleSweepsAndDoesNotDoubleTheInitialFall()
+        {
+            const float dt = 1f / 60;
+            float first = NativePlayerMotor.AdvanceJump(8, false, .05f, dt);
+            float second = NativePlayerMotor.AdvanceJump(first, false, .05f + dt, dt);
+            Assert.That(first, Is.InRange(3f, 4f));
+            Assert.That(second, Is.InRange(1f, 2f));
+            Assert.That(NativePlayerMotor.AdvanceJump(8, false, .05f, 0), Is.EqualTo(8));
+            Assert.That(NativePlayerMotor.AdvanceJump(-.2f, false, .15f, dt), Is.EqualTo(-.25f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(-2, false, .3f, dt), Is.EqualTo(-2 - NativePlayerMotor.Gravity * dt).Within(.0001f));
         }
 
         [Test]

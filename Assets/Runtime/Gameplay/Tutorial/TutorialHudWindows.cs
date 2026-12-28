@@ -55,7 +55,7 @@ namespace FFOne.Tutorial
             {
                 tutorialHudRoot.Add(tutorialWindow);
                 tutorialWindow.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
-                tutorialWindow.RegisterCallback<PointerDownEvent>(_ => hudInputFrame = Time.frameCount, TrickleDown.TrickleDown);
+                tutorialWindow.RegisterCallback<PointerDownEvent>(_ => ConsumeHudInput(), TrickleDown.TrickleDown);
                 if (TutorialBriefingOpen) missionBubble?.BringToFront();
             }
             // NanoCom hosts the disk at local (0,0) with unit scale. Closing the menu

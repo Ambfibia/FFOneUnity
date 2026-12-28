@@ -85,13 +85,16 @@ namespace FFOne
             if (enabled) motor.Move(Vector3.zero);
         }
 
-        // UpdateAirControl tests held && !GameCondition.IsCoolTime(3).
-        // Holding restores normal gravity only after the first half-second.
         public static float AdvanceJump(float velocity, bool held, float age, float delta, bool variable = true)
         {
             if (!variable) return Mathf.Max(-Gravity, velocity - Gravity * delta);
-            if (!held && velocity > 3) velocity *= .25f;
-            float extraTime = held ? Mathf.Clamp(JumpCooldown - age, 0, delta) : delta;
+            // Spread the release cut over time. At 60 Hz the initial upward
+            // speed drops to one quarter over two sweeps instead of one.
+            if (!held && velocity > 0) velocity *= Mathf.Pow(.5f, 60 * delta);
+            // Keep the full jump's launch curve. A released jump descends at
+            // normal gravity until it gains the speed of a long fall.
+            float extraTime = held ? Mathf.Clamp(JumpCooldown - age, 0, delta)
+                : velocity > 0 ? delta : delta * Mathf.InverseLerp(FallThreshold, -Gravity, velocity);
             float change = Gravity * (delta + extraTime);
             // ApplyMovementPhysics samples the speed before the sweep and
             // caps the fall at the active gravity, independent of apex easing.

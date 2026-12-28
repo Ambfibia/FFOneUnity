@@ -101,6 +101,8 @@ namespace FFOne.World
         public int Id, Fire, Particle, Impact;
         public float FireScale, Scale, ImpactScale, HideTime, Lifetime;
         public string FireLink, ImpactSound, ImpactLink;
+        // For melee the hidden interval and the invisible projectile's lifetime overlap.
+        internal float NpcWindUp => Particle > 0 ? HideTime : Mathf.Max(HideTime, Lifetime);
     }
     public sealed class WorldWeaponCatalog
     {
@@ -146,6 +148,15 @@ namespace FFOne.World
                     Scale = (float)p["bulletModelScale"], ImpactScale = (float)p["successModelScale"], Lifetime = (float)p["maximumTimeSeconds"],
                     HideTime = (float)p["hideTimeSeconds"], ImpactSound = (string)p["successSound"], ImpactLink = (string)p["successLink"] };
             }
+            // BulletTable 108 (Jack-o'-Lantern) has no published ES665/666 yet.
+            // Retain its own timing, sockets and scale with the ordinary mob visuals.
+            if (result.Bullet(66) is { } ranged && !result.bullets.ContainsKey(108))
+                result.bullets.Add(108, new WorldBulletDefinition
+                {
+                    Id = 108, Fire = -1, FireLink = "center", HideTime = .2f,
+                    Particle = ranged.Particle, Scale = 1.5f, Lifetime = .3f,
+                    Impact = ranged.Impact, ImpactLink = "Bip01 Spine1", ImpactScale = 1.5f
+                });
             return result;
         }
         // cnAvatarStatus.SetFaceHand reads m_iEquipType, independently of

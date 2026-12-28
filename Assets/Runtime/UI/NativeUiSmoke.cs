@@ -272,12 +272,33 @@ namespace FFOne.UI
                 yield return null;
             }
             yield return null; yield return new WaitForEndOfFrame();
+            Label[] wheelRows = null;
+            string originalName = null, nextName = null;
             if (!Step(() => {
                 var creator = FFView.Require<VisualElement>(root, "character-creation");
                 FFView.Require<Button>(creator, "name-continue");
-                FFView.Require<VisualElement>(creator, "name-wheel-0");
+                var wheel = FFView.Require<VisualElement>(creator, "name-wheel-0");
                 if (creator.Q<Button>("generated-name") != null) throw new InvalidOperationException("Selected name tab is still interactive.");
                 Capture("generated-name");
+                wheelRows = wheel.Query<Label>(className: "creation-label").ToList().ToArray();
+                originalName = wheelRows[3].text;
+                nextName = wheelRows[4].text;
+                FrontendAvatarSmokeEvidence.PointerClick(FFView.RequireClass<Button>(wheel, "creation-wheel-down"));
+            })) yield break;
+            yield return new WaitForSecondsRealtime(.1f); yield return new WaitForEndOfFrame();
+            if (!Step(() => Capture("name-wheel-moving"))) yield break;
+            yield return new WaitForSecondsRealtime(.15f); yield return new WaitForEndOfFrame();
+            if (!Step(() => {
+                if (wheelRows[3].text != nextName || Mathf.Abs(wheelRows[3].resolvedStyle.translate.y) > .01f)
+                    throw new InvalidOperationException("A name wheel click did not settle on the next row.");
+                Capture("name-wheel-next");
+                Submit(FFView.RequireClass<Button>(root, "creation-wheel-up"));
+            })) yield break;
+            yield return new WaitForSecondsRealtime(.25f); yield return new WaitForEndOfFrame();
+            if (!Step(() => {
+                if (wheelRows[3].text != originalName) throw new InvalidOperationException("Name wheel navigation did not restore the selection.");
+                Capture("name-wheel-previous");
+                var creator = FFView.Require<VisualElement>(root, "character-creation");
                 FrontendAvatarSmokeEvidence.PointerClick(FFView.RequireClass<Button>(creator, "creator-bind-custom-name"));
             })) yield break;
             yield return null; yield return new WaitForEndOfFrame();

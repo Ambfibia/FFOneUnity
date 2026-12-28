@@ -26,6 +26,8 @@ namespace FFOne.Tutorial
         public bool HudConsumedInput => hudInputFrame == Time.frameCount;
         public bool HasGameplayHud => tutorialHudRoot != null;
 
+        internal void ConsumeHudInput() => hudInputFrame = Time.frameCount;
+
         /// <summary>
         /// The tutorial owns local combat and mission edges. Only decode the accepted entry here;
         /// no gameplay service, chat or combat network command is attached to these controls.
@@ -119,7 +121,7 @@ namespace FFOne.Tutorial
         void TutorialUiAction(Action action, bool rebuild = true, string cue = "button")
         {
             if (!TutorialHudCanInteract) return;
-            hudInputFrame = Time.frameCount;
+            ConsumeHudInput();
             playHudSound?.Invoke(cue);
             action();
             if (rebuild) hudWindowKey = null;

@@ -14,7 +14,6 @@ namespace FFOne.UI
     {
         FusionClient travelClient;
         Network.CharacterInfo travelCharacter;
-        readonly Button timeMachineButton;
         NpcWarp timeLab;
         bool timeLabPending;
         CancellationToken travelToken;
@@ -47,46 +46,17 @@ namespace FFOne.UI
         bool InFuture(GameplayUiState state) => timeLab != null && state.IsActive && !state.IsTutorial &&
             (state.MapNumber == timeLab.Map || CurrentMapZone() == RetrobutionMapLayout.Future);
 
-        bool CanEnterTimeLab(GameplayUiState state, bool skipFuture = false) =>
-            InFuture(state) && state.MapNumber == 0 && (skipFuture || state.Level >= timeLab.Level) &&
-            TravelAvailable && !VehicleBusy && (!Windows.IsOpen || Windows.Current == GameplayWindow.NanoCom) &&
-            !expandedInvitation && prompt == null && gameGuide == null;
-
-        void RefreshTimeLab(GameplayUiState state)
-        {
-            bool visible = InFuture(state) && state.Level >= timeLab.Level;
-            timeMachineButton.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!visible) return;
-            timeMachineButton.SetEnabled(CanEnterTimeLab(state));
-            timeMachineButton.EnableInClassList("ff-time-machine-ru", language == "ru");
-            bool compactMessage = missionDialogue != null && CanShowMissionMessage ||
-                currentInvitation != null && !expandedInvitation;
-            timeMachineButton.EnableInClassList("ff-time-machine--below-message", compactMessage);
-        }
-
-        void GoToTimeLab()
-        {
-            if (!CanEnterTimeLab(session.Snapshot)) return;
-            if (Windows.Current == GameplayWindow.NanoCom) Windows.Close();
-            RequestTimeLab(false);
-        }
-
         internal static bool HasPastCharacter(IReadOnlyList<Network.CharacterInfo> characters, int selectedSlot) =>
             characters.Any(character => character.Slot != selectedSlot && character.Style.Payzone);
 
         bool TrySkipFuture()
         {
-            if (!CanEnterTimeLab(session.Snapshot, skipFuture: true) ||
+            if (!InFuture(session.Snapshot) || session.Snapshot.MapNumber != 0 || !TravelAvailable ||
+                VehicleBusy || Windows.IsOpen || expandedInvitation || prompt != null || gameGuide != null ||
                 !HasPastCharacter(travelClient.Characters, travelClient.SelectedSlot)) return false;
-            RequestTimeLab(true);
-            return true;
-        }
-
-        void RequestTimeLab(bool skipFuture)
-        {
             timeLabPending = true;
-            timeMachineButton.SetEnabled(false);
-            _ = BeginTravel(ProtocolTravel.WarpOk, () => travelClient.WarpToTimeLabAsync(travelToken, skipFuture));
+            _ = BeginTravel(ProtocolTravel.WarpOk, () => travelClient.WarpToTimeLabAsync(travelToken, true));
+            return true;
         }
 
         public bool OpenNpcTravel(WorldEntity npc, WorldNpcDefinition definition)
@@ -95,8 +65,10 @@ namespace FFOne.UI
             if (definition.Category is 13 or 14) { OpenRaceNpc(npc,definition.Category); return true; }
             transportHub = travelCatalog.Locations.FirstOrDefault(l => l.Npc == npc.NpcType);
             selectedTrip = null; turboTravel = false;
+            bool hasWarps = travelCatalog.Warps.Any(w => w.Npc == npc.NpcType);
+            // A vendor may also operate a warp. That menu already offers the shop and missions.
             if (definition.Category is >=7 and <=9 or 26 or 28 || transportHub!=null || npc.NpcType is >=643 and <=650 ||
-                definition.IsVendor && HasNpcMissions(npc.NpcType, WorldMissionCatalog.Load(), session.Snapshot))
+                definition.IsVendor && !hasWarps)
             {
                 serviceMenuNpc = npc;
                 travelStatus = "";
@@ -107,7 +79,7 @@ namespace FFOne.UI
                         () => travelClient.RegisterTransportAsync(npc.Id, hub.Type, hub.Id, travelToken));
                 return true;
             }
-            if (!travelCatalog.Locations.Any(l => l.Npc == npc.NpcType) && !travelCatalog.Warps.Any(w => w.Npc == npc.NpcType) && !definition.IsGroupNpc && definition.Category != 17 && !IsMentorCategory(definition.Category)) return false;
+            if (!hasWarps && !definition.IsGroupNpc && definition.Category != 17 && !IsMentorCategory(definition.Category)) return false;
             travelNpc = npc; crocView = false; travelStatus = ""; Windows.Open(GameplayWindow.Travel); return true;
         }
         public void OpenCroc(WorldEntity npc = null)
@@ -348,7 +320,8 @@ namespace FFOne.UI
             {
                 availability.Add(warp,NetworkWorldController.HasCoverage(destinations,warp.Map,WorldCoordinates.FromServer(warp.X,warp.Y,warp.Z)));
                 string name = names[warp];
-                rows.Add(("npc-warp-" + warp.Id, name, quest + "npcicon_warp", () => ConfirmNpcWarp(warp, name)));
+                rows.Add(("npc-warp-" + warp.Id, T("Warp", "Переместиться"), quest + "npcicon_warp",
+                    () => ConfirmNpcWarp(warp, name)));
             }
             if (definition.IsGroupNpc)
                 rows.Add(("npc-group-action", T("INVITE","ПРИГЛАСИТЬ"), "ui/en/gameplay/system/messicon_group", () =>

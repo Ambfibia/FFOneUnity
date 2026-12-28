@@ -12,8 +12,13 @@ namespace FFOne.Content
             return motion switch { "jumpstart" => .683333337f, "jumpend" or "jumplandrun" => .350000083f,
                 "run" or "runback" => .816666722f, "stand1" or "jump" => 1.350000024f, _ => 0 };
         }
-        public static string Sound(string name) => name is "board_jumpstart" or "scooter_jumpstart" ? "Vehicle_JumpStart.wav" :
-            name is "board_jumpend" or "scooter_jumpend" ? "Vehicle_JumpLnd.wav" : null;
+        public static string Sound(string name) => name switch
+        {
+            "board_jumpstart" or "scooter_jumpstart" => "Vehicle_JumpStart.wav",
+            // LandRun replaces Landing whenever the rider keeps moving.
+            "board_jumpend" or "board_jumplandrun" or "scooter_jumpend" or "scooter_jumplandrun" => "Vehicle_JumpLnd.wav",
+            _ => null
+        };
         public static string NextClip(string name)
         {
             if (EndSeconds(name) <= 0) return null;

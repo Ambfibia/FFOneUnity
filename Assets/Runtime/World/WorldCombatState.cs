@@ -2,15 +2,18 @@ using FFOne.Network;
 
 namespace FFOne.World
 {
-    // One combat interval drives the local stance, HUD and the shard's regeneration gate.
+    // Both sides of combat affect the stance and the shard's regeneration gate.
+    // Only incoming damage renews the HUD warning.
     internal sealed class WorldCombatState
     {
         float lastActivity = float.NegativeInfinity;
+        float lastDamage = float.NegativeInfinity;
         bool reported;
         bool sending;
         float retryAt;
 
         internal bool Active { get; private set; }
+        internal bool InDanger(float now) => Active && WithinTimeout(lastDamage, now);
 
         // F1 changes target selection locally and never extends the regeneration timeout.
         internal bool IgnorePlayers { get; private set; }
@@ -28,28 +31,30 @@ namespace FFOne.World
 
         internal void Observe(CombatUpdate combat, int player, float now)
         {
-            if (combat.WeaponBattery.HasValue || combat.AttackerKind == WorldEntityKind.Player && combat.AttackerId == player)
-            {
-                Record(now);
-                return;
-            }
             foreach (var hit in combat.Hits)
             {
                 if (hit.Kind != WorldEntityKind.Player || hit.Id != player) continue;
-                Record(now);
+                Record(now, damaged: hit.Damage > 0);
                 return;
             }
+            if (combat.WeaponBattery.HasValue || combat.AttackerKind == WorldEntityKind.Player && combat.AttackerId == player)
+                Record(now);
         }
 
-        internal void Record(float now)
+        internal void Record(float now, bool damaged = false)
         {
             lastActivity = now;
+            if (damaged) lastDamage = now;
             Active = true;
         }
 
         internal void Advance(float now, bool dead)
         {
-            if (dead || !WithinTimeout(lastActivity, now)) Active = false;
+            if (dead || !WithinTimeout(lastActivity, now))
+            {
+                Active = false;
+                lastDamage = float.NegativeInfinity;
+            }
         }
 
         internal bool TryBeginSend(float now, out bool active)

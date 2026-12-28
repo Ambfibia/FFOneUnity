@@ -32,6 +32,19 @@ namespace FFOne.Tests
             Assert.That(EnvironmentAssetRules.IsEnvironment(identity), Is.False);
             Assert.Throws<ArgumentException>(() => EnvironmentAssetRules.Classify(identity, "Assets/Environment/Buildings/Civic/Prop.prefab"));
         }
+        [Test]
+        public void TerrainBillboardUsesTheWorldShaderAndTutorialGrassTextures()
+        {
+            var shader = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.terrainDetailGrassBillboardShader;
+            Assert.That(shader, Is.EqualTo(AssetDatabase.LoadAssetAtPath<Shader>("Assets/Rendering/Shaders/WorldTerrainBillboard.shader")));
+            Assert.That(ShaderUtil.ShaderHasError(shader), Is.False);
+            var data = AssetDatabase.LoadAssetAtPath<TerrainData>("Assets/World/Tiles/map_01_01/Terrain/Vegetation.asset");
+            var grass = Array.FindAll(data.detailPrototypes, prototype => prototype.renderMode == DetailRenderMode.GrassBillboard);
+            Assert.That(grass, Is.Not.Empty);
+            foreach (var prototype in grass)
+                Assert.That(prototype.prototypeTexture, Is.Not.Null);
+        }
+
         [TestCase(0, 36)]
         [TestCase(1, 69)]
         [TestCase(2, 36)]

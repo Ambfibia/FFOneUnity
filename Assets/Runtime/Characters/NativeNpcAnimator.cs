@@ -123,9 +123,12 @@ namespace FFOne.Content
             rest = controller["Motion.Rest"];
             var bindings = new List<KeyValuePair<AnimationClip, AnimationClip>>(controller.overridesCount);
             controller.GetOverrides(bindings);
+            bool bindCues = Application.isPlaying && (EventWorld || TutorialEvents);
             foreach (var binding in bindings)
             {
-                if (!binding.Value || binding.Key.name == "Motion.Rest") continue;
+                if (!binding.Value) continue;
+                if (bindCues) NpcAnimationCues.Bind(controller.name, binding.Value);
+                if (binding.Key.name == "Motion.Rest") continue;
                 string slot = binding.Key.name;
                 if (slot.StartsWith("Motion.", StringComparison.Ordinal))
                 {
@@ -136,7 +139,11 @@ namespace FFOne.Content
                 else slots.Add(slot, slot);
             }
             foreach (var clip in sequenceMotions)
-                if (clip) clips.Add(MotionName(clip), clip);
+            {
+                if (!clip) continue;
+                if (bindCues) NpcAnimationCues.Bind(controller.name, clip);
+                clips.Add(MotionName(clip), clip);
+            }
             if (rest)
             {
                 string name = MotionName(rest);
@@ -423,9 +430,41 @@ namespace FFOne.Content
             if (TutorialEvents) { TutorialEvents.ApplyAnimationSound(cue.stringParameter); return; }
             if (!EventWorld) return;
             var sound = Array.Find(AnimationSounds, row => row.Cue == cue.stringParameter);
+            PlaySound(sound?.SelectClip((string)EventWorld.Preferences?["voice_locale"] == "ru"));
+        }
+
+        public async void FFOneNpcSound(AnimationEvent cue)
+        {
+            if (!Owns(cue) || !TutorialEvents && !EventWorld) return;
+            var listener = TutorialEvents ? TutorialEvents.Owner.Player : EventWorld.Player;
+            if (listener && (listener.position - transform.position).sqrMagnitude >= 40 * 40) return;
+            string address = cue.stringParameter;
+            if (address.Contains('|'))
+            {
+                var variants = address.Split('|');
+                address = variants[UnityEngine.Random.Range(0, variants.Length)];
+            }
+            try
+            {
+                if (address.StartsWith("audio/voice/en/", StringComparison.Ordinal) &&
+                    (TutorialEvents ? TutorialEvents.Owner.VoiceRussian : (string)EventWorld.Preferences?["voice_locale"] == "ru"))
+                {
+                    string russian = address.Replace("/en/", "/ru/");
+                    if (ContentAssets.Known(russian)) address = russian;
+                }
+                var clip = await ContentAssets.GetAsync<AudioClip>(address, destroyCancellationToken);
+                if (!this || !isActiveAndEnabled || !clip) return;
+                if (TutorialEvents && TutorialEvents.Owner) TutorialEvents.Owner.PlayAnimationSound(clip, transform.position);
+                else PlaySound(clip);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { Debug.LogException(error, this); }
+        }
+
+        void PlaySound(AudioClip clip)
+        {
             var world = EventWorld;
-            var clip = sound?.SelectClip((string)world.Preferences?["voice_locale"] == "ru");
-            if (!clip) return;
+            if (!clip || !world) return;
             if (!audioSource) audioSource = gameObject.AddComponent<AudioSource>();
             float offset = world.View && world.Player ? Vector3.Distance(world.Player.position, world.View.transform.position) : 0;
             TutorialAnimationSound.ConfigureSpatialAudio(audioSource, 40, offset);

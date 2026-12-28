@@ -21,6 +21,7 @@ namespace FFOne.UI
             combatFrame.image = FFWidgets.Texture(GameplayTargetHud.Art + "combat-frame");
             combatDanger = Bind<Image>("combat-danger");
             combatDanger.image = FFWidgets.Texture("ui/" + language + "/gameplay/shared/danger");
+            combatDanger.generateVisualContent = PaintDanger;
             activeNanoInfo = Bind<VisualElement>("active-nano-info");
             activeNanoName = Bind<Label>("active-nano-name");
             stamina = Bind<VisualElement>("active-nano-stamina");
@@ -40,6 +41,42 @@ namespace FFOne.UI
         }
 
         internal void RemoveFrame() => combatFrame.RemoveFromHierarchy();
+
+        // The localized 302 x 90 banners have different amounts of transparent
+        // padding. Fade the border, leaving the full lettering at x=30..273, y=12..32.
+        static readonly float[] dangerColumns = { 0, .025f, .05f, .075f, .1f, .9f, .925f, .95f, .975f, 1 };
+        static readonly float[] dangerRows = { 0, .03f, .06f, .09f, .13f, .4f, .5f, .6f, .7f, .8f, .9f, 1 };
+
+        void PaintDanger(MeshGenerationContext context)
+        {
+            if (!combatDanger.image) return;
+            var rect = combatDanger.contentRect;
+            int columns = dangerColumns.Length, rows = dangerRows.Length;
+            var mesh = context.Allocate(columns * rows, (columns - 1) * (rows - 1) * 6, combatDanger.image);
+            for (int row = 0; row < rows; row++)
+            {
+                float y = dangerRows[row];
+                float vertical = Mathf.SmoothStep(0, 1, Mathf.Min(y / .13f, (1 - y) / .6f));
+                for (int col = 0; col < columns; col++)
+                {
+                    float x = dangerColumns[col];
+                    float alpha = vertical * Mathf.SmoothStep(0, 1, Mathf.Min(x, 1 - x) / .1f);
+                    mesh.SetNextVertex(new Vertex
+                    {
+                        position = new Vector3(rect.x + rect.width * x, rect.y + rect.height * y, Vertex.nearZ),
+                        uv = new Vector2(x, 1 - y), tint = new Color(1, 1, 1, alpha)
+                    });
+                    if (col == 0 || row == 0) continue;
+                    int i = row * columns + col;
+                    mesh.SetNextIndex((ushort)(i - columns - 1));
+                    mesh.SetNextIndex((ushort)(i - columns));
+                    mesh.SetNextIndex((ushort)i);
+                    mesh.SetNextIndex((ushort)i);
+                    mesh.SetNextIndex((ushort)(i - 1));
+                    mesh.SetNextIndex((ushort)(i - columns - 1));
+                }
+            }
+        }
 
         internal void ShowCombat(bool combat, bool suppressFrame = false)
         {

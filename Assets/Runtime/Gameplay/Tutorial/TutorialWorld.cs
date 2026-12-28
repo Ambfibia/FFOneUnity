@@ -71,6 +71,7 @@ namespace FFOne.Tutorial
                 ContentAssets.GetAsync<Texture2D>(GameplayTargetHud.Art + "nano_skill_target", cancellation),
                 NativeAvatarPreview.PreloadAsync(character, cancellation),
                 ContentAssets.GetAsync<NativeModelCatalog>(NativeModelAssets.EditableRoot + "/Index", cancellation),
+                ContentAssets.GetAsync<TextAsset>(NpcAnimationCues.Catalog, cancellation),
                 NativeModelAssets.PreloadAsync("characters/nanos/nano_buttercup/nano_buttercup", cancellation),
                 NativeModelAssets.PreloadAsync("characters/player/items/weapon/rifle_electricgun/models/rifle_electricgun/model", cancellation),
                 ContentAssets.GetAsync<Texture2D>("characters/player/items/weapon/rifle_electricgun/textures/rifle_electricgun", cancellation),
@@ -280,6 +281,7 @@ namespace FFOne.Tutorial
         void ReceiveTutorialDamage(int amount, AvatarDamage damage = AvatarDamage.Hit)
         {
             RecordTutorialCombatResult();
+            if (amount > 0) tutorialLastDamage = tutorialLastCombatResult;
             regenerationTime = 0;
             // Keep the tutorial's existing non-lethal health floor.
             int previous = playerHp;

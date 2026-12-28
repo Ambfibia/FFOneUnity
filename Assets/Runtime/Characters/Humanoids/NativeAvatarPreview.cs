@@ -357,6 +357,7 @@ namespace FFOne.Content
                     part.transform.parent.localScale = Vector3.one;
             if (HasActiveEmote) skirtPose?.FollowThighs();
             FinishZiplinePose();
+            FinishBoardPose();
             playerAnimation?.SampleWeaponTrail();
         }
         void LateUpdate() { TickEmote(); FinishPose(); TickComputer(); }

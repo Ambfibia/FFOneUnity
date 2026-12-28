@@ -8,6 +8,29 @@ namespace FFOne.Tests
     public sealed class WorldCombatStateTests
     {
         [Test]
+        public void OutgoingAttacksKeepTheStanceWithoutStartingOrExtendingTheDangerWarning()
+        {
+            var state = new WorldCombatState();
+            const int player = 90;
+            var shot = new CombatUpdate { WeaponBattery = 1, Hits = new[] { new CombatHit(WorldEntityKind.Npc, 7, 2, 8) } };
+            state.Observe(shot, player, 1);
+            Assert.True(state.Active);
+            Assert.False(state.InDanger(1));
+            var attack = new CombatUpdate { AttackerKind = WorldEntityKind.Npc, AttackerId = 7,
+                Hits = new[] { new CombatHit(WorldEntityKind.Player, player, 3, 697) } };
+            state.Observe(attack, player, 2);
+            state.Observe(shot, player, 6);
+            Assert.True(state.InDanger(7));
+            state.Advance(7.01f, false);
+            Assert.True(state.Active);
+            Assert.False(state.InDanger(7.01f));
+            state.Observe(attack, player, 8);
+            state.Advance(8, true);
+            state.Observe(shot, player, 9);
+            Assert.False(state.InDanger(9));
+        }
+
+        [Test]
         public void OnlyLocalCombatRenewsTheFiveSecondInterval()
         {
             var session = GameplayUiValidationData.Session();
@@ -60,6 +83,7 @@ namespace FFOne.Tests
             var session = GameplayUiValidationData.Session();
             session.ApplyFrame(new ProtocolFrame(ProtocolGameplay.AttackSuccess, ProtocolTravel.Words(0, 0)));
             Assert.True(session.Combat.Active);
+            Assert.False(session.Combat.InDanger(UnityEngine.Time.realtimeSinceStartup));
             session.SetWorld(GameplayUiValidationData.Entry());
             int player = session.Snapshot.PlayerId;
             var tick = ProtocolTravel.Words(1, player + 1, 17, 1, player + 1, 0, -2, 700, 20, 0, 0);
@@ -71,6 +95,7 @@ namespace FFOne.Tests
             ProtocolGameplay.I(tick, 16, player);
             session.ApplyFrame(new ProtocolFrame(ProtocolBuff.Tick, tick));
             Assert.True(session.Combat.Active);
+            Assert.True(session.Combat.InDanger(UnityEngine.Time.realtimeSinceStartup));
             session.Clear();
             Assert.False(session.Combat.Active);
         }

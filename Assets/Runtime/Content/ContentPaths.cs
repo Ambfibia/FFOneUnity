@@ -37,7 +37,7 @@ namespace FFOne.Content
         static Layout layout;
         static Dictionary<string,string> forward, reverse;
         static Dictionary<string,Entry> originals, resources, byGuid;
-        internal static Func<string, string> PlayerAssetPath { private get; set; }
+        internal static Func<string, string> PublishedAssetPath { private get; set; }
         static string root;
         public static IReadOnlyList<Entry> Entries { get { Ensure(); return layout.entries; } }
         static void Ensure()
@@ -191,13 +191,15 @@ namespace FFOne.Content
 
         public static string ResourcePath(string key)
         {
+            if (key == NpcAnimationCues.Catalog) return "Assets/Data/Catalogs/NpcAnimationCues.txt";
             if(key=="Tutorial/DexterShipHologram")return "Assets/Rendering/Shaders/DexterShipHologram.shader";
             Ensure();
             if (resources.TryGetValue(key, out var entry)) return CurrentPath(entry);
-            // Newly published equipment has no entry in the historical migration receipt.
+            // Equipment and creature sounds added after migration only have an Addressables entry.
             if ((key.StartsWith("NativeEditable/characters/player/", StringComparison.Ordinal) ||
-                 key.StartsWith("characters/player/", StringComparison.Ordinal)) &&
-                PlayerAssetPath?.Invoke(key) is string published)
+                 key.StartsWith("characters/player/", StringComparison.Ordinal) ||
+                 key.StartsWith("audio/sfx/creatures/", StringComparison.Ordinal)) &&
+                PublishedAssetPath?.Invoke(key) is string published)
                 return published;
             if (key.StartsWith("audio/voice/", StringComparison.Ordinal) && NanoComVoicePath(key) is string clip && File.Exists(clip))
                 return clip;

@@ -16,6 +16,19 @@ namespace FFOne.Tests
 {
     public sealed class PresentationTests
     {
+        [Test]
+        public void WorldAmbientOcclusionWorksWithUnlitMaterials()
+        {
+            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/World/Settings/Renderer.asset");
+            Assert.True(renderer.rendererFeatures.OfType<ScreenSpaceAmbientOcclusion>().Any(feature => feature.isActive));
+            var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>(
+                "Assets/Settings/Rendering/DefaultVolumeProfile.asset");
+            Assert.True(profile.TryGet<ScreenSpaceAmbientOcclusionVolumeOverride>(out var occlusion));
+            Assert.True(occlusion.active && occlusion.IsActive());
+            Assert.True(occlusion.afterOpaque);
+            Assert.AreEqual(ScreenSpaceAmbientOcclusionDepthSource.Depth, occlusion.depthSource);
+        }
+
         [TestCase("ui/en/launcher/login/login_screen_button_bg", 8, 8, 8, 18)]
         [TestCase("ui/en/server-selection/ff-button-normal", 5, 5, 5, 5)]
         [TestCase("ui/en/launcher/login/ff-textfield-normal", 2, 2, 2, 2)]

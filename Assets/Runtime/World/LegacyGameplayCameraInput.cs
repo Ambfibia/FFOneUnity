@@ -9,10 +9,24 @@ namespace FFOne.World
     {
         // cnPlayerCamera starts at Distance 5. DefaultDistance 7 is the recenter target.
         internal const float InitialDistance = 5, FocusHeight = 2, DefaultPitch = 11.5f;
-        // Retain the original high pivot for normal play. At the closest stop
-        // it clears the head of short avatars, leaving only their hair on screen.
+
+        // Keep the 1..15 input range, easing out the last part of the dolly.
+        static float ShoulderBlend(float distance) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(2.5f, 1, distance));
+
         internal static float FocusAtDistance(float distance) =>
-            Mathf.SmoothStep(1, FocusHeight, Mathf.InverseLerp(1, InitialDistance, distance));
+            Mathf.SmoothStep(1.18f, FocusHeight, Mathf.InverseLerp(2.5f, InitialDistance, distance)) - .16f * ShoulderBlend(distance);
+
+        internal static Vector3 OffsetAtDistance(Camera view, float distance)
+        {
+            if (distance >= InitialDistance || !view) return Vector3.back * distance;
+            // Shift the boom, keeping the centre ray parallel to the aim direction.
+            // Pull back from tall hair and helmets without moving the avatar
+            // back into the line of fire. Keep the 3 m and distant views intact.
+            float close = ShoulderBlend(distance);
+            float widthAtOneMetre = 2 * Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f) * view.aspect;
+            float shift = Mathf.SmoothStep(0, .215f, Mathf.InverseLerp(InitialDistance, 3, distance)) + .065f * close;
+            return new Vector3(shift * widthAtOneMetre, 0, -distance - .4f * close);
+        }
 
         internal static float ClampPitch(float angle) => Mathf.Clamp(angle, -60, 75);
 

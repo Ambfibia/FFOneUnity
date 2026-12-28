@@ -142,7 +142,7 @@ namespace FFOne.UI
                 }
             }
             if (!targetActor) targetHud.Hide();
-            hudStatus.ShowCombat(!blocked && !InputBlocked && state.Hp > 0 && session.Combat.Active);
+            hudStatus.ShowCombat(!blocked && !InputBlocked && state.Hp > 0 && session.Combat.InDanger(Time.realtimeSinceStartup));
         }
 
         internal static bool InWeaponReticleRange(Vector3 player, Vector3 forward, NetworkEntityView actor, WorldWeaponDefinition weapon)

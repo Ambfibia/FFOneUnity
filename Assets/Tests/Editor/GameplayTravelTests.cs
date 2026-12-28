@@ -389,6 +389,27 @@ namespace FFOne.Tests
             Assert.AreEqual(1, data.Croc[0].LooksCost); Assert.AreEqual(3, data.Croc[0].StatsCost); Assert.AreEqual(.95f, data.Croc[0].Rarity[0], .0001);
         }
 
+        [TestCase(681, "ru", "ПЕРЕМЕСТИТЬСЯ")]
+        [TestCase(3283, "ru", "ПЕРЕМЕСТИТЬСЯ")]
+        [TestCase(3344, "en", "WARP")]
+        [TestCase(1051, "ru", "ПЕРЕМЕСТИТЬСЯ")]
+        public void PortalActionsShareACaptionButKeepTheirOwnRoutes(int type, string language, string action)
+        {
+            using var client = new FusionClient();
+            using var ui = new GameplayUiController(new VisualElement(), GameplayUiValidationData.Session(), language, null, null);
+            ui.ConfigureTravel(client, default, GameplayUiValidationData.Entry());
+            var npc = new WorldEntity { Id = 123, Kind = WorldEntityKind.Npc, NpcType = type, Hp = 1 };
+            Assert.True(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(type)));
+            var routes = WorldTravelCatalog.Load().Warps.Where(w => w.Npc == type).ToList();
+            Assert.IsNotEmpty(routes);
+            foreach (var route in routes)
+            {
+                var button = ui.Windows.View.Q<Button>("npc-warp-" + route.Id);
+                Assert.That(button, Is.Not.Null, route.Id.ToString());
+                Assert.That(button.text.ToUpperInvariant(), Is.EqualTo(action));
+            }
+        }
+
         [Test]
         public void NpcWarpNamesFollowDestinationMapAndLanguage()
         {

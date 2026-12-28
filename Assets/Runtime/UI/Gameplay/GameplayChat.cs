@@ -17,8 +17,10 @@ namespace FFOne.UI
         readonly List<(string Text, string Tone, long Buddy, string Time, ChatChannel? Source)>[] chatHistory = { new(), new(), new() };
         readonly int[] chatColors = { 1, 3, 2 };
         internal event Action<Vector2> ChatResized;
+        internal event Action<bool> ChatVisibilityChanged;
         VisualElement chatWindow;
-        Button resizeChat;
+        Button resizeChat, chatToggle, quickChatButton;
+        bool showChatInGame = true;
         int resizePointer = -1;
         bool showChatTimestamp;
         readonly List<string> sentHistory = new();
@@ -49,6 +51,8 @@ namespace FFOne.UI
             {
                 chatWindow.style.width = (float)size["width"];
                 chatWindow.style.height = (float)size["height"];
+                showChatInGame = (bool?)size["show_in_game"] ?? true;
+                RefreshChatVisibility();
             }
             if (options?["colors"] is not JObject colors) return;
             int general = (int)colors["general"], group = (int)colors["group"], buddy = (int)colors["buddy"];
@@ -224,8 +228,21 @@ namespace FFOne.UI
             input.maxLength = ProtocolChat.MaximumTextUnits;
             FFWidgets.Font(input, true, 12);
             var send = chatSend = FFView.RequireClass<Button>(root, "ff-chat-send");
-            root.Q<Button>("chat-menu").clicked += () => ToggleQuickChat(false);
-            root.Q<Button>("chat-emotes").clicked += () => ToggleQuickChat(true);
+            chatToggle = root.Q<Button>(className: "ff-chat-toggle") ?? FFView.RequireClass<Button>(root, "retro-style-fdbbb643ada9247b");
+            chatToggle.clicked += ToggleChatVisibility;
+            quickChatButton = root.Q<Button>(className: "ff-chat-quick");
+            if (quickChatButton != null) quickChatButton.clicked += () => ToggleQuickChat(false);
+            else
+            {
+                // Code-only updates can still have the two-button chat template.
+                input.AddToClassList("ff-input");
+                chatToggle.RegisterCallback<PointerDownEvent>(evt => {
+                    if (evt.button != 1) return;
+                    evt.StopPropagation();
+                    ToggleQuickChat(false);
+                });
+            }
+            FFView.RequireClass<Button>(root, "ff-chat-emotes").clicked += () => ToggleQuickChat(true);
             groupTab = FFView.RequireClass<Button>(root, "ff-chat-group");
             buddyTab = FFView.RequireClass<Button>(root, "ff-chat-friend");
             groupTab.clicked += () => SelectChatChannel(ChatChannel.Group);
@@ -365,6 +382,35 @@ namespace FFOne.UI
             catch (UnauthorizedAccessException error) { Error?.Invoke(error.Message); }
         }
 
+        void ToggleChatVisibility()
+        {
+            if (interactionSuspended || prompt != null || gameGuide != null || !session.Snapshot.IsActive ||
+                session.Snapshot.IsTutorial || Windows.IsOpen && Windows.Current != GameplayWindow.NanoCom) return;
+            showChatInGame = !showChatInGame;
+            CloseQuickChat();
+            RefreshChatVisibility();
+            if (Windows.Current == GameplayWindow.NanoCom) chatInput.Focus();
+            playSound?.Invoke("button");
+            try { ChatVisibilityChanged?.Invoke(showChatInGame); }
+            catch (System.IO.IOException error) { Error?.Invoke(error.Message); }
+            catch (UnauthorizedAccessException error) { Error?.Invoke(error.Message); }
+        }
+
+        void RefreshChatVisibility()
+        {
+            // Keep the history laid out so incoming lines and the scroll position
+            // stay current. Only the corner button remains visible while folded.
+            bool folded = !showChatInGame && !session.Snapshot.IsTutorial && !chatView.ClassListContains("ff-chat-root--active");
+            chatWindow.style.visibility = folded ? Visibility.Hidden : StyleKeyword.Null;
+            chatToggle.style.visibility = folded ? Visibility.Visible : StyleKeyword.Null;
+            chatToggle.EnableInClassList("ff-chat-toggle--hidden", !showChatInGame);
+            chatToggle.tooltip = showChatInGame
+                ? T("Hide chat during gameplay", "Скрыть чат во время игры")
+                : T("Show chat during gameplay", "Показывать чат во время игры");
+            if (quickChatButton != null) quickChatButton.tooltip = T("Quick chat", "Быстрые реплики");
+            else chatToggle.tooltip += T("\nRight-click for quick chat", "\nПКМ — быстрые реплики");
+        }
+
         void SetChatActive(bool active)
         {
             if (chatView == null) return;
@@ -389,6 +435,7 @@ namespace FFOne.UI
         {
             if (chatView == null) return;
             GameplayChatPresentation.Localize(chatView, language);
+            RefreshChatVisibility();
             bool friend = chatChannel == ChatChannel.Friend, group = chatChannel == ChatChannel.Group;
             chatView.EnableInClassList("ff-chat-channel-friend", friend);
             chatView.EnableInClassList("ff-chat-channel-group", group);

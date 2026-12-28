@@ -282,11 +282,18 @@ namespace FFOne.UI
             ui.UpdateTarget(null, null, null, false);
             yield return null; yield return new WaitForEndOfFrame();
             var dangerImage = FFView.RequireClass<Image>(container, "ff-combat-danger");
+            var frameOverlay = FFView.RequireClass<Image>(container, "ff-combat-frame");
+            Require(session.Combat.Active && dangerImage.resolvedStyle.display == DisplayStyle.None &&
+                frameOverlay.resolvedStyle.display == DisplayStyle.None, "Firing a weapon displayed an incoming damage warning.");
+            Capture("combat-own-shot");
+            session.ApplyFrame(new ProtocolFrame(ProtocolGameplay.NpcAttack,
+                ProtocolTravel.Words(7, 1, 1, session.Snapshot.PlayerId, 0, 1, session.Snapshot.Hp - 1, 0)));
+            ui.UpdateTarget(null, null, null, false);
+            yield return null; yield return new WaitForEndOfFrame();
             Require(dangerImage.resolvedStyle.display == DisplayStyle.Flex &&
                 dangerImage.image && dangerImage.image == FFWidgets.Texture("ui/" + locale + "/gameplay/shared/danger"),
                 "Combat danger must display the artwork for the active language.");
             Capture("combat-danger");
-            var frameOverlay = FFView.RequireClass<Image>(container, "ff-combat-frame");
             var layers = UiLayers.For(container);
             Require(frameOverlay.parent == layers.Host(UiLayer.CombatFrame) &&
                 container.IndexOf(frameOverlay.parent) > container.IndexOf(layers.Host(UiLayer.Notification)) &&
@@ -948,7 +955,16 @@ namespace FFOne.UI
             string menuCaption = null; int menuEmote = -1, avatarEmote = -1;
             ui.RequestMenuChat = (caption, code) => { menuCaption = caption; menuEmote = code; return Task.CompletedTask; };
             ui.RequestEmote = code => { avatarEmote = code; return Task.CompletedTask; };
-            SubmitHit(container.Q<Button>("chat-menu")); yield return null; yield return null;
+            if (container.Q<Button>(className: "ff-chat-quick") is { } quick) SubmitHit(quick);
+            else
+            {
+                var button = container.Q<Button>("chat-menu");
+                Hit(button);
+                using var right = PointerDownEvent.GetPooled(new Event { type = EventType.MouseDown, button = 1, mousePosition = button.worldBound.center });
+                right.target = button;
+                button.SendEvent(right);
+            }
+            yield return null; yield return null;
             SubmitHit(container.Q<Button>("quick-item-0-7")); yield return null; yield return null;
             yield return new WaitForEndOfFrame();
             Capture("quick-chat");
@@ -1725,6 +1741,8 @@ namespace FFOne.UI
                 drops.All(drop => drop.resolvedStyle.display == DisplayStyle.None), "NPC conversation leaked reward notifications.");
             Capture("npc-rewards-hidden");
             ui.CloseWindow();
+            var closing = WaitForConversation();
+            while (closing.MoveNext()) yield return closing.Current;
             for (int frame = 0; frame < 24; frame++) ui.Tick(.11f, null, false);
             Require(!fm.ClassListContains("reward-counter--visible") && !taros.ClassListContains("reward-counter--visible"),
                 "Reward counters remained visible after the two-second hold and fade.");

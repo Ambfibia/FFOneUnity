@@ -17,6 +17,7 @@ namespace FFOne.Tutorial
         ScrollView tutorialChatHistory;
         GameplayHudStatus tutorialHudStatus;
         float tutorialLastCombatResult = float.NegativeInfinity;
+        float tutorialLastDamage = float.NegativeInfinity;
         string lastComputressGuidance, lastTutorialInstruction;
         readonly Queue<MissionCall> missionCalls = new();
         VisualElement missionCall, missionBubble, missionBubbleTail;
@@ -43,7 +44,7 @@ namespace FFOne.Tutorial
             string[] affinity = { "blue_icon", "red_icon", "yellow_icon", "a_icon", "b_icon", "c_icon" };
             string[] instructions = { "tut_mouse", "tut_right", "tut_left", "tut_up", "tut_down", "tut_lmouse", "tut_rmouse", "tut_move", "tut_move_w", "tut_move_s", "tut_jump", "tut_one" };
             var addresses = shared.Select(value => GameplayTargetHud.Art + value)
-                .Concat(new[] { "ui/ru/gameplay/shared/mop_info", "ui/ru/gameplay/player/character_info" })
+                .Concat(new[] { "ui/ru/gameplay/shared/mop_info", "ui/en/gameplay/player/character_info", "ui/ru/gameplay/player/character_info" })
                 .Append(GameplayNanoComMessage.NpcFrame)
                 .Append(GameplayNanoComMessage.NanoFrame)
                 .Append(catalog.Nano(1)?.IconAddress)
@@ -83,12 +84,11 @@ namespace FFOne.Tutorial
             tutorialHudStatus = new GameplayHudStatus(tutorialHudRoot, tutorialHudRoot, "tutorial", Language);
         }
 
-        void AppendComputressGuidance(string cue)
+        void AppendComputressGuidance()
         {
             // The very first guidance line is spoken before the chat becomes visible.
             if ((eventScene || IsCinematic) && Stage.Scene != TutorialScene.BasicMove &&
                 !(IsCinematic && hiddenHud == 0)) return;
-            if (cue?.StartsWith("Computress_", StringComparison.OrdinalIgnoreCase) != true) return;
             string text = DexterShipTimeline.NormalizeSubtitle(VoiceSubtitleText);
             if (text == lastComputressGuidance || !AppendTutorialChat(text)) return;
             lastComputressGuidance = text;
@@ -248,8 +248,8 @@ namespace FFOne.Tutorial
                 lastTutorialInstruction = instruction;
             else if (string.IsNullOrWhiteSpace(instruction))
                 lastTutorialInstruction = null;
-            bool combat = interacting == 0 && playerHp > 0 && TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
-            tutorialHudStatus.ShowCombat(combat, suppressFrame: eventScene);
+            bool danger = interacting == 0 && playerHp > 0 && TutorialCombatHudPresentation.IsActive(tutorialLastDamage, Time.realtimeSinceStartup);
+            tutorialHudStatus.ShowCombat(danger, suppressFrame: eventScene);
             tutorialHudStatus.BindNano(equipped && nanoActive ? 1 : 0, 1,
                 nanoMaxStamina > 0 ? (float)nanoStamina / nanoMaxStamina : 0);
             float cooldown = equipped && nanoSkill?.Cooldown > 0 ? Mathf.Clamp01((nanoReadyAt - Time.time) / nanoSkill.Cooldown) : 0;
@@ -377,7 +377,7 @@ namespace FFOne.Tutorial
             missionCallAge = 0; missionCallFrame = -1; openingCall = null; missionBubbleText = null;
             tutorialMovementMarker = null; tutorialChat = null; tutorialHudStatus = null;
             tutorialChatHistory = null; lastComputressGuidance = lastTutorialInstruction = null;
-            tutorialLastCombatResult = float.NegativeInfinity;
+            tutorialLastCombatResult = tutorialLastDamage = float.NegativeInfinity;
         }
 
         // Primary GameFrame.SendCombatMode refreshes condition 1 with realtime,

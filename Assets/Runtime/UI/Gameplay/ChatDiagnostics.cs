@@ -175,7 +175,7 @@ namespace FFOne.UI
                 yield return (session.Snapshot.PlayerId, session.Snapshot.DisplayName);
                 subject = "pc";
             }
-            foreach (var actor in world.Replicas.Actors.Where(a => GameplayWorldAnnotations.VisibleActor(a) &&
+            foreach (var actor in world.Replicas.Actors.Where(a => GameplayWorldAnnotations.DiagnosticActor(a) &&
                     ChatLocation.ActorSubject(a) == subject)
                 .OrderBy(a => (origin - a.transform.position).sqrMagnitude))
             {

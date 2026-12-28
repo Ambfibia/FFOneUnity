@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Creation;
 using FFOne.Network;
@@ -62,6 +63,51 @@ namespace FFOne.Tests
             s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OffFailure, ProtocolTravel.Words(3))); Assert.IsTrue(s.Snapshot.VehicleMounted);
             s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(51, 0))); Assert.IsFalse(s.Snapshot.VehicleMounted);
         }
+        [TestCase(ProtocolVehicle.OffSuccess, false, 1)]
+        [TestCase(ProtocolVehicle.StateChanged, false, 1)]
+        [TestCase(ProtocolVehicle.OffFailure, false, 0)]
+        [TestCase(ProtocolVehicle.OffSuccess, true, 0)]
+        public async Task DialogueWaitsForLocalDismountAndCancelsOnFailureOrWindowChange(uint reply, bool changeWindow, int conversations)
+        {
+            var session = GameplayUiValidationData.Session();
+            session.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1]));
+            using var ui = new GameplayUiController(new UnityEngine.UIElements.VisualElement(), session, "en", null, null);
+            int sent = 0, opened = 0;
+            ui.ConfigureVehicle((mount, token) =>
+            {
+                if (!mount) sent++;
+                return Task.CompletedTask;
+            }, default, () => true);
+            void Receive(ProtocolFrame frame)
+            {
+                session.ApplyFrame(frame);
+                ui.ReceiveVehicle(frame);
+            }
+            await ui.ToggleVehicle(() => opened++);
+            await ui.ToggleVehicle(() => opened++);
+            Assert.AreEqual(1, sent);
+            Receive(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(session.Snapshot.PlayerId + 1, 0)));
+            Assert.That(ui.VehicleBusy, Is.True);
+            Assert.AreEqual(0, opened);
+            if (changeWindow)
+            {
+                Assert.That(ui.Windows.Open(GameplayWindow.NanoCom), Is.True);
+                ui.Windows.Close();
+            }
+            var payload = reply switch
+            {
+                ProtocolVehicle.StateChanged => ProtocolTravel.Words(session.Snapshot.PlayerId, 0),
+                ProtocolVehicle.OffFailure => ProtocolTravel.Words(3),
+                _ => new byte[1]
+            };
+            Receive(new ProtocolFrame(reply, payload));
+            Assert.That(ui.VehicleBusy, Is.False);
+            Assert.That(session.Snapshot.VehicleMounted, Is.EqualTo(reply == ProtocolVehicle.OffFailure));
+            Assert.AreEqual(conversations, opened);
+            Receive(new ProtocolFrame(ProtocolVehicle.OffSuccess, new byte[1]));
+            Assert.AreEqual(conversations, opened, "Late replies must not resume a stale conversation.");
+        }
+
         [Test] public void ExpiryRemovesOnlyAuthoritativeSlotsAndDismountsEquippedVehicle()
         {
             var s = Session(); s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1])); var previous = s.Snapshot;
@@ -167,9 +213,10 @@ namespace FFOne.Tests
             var payload = new byte[2700];
             payload[4 + 112] = 16;
             Assert.IsTrue(Protocol0104.DecodeWorldEntry(payload, 0).FullUi);
+            // FFOne opens its additional Admin tab on the same personal computer.
             var windows = new[] { GameplayWindow.Inventory, GameplayWindow.Nanos, GameplayWindow.Journal,
                 GameplayWindow.Service, GameplayWindow.Trade, GameplayWindow.Map, GameplayWindow.Mail,
-                GameplayWindow.Mentor, GameplayWindow.Barber };
+                GameplayWindow.Mentor, GameplayWindow.Barber, GameplayWindow.Admin };
             foreach (GameplayWindow window in Enum.GetValues(typeof(GameplayWindow)))
                 Assert.AreEqual(windows.Contains(window), GameplayUiController.IsComputerWindow(window), window.ToString());
             Assert.IsFalse(GameplayUiController.IsComputerWindow(null));
@@ -414,7 +461,8 @@ namespace FFOne.Tests
         }
         [TestCase("board_jumpstart", .683333337f, "Vehicle_JumpStart.wav")]
         [TestCase("scooter_jumpend", .350000083f, "Vehicle_JumpLnd.wav")]
-        [TestCase("board_jumplandrun", .350000083f, null)]
+        [TestCase("board_jumplandrun", .350000083f, "Vehicle_JumpLnd.wav")]
+        [TestCase("scooter_jumplandrun", .350000083f, "Vehicle_JumpLnd.wav")]
         [TestCase("scooter_run", .816666722f, null)]
         public void VehicleAnimationRetainsOriginalEndAndQuarterSecondSoundEvents(string name, float end, string sound)
         {
@@ -440,6 +488,48 @@ namespace FFOne.Tests
                 }
             }
         }
+        [TestCase(0)] [TestCase(1)]
+        public void MovingAndStandingBoardJumpsPlayOneTakeoffAndLanding(int forward)
+        {
+            MountedEntry(1, 1, out var character);
+            var owner = new GameObject("Local board sounds");
+            try
+            {
+                var avatar = owner.AddComponent<NativeAvatarPreview>();
+                avatar.Apply(character);
+                Assert.IsTrue(avatar.SetPersonalVehicle(1), avatar.LastError);
+                var heard = new System.Collections.Generic.List<string>();
+                avatar.MotionSound = (_, cue) => heard.Add(cue);
+                var motion = avatar.PlayerAnimation;
+                void Tick(bool grounded, bool launch)
+                {
+                    avatar.UpdateVehicleTravel(0, forward, grounded, launch, .01f);
+                    motion.Animator.Update(.01f);
+                    motion.TickMotionSound();
+                }
+                for (int i = 0; i < 45; i++) Tick(true, false);
+                for (int i = 0; i < 100; i++) Tick(false, i == 0);
+                for (int i = 0; i < 90; i++) Tick(true, false);
+                CollectionAssert.AreEqual(new[] { "Vehicle_JumpStart.wav", "Vehicle_JumpLnd.wav" }, heard);
+                foreach (string cue in new[] { "vehicle_jumpstart", "vehicle_jumplnd", "vehicle_geton", "vehicle_getoff" })
+                    Assert.IsNotNull(ContentAssets.Load<AudioClip>("audio/sfx/vehicles/" + cue), cue);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(30)] [TestCase(60)] [TestCase(120)] [TestCase(240)]
+        public void MountInheritsHorizontalSpeedAndCoastsEquallyAcrossFrameRates(int fps)
+        {
+            var motion = new PersonalVehicleMotion();
+            motion.Reset(new Vector3(0, 3, 8));
+            Assert.That(motion.Momentum, Is.EqualTo(Vector3.forward * 8));
+            for (int i = 0; i < fps; i++) motion.Step(0, 0, 0, 7.5f, true, 1f / fps);
+            float coast = 8 * Mathf.Pow(.98f, 60);
+            Assert.That(motion.Momentum.z, Is.EqualTo(coast).Within(.0001f));
+            for (int i = 0; i < fps; i++) motion.Step(0, 0, 0, 7.5f, false, 1f / fps);
+            Assert.That(motion.Momentum.z, Is.EqualTo(coast * Mathf.Pow(.997f, 60)).Within(.0001f));
+        }
+
         [TestCase(0, 1, 1.35f)] [TestCase(0, -1, .54f)] [TestCase(1, 1, 1.215f)] [TestCase(1, 0, .9f)]
         public void NativeVehicleAccelerationReachesDirectionalCapsAndCoastsPerFrame(float side, float forward, float multiplier)
         {
@@ -527,9 +617,19 @@ namespace FFOne.Tests
                 Assert.That(animator.GetNextAnimatorStateInfo(0).fullPathHash, Is.EqualTo(returnState.fullPathHash));
                 Assert.That(animator.GetAnimatorTransitionInfo(0).normalizedTime, Is.EqualTo(returnBlend.normalizedTime).Within(.00001f));
                 var initial = motion.transform.localRotation;
+                var originalBoard = model.transform.rotation;
                 var normal = Quaternion.Euler(18, 0, 0) * Vector3.up;
                 avatar.UpdateVehicleTilt(normal, Vector3.zero, false, .25f);
-                Assert.That(Vector3.Distance(motion.transform.up, normal), Is.LessThan(.00001f));
+                avatar.FinishPose();
+                var riderUp = prefix == "board_" ? Vector3.up : normal;
+                Assert.That(Vector3.Distance(motion.transform.up, riderUp), Is.LessThan(.00001f));
+                if (prefix == "board_")
+                {
+                    Assert.That(Quaternion.Angle(originalBoard, model.transform.rotation), Is.EqualTo(18).Within(.001f));
+                    avatar.UpdateVehicleTilt(normal, Vector3.zero, true, .016f);
+                    avatar.FinishPose();
+                    Assert.That(Vector3.Distance(model.transform.up, originalBoard * Vector3.up), Is.LessThan(.00001f));
+                }
                 Assert.That(owner.transform.rotation, Is.EqualTo(Quaternion.identity));
                 Assert.IsTrue(avatar.SetPersonalVehicle(0)); Assert.IsNull(avatar.PersonalVehicleObject); Assert.AreEqual("run", avatar.LocomotionClip("run"));
                 Assert.That(Quaternion.Angle(initial, motion.transform.localRotation), Is.LessThan(.001f));

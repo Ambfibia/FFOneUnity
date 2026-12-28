@@ -56,7 +56,7 @@ namespace FFOne.UI
                     if (effect.Hp.HasValue) next = next.WithHealth(effect.Hp.Value);
                     // FFOne keeps the combat interval alive on local infection ticks.
                     if (ProtocolBuff.IsInfectionTick(frame, next.PlayerId))
-                        Combat.Record(UnityEngine.Time.realtimeSinceStartup);
+                        Combat.Record(UnityEngine.Time.realtimeSinceStartup, damaged: true);
                     if (effect.Condition.HasValue) next = next.WithCondition(effect.Condition.Value);
                     if (effect.NanoStamina.HasValue && next.ActiveNanoSlot >= 0)
                     {

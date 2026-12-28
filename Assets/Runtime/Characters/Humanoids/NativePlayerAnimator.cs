@@ -83,7 +83,7 @@ namespace FFOne.Content
                 if (name.EndsWith("stand1", StringComparison.Ordinal))
                     standingStates.Add(Animator.StringToHash(name));
                 if (name is "die" or "stun" or "slide" or "ropedown" or "luncher" || name.EndsWith("jumpstart", StringComparison.Ordinal) ||
-                    name.EndsWith("jumpend", StringComparison.Ordinal))
+                    name.EndsWith("jumpend", StringComparison.Ordinal) || NativeVehicleAnimation.Sound(name) != null)
                     soundClips[Animator.StringToHash(name)] = name;
             }
             animator.Rebind();

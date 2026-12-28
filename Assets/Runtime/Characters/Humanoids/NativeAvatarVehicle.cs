@@ -18,6 +18,7 @@ namespace FFOne.Content
         NativeVehicleTilt vehicleTilt;
         Transform tiltedModel;
         Quaternion untiltedRotation;
+        Quaternion boardSocketRotation, boardTilt;
         public int PersonalVehicleId => vehicleId;
         public GameObject PersonalVehicleObject => personalVehicle;
         public string LocomotionClip(string clip) => vehicleId > 0 && clip is "stand1" or "run" or "runback" or "jumpstart" or "jump" or "jumpend" or "jumplandrun" or "inven"
@@ -55,12 +56,30 @@ namespace FFOne.Content
         internal void UpdateVehicleTilt(Vector3 normal, Vector3 velocity, bool jumping, float delta)
         {
             if (!actor || vehicleId <= 0) return;
+            if (vehiclePrefix == "board_")
+            {
+                var heading = transform.rotation;
+                boardTilt = Quaternion.Inverse(heading) *
+                    vehicleTilt.Step(heading * boardTilt, heading, normal, velocity, jumping, delta);
+                return;
+            }
             if (!tiltedModel)
             {
                 tiltedModel = actor.transform;
                 untiltedRotation = tiltedModel.localRotation;
             }
             tiltedModel.rotation = vehicleTilt.Step(tiltedModel.rotation, transform.rotation, normal, velocity, jumping, delta);
+        }
+
+        void FinishBoardPose()
+        {
+            if (vehiclePrefix != "board_" || !personalVehicle) return;
+            // Apply the slope after the foot animation, around the attachment point.
+            // The rider and the collision capsule retain their upright heading.
+            var board = personalVehicle.transform;
+            var heading = transform.rotation;
+            var tilt = heading * boardTilt * Quaternion.Inverse(heading);
+            board.rotation = tilt * board.parent.rotation * boardSocketRotation;
         }
 
         public bool SetPersonalVehicle(int itemId)
@@ -88,6 +107,8 @@ namespace FFOne.Content
                 personalVehicle.transform.SetPositionAndRotation(socket.position, socket.rotation * Quaternion.Euler(90, 0, 0));
                 personalVehicle.name = "Personal vehicle " + itemId;
                 personalVehicle.transform.SetParent(socket, true);
+                boardSocketRotation = personalVehicle.transform.localRotation;
+                boardTilt = Quaternion.identity;
                 personalVehicle.layer = gameObject.layer;
                 if (!invisible) ConfigureVehicleVisual(row);
                 vehicleId = itemId;

@@ -88,7 +88,15 @@ namespace FFOne.Tutorial
 
         void SetStage(int chapter, int step, bool preserveEvents = false)
         {
-            Stage = TutorialStages.Get(chapter, step);
+            var next = TutorialStages.Get(chapter, step);
+            // Opening the menu and selecting Journal are two steps of the same spoken request.
+            bool continuing = next.Voice == null && next.Instruction != null && next.Instruction == Stage.Instruction;
+            if (!continuing)
+            {
+                pendingGuidance = default;
+                if (voiceIsInstruction && voice) voice.Stop();
+            }
+            Stage = next;
             if (Stage.Scene == TutorialScene.BasicMove) nanoEquipped = false;
             UpdateLessonBarrier();
             // The skyline in the flyovers extends beyond the gameplay horizon.
@@ -101,8 +109,6 @@ namespace FFOne.Tutorial
             marker = null;
             instruction = LocalizeLiteral(Stage.Instruction);
             subtitle = ""; voiceSubtitles.Clear();
-            // A fast player can finish a step before its instruction starts. Don't replay obsolete hints.
-            pendingGuidance = default;
             if (!string.IsNullOrEmpty(Stage.Voice) && TutorialAuxiliaryTimeline.ForStage(chapter, step) == TutorialAuxiliarySequence.None) PlayGuidance(Stage.Voice);
             if (Stage.Scene != TutorialScene.None)
             {

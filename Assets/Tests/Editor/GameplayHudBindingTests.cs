@@ -32,6 +32,8 @@ namespace FFOne.Tests
             using var hud = new GameplayHudController(new VisualElement());
             var frame = hud.View.Q("hud-player-background");
             var english = frame.style.backgroundImage;
+            Assert.That(english.value.texture, Is.Not.Null);
+            Assert.That(english.value.texture, Is.EqualTo(ContentAssets.Load<UnityEngine.Texture2D>("ui/en/gameplay/player/character_info")));
             hud.SetLanguage("ru");
             Assert.That(frame.style.backgroundImage.value.texture,
                 Is.EqualTo(ContentAssets.Load<UnityEngine.Texture2D>("ui/ru/gameplay/player/character_info")));

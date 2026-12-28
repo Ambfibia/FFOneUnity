@@ -34,7 +34,6 @@ namespace FFOne.UI
         readonly VisualElement bracketLeft, bracketRight, combatToggle;
         float bracketGap = MaxBracketGap;
         readonly VisualElement playerBackground;
-        readonly StyleBackground englishPlayerBackground;
         readonly Label name, level;
         readonly EventCallback<GeometryChangedEvent> geometry;
         GameplayUiState state;
@@ -47,7 +46,6 @@ namespace FFOne.UI
             this.parent = parent;
             View = FFView.Instantiate("ui/views/Retrobution/GameplayHud", "hud-root");
             playerBackground = FFView.Require<VisualElement>(View, "hud-player-background");
-            englishPlayerBackground = playerBackground.style.backgroundImage;
             SetLanguage(language);
             topLeft = FFView.Require<VisualElement>(View, "hud-top-left");
             buffStrip = FFView.InstantiateClass(BuffHudAddress, "gameplay-buffs");
@@ -91,8 +89,12 @@ namespace FFOne.UI
             SetExperience(snapshot.FusionMatterFraction);
         }
 
-        public void SetLanguage(string language) => playerBackground.style.backgroundImage = language == "ru"
-            ? new StyleBackground(FFWidgets.Texture("ui/ru/gameplay/player/character_info")) : englishPlayerBackground;
+        public void SetLanguage(string language)
+        {
+            // The template's inline image can still be unresolved before its first panel layout.
+            var frame = FFWidgets.Texture("ui/" + (language == "ru" ? "ru" : "en") + "/gameplay/player/character_info");
+            if (frame) playerBackground.style.backgroundImage = new StyleBackground(frame);
+        }
 
         public void SetHealth(float? fraction)
         {

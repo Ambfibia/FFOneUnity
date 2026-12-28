@@ -21,7 +21,21 @@ namespace FFOne.World
         public NetworkWorldEntities Replicas { get; private set; }
         public bool IsReady => Stream && Stream.IsReady && string.IsNullOrEmpty(LastError);
         public string LastError => error ?? (Stream ? Stream.LastError : null);
-        public bool InputBlocked { get; set; }
+        bool inputBlocked;
+        int hudInputFrame = -1;
+        internal bool HudConsumedInput => hudInputFrame == Time.frameCount;
+        public bool InputBlocked
+        {
+            get => inputBlocked || HudConsumedInput;
+            set => inputBlocked = value;
+        }
+
+        internal void ConsumeHudInput()
+        {
+            hudInputFrame = Time.frameCount;
+            jumpInput.CancelPress();
+        }
+
         public bool MovementEnabled { get; set; }
         public int MapNumber { get; private set; }
         public bool Riding { get; private set; }
@@ -30,7 +44,7 @@ namespace FFOne.World
         public float MouseSensitivity { get; set; } = 1;
         public bool InvertMouseY { get; set; }
         public JObject Preferences { get; set; } = SettingsPreferences.Defaults();
-        internal bool AllCharacterShadows => (int?)Preferences?["graphics"]?["shadow"] == 1;
+        internal bool AllCharacterShadows => (int?)Preferences?["graphics"]?["shadow"] != 0;
 
         internal void ApplyGraphics()
         {
@@ -206,7 +220,7 @@ namespace FFOne.World
             }
             launched |= nanoJumpFresh;
             nanoJumpFresh = false;
-            Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta);
+            Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta, grounded);
             var before = Player.position;
             bool dashing = nanoDashTime > 0 && !playerDead && !BuffMovementBlocked;
             if (dashing)
@@ -361,9 +375,9 @@ namespace FFOne.World
             var speaker = !RewardSubject && ConversationNpcId is int id && Replicas ? Replicas.FindNpc(id) : null;
             if (speaker && speaker.isActiveAndEnabled && !speaker.Entity.Hidden && speaker.Entity.Hp > 0)
             {
-                float height = (speaker.Definition?.Height ?? 1.8f) * speaker.transform.lossyScale.y;
-                conversationCamera.Frame(View, Player, speaker.transform, height, LocalNano ? LocalNano.Model : null,
-                    delta: Mathf.Min(Time.unscaledDeltaTime, .05f), turnSpeaker: speaker.Definition?.FixedConversationHeading != true);
+                var npc = speaker.Definition;
+                conversationCamera.Frame(View, Player, speaker.transform, npc?.Height ?? 0, npc?.Radius ?? 0,
+                    LocalNano ? LocalNano.Model : null, turnSpeaker: npc?.FixedConversationHeading != true);
                 return;
             }
             if (RewardSubject)
@@ -378,8 +392,8 @@ namespace FFOne.World
             float heightAbovePlayer = launcherFlight ? motor.center.y : LegacyGameplayCameraInput.FocusAtDistance(distance);
             var focus = Player.position + Vector3.up * heightAbovePlayer;
             var rotation = Quaternion.Euler(pitch, yaw, 0);
-            var offset = rotation * (Vector3.back * distance);
-            conversationCamera.FollowPlayer(View, Player, focus, offset, rotation, Mathf.Min(Time.unscaledDeltaTime, .05f));
+            var offset = rotation * LegacyGameplayCameraInput.OffsetAtDistance(View, distance);
+            conversationCamera.FollowPlayer(View, Player, focus, offset, rotation);
         }
 
         public bool RefreshAppearance(CharacterInfo character, out string failure)

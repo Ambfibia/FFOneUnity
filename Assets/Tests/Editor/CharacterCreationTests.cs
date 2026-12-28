@@ -11,6 +11,43 @@ namespace FFOne.Tests
 {
     public sealed class CharacterCreationTests
     {
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(144)]
+        [TestCase(240)]
+        public void HeldNameWheelKeepsItsSpeedAcrossFrameRates(int fps)
+        {
+            var scroll = new CharacterCreationController.NameWheelScroll();
+            scroll.Start(1, 0, true);
+            int rows = 0;
+            for (int frame = 1; frame <= 4 * fps; frame++)
+            {
+                rows += scroll.Advance((double)frame / fps, out float fraction);
+                Assert.That(fraction, Is.InRange(-1f, 0f));
+                if (frame == fps) Assert.That(rows, Is.EqualTo(5));
+                if (frame == 3 * fps) Assert.That(rows, Is.EqualTo(25));
+            }
+            Assert.That(rows, Is.EqualTo(40));
+        }
+
+        [Test]
+        public void NameWheelFinishesOneTapAndSettlesAfterAMissedFrame()
+        {
+            var scroll = new CharacterCreationController.NameWheelScroll();
+            scroll.Start(-1, 0, false);
+            Assert.That(scroll.Advance(.1, out float fraction), Is.Zero);
+            Assert.That(fraction, Is.EqualTo(.5f).Within(.001f));
+            Assert.That(scroll.Advance(.5, out fraction), Is.EqualTo(-1));
+            Assert.That(fraction, Is.Zero);
+            Assert.That(scroll.Active, Is.False);
+            scroll.Start(1, 1, true);
+            Assert.That(scroll.Advance(4, out _), Is.EqualTo(25));
+            scroll.Release(4.14);
+            Assert.That(scroll.Advance(4.4, out fraction), Is.EqualTo(3));
+            Assert.That(fraction, Is.Zero);
+            Assert.That(scroll.Active, Is.False);
+        }
+
         [TestCase("Able", "Abnormal", "Ableabnormal")]
         [TestCase(" ", "Abnormal", "Abnormal")]
         [TestCase("Able", " ", "Able")]
@@ -54,6 +91,10 @@ namespace FFOne.Tests
         [UnityTest]
         public IEnumerator ReservedRosterEntriesRenderBothGendersWithoutSavingAnAppearance()
         {
+            // The async roster and animation catalog need the Addressables player loop.
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
             foreach (int gender in new[] { 1, 2 })
             {
                 var source = CreationCatalog.Preview(new FFOne.Network.CharacterCreation { Slot = 2, FirstName = "Pending", LastName = "Probe" });
@@ -83,6 +124,7 @@ namespace FFOne.Tests
                 }
                 finally { UnityEngine.Object.DestroyImmediate(host); }
             }
+            yield return new ExitPlayMode();
         }
 
         [TestCase("  Alice   Space Ranger  ", "Alice", "Space Ranger", true)]

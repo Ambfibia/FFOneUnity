@@ -30,9 +30,7 @@ namespace FFOne.Creation
         Label generatedName;
         readonly VisualElement[] nameWheels = new VisualElement[3];
         readonly Label[][] nameRows = new Label[3][];
-        readonly int[] nameDirections = new int[3];
-        readonly bool[] nameHeld = new bool[3];
-        readonly float[] nameOffsets = new float[3], nameStarted = new float[3];
+        readonly NameWheelScroll[] nameScrolls = new NameWheelScroll[3];
         readonly int[] nameIndices = { 1, 2, 2 };
         readonly Dictionary<string, int> choiceIndices = new Dictionary<string, int>();
         readonly Dictionary<string, int> colorPages = new Dictionary<string, int>();
@@ -183,9 +181,7 @@ namespace FFOne.Creation
         {
             var focusedControl = frontend.Root.panel?.focusController.focusedElement as VisualElement;
             string focusedBinding = focusedControl?.GetClasses().FirstOrDefault(role => role.StartsWith(BindingPrefix, StringComparison.Ordinal));
-            Array.Clear(nameDirections, 0, nameDirections.Length);
-            Array.Clear(nameHeld, 0, nameHeld.Length);
-            Array.Clear(nameOffsets, 0, nameOffsets.Length);
+            Array.Clear(nameScrolls, 0, nameScrolls.Length);
             body?.RemoveFromHierarchy();
             var tree = view.CloneTree();
             body = Required<VisualElement>(tree, panel);
@@ -308,13 +304,13 @@ namespace FFOne.Creation
                     RefreshNameWheel(part);
                     NameScrollButton(column, part, 1);
                 }
-                body.schedule.Execute(TickNameWheels).Every(16);
+                body.schedule.Execute(TickNameWheels).Every(1);
 
                 Action("random-name", T("ui.character_create.random", "RANDOM"), () => {
                     PlaySound("randomize"); RandomName();
                     for (int part = 0; part < 3; part++)
                     {
-                        nameDirections[part] = 0; nameHeld[part] = false; nameOffsets[part] = 0;
+                        nameScrolls[part] = default;
                         RefreshNameWheel(part);
                         foreach (var row in nameRows[part]) row.style.translate = StyleKeyword.Null;
                     }
@@ -331,21 +327,65 @@ namespace FFOne.Creation
         {
             var button = column.Q<Button>(className: direction < 0 ? "creation-wheel-up" : "creation-wheel-down");
             button.RegisterCallback<PointerDownEvent>(evt => {
-                if (evt.button != 0 || !button.enabledInHierarchy) return;
-                if (!StartNameScroll(part, direction)) return;
-                nameHeld[part] = true; button.CapturePointer(evt.pointerId);
+                if (evt.button != 0 || busy || !button.enabledInHierarchy) return;
+                if (nameScrolls[part].Start(direction, Time.unscaledTimeAsDouble, true))
+                    button.CapturePointer(evt.pointerId);
             }, TrickleDown.TrickleDown);
-            button.RegisterCallback<PointerUpEvent>(evt => { nameHeld[part] = false; button.ReleasePointer(evt.pointerId); }, TrickleDown.TrickleDown);
-            button.RegisterCallback<PointerCaptureOutEvent>(_ => nameHeld[part] = false);
+            button.RegisterCallback<PointerUpEvent>(evt => {
+                if (evt.button != 0) return;
+                nameScrolls[part].Release(Time.unscaledTimeAsDouble);
+                button.ReleasePointer(evt.pointerId);
+            }, TrickleDown.TrickleDown);
+            button.RegisterCallback<PointerCaptureOutEvent>(_ => nameScrolls[part].Release(Time.unscaledTimeAsDouble));
             button.AddToClassList("ff-pad-repeat");
-            button.RegisterCallback<NavigationSubmitEvent>(_ => StartNameScroll(part, direction), TrickleDown.TrickleDown);
+            button.RegisterCallback<NavigationSubmitEvent>(_ => {
+                if (!busy) nameScrolls[part].Start(direction, Time.unscaledTimeAsDouble, false);
+            }, TrickleDown.TrickleDown);
         }
-        bool StartNameScroll(int part, int direction)
+
+        internal struct NameWheelScroll
         {
-            if (busy) return false;
-            if (nameDirections[part] != 0) return nameDirections[part] == direction;
-            nameDirections[part] = direction; nameStarted[part] = Time.unscaledTime;
-            return true;
+            double started;
+            int direction, completed, stopAt;
+            public bool Active => direction != 0;
+
+            public bool Start(int step, double now, bool held)
+            {
+                if (Active && direction != step) return false;
+                if (!Active)
+                {
+                    direction = step;
+                    started = now;
+                    completed = 0;
+                }
+                stopAt = held ? int.MaxValue : completed + 1;
+                return true;
+            }
+
+            // Integrate the original 5 rows/s, accelerating from 1x to 3x between
+            // seconds one and three. UI Toolkit can skip frames between callbacks.
+            double Rows(double now)
+            {
+                double elapsed = now - started;
+                double ramp = Math.Clamp(elapsed - 1, 0, 2);
+                return 5 * (elapsed + .5 * ramp * ramp + 2 * Math.Max(0, elapsed - 3));
+            }
+
+            public void Release(double now)
+            {
+                if (stopAt == int.MaxValue) stopAt = Math.Max(1, (int)Math.Ceiling(Rows(now)));
+            }
+
+            public int Advance(double now, out float offset)
+            {
+                double rows = Math.Min(stopAt, Rows(now));
+                int whole = (int)rows;
+                int delta = direction * (whole - completed);
+                completed = whole;
+                offset = -direction * (float)(rows - whole);
+                if (completed == stopAt) direction = 0;
+                return delta;
+            }
         }
         void RefreshNameWheel(int part)
         {
@@ -364,16 +404,14 @@ namespace FFOne.Creation
             if (busy || appearanceOpen || custom || !IsOpen) return;
             for (int part = 0; part < 3; part++)
             {
-                int direction = nameDirections[part];
-                if (direction == 0) continue;
-                nameOffsets[part] += Mathf.Min(Time.unscaledDeltaTime, .1f) * 150 * Mathf.Clamp(Time.unscaledTime - nameStarted[part], 1, 3);
-                if (nameOffsets[part] >= 30)
+                if (!nameScrolls[part].Active) continue;
+                int steps = nameScrolls[part].Advance(Time.unscaledTimeAsDouble, out float fraction);
+                if (steps != 0)
                 {
-                    nameIndices[part] = Cycle(nameIndices[part], direction, catalog.Names(part).Count);
-                    nameOffsets[part] -= 30; RefreshNameWheel(part);
-                    if (!nameHeld[part]) { nameDirections[part] = 0; nameOffsets[part] = 0; }
+                    nameIndices[part] = Cycle(nameIndices[part], steps, catalog.Names(part).Count);
+                    RefreshNameWheel(part);
                 }
-                var offset = new Translate(0, -direction * nameOffsets[part]);
+                var offset = new Translate(0, Length.Percent(100 * fraction));
                 foreach (var row in nameRows[part]) row.style.translate = offset;
             }
         }
