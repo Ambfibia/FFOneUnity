@@ -1,0 +1,27 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/Gameplay.uss" />
+  <ui:VisualElement class="ff-rank-periods" picking-mode="Ignore">
+    <ui:VisualElement class="ff-rank-tab-box" picking-mode="Ignore" />
+    <ui:Button name="rank-period-0" class="ff-button ff-rank-period ff-rank-period--today">
+      <ui:VisualElement class="ff-rank-period-mask" picking-mode="Ignore">
+        <ui:Label class="ff-label ff-rank-period-face" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:Button>
+    <ui:Button name="rank-period-1" class="ff-button ff-rank-period ff-rank-period--week">
+      <ui:VisualElement class="ff-rank-period-mask" picking-mode="Ignore">
+        <ui:Label class="ff-label ff-rank-period-face" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:Button>
+    <ui:Button name="rank-period-2" class="ff-button ff-rank-period ff-rank-period--month">
+      <ui:VisualElement class="ff-rank-period-mask" picking-mode="Ignore">
+        <ui:Label class="ff-label ff-rank-period-face" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:Button>
+    <ui:Button name="rank-period-3" class="ff-button ff-rank-period ff-rank-period--all-time">
+      <ui:VisualElement class="ff-rank-period-mask" picking-mode="Ignore">
+        <ui:Label class="ff-label ff-rank-period-face" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:Button>
+  </ui:VisualElement>
+</ui:UXML>

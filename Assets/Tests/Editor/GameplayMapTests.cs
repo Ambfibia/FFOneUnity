@@ -1,0 +1,238 @@
+using System.Collections.Generic;
+using FFOne.Tutorial;
+using FFOne.UI;
+using FFOne.World;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace FFOne.Tests
+{
+    public sealed class GameplayMapTests
+    {
+        [Test]
+        public void SelectingAnotherMissionReplacesEnemyMarkersAndClearsFinishedGoals()
+        {
+            var enemies = new HashSet<int>();
+            var catalog = WorldMissionCatalog.Load();
+            void Track(int task, int count)
+            {
+                var rule = catalog.Find(task);
+                var quest = new GameplayQuestState(2, task, rule.KillTypes, new[] { count, 0, 0 }, rule.ItemIds, rule.ItemCounts);
+                GameplayUiController.CollectObjectiveEnemies(enemies, rule, quest, System.Array.Empty<GameplayItemState>());
+            }
+            Track(450, 3); // no static waypoint
+            Assert.That(enemies, Is.EquivalentTo(new[] { 55 }));
+            Track(548, 4); // Eddy's task has a single destination, even with four kills left
+            Assert.That(catalog.Find(548).WaypointNpc, Is.EqualTo(959));
+            Assert.That(enemies, Is.Empty);
+            Track(450, 0);
+            Assert.That(enemies, Is.Empty);
+            Track(450, 1);
+            GameplayUiController.CollectObjectiveEnemies(enemies, null, null, System.Array.Empty<GameplayItemState>());
+            Assert.That(enemies, Is.Empty);
+        }
+
+        [Test]
+        public void EnemyMarkersMatchLoginCountsByTypeAndQuestDropsByInventory()
+        {
+            var enemies = new HashSet<int>();
+            var rule = new WorldMissionDefinition { TaskId = 1, KillTypes = new[] { 55, 249, 0 }, KillCounts = new[] { 2, 3, 0 } };
+            var quest = new GameplayQuestState(2, 1, new[] { 249, 55, 0 }, new[] { 1, 0, 0 }, new int[3], new int[3]);
+            GameplayUiController.CollectObjectiveEnemies(enemies, rule, quest, System.Array.Empty<GameplayItemState>());
+            Assert.That(enemies, Is.EquivalentTo(new[] { 249 }));
+
+            rule = WorldMissionCatalog.Load().Find(1974);
+            quest = new GameplayQuestState(2, 1974, new int[3], new int[3], rule.ItemIds, rule.ItemCounts);
+            GameplayUiController.CollectObjectiveEnemies(enemies, rule, quest, System.Array.Empty<GameplayItemState>());
+            Assert.That(enemies, Is.EquivalentTo(new[] { 2309 }));
+            GameplayUiController.CollectObjectiveEnemies(enemies, rule, quest, new[] { new GameplayItemState(0, 8, 500, 1, 0) });
+            Assert.That(enemies, Is.Empty);
+        }
+
+        [Test]
+        public void SourceMapImagesResolveThroughImportedUxml()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/UI/Views/Retrobution/WorldMap.uxml");
+            Assert.That(asset, Is.Not.Null);
+            var tree = asset.CloneTree();
+            foreach (string name in new[] { "map-image", "map-player", "map-frame", "map-unavailable",
+                "map-payzone-0", "map-payzone-1", "map-payzone-2", "map-payzone-3",
+                "map-freezone-0", "map-freezone-1", "map-darkzone-0", "map-darkzone-1" })
+            {
+                var image = tree.Q<Image>(name);
+                Assert.That(image, Is.Not.Null, name);
+                Assert.That(RetrobutionImage.Bind(image), Is.Not.Null, name + " must resolve the source PNG through the imported USS asset URL.");
+                Assert.That(image.style.backgroundImage.value.texture, Is.Null, "Background must be cleared before UV cropping.");
+                Assert.That(image.image.width, Is.GreaterThan(1));
+            }
+            foreach (string name in new[] { "zoom-in", "zoom-out", "pan-up", "pan-down", "pan-left", "pan-right", "my-view", "world-view" })
+                Assert.That(tree.Q<Button>(name), Is.Not.Null, name);
+        }
+
+        [Test]
+        public void SourceZoneSelectionDoesNotTreatInstanceIdsAsRegionIndices()
+        {
+            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(6000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Future));
+            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(2000, 0, 6000)), Is.EqualTo(RetrobutionMapLayout.Dark));
+            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(1000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Tutorial));
+            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(4000, 0, 4000)), Is.EqualTo(RetrobutionMapLayout.Overworld));
+            Assert.That(RetrobutionMapLayout.Zone(1, new Vector3(6000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Unavailable));
+        }
+
+        [TestCase(RetrobutionMapLayout.Overworld, 0)]
+        [TestCase(RetrobutionMapLayout.Future, 2)]
+        [TestCase(RetrobutionMapLayout.Dark, 2)]
+        [TestCase(RetrobutionMapLayout.Tutorial, 2)]
+        public void EachRegionHasDistinctZoomLevelsInsideItsBounds(int zone, int first)
+        {
+            Rect bounds = RetrobutionMapLayout.Bounds(zone);
+            Assert.That(RetrobutionMapLayout.MinStep(zone), Is.EqualTo(first));
+            Assert.That(RetrobutionMapLayout.MaxStep, Is.GreaterThan(first));
+            float previous = float.PositiveInfinity;
+            for (int step = first; step <= RetrobutionMapLayout.MaxStep; step++)
+            {
+                Rect camera = RetrobutionMapLayout.Camera(zone, step, Vector2.one);
+                Assert.That(camera.width, Is.LessThan(previous));
+                Assert.That(camera.xMin, Is.GreaterThanOrEqualTo(bounds.xMin));
+                Assert.That(camera.yMin, Is.GreaterThanOrEqualTo(bounds.yMin));
+                Assert.That(camera.xMax, Is.LessThanOrEqualTo(bounds.xMax + .00001f));
+                Assert.That(camera.yMax, Is.LessThanOrEqualTo(bounds.yMax + .00001f));
+                previous = camera.width;
+            }
+        }
+
+        [TestCase(15, 0)]
+        [TestCase(16, 0)]
+        [TestCase(31, 1)]
+        [TestCase(14, 7)]
+        [TestCase(34, 7)]
+        [TestCase(23, 8)]
+        [TestCase(25, 11)]
+        [TestCase(27, 11)]
+        [TestCase(18, 12)]
+        public void MapIconsCanBeDisabledIndividuallyByCategory(int icon, int filter)
+        {
+            Assert.That(GameplayUiController.MapIconEnabled(icon, 1 << filter), Is.True);
+            Assert.That(GameplayUiController.MapIconEnabled(icon, ~(1 << filter)), Is.False);
+        }
+
+        [Test]
+        public void VendorWithoutCustomArtUsesTheVendorFilter()
+        {
+            var vendor = new WorldNpcDefinition { IsVendor = true };
+            int icon = GameplayUiController.NpcIcon(vendor, NpcMissionStatus.None, false);
+            Assert.That(icon, Is.EqualTo(10));
+            Assert.That(GameplayUiController.MapIconEnabled(icon, 1 << 1), Is.True);
+            Assert.That(GameplayUiController.NpcIcon(vendor, NpcMissionStatus.TurnIn, false), Is.EqualTo(16));
+        }
+
+        [Test]
+        public void SourceUvClampsRegionsAndKeepsBottomOriginMarker()
+        {
+            Rect full = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Overworld, 0, new Vector2(.2f, .9f));
+            Assert.That(full, Is.EqualTo(new Rect(0, 0, 1, 1)));
+            Rect zoom = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Future, 2, Vector2.one);
+            Rect bounds = RetrobutionMapLayout.Bounds(RetrobutionMapLayout.Future);
+            Assert.That(zoom.xMin, Is.EqualTo(bounds.xMin).Within(.00001f));
+            Assert.That(zoom.yMax, Is.EqualTo(bounds.yMax).Within(.00001f));
+            Assert.That(zoom.width, Is.EqualTo(.25f));
+            Assert.That(zoom.height, Is.EqualTo(.25f * .6568421f));
+            var top = RetrobutionMapLayout.Marker(new Vector3(4096, 0, 8192), full, new Rect(0,0,950,624));
+            Assert.That(top.x, Is.EqualTo(467)); Assert.That(top.y, Is.EqualTo(-8));
+        }
+
+        [Test]
+        public void MapPointerUsesTheDrawnImageInsideTheOriginalClickArea()
+        {
+            var world = RetrobutionMapLayout.DrawRect(RetrobutionMapLayout.Overworld, 0, 2048, 2048);
+            var full = new Rect(0, 0, 1, 1);
+            Assert.That(RetrobutionMapLayout.TryMapPoint(new Vector2(75, 300), world, full, out _), Is.False,
+                "The black side bar is outside the world image.");
+            Assert.That(RetrobutionMapLayout.TryMapPoint(new Vector2(475, 30), world, full, out _), Is.False,
+                "The upper chrome is outside the source ClickRect.");
+
+            var target = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Overworld, 1, new Vector2(.6f, .4f));
+            var draw = RetrobutionMapLayout.DrawRect(RetrobutionMapLayout.Overworld, 1, 2048, 2048);
+            var point = new Vector2(draw.width * .25f, draw.height * .75f);
+            Assert.That(RetrobutionMapLayout.TryMapPoint(point, draw, target, out var uv), Is.True);
+            Assert.That(uv.x, Is.EqualTo(target.x + target.width * .25f).Within(.0001f));
+            Assert.That(uv.y, Is.EqualTo(target.y + target.height * .25f).Within(.0001f));
+            var marker = RetrobutionMapLayout.Marker(new Vector3(uv.x * 8192, 0, uv.y * 8192), target, draw);
+            Assert.That(Vector2.Distance(marker + Vector2.one * 8, point), Is.LessThan(.001f));
+        }
+
+        [TestCase(0, 2048, 2048)]
+        [TestCase(0, 2048, 1024)]
+        [TestCase(3, 2048, 2048)]
+        public void GamepadCursorCanPlaceAWaypointAtEveryLimit(int step, int width, int height)
+        {
+            var draw = RetrobutionMapLayout.DrawRect(RetrobutionMapLayout.Overworld, step, width, height);
+            var target = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Overworld, step, Vector2.one * .5f);
+            var center = RetrobutionMapLayout.ClickArea.center;
+            Assert.That(RetrobutionMapLayout.ClampCursor(center, draw), Is.EqualTo(center));
+            foreach (float x in new[] { -1000f, 1000f })
+            foreach (float y in new[] { -1000f, 1000f })
+            {
+                var point = RetrobutionMapLayout.ClampCursor(new Vector2(x, y), draw);
+                Assert.That(RetrobutionMapLayout.TryMapPoint(point, draw, target, out _), Is.True);
+            }
+        }
+
+        [Test]
+        public void SourceWorldAspectUsesOneThirdOffsetAndTwoThirdExtentReduction()
+        {
+            Rect rect = RetrobutionMapLayout.DrawRect(RetrobutionMapLayout.Overworld, 0, 2048, 2048);
+            Assert.That(rect.x, Is.EqualTo((950f - 624) / 3).Within(.0001f));
+            Assert.That(rect.width, Is.EqualTo(950f - (950f - 624) * 2 / 3).Within(.0001f));
+            Assert.That(rect.height, Is.EqualTo(624));
+            Assert.That(RetrobutionMapLayout.DrawRect(RetrobutionMapLayout.Overworld, 1, 2048,2048), Is.EqualTo(new Rect(0,0,950,624)));
+        }
+
+        [TestCase(4)]
+        [TestCase(8)]
+        [TestCase(16)]
+        public void MinimapSubpixelPanMovesTheTextureByTheSameAmountAsTheMarker(int ratio)
+        {
+            var tiles = new List<TutorialMinimapLayout.Sample>();
+            var image = new Image();
+            var player = new Vector3(6316, 0, 1876);
+            var movement = new Vector3(.125f, 0, .25f);
+            TutorialMinimapLayout.Tiles(player, ratio, tiles);
+            var before = tiles.Find(tile => tile.Tile == 16);
+            GameplayMinimap.ApplyTileSample(image, before);
+            Rect uv = image.uv;
+            TutorialMinimapLayout.Tiles(player + movement, ratio, tiles);
+            var after = tiles.Find(tile => tile.Tile == 16);
+            GameplayMinimap.ApplyTileSample(image, after);
+            Assert.That(image.uv, Is.Not.EqualTo(uv));
+            // The projection must include changes to the destination when the crop crosses a seam.
+            Vector2 Project(Vector2 point, Rect crop, Rect destination)
+            {
+                var local = Rect.PointToNormalized(crop, point);
+                return Rect.NormalizedToPoint(destination, new Vector2(local.x, 1 - local.y));
+            }
+            Vector2 pixel = uv.center;
+            var shift = Project(pixel, image.uv, after.Destination) - Project(pixel, uv, before.Destination);
+            var expected = GameplayMinimap.Project(-movement, ratio);
+            Assert.That(shift.x, Is.EqualTo(expected.x).Within(.001f));
+            Assert.That(shift.y, Is.EqualTo(expected.y).Within(.001f));
+            Assert.That(image.style.scale.value.value.x * 148, Is.EqualTo(after.Destination.width).Within(.001f));
+            Assert.That(image.style.translate.value.y.value, Is.EqualTo(after.Destination.y).Within(.001f));
+        }
+
+        [Test]
+        public void MapCameraZoomAndPanUseTheSameTimeAtDifferentRefreshRates()
+        {
+            var start = new Rect(0, 0, 1, 1);
+            var target = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Future, 3, new Vector2(.77f, .24f));
+            var frame = RetrobutionMapLayout.Advance(start, target, 1f / 60);
+            Assert.That(frame.x, Is.EqualTo(.2f * target.x).Within(.00001f));
+            var half = RetrobutionMapLayout.Advance(start, target, 1f / 120);
+            var twice = RetrobutionMapLayout.Advance(half, target, 1f / 120);
+            Assert.That(Vector2.Distance(twice.position, frame.position), Is.LessThan(.00001f));
+            Assert.That(Vector2.Distance(twice.size, frame.size), Is.LessThan(.00001f));
+        }
+    }
+}

@@ -1,0 +1,26 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="nano-station-power" picking-mode="Ignore">
+    <ui:Image class="nano-station-power-icon" scale-mode="ScaleToFit" picking-mode="Ignore" />
+    <ui:Label class="nano-station-power-name" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:Label class="nano-station-power-kind" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:Label class="nano-station-power-description" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:VisualElement class="nano-station-power-action-host" picking-mode="Ignore" />
+    <ui:VisualElement class="nano-station-power-requirements" picking-mode="Ignore">
+      <ui:Label class="nano-station-requirements-caption" picking-mode="Ignore" enable-rich-text="false" />
+      <ui:VisualElement class="nano-station-resource nano-station-resource--matter" picking-mode="Ignore">
+        <ui:Label class="nano-station-matter-name nano-station-resource-name" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:VisualElement class="nano-station-meter" picking-mode="Ignore">
+          <ui:VisualElement class="nano-station-matter-fill nano-station-resource-fill" picking-mode="Ignore" />
+          <ui:Label class="nano-station-matter-value nano-station-resource-value" picking-mode="Ignore" enable-rich-text="false" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement class="nano-station-resource nano-station-resource--item" picking-mode="Ignore">
+        <ui:Label class="nano-station-item-name nano-station-resource-name" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:VisualElement class="nano-station-meter" picking-mode="Ignore">
+          <ui:VisualElement class="nano-station-item-fill nano-station-resource-fill" picking-mode="Ignore" />
+          <ui:Label class="nano-station-item-value nano-station-resource-value" picking-mode="Ignore" enable-rich-text="false" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

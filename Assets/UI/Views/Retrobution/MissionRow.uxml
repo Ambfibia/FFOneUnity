@@ -1,0 +1,28 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/Gameplay.uss" />
+  <ui:VisualElement name="mission-row" class="ff-mission-row" style="position:relative; width:350px; flex-shrink:0;">
+      <ui:Button name="select-mission" class="ff-select-mission retro-control retro-style-f21f87afd85253b0"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="select-mission-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
+      <ui:VisualElement class="ff-mission-row-pointer" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-mission-row-frame" picking-mode="Ignore">
+        <ui:VisualElement class="ff-mission-row-compact-frame retro-style-9c734f609de1d72e" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /></ui:VisualElement>
+        <ui:VisualElement class="ff-mission-row-expanded-frame retro-style-210a978675ad00da" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /></ui:VisualElement>
+        <ui:VisualElement class="ff-mission-row-tracked retro-control retro-style-782179bf1f78618f retro-on" picking-mode="Ignore">
+          <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:Button name="track-mission" class="ff-track-mission retro-control retro-style-782179bf1f78618f"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="track-mission-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-mission-row-current" picking-mode="Ignore">
+        <ui:Label class="ff-mission-row-current-caption" picking-mode="Ignore" enable-rich-text="false" />
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-mission-row-portrait retro-control retro-style-f0c14a646566184f" picking-mode="Ignore">
+        <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+        <ui:Image class="ff-mission-row-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
+      </ui:VisualElement>
+      <ui:VisualElement name="row-title" class="ff-mission-row-title retro-control retro-style-3a4e1cf36dc040c0" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="row-title-label" class="ff-row-title-label retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
+      <ui:VisualElement name="row-objective" class="ff-mission-row-objective retro-control retro-style-9d14051bf700dc0c" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="row-objective-label" class="ff-row-objective-label retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
+  </ui:VisualElement>
+  <ui:VisualElement class="ff-journal-empty-slot retro-style-f21f87afd85253b0" picking-mode="Ignore">
+    <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+  </ui:VisualElement>
+</ui:UXML>

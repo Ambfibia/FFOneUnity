@@ -1,0 +1,33 @@
+.nano-reward-screen { position:absolute; left:0; right:0; top:0; bottom:0; }
+.nano-reward-bar { position:absolute; left:0; right:0; height:15.674%; background-color:black; }
+.nano-reward-bar-top { top:0; }
+.nano-reward-bar-bottom { bottom:0; }
+.nano-reward-panel {
+    position:absolute; left:75%; top:50%; margin-left:-178px; margin-top:-230px; width:356px; height:460px;
+    transform-origin:50% 50%;
+    background-image:url('../Artwork/en/nano-free-tuning/three_power_panel.png');
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.nano-reward-title, .nano-reward-name, .nano-reward-description {
+    position:absolute; padding:0; margin:0; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+}
+.nano-reward-title { left:96px; top:94px; width:151px; height:26px; color:yellow; font-size:16px; -unity-text-align:middle-center; }
+.nano-reward-power { position:absolute; left:18px; right:18px; height:77px; }
+.nano-reward-first { top:139px; }
+.nano-reward-second { top:221px; }
+.nano-reward-third { top:304px; }
+.nano-reward-icon { position:absolute; left:0; top:0; width:35px; height:35px; }
+.nano-reward-name { left:36px; top:0; right:102px; height:34px; white-space:normal; color:white; font-size:13px; }
+.nano-reward-description {
+    left:2px; top:36px; right:1px; height:33px; white-space:normal; color:rgb(174,238,255);
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); font-size:13px;
+}
+.nano-reward-select { position:absolute; right:4px; top:5px; width:97px; height:22px; padding:0 6px; margin:0;
+    background-image:url('../Artwork/en/combi/button-normal.png'); -unity-background-scale-mode:stretch-to-fill; color:white; font-size:11px;
+    -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4; }
+.nano-reward-select:hover,.nano-reward-select:active { background-image:url('../Artwork/en/combi/button-hover.png'); }
+.nano-reward-error {
+    position:absolute; left:17px; right:17px; top:385px; height:40px;
+    white-space:normal; color:yellow; font-size:13px; -unity-text-align:middle-center;
+    -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
+}

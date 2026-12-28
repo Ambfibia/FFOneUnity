@@ -1,0 +1,16 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="ff-admin-line ff-admin-stat">
+    <ui:VisualElement class="ff-admin-stat-icon" picking-mode="Ignore" />
+    <ui:VisualElement class="ff-admin-stat-info">
+      <ui:Label class="ff-admin-stat-name" />
+      <ui:Label class="ff-admin-stat-hint" />
+    </ui:VisualElement>
+    <ui:Label class="ff-admin-stat-current" />
+    <ui:VisualElement class="ff-admin-line ff-admin-stepper">
+      <ui:Button class="ff-button ff-button--primary ff-admin-stat-less" text="-" />
+      <ui:TextField class="ff-input ff-admin-stat-value" max-length="9" />
+      <ui:Button class="ff-button ff-button--primary ff-admin-stat-more" text="+" />
+    </ui:VisualElement>
+    <ui:Button class="ff-button ff-button--primary ff-admin-stat-apply" />
+  </ui:VisualElement>
+</ui:UXML>

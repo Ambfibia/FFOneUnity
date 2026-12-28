@@ -1,0 +1,687 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using FFOne.Content;
+using FFOne.Network;
+using FFOne.UI;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using CharacterInfo = FFOne.Network.CharacterInfo;
+
+namespace FFOne.World
+{
+    // Owns the loaded overworld and local avatar; interest-set replicas have a separate lifetime owner.
+    public sealed partial class NetworkWorldController : MonoBehaviour
+    {
+        public WorldStreamer Stream { get; private set; }
+        public Transform Player { get; private set; }
+        public Camera View { get; private set; }
+        public NetworkWorldEntities Replicas { get; private set; }
+        public bool IsReady => Stream && Stream.IsReady && string.IsNullOrEmpty(LastError);
+        public string LastError => error ?? (Stream ? Stream.LastError : null);
+        public bool InputBlocked { get; set; }
+        public bool MovementEnabled { get; set; }
+        public int MapNumber { get; private set; }
+        public bool Riding { get; private set; }
+        Vector3 flightFrom, flightTo;
+        float flightAt, flightDuration = 1;
+        public float MouseSensitivity { get; set; } = 1;
+        public bool InvertMouseY { get; set; }
+        public JObject Preferences { get; set; } = SettingsPreferences.Defaults();
+        internal bool AllCharacterShadows => (int?)Preferences?["graphics"]?["shadow"] == 1;
+
+        internal void ApplyGraphics()
+        {
+            if (Stream) Stream.ApplyGraphics(Preferences?["graphics"]);
+            if (Replicas)
+                foreach (var actor in Replicas.Actors) actor.SetContactShadow(AllCharacterShadows);
+        }
+        public byte MoveDirection { get; private set; }
+        public Vector3 Velocity { get; private set; }
+        public float Heading => yaw;
+        public bool Jumping { get; private set; }
+        public float JumpLaunchVelocity { get; private set; }
+        internal event Action<Vector3, Vector3, float> JumpPadLaunched;
+        JumpPadContact jumpPadContact;
+        float jumpPadPower;
+        bool jumpPadFlight;
+        public uint JumpKey { get; private set; } = 1073741823;
+        public event Action<Vector3, float> Moved;
+        public event Action MenuRequested;
+        public event Action SettingsRequested;
+        readonly List<Camera> previousCameras = new();
+        readonly List<AudioListener> previousListeners = new();
+        GameObject ownedRoot;
+        CharacterController motor;
+        NativeAvatarPreview avatar;
+        internal WorldNanoCompanion LocalNano { get; private set; }
+        long characterUid;
+        int weaponEquipType, equippedWeaponId;
+        internal WorldCombatState Combat { get; set; }
+        float playerAttackUntil;
+        string error;
+        float yaw, pitch = LegacyGameplayCameraInput.DefaultPitch, vertical, jumpAge;
+        NativePlayerMotor.JumpInput jumpInput;
+        readonly LegacyGameplayCameraInput cameraInput = new();
+        bool freeCamera;
+        float cameraDistance = LegacyGameplayCameraInput.InitialDistance;
+        bool autoRun, playerDead;
+        internal bool InventoryOpen => avatar && avatar.ComputerId != 0;
+        internal bool MenuAutoRun { get; set; }
+        float MovementYaw => freeCamera && Player ? Player.eulerAngles.y : yaw;
+        Color oldFogColor;
+        bool oldFog, captured;
+        float oldFogDensity;
+        FogMode oldFogMode;
+
+        public static bool HasCoverage(WorldCatalog catalog, int mapNumber, Vector3 position) =>
+            catalog && (mapNumber == 0 || WorldTravelCatalog.Load().Maps.ContainsKey(mapNumber)) && catalog.Tiles.Any(tile =>
+                (mapNumber == 0 || WorldTravelCatalog.Load().Maps.TryGetValue(mapNumber, out var cell) && tile.X == cell.X && tile.Z == cell.Z) && position.x >= tile.Minimum.x &&
+                position.x < tile.Maximum.x && position.z >= tile.Minimum.z && position.z < tile.Maximum.z);
+
+        public void Begin(CharacterInfo character, WorldEntry entry)
+        {
+            if (ownedRoot) throw new InvalidOperationException("World is already running.");
+            Vector3 spawn = WorldCoordinates.FromServer(entry.X, entry.Y, entry.Z);
+            var catalog = FFOne.Content.ContentAssets.Load<WorldCatalog>("World/Catalog");
+            if (!HasCoverage(catalog, entry.MapNumber, spawn))
+                throw new InvalidOperationException($"No imported world for map {entry.MapNumber} at {entry.X}, {entry.Y}, {entry.Z}.");
+            try
+            {
+                oldFog = RenderSettings.fog; oldFogColor = RenderSettings.fogColor;
+                oldFogDensity = RenderSettings.fogDensity; oldFogMode = RenderSettings.fogMode; captured = true;
+                ownedRoot = new GameObject("Network overworld");
+                ownedRoot.transform.SetParent(transform, false);
+                foreach (var camera in FindObjectsByType<Camera>())
+                    if (camera.enabled) { previousCameras.Add(camera); camera.enabled = false; }
+                foreach (var listener in FindObjectsByType<AudioListener>())
+                    if (listener.enabled) { previousListeners.Add(listener); listener.enabled = false; }
+                var cameraObject = new GameObject("World Camera", typeof(Camera), typeof(AudioListener));
+                cameraObject.transform.SetParent(ownedRoot.transform, false); cameraObject.tag = "MainCamera";
+                View = cameraObject.GetComponent<Camera>(); View.cullingMask = ~(1 << 31);
+                View.fieldOfView = 45; View.nearClipPlane = .1f; View.farClipPlane = 340;
+                var playerObject = new GameObject("Local player " + entry.PlayerId);
+                playerObject.transform.SetParent(ownedRoot.transform, false); Player = playerObject.transform;
+                yaw = WorldCoordinates.FromServerHeading(entry.Angle);
+                Player.SetPositionAndRotation(spawn, Quaternion.Euler(0, yaw, 0));
+                avatar = playerObject.AddComponent<NativeAvatarPreview>(); avatar.Apply(character);
+                avatar.MotionVoiceSettings = MotionVoiceSettings;
+                avatar.MotionSound = PlayAnimationSound;
+                if (!avatar.IsReady) throw new InvalidOperationException(avatar.LastError);
+                characterUid = character.Uid;
+                weaponEquipType = WorldWeaponCatalog.AnimationEquipType(character);
+                equippedWeaponId = character.Equipment[0].ItemId;
+                if (weaponEquipType != 0)
+                    avatar.PlayerAnimation?.Play(WorldWeaponCatalog.AnimationPrefix(weaponEquipType) + "stand1", true);
+                playerAttackUntil = 0;
+                motor = playerObject.AddComponent<CharacterController>();
+                playerObject.AddComponent<SliderGroundContact>().Owner = this;
+                playerObject.AddComponent<FFOne.Characters.PlayerContactShadow>();
+                NativePlayerMotor.Configure(motor);
+                UpdateCamera();
+                MapNumber = entry.MapNumber;
+                Stream = ownedRoot.AddComponent<WorldStreamer>(); Stream.View = View; Stream.Anchor = spawn; Stream.MapNumber = MapNumber;
+                MovementEnabled = false;
+            }
+            catch (Exception failure) { error = failure.Message; Stop(); throw; }
+        }
+
+        void Update()
+        {
+            if (chatFlight && !CanFly) SetChatFlight(false);
+            surface = !Player || !Stream || Riding || PersonalVehicleMounted || slider ? NativePlayerMotor.Surface.Other
+                : NativePlayerMotor.Contact(motor, Stream);
+            UpdateComputer();
+            UpdatePoisonContact();
+            bool readMouse = cameraInput.Capture(Stream && Player && MovementEnabled && Stream.CanMove && !InputBlocked && string.IsNullOrEmpty(LastError));
+            if (Riding && Player && Stream)
+            {
+                Player.position = Vector3.Lerp(flightFrom, flightTo, (Time.unscaledTime - flightAt) / flightDuration);
+                Stream.Anchor = Player.position; cameraPending = true; return;
+            }
+            if (!Stream || !Player || !MovementEnabled || !string.IsNullOrEmpty(LastError))
+            {
+                StopLauncher();
+                return;
+            }
+            var keys = Keyboard.current;
+            if (TickLauncher()) return;
+            if (keys?.escapeKey.wasPressedThisFrame == true || GameplayInput.Pressed(GameplayAction.Escape)) MenuRequested?.Invoke();
+            if (keys?.f10Key.wasPressedThisFrame == true || GameplayInput.Pressed(GameplayAction.Option)) SettingsRequested?.Invoke();
+            if (TickZipline()) return;
+            // Never step into a tile before its authored colliders have arrived.
+            CarrySlider();
+            if (!Stream.CanMove) return;
+            float delta = Mathf.Min(Time.deltaTime, .1f);
+            bool canMove = !playerDead && !BuffMovementBlocked && Application.isFocused;
+            bool canInput = canMove && !InputBlocked;
+            if (canInput) cameraDistance = cameraInput.UpdateDistance(cameraDistance, delta);
+            freeCamera = canInput && GameplayInput.Held(GameplayAction.FreeCamera) &&
+                !GameplayInput.Held(GameplayAction.RightTurn) && !GameplayInput.Held(GameplayAction.LeftTurn);
+            float forward = canInput ? (GameplayInput.Held(GameplayAction.Up) ? 1 : 0) - (GameplayInput.Held(GameplayAction.Down) ? 1 : 0) : 0;
+            float side = canInput ? (GameplayInput.Held(GameplayAction.Right) ? 1 : 0) - (GameplayInput.Held(GameplayAction.Left) ? 1 : 0) : 0;
+            if (!canMove || InputBlocked && (!MenuAutoRun || chatFlight) || forward != 0 || side != 0) autoRun = false;
+            if (autoRun) forward = 1;
+            if (canInput && GameplayInput.Pressed(GameplayAction.AutoRun)) autoRun = !autoRun;
+            var mouse = Mouse.current;
+            if (canInput && readMouse && mouse != null)
+            {
+                var look = LegacyGameplayCameraInput.Look(mouse.delta.ReadValue(), MouseSensitivity, InvertMouseY);
+                yaw += look.x; pitch = LegacyGameplayCameraInput.ClampPitch(pitch + look.y);
+            }
+            if (canInput && Gamepad.current != null)
+            {
+                var pad = GameplayInput.PadLook(delta, (float?)Preferences?["input"]?["pad_sensitivity"] ?? 5,
+                    (bool?)Preferences?["input"]?["pad_invert_y"] ?? false);
+                yaw += pad.x;
+                pitch = LegacyGameplayCameraInput.ClampPitch(pitch + pad.y);
+            }
+            if (canInput && keys != null)
+                yaw += ((GameplayInput.Held(GameplayAction.RightTurn) ? 1 : 0) - (GameplayInput.Held(GameplayAction.LeftTurn) ? 1 : 0)) * 100 * delta;
+            bool wasJumping = Jumping;
+            bool jumpPressed = !chatFlight && canInput && GameplayInput.Pressed(GameplayAction.Jump);
+            bool grounded = !chatFlight && (support || NativePlayerMotor.IsGrounded(motor, vertical));
+            if (!chatFlight && TickSlope(side, autoRun ? 0 : forward, delta, grounded, jumpPressed)) return;
+            if (playerDead) ResetJumpPad();
+            else if (!chatFlight) jumpPadContact.Update(Stream.FindJumpPad(motor), Time.time);
+            bool bouncing = jumpPadPower > 0;
+            if (bouncing || nanoJumpFresh) jumpInput = default;
+            bool launched = bouncing || !chatFlight && !nanoJumpFresh &&
+                jumpInput.TryLaunch(canInput, jumpPressed, grounded, vertical, Time.time);
+            if (bouncing)
+            {
+                nanoJump = nanoJumpFresh = false;
+                nanoDashTime = 0;
+                LaunchJump();
+                jumpPadFlight = true;
+                vertical = JumpLaunchVelocity = jumpPadPower;
+                jumpPadPower = 0;
+            }
+            else if (launched)
+            {
+                nanoJump = false;
+                LaunchJump();
+            }
+            launched |= nanoJumpFresh;
+            nanoJumpFresh = false;
+            Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta);
+            var before = Player.position;
+            bool dashing = nanoDashTime > 0 && !playerDead && !BuffMovementBlocked;
+            if (dashing)
+            {
+                Player.rotation = Quaternion.Euler(0, yaw, 0);
+                horizontal = Player.forward * nanoDashSpeed;
+                nanoDashTime -= delta;
+                nanoDashSpeed = Mathf.Max(0, nanoDashSpeed - 60 * delta);
+            }
+            else nanoDashTime = 0;
+            bool restingOnSupport = support && !launched && horizontal.sqrMagnitude == 0;
+            bool jumpHeld = canInput && GameplayInput.Held(GameplayAction.Jump);
+            var flags = chatFlight
+                ? StepChatFlight(horizontal, canInput, jumpHeld, keys?.shiftKey.isPressed == true, delta)
+                : restingOnSupport ? CollisionFlags.Below : NativePlayerMotor.Step(motor, horizontal, ref vertical, ref jumpAge, delta,
+                    jumpHeld, launched, !PersonalVehicleMounted && !nanoJump &&
+                    !(jumpPadFlight && WorldJumpPad.KeepImpulse(jumpAge, jumpHeld)), Jumping);
+            if (support && !restingOnSupport) UpdatePassengerFooting();
+            Velocity = delta > 0 ? (Player.position - before) / delta : Vector3.zero;
+            MoveDirection = WorldCoordinates.Direction(side, forward);
+            if (MoveDirection != 0) Player.rotation = Quaternion.Euler(0, MovementYaw, 0);
+            if ((flags & CollisionFlags.Below) != 0 && vertical <= 0)
+            {
+                vertical = 0; Jumping = false; nanoJump = false; jumpPadFlight = false;
+            }
+            if ((flags & CollisionFlags.Above) != 0 && vertical > 0) vertical = 0;
+            if (!playerDead && PersonalVehicleMounted)
+            {
+                // ProcessMovementInput chooses the rider's pose before UpdateVehicleCoasting.
+                // Let the same movement graph handle takeoff, ledges and both landing poses.
+                bool supported = !launched && !Jumping && (flags & CollisionFlags.Below) != 0;
+                if (InventoryOpen) avatar.PlayLocomotion("inven");
+                else
+                {
+                    avatar.UpdateVehicleTravel(side, forward, supported, launched, delta,
+                        Jumping ? float.NegativeInfinity : vertical);
+                    bool airborne = Jumping || !supported && vertical < -NativePlayerMotor.Gravity * .5f;
+                    var normal = airborne ? Vector3.up : Stream.VehicleGroundNormal(Player.position);
+                    avatar.UpdateVehicleTilt(normal, vehicleMotion.Momentum, airborne, delta);
+                }
+            }
+            if (!playerDead && !dashing && !PersonalVehicleMounted && !Buffs.Has(10) && !Buffs.Has(11))
+            {
+                if (MoveDirection != 0 || launched || chatFlight && vertical != 0) avatar.CancelEmote();
+                if (InventoryOpen)
+                    avatar.PlayLocomotion("inven");
+                else if (!avatar.HasActiveEmote)
+                {
+                    bool ready = Time.time < playerAttackUntil || Combat?.Active == true;
+                    avatar.PlayerAnimation?.UpdateLocomotion(side, forward, chatFlight || !launched && NativePlayerMotor.IsGrounded(motor, vertical), launched,
+                        WorldWeaponCatalog.AnimationPrefix(weaponEquipType), ready, delta, vertical,
+                        !chatFlight && surface == NativePlayerMotor.Surface.Water);
+                }
+            }
+            if (bouncing)
+                JumpPadLaunched?.Invoke(before, horizontal + Vector3.up * JumpLaunchVelocity, Player.eulerAngles.y);
+            else if (MoveDirection != 0 || Jumping || wasJumping || (Player.position - before).sqrMagnitude > .000001f)
+                Moved?.Invoke(Player.position, Player.eulerAngles.y);
+            Stream.Anchor = Player.position;
+            cameraPending = true;
+        }
+
+        readonly WorldCastBuffer worldHits = new();
+        bool cameraPending;
+
+        // A standalone world has no frontend to drive the early LateUpdate pass.
+        void LateUpdate() => ResolveCameraFrame();
+
+        internal void ResolveCameraFrame()
+        {
+            if (!cameraPending) return;
+            cameraPending = false;
+            if (Player && View && !AimingLauncher) UpdateCamera();
+        }
+
+        float nanoDashTime, nanoDashSpeed;
+        bool nanoJump, nanoJumpFresh;
+        internal bool LaunchNanoMovement(WorldSkillDefinition skill, int slot)
+        {
+            if (!IsReady || !motor || playerDead || BuffMovementBlocked || PersonalVehicleMounted || Riding || UsingLauncher || slot < 0 || slot > 2) return false;
+            int tier = Buffs.Value(21 + slot);
+            if (skill.MovementPower == null || tier < 0 || tier >= skill.MovementPower.Length) return false;
+            bool airborne = !NativePlayerMotor.IsGrounded(motor, vertical);
+            SetChatFlight(false);
+            LaunchJump();
+            nanoJump = nanoJumpFresh = true;
+            vertical = JumpLaunchVelocity = NativePlayerMotor.JumpSpeed + skill.MovementPower[tier] * .01f;
+            PresentSkill(skill.Id, WorldEntityKind.Player, projectilePlayerId,
+                new[] { new NanoSkillEffect { Kind = WorldEntityKind.Player, Id = projectilePlayerId } });
+            if (skill.Type != 40) return true;
+            nanoDashTime = .5555555f;
+            nanoDashSpeed = 35;
+            string profile = WorldWeaponCatalog.AnimationPrefix(weaponEquipType);
+            string clip = airborne ? "rocketsomersault" : profile == "rifle" ? "rifledash" : profile == "pistol" ? "rifletumbling" : "stickdash";
+            avatar.PlayerAnimation?.Play(clip, true);
+            if (airborne && profile != "bomb")
+                avatar.PlayerAnimation?.Play(profile == "rifle" ? "rifledodgeupper" : "stickdodgeupper", true);
+            return true;
+        }
+
+        void LaunchJump()
+        {
+            StopSlope();
+            jumpPadFlight = false;
+            vertical = JumpLaunchVelocity = BuffJumpVelocity * (PersonalVehicleMounted ? 1 : NativePlayerMotor.JumpMultiplier);
+            Jumping = true; jumpAge = 0;
+            LeaveSlider(); JumpKey = JumpKey == uint.MaxValue ? 1073741823 : JumpKey + 1;
+        }
+
+        void ResetJumpPad()
+        {
+            jumpInput = default;
+            jumpPadContact = default;
+            jumpPadPower = 0;
+            jumpPadFlight = false;
+        }
+
+        public void SetPlayerDead(bool dead)
+        {
+            if (playerDead == dead) return;
+            playerDead = dead;
+            if (!dead)
+            {
+                avatar?.PlayerAnimation?.Play(WorldWeaponCatalog.AnimationPrefix(weaponEquipType) + "stand1", true);
+                return;
+            }
+            StopSlope();
+            StopLauncher();
+            StopZipline(detached: true);
+            if (PersonalVehicleMounted) SetPersonalVehicle(0);
+            autoRun = false;
+            MoveDirection = 0;
+            Velocity = Vector3.up * Velocity.y;
+            vehicleMotion.Reset();
+            playerAttackUntil = 0;
+            if (avatar) avatar.PlayDeath();
+        }
+
+        readonly ConversationCamera conversationCamera = new();
+        internal int? ConversationNpcId { get; set; }
+        internal float ConversationHeadTop => conversationCamera.HeadTop;
+        internal Transform RewardSubject { get; private set; }
+        float rewardBegan;
+        internal void SetRewardSubject(Transform reward)
+        {
+            conversationCamera.Restore();
+            RewardSubject = reward;
+            rewardBegan = Time.unscaledTime;
+        }
+        void UpdateCamera()
+        {
+            var speaker = !RewardSubject && ConversationNpcId is int id && Replicas ? Replicas.FindNpc(id) : null;
+            if (speaker && speaker.isActiveAndEnabled && !speaker.Entity.Hidden && speaker.Entity.Hp > 0)
+            {
+                float height = (speaker.Definition?.Height ?? 1.8f) * speaker.transform.lossyScale.y;
+                conversationCamera.Frame(View, Player, speaker.transform, height, LocalNano ? LocalNano.Model : null,
+                    delta: Mathf.Min(Time.unscaledDeltaTime, .05f), turnSpeaker: speaker.Definition?.FixedConversationHeading != true);
+                return;
+            }
+            if (RewardSubject)
+            {
+                conversationCamera.FrameReward(View, Player, RewardSubject, LocalNano ? LocalNano.Model : null,
+                    Time.unscaledTime - rewardBegan, Replicas?.Actors);
+                return;
+            }
+            // During a shot the player cannot zoom out. Frame the flight pose and
+            // leave the normal camera settings intact for landing.
+            float distance = launcherFlight ? Mathf.Max(cameraDistance, LegacyGameplayCameraInput.InitialDistance) : cameraDistance;
+            float heightAbovePlayer = launcherFlight ? motor.center.y : LegacyGameplayCameraInput.FocusAtDistance(distance);
+            var focus = Player.position + Vector3.up * heightAbovePlayer;
+            var rotation = Quaternion.Euler(pitch, yaw, 0);
+            var offset = rotation * (Vector3.back * distance);
+            conversationCamera.FollowPlayer(View, Player, focus, offset, rotation, Mathf.Min(Time.unscaledDeltaTime, .05f));
+        }
+
+        public bool RefreshAppearance(CharacterInfo character, out string failure)
+        {
+            failure = null;
+            if (!avatar || !Player || character == null || character.Uid != characterUid)
+            { failure = "Equipment appearance does not belong to the active world avatar."; return false; }
+            // Same-gender Apply replaces visual parts on the existing rig, retaining its Animator,
+            // playback, motor, movement state, camera, and any socket attachments.
+            avatar.Apply(character);
+            failure = avatar.LastError;
+            bool ready = avatar.IsReady && string.IsNullOrEmpty(failure);
+            if (ready)
+            {
+                if (AimingLauncher) HideLauncherAvatar();
+                weaponEquipType = WorldWeaponCatalog.AnimationEquipType(character);
+                int hand = character.Equipment[0].ItemId;
+                if (hand != equippedWeaponId)
+                {
+                    equippedWeaponId = hand;
+                    var animation = avatar.PlayerAnimation;
+                    animation?.CancelUpperMotion();
+                    playerAttackUntil = 0;
+                    // cnAvatarAnimation.ChangeWpn plays the same upper-body motion for
+                    // swapping, drawing and holstering. Locomotion owns the legs.
+                    if (animation && !playerDead && !Riding && !Ziplining && !Sliding && !UsingLauncher &&
+                        !PersonalVehicleMounted && !avatar.HasActiveEmote && !InventoryOpen && !BuffMovementBlocked && nanoDashTime <= 0)
+                        animation.Play(NativePlayerAnimator.WeaponChangeClip);
+                }
+            }
+            return ready;
+        }
+
+        public void SetServerPosition(int x, int y, int z)
+        {
+            StopLauncher();
+            if (!Player || !motor) return;
+            StopZipline();
+            autoRun = false;
+            LeaveSlider();
+            var destination = WorldCoordinates.FromServer(x, y, z);
+            if (!HasCoverage(Stream.Catalog, MapNumber, destination))
+            { error = $"Server destination has no imported world at {x}, {y}, {z}."; MovementEnabled = false; return; }
+            NativePlayerMotor.Teleport(motor, destination);
+            StopSlope();
+            vertical = 0; Jumping = false; Velocity = Vector3.zero; MoveDirection = 0;
+            nanoDashTime = 0; nanoJump = nanoJumpFresh = false;
+            ResetJumpPad();
+            avatar?.PlayerAnimation?.ResetLocomotion();
+            Stream.Anchor = Player.position; UpdateCamera();
+        }
+
+        internal void BeginWarpDeparture()
+        {
+            MovementEnabled = false;
+            cameraPending = false;
+            ConversationNpcId = null;
+            conversationCamera.FrameWarp(View, Player, yaw);
+        }
+
+        public void RelocateMap(int map, int x, int y, int z)
+        { LeaveSlider(); SetPersonalVehicle(0); MapNumber = map; Stream.MapNumber = map; SetServerPosition(x, y, z); }
+        public void SetRiding(bool active)
+        {
+            if (active == Riding) return;
+            if (active)
+            {
+                ResetJumpPad();
+                StopLauncher();
+                StopZipline();
+                autoRun = false;
+                LeaveSlider();
+                SetPersonalVehicle(0);
+                LocalNano?.SetNano(0);
+            }
+            Riding = active; motor.enabled = !active; vertical = 0; Velocity = Vector3.zero;
+            StopSlope();
+            avatar?.PlayerAnimation?.ResetLocomotion();
+            avatar?.SetSkywayPresentation(active);
+            if (active) { flightFrom = flightTo = Player.position; flightAt = Time.unscaledTime; }
+            else { Player.position = flightTo; Stream.Anchor = Player.position; UpdateCamera(); }
+        }
+        internal static float SkywaySegmentDuration(float distance, int speed)
+            => speed > 0 ? Mathf.Clamp(distance * 100f / speed, .01f, 1f) : 1f;
+
+        public void FlyTo(int x, int y, int z, int speed = 0)
+        {
+            if (!Riding) SetRiding(true);
+            var destination = WorldCoordinates.FromServer(x, y, z);
+            // Use the previous server waypoint for timing, even if the previous
+            // interpolation hasn't quite finished when the next packet arrives.
+            flightDuration = SkywaySegmentDuration(Vector3.Distance(flightTo, destination), speed);
+            flightFrom = Player.position; flightTo = destination; flightAt = Time.unscaledTime;
+            // Admit upcoming scenery before the next path segment arrives.
+            Stream.Anchor = flightTo;
+        }
+
+        public void StartReplication(WorldEntry entry)
+        {
+            if (!ownedRoot || Replicas) throw new InvalidOperationException("Replication requires one active world.");
+            var owner = new GameObject("Server entities"); owner.transform.SetParent(ownedRoot.transform, false);
+            Replicas = owner.AddComponent<NetworkWorldEntities>();
+            Replicas.ContentError += message => Debug.LogWarning("FFOne replicated content: " + message);
+            LocalNano = Player.gameObject.AddComponent<WorldNanoCompanion>();
+            LocalNano.Initialize(Replicas, View, false);
+            projectilePlayerId = entry.PlayerId;
+            Replicas.Begin(entry.PlayerId, entry.BootstrapPackets);
+        }
+
+        internal Func<int, bool> CanInteractWithMissionMarker;
+
+        public NetworkEntityView Target(float range = 50) => Target(out _, range);
+
+        internal NetworkEntityView Target(out Vector3? contact, float range = 50) => Target(out contact, out _, range);
+
+        internal NetworkEntityView Target(out Vector3? contact, out NetworkEntityView direct, float range = 50) =>
+            Target(out contact, out direct, out _, range);
+
+        internal NetworkEntityView Target(out Vector3? contact, out NetworkEntityView direct, out WeaponSelection selection, float range = 50)
+        {
+            contact = null;
+            direct = null;
+            selection = default;
+            if (!View || !Player || !Replicas) return null;
+            var ray = View.ViewportPointToRay(new Vector3(.5f, .5f));
+            direct = RayTarget(ray, range, out contact);
+            var origin = Player.position;
+            // Preserve precise dialogue and player interaction. The camera can
+            // also intersect a speaker behind the avatar or too far to talk.
+            if (direct && !direct.Hostile)
+            {
+                var offset = direct.transform.position - origin;
+                if (!direct.IsNpc || offset.sqrMagnitude <= 8 * 8 &&
+                    Vector3.Dot(Vector3.ProjectOnPlane(ray.direction, Vector3.up), offset) >= 0) return direct;
+            }
+
+            var weapon = equippedWeaponId > 0 ? WorldWeaponCatalog.Load().Find(equippedWeaponId) : null;
+            if (weapon?.Projectile == true) return direct;
+            var cone = new WeaponTargetCone(origin, ray.direction, weapon, range);
+            selection = Replicas.SelectEnemies(cone, weapon?.Targets ?? 1);
+            var enemy = selection.Primary;
+            if (enemy == direct) return direct;
+            if (direct && direct.Hostile)
+            {
+                var feet = direct.transform.position;
+                var npc = direct.Definition;
+                if (!cone.CanSee(feet, npc.Height, npc.Radius)) direct = null;
+            }
+            // Keep an unobstructed manual target for inspection and Nano powers.
+            // InWeaponReach enforces the weapon cone independently at fire time.
+            if (!enemy && direct) return direct;
+            contact = null;
+            return enemy;
+        }
+
+        NetworkEntityView RayTarget(Ray ray, float range, out Vector3? contact)
+        {
+            contact = null;
+            NetworkEntityView speaker = null;
+            Bounds speakerBounds = default;
+            foreach (var hit in worldHits.Ray(ray, range + Vector3.Distance(View.transform.position, Player.position), QueryTriggerInteraction.Collide, sorted: true))
+            {
+                if (hit.collider.transform.IsChildOf(Player)) continue;
+                var actor = hit.collider.GetComponentInParent<NetworkEntityView>();
+                if (actor && actor.Entity.Kind == WorldEntityKind.Player && Combat?.IgnorePlayers == true) continue;
+                // Dead enemies retain their colliders until their replicas leave the world.
+                if (actor && actor.IsNpc && (actor.Definition?.AmbientOnly == true ||
+                    actor.Hostile && actor.Entity.Hp <= 0)) continue;
+                if (actor && actor.Entity.Kind != WorldEntityKind.Transportation && !actor.Entity.Hidden && (actor.Hostile || actor.CanInteract) &&
+                    (actor.Definition?.HiddenMarker != true || actor.Definition.IsBank || CanInteractWithMissionMarker?.Invoke(actor.Entity.NpcType) == true))
+                {
+                    if (!actor.IsNpc || actor.Hostile || actor.Definition?.HiddenMarker == true || !hit.collider.isTrigger)
+                    {
+                        // The third-person camera can see an interaction trigger behind the player.
+                        // Keep it available for dialogue unless a live enemy is in front of the player.
+                        if (speaker)
+                        {
+                            var forward = Vector3.ProjectOnPlane(ray.direction, Vector3.up);
+                            if (!actor.Hostile || Vector3.Dot(forward, speakerBounds.center - Player.position) >= 0 ||
+                                Vector3.Dot(forward, hit.collider.bounds.center - Player.position) <= 0) break;
+                        }
+                        contact = hit.point;
+                        return actor;
+                    }
+                    var bounds = hit.collider.bounds;
+                    if (speaker && !speakerBounds.Contains(bounds.center)) break;
+                    if (speaker && !CloserToAim(ray, speakerBounds.center, bounds.center)) continue;
+                    speaker = actor;
+                    speakerBounds = bounds;
+                    contact = hit.point;
+                }
+                else if (!hit.collider.isTrigger)
+                {
+                    if (!speaker) contact = hit.point;
+                    break;
+                }
+            }
+            return speaker;
+        }
+
+        // Some service NPCs stand inside each other's interaction capsules.
+        // Compare their vertical axes so looking higher does not switch speakers.
+        internal static bool CloserToAim(Ray ray, Vector3 current, Vector3 other)
+        {
+            float Offset(Vector3 point) => Mathf.Abs(Vector3.Cross(ray.direction, point - ray.origin).y);
+            return Offset(other) < Offset(current);
+        }
+
+        internal bool InWeaponReach(NetworkEntityView actor, WorldWeaponDefinition weapon)
+        {
+            var cone = new WeaponTargetCone(Player.position, View.transform.forward, weapon);
+            if (actor.Entity.Kind == WorldEntityKind.Player)
+                return cone.InRange(actor.transform.position, 2, .5f);
+            return actor.TryWeaponDistance(cone, out _);
+        }
+
+        public void PlayAttack(int equipType = -1)
+        {
+            if (playerDead || UsingLauncher) return;
+            avatar?.CancelEmote();
+            if (Player) Player.rotation = Quaternion.Euler(0, yaw, 0);
+            string clip = WorldWeaponCatalog.AttackClip(equipType < 0 ? weaponEquipType : equipType);
+            var animation = avatar?.PlayerAnimation;
+            if (animation && animation.Play(clip, true)) playerAttackUntil = Time.time + animation.Duration(clip);
+        }
+
+        // Retrobution uses effects volume for jumps, landings, hits and emotes, including localized clips.
+        float AvatarEffectsGain => FrontendController.AudioGain(Preferences, "effects");
+
+        internal (string locale, float voice, float effects) MotionVoiceSettings() =>
+            ((string)Preferences["voice_locale"], FrontendController.AudioGain(Preferences, "voice"), AvatarEffectsGain);
+
+        internal void PlayPlayerDamageReaction(AvatarDamage damage)
+        {
+            if (!avatar) return;
+            if (!playerDead && !Ziplining && !Riding && !UsingLauncher && !PersonalVehicleMounted) avatar.PlayerAnimation?.Play(NativePlayerAnimator.DamageClip, true);
+            avatar.PlayDamageVoice(damage, (string)Preferences["voice_locale"], AvatarEffectsGain);
+        }
+
+        internal void ApplyAvatarEffectsGain()
+        {
+            float gain = AvatarEffectsGain;
+            if (avatar) avatar.SetEffectsGain(gain);
+            if (Replicas)
+                foreach (var replica in Replicas.Actors)
+                    if (replica.Avatar) replica.Avatar.SetEffectsGain(gain);
+        }
+
+        internal Task SendAvatarEmoteAsync(int code, bool repeat, Func<int, Task> send)
+            => avatar ? avatar.SendEmoteAsync(code, repeat, send) : Task.CompletedTask;
+
+        public void PlayAvatarEmote(int id, int localId, int code, Action<int> continuation, bool standalone = true)
+        {
+            bool local = id == localId;
+            var actor = avatar;
+            var companion = LocalNano;
+            if (!local)
+            {
+                var player = Replicas?.FindActor(WorldEntityKind.Player, id);
+                if (!player || player.Entity.Hp <= 0) return;
+                actor = player.Avatar;
+                companion = player.Nano;
+            }
+            if (!actor) return;
+            NativeAvatarPreview.DanceShuffle shuffle = null;
+            if (local && standalone && !actor.AcceptEmoteReply(code, out shuffle)) return;
+            if (local && (playerDead || Riding || Ziplining || Sliding || UsingLauncher)) return;
+            actor.PlayEmote(code, (string)Preferences["voice_locale"], AvatarEffectsGain, local ? continuation : null, shuffle);
+            if (actor.HasActiveEmote && companion) companion.ShowEmote(code, actor);
+        }
+
+        public void Stop()
+        {
+            chatFlight = false;
+            runSpeed = NativePlayerMotor.RunSpeed;
+            jumpSpeed = NativePlayerMotor.JumpSpeed;
+            jumpInput = default;
+            if (avatar) avatar.ResetEmotes();
+            ConversationNpcId = null;
+            conversationCamera.Restore();
+            ClearComputer();
+            cameraInput.Release();
+            StopSlope();
+            StopLauncher();
+            StopZipline();
+            ClearProjectiles();
+            ClearEruptions();
+            LeaveSlider();
+            SetPersonalVehicle(0);
+            MovementEnabled = false;
+            playerDead = false;
+            characterUid = 0;
+            if (ownedRoot) { ownedRoot.SetActive(false); Destroy(ownedRoot); ownedRoot = null; }
+            foreach (var camera in previousCameras) if (camera) camera.enabled = true;
+            foreach (var listener in previousListeners) if (listener) listener.enabled = true;
+            previousCameras.Clear(); previousListeners.Clear(); Player = null; Stream = null; View = null; Replicas = null; LocalNano = null;
+            if (captured)
+            {
+                RenderSettings.fog = oldFog; RenderSettings.fogMode = oldFogMode;
+                RenderSettings.fogColor = oldFogColor; RenderSettings.fogDensity = oldFogDensity; captured = false;
+            }
+        }
+        void OnDestroy() => Stop();
+    }
+}

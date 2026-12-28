@@ -1,0 +1,116 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="AdminParameter" src="AdminParameter.uxml" />
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/RetrobutionScrollbars.uss" />
+  <Style src="../../Styles/GameplayAdmin.uss" />
+  <ui:VisualElement class="ff-screen ff-admin-root">
+    <ui:VisualElement class="ff-admin-window">
+      <ui:VisualElement class="ff-admin-line ff-admin-header">
+        <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
+        <ui:Label class="ff-label ff-admin-title" />
+        <ui:Button class="ff-button ff-admin-close" />
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-admin-line ff-admin-tabs">
+        <ui:Button class="ff-button ff-admin-tab ff-admin-items">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-nanos">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-character">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-npcs">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-teleport">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-labels">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-admin-body">
+        <ui:VisualElement class="ff-admin-line ff-admin-catalog">
+          <ui:VisualElement class="ff-admin-browser">
+            <ui:VisualElement class="ff-admin-line ff-admin-filters">
+              <ui:TextField class="ff-input ff-admin-search" max-length="64" />
+              <ui:VisualElement class="ff-admin-line ff-admin-category">
+                <ui:Button class="ff-button ff-admin-prev" />
+                <ui:Label class="ff-admin-type" />
+                <ui:Button class="ff-button ff-admin-next" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:ListView class="ff-admin-list retro-scrollbar" fixed-item-height="44" selection-type="Single" />
+            <ui:Label class="ff-admin-empty" />
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-admin-detail">
+            <ui:Image class="ff-admin-preview" scale-mode="ScaleToFit" picking-mode="Ignore" />
+            <ui:Label class="ff-copy ff-admin-name" enable-rich-text="false" />
+            <ui:Label class="ff-admin-meta" />
+            <ui:ScrollView class="retro-scrollbar ff-admin-description">
+              <ui:Label class="ff-copy ff-admin-copy" enable-rich-text="false" />
+            </ui:ScrollView>
+            <ui:VisualElement class="ff-admin-line ff-admin-quantity">
+              <ui:Label class="ff-admin-amount-label" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-less" text="-" />
+              <ui:TextField class="ff-input ff-admin-amount" value="1" max-length="5" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-more" text="+" />
+            </ui:VisualElement>
+            <ui:Button class="ff-button ff-button--primary ff-admin-grant" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-stats ff-admin-hidden">
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-level" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-speed" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-jump" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-fly" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-taro" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-fm" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line ff-admin-map ff-admin-hidden">
+          <ui:Image class="ff-admin-map-image" scale-mode="StretchToFill" picking-mode="Position">
+            <ui:Image class="ff-admin-map-future" scale-mode="StretchToFill" picking-mode="Ignore" />
+            <ui:Image class="ff-admin-map-dark" scale-mode="StretchToFill" picking-mode="Ignore" />
+            <ui:VisualElement class="ff-admin-map-player" picking-mode="Ignore" />
+            <ui:VisualElement class="ff-admin-map-pin" picking-mode="Ignore" />
+          </ui:Image>
+          <ui:VisualElement class="ff-admin-destinations">
+            <ui:Label class="ff-admin-map-title" />
+            <ui:TextField class="ff-input ff-admin-map-search" max-length="64" />
+            <ui:ListView class="ff-admin-map-places retro-scrollbar" fixed-item-height="25" selection-type="Single" />
+            <ui:Label class="ff-copy ff-admin-map-point" />
+            <ui:Button class="ff-button ff-button--primary ff-admin-map-go" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-switches ff-admin-hidden">
+          <ui:Label class="ff-label ff-admin-coordinates" />
+          <ui:VisualElement class="ff-admin-grid">
+            <ui:Button class="ff-button ff-admin-switch ff-admin-npc" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-mob" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-self" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-pc" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-nano" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-target" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-shiny" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-transport" />
+          </ui:VisualElement>
+          <ui:Label class="ff-label ff-admin-debug" />
+          <ui:VisualElement class="ff-admin-grid">
+            <ui:Button class="ff-button ff-admin-switch ff-admin-viewid" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-viewcol" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-viewnetinfo" />
+            <ui:Button class="ff-button ff-admin-switch ff-admin-camera" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:Label class="ff-admin-status" enable-rich-text="false" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

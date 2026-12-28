@@ -1,0 +1,31 @@
+/* The Button owns the hit box. Artwork and copy are separate and never pick. */
+.retro-stateful {
+    background-image:none;
+    background-color:rgba(0,0,0,0);
+    border-width:0;
+    padding:0;
+    margin:0;
+    overflow:visible;
+}
+.retro-stateful > .retro-background {
+    position:absolute;
+    left:0;
+    right:0;
+    top:0;
+    bottom:0;
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.retro-stateful > .retro-text {
+    position:absolute;
+    left:0;
+    right:0;
+    top:0;
+    bottom:0;
+    margin:0;
+    padding:0;
+    white-space:nowrap;
+    -unity-text-align:middle-center;
+}
+.retro-stateful:active > .retro-background { opacity:0.8; }
+.retro-stateful:disabled > .retro-background { opacity:0.5; }
+.retro-stateful:disabled > .retro-text { opacity:0.68; }

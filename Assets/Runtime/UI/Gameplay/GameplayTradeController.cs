@@ -1,0 +1,308 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using FFOne.Content;
+using FFOne.Network;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace FFOne.UI
+{
+    public sealed class GameplayTradeActions
+    {
+        public Func<int, Task> Offer;
+        public Func<int, int, Task> Accept, Refuse, CancelOffer, Confirm, Cancel;
+        public Func<int, int, int, Task> Cash;
+        public Func<int, int, TradeItem, Task> AddItem, RemoveItem;
+        public Func<int, int, string, Task> Chat;
+    }
+
+    public sealed partial class GameplayUiController
+    {
+        GameplayTradeSession trade;
+        GameplayTradeActions tradeActions;
+        GameplayPrompt prompt;
+        GameplayPrompt tradeOfferPrompt;
+        bool allowTradeInvites = true;
+        bool tradeSending;
+        bool CanOfferTrade => trade?.CanOffer == true && tradeActions?.Offer != null && tradeActions.CancelOffer != null &&
+            !disposed && !interactionSuspended && !ServiceActive && !serviceFaulted && !MailBusy && !TravelBusy &&
+            !tradeSending && !inventoryPending && prompt == null;
+        bool TradeWindowActive => trade?.Snapshot.Phase == GameplayTradePhase.Active || trade?.Snapshot.Phase == GameplayTradePhase.AwaitingSettlement;
+        string TradePlayerName(int playerId) => playerId == session.Snapshot.PlayerId ? session.Snapshot.DisplayName :
+            socialPeers?.Invoke()?.FirstOrDefault(peer => peer.Id == playerId && peer.Kind == WorldEntityKind.Player)?.Character?.DisplayName
+            ?? playerId.ToString(CultureInfo.InvariantCulture);
+
+        public void ConfigureTrade(GameplayTradeSession value, GameplayTradeActions actions)
+        {
+            if (trade != null) { trade.Changed -= TradeChanged; trade.Completed -= TradeCompleted; }
+            trade = value; tradeActions = actions;
+            tradeChatHistory.Clear();
+            if (trade != null) { trade.Changed += TradeChanged; trade.Completed += TradeCompleted; }
+        }
+
+        public async Task OfferTrade(int peerId)
+        {
+            if (!CanOfferTrade || peerId <= 0 || peerId == trade.Snapshot.LocalPlayerId) return;
+            trade.BeginOutgoingOffer(peerId);
+            var offer = trade.Snapshot;
+            try { await tradeActions.Offer(peerId); }
+            catch (Exception error)
+            {
+                if (trade?.Snapshot == offer) trade.Clear();
+                if (!disposed) Error?.Invoke(error.Message);
+            }
+        }
+
+        public void ReceiveTrade(ProtocolFrame frame)
+        {
+            if (ReceiveTradeChat(frame)) return;
+            if (trade != null && frame.PacketType == ProtocolTrade.Offer && ProtocolTrade.TryDecode(frame, out var offer) &&
+                offer.ToId == trade.Snapshot.LocalPlayerId)
+            {
+                if (trade.Snapshot.Phase == GameplayTradePhase.IncomingOffer && trade.Snapshot.FromId == offer.FromId) return;
+                if (!trade.CanOffer || !allowTradeInvites || interactionSuspended || ServiceActive || serviceFaulted ||
+                    MailBusy || TravelBusy || prompt != null || inventoryPending || expandedInvitation || gameGuide != null)
+                {
+                    if (tradeActions?.Refuse != null)
+                        _ = SendInvitationAnswer(_ => tradeActions.Refuse(offer.FromId, offer.ToId), false);
+                    return;
+                }
+            }
+            if (trade?.ApplyFrame(frame) != true || disposed) return;
+            switch (frame.PacketType)
+            {
+                case ProtocolTrade.Accepted:
+                    tradeChatHistory.Clear();
+                    RefreshTradeChat();
+                    break;
+                // cnTrade.ReceivePacket uses the same cue for both participants.
+                // The registered clip address retains the original "Sucess" spelling.
+                case ProtocolTrade.ItemRegistered:
+                case ProtocolTrade.CashRegistered:
+                    if (trade.Snapshot.IsTrading) playSound?.Invoke("action_sucess");
+                    break;
+                case ProtocolTrade.ItemRegistrationFailed:
+                case ProtocolTrade.ItemUnregistrationFailed:
+                case ProtocolTrade.CashRegistrationFailed:
+                case ProtocolTrade.OfferAborted:
+                case ProtocolTrade.Aborted:
+                case ProtocolTrade.CompletionFailed:
+                    playSound?.Invoke("action_failure01");
+                    break;
+            }
+        }
+
+        void TradeChanged(GameplayTradeState state)
+        {
+            if (disposed) return;
+            if (state.Phase == GameplayTradePhase.OutgoingOffer)
+            {
+                ShowPrompt(T("TRADE", "ОБМЕН"), T("Waiting for a response from ", "Ожидаем ответа от игрока ") +
+                    TradePlayerName(state.PeerId), null, null, async () =>
+                    {
+                        await tradeActions.CancelOffer(state.FromId, state.ToId);
+                        if (trade?.Snapshot == state) trade.MarkCancellationSent();
+                    }, "ui/en/gameplay/system/messicon_trade");
+                tradeOfferPrompt = prompt;
+                playSound?.Invoke("affirmation_screen_popup");
+                return;
+            }
+            if (state.Phase == GameplayTradePhase.IncomingOffer)
+            {
+                ShowPrompt(language == "ru" ? "ОБМЕН" : "TRADE",
+                    (language == "ru" ? "Игрок предлагает обмен: " : "Trade request from ") + TradePlayerName(state.PeerId), null,
+                    _ => tradeActions.Accept(state.FromId, state.ToId),
+                    async () =>
+                    {
+                        await tradeActions.Refuse(state.FromId, state.ToId);
+                        if (trade?.Snapshot == state) trade.MarkRefusalSent();
+                    }, "ui/en/gameplay/system/messicon_trade");
+                tradeOfferPrompt = prompt;
+                playSound?.Invoke("affirmation_screen_popup");
+                return;
+            }
+            tradeOfferPrompt?.Dispose();
+            tradeOfferPrompt = null;
+            if (state.IsTrading)
+            {
+                if (Windows.Current != GameplayWindow.Trade) Windows.Open(GameplayWindow.Trade);
+                RefreshTrade();
+            }
+            else if (Windows.Current == GameplayWindow.Trade)
+            {
+                prompt?.Dispose();
+                Windows.Close();
+            }
+            if (state.Phase == GameplayTradePhase.Refused)
+                ShowSystemChat(T("Trade request declined.", "Предложение обмена отклонено."));
+            if (state.LastFailure.HasValue) Error?.Invoke((language == "ru" ? "Ошибка обмена: " : "Trade error: ") + state.LastErrorCode);
+        }
+
+        void TradeCompleted(GameplayTradeState state)
+        {
+            if (session.ApplyTradeReceipt(state.Receipt, state.OwnItems))
+                playSound?.Invoke("action_sucess");
+        }
+
+        void ShowPrompt(string title, string body, string value, Func<string, Task> yes, Func<Task> no,
+            string icon = "ui/en/gameplay/journal/messicon_warning", bool deleteMission = false, bool deleteItem = false, int quantity = 0, bool acknowledgementOnly = false)
+        {
+            prompt?.Dispose();
+            var next = new GameplayPrompt(layers.Host(UiLayer.Dialog), title, body, language == "ru", value, yes, no, message => Error?.Invoke(message), playSound, icon, deleteMission, deleteItem, quantity, acknowledgementOnly);
+            TrackPrompt(next);
+        }
+
+        void TrackPrompt(GameplayPrompt next)
+        {
+            prompt = next;
+            next.View.SetEnabled(!interactionSuspended);
+            next.Closed += () => { if (prompt == next) prompt = null; InputGateChanged?.Invoke(); };
+            InputGateChanged?.Invoke();
+        }
+
+        async Task CancelTrade()
+        {
+            if (trade?.Snapshot.IsTrading != true || tradeSending) return;
+            var state = trade.Snapshot;
+            await RunTrade(async () => {
+                await tradeActions.Cancel(state.FromId, state.ToId);
+                if (trade?.Snapshot.IsTrading == true && state.FromId == trade.Snapshot.FromId && state.ToId == trade.Snapshot.ToId)
+                    trade.MarkCancellationSent();
+            });
+        }
+
+        async Task RunTrade(Func<Task> operation)
+        {
+            if (disposed || interactionSuspended || tradeSending || operation == null) return;
+            tradeSending = true; RefreshTrade();
+            try { await operation(); }
+            catch (Exception error) { if (!disposed) Error?.Invoke(error.Message); }
+            finally { tradeSending = false; if (!disposed) RefreshTrade(); }
+        }
+
+        void BindTrade(VisualElement root)
+        {
+            int peerId = trade.Snapshot.PeerId;
+            var portrait = FFView.RequireClass<Image>(root, "trade-other-portrait");
+            GameplayNpcPortrait.ForPlayer(portrait, () => worldAnnotations?.FindActor(WorldEntityKind.Player, peerId));
+            var bag = FFView.InstantiateClass("ui/views/Retrobution/Inventory", "inventory-screen");
+            BindInventory(bag, false, () => _ = CancelTrade());
+            bag.AddToClassList("inventory-trade");
+            FFView.RequireClass<Button>(bag, "inventory-nanos-tab").SetEnabled(false);
+            FFView.RequireClass<Button>(bag, "inventory-redeem").SetEnabled(false);
+            FFView.RequireClass<Button>(bag, "inventory-trash").SetEnabled(false);
+            var destinations = new Button[ProtocolTrade.OfferSlots];
+            root.userData = destinations;
+            for (int i = 0; i < ProtocolTrade.OfferSlots; i++)
+            {
+                int slot = i;
+                destinations[i] = FFView.Require<Button>(root, "trade-own-slot-" + i);
+                destinations[i].clicked += () => {
+                    var state = trade?.Snapshot;
+                    if (state == null || state.OwnItems[slot].IsEmpty || state.Phase != GameplayTradePhase.Active) return;
+                    playSound?.Invoke("button");
+                    _ = RunTrade(() => tradeActions.RemoveItem(state.FromId, state.ToId, state.OwnItems[slot]));
+                };
+                FFView.Require<Button>(root, "trade-other-slot-" + i).SetEnabled(false);
+            }
+            FFView.Require<Button>(root, "trade-submit").clicked += () => {
+                var state = trade?.Snapshot;
+                if (state?.Phase == GameplayTradePhase.Active && !state.OwnConfirmed)
+                {
+                    playSound?.Invoke("yes_button");
+                    _ = RunTrade(() => tradeActions.Confirm(state.FromId, state.ToId));
+                }
+            };
+            FFView.Require<Button>(root, "trade-add-taros").clicked += () => {
+                var state = trade?.Snapshot;
+                if (state?.Phase != GameplayTradePhase.Active) return;
+                playSound?.Invoke("button");
+                ShowPrompt(T("TAROS", "ТАРО"), T("Amount to offer", "Сумма для обмена"), state.OwnTaros.ToString(), async text => {
+                    if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount < 0 || amount > session.Snapshot.Taros)
+                        throw new ArgumentException(T("Invalid amount or insufficient Taros.", "Недостаточно таро или неверная сумма."));
+                    await tradeActions.Cash(state.FromId, state.ToId, amount);
+                }, () => Task.CompletedTask);
+            };
+            BindTradeChat(root);
+            FFView.Require<Label>(root, "trade-add-taros-label").text = T("ADD TAROS", "ДОБАВИТЬ ТАРО");
+            root.Query<TextElement>().ForEach(text => FFWidgets.Font(text, false, 12));
+            root.Insert(0, bag);
+        }
+
+        void RefreshTrade()
+        {
+            if (Windows.Current != GameplayWindow.Trade || trade == null) return;
+            var root = Windows.View; var state = trade.Snapshot;
+            FFView.Require<Label>(root, "trade-own-name-label").text = session.Snapshot.DisplayName;
+            FFView.Require<Image>(root, "trade-own-portrait").image = Hud.Portrait.image;
+            FFView.Require<Label>(root, "trade-other-name-label").text = TradePlayerName(state.PeerId);
+            FFView.Require<Label>(root, "trade-own-taros-label").text = state.OwnTaros.ToString();
+            FFView.Require<Label>(root, "trade-other-taros-label").text = state.OtherTaros.ToString();
+            FFView.Require<Label>(root, "trade-status-name-label").text = state.OtherConfirmed ? (language == "ru" ? "ПАРТНЁР ПОДТВЕРДИЛ" : "PARTNER CONFIRMED") : "";
+            FFView.Require<Label>(root, "trade-status-detail-label").text = state.OwnConfirmed ? (language == "ru" ? "ОЖИДАНИЕ ОБМЕНА" : "WAITING FOR TRADE") : "";
+            FFView.Require<Label>(root, "trade-submit-label").text = state.OtherConfirmed ? (language == "ru" ? "ПРИНЯТЬ" : "ACCEPT") : (language == "ru" ? "ПОДТВЕРДИТЬ" : "SUBMIT");
+            bool active = state.Phase == GameplayTradePhase.Active && !tradeSending;
+            FFView.Require<Button>(root, "trade-submit").SetEnabled(active && !state.OwnConfirmed && tradeActions?.Confirm != null);
+            FFView.Require<Button>(root, "trade-add-taros").SetEnabled(active && tradeActions?.Cash != null);
+            var catalog = GameplayUiCatalog.Load();
+            foreach (string side in new[] { "own", "other" })
+                for (int i = 0; i < ProtocolTrade.OfferSlots; i++)
+                {
+                    var item = (side == "own" ? state.OwnItems : state.OtherItems)[i];
+                    string name = "trade-" + side + "-slot-" + i;
+                    var button = FFView.Require<Button>(root, name);
+                    var info = item.IsEmpty ? null : catalog.Item(item.ItemType, item.ItemId, language);
+                    button.tooltip = info?.Name ?? "";
+                    FFView.Require<Image>(button, name + "-image").image = info?.IconAddress == null ? null : ContentAssets.Load<Texture2D>(info.IconAddress);
+                    FFView.Require<Label>(button, name + "-count").text = info?.MaxStack > 1 && item.Quantity > 1 ? item.Quantity.ToString() : "";
+                    if (side == "own") button.SetEnabled(active &&
+                        (item.IsEmpty ? tradeActions?.AddItem != null : tradeActions?.RemoveItem != null));
+                }
+        }
+
+        // Croc Pot equipment carries the appearance ID in iOpt, never a transferable stack.
+        bool RejectCombinedTransfer(GameplayItemState item, bool mail)
+        {
+            if (item.AppearanceId == 0) return false;
+            int id = mail ? 177 : 176;
+            var lines = LocalizationCatalog.Lookup($"content.tabledata.message.message.{id}.sz_string", language)
+                .Split(new[] { '\n' }, 2);
+            var content = GameplayUiCatalog.Load().Item(item, language);
+            ShowPrompt(lines[0], lines.Length == 2 ? lines[1] : content?.Name ?? "", null, _ => Task.CompletedTask,
+                null, content?.IconAddress, acknowledgementOnly: true);
+            return true;
+        }
+
+        bool CanOfferItem(ItemContainer from, int sourceSlot)
+        {
+            if (from != ItemContainer.Inventory || trade?.Snapshot.Phase != GameplayTradePhase.Active ||
+                tradeSending || tradeActions?.AddItem == null || interactionSuspended || prompt != null) return false;
+            foreach (var offered in trade.Snapshot.OwnItems)
+                if (!offered.IsEmpty && offered.InventorySlot == sourceSlot) return false;
+            return true;
+        }
+
+        bool TryTradeDrop(VisualElement target, ItemContainer from, int sourceSlot)
+        {
+            if (Windows.Current != GameplayWindow.Trade) return false;
+            if (!CanOfferItem(from, sourceSlot) || Windows.View.userData is not Button[] destinations) return true;
+            var button = target as Button ?? target?.GetFirstAncestorOfType<Button>();
+            int slot = Array.IndexOf(destinations, button);
+            if (slot < 0 || !button.enabledInHierarchy) return true;
+            var state = trade.Snapshot; var item = session.Snapshot.Inventory[sourceSlot];
+            if (!state.OwnItems[slot].IsEmpty || item.IsEmpty) return true;
+            if (RejectCombinedTransfer(item, false)) return true;
+            var offer = new TradeItem(item.ItemType, item.ItemId, item.Quantity, sourceSlot, slot);
+            _ = RunTrade(() => tradeActions.AddItem(state.FromId, state.ToId, offer));
+            return true;
+        }
+
+        void DisposeTrade()
+        {
+            if (trade != null) { trade.Changed -= TradeChanged; trade.Completed -= TradeCompleted; }
+            prompt?.Dispose(); prompt = null;
+        }
+    }
+}

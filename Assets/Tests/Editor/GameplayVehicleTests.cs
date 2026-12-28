@@ -1,0 +1,540 @@
+using System;
+using System.Linq;
+using FFOne.Content;
+using FFOne.Creation;
+using FFOne.Network;
+using FFOne.UI;
+using FFOne.World;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEditor.Animations;
+
+namespace FFOne.Tests
+{
+    public sealed class GameplayVehicleTests
+    {
+        [Test]
+        public void AllVehicleAppearancesResolveWithThePlayerAddresses()
+        {
+            var appearances = NativeData.Object("characters/player/shared/vehicles")["vehicles"]
+                .ToDictionary(row => (int)row["itemId"]);
+            CollectionAssert.AreEquivalent(Enumerable.Range(1, 161), appearances.Keys);
+            foreach (var pair in appearances)
+            {
+                var row = pair.Value;
+                bool invisible = (bool?)row["invisible"] == true;
+                Assert.AreEqual(pair.Key is 31 or 32, invisible, "Vehicle " + pair.Key);
+                if (invisible) continue;
+                string model = NativeModelAssets.PublishedResourcePath((string)row["model"]);
+                string texture = (string)row["texture"];
+                Assert.IsNotNull(ContentPaths.ResourcePath(model), model);
+                Assert.IsNotNull(ContentPaths.ResourcePath(texture.Substring(0, texture.LastIndexOf('.'))), texture);
+            }
+        }
+
+        static GameplayUiSession Session()
+        {
+            var p = new byte[2700]; Protocol0104.Write32(p, 0, 51); Protocol0104.Write64(p, 8, 1234); Protocol0104.Write16(p, 1676, -1);
+            ProtocolServices.WriteItem(p, 4 + 136 + 8 * 12, new EquipmentItem { ItemType = 10, ItemId = 1, Option = 1, TimeLimit = 1234567 });
+            ProtocolServices.WriteItem(p, 4 + 244 + 47 * 12, new EquipmentItem { ItemType = 10, ItemId = 4, Option = 1 });
+            var s = new GameplayUiSession(_ => null); s.SetWorld(Protocol0104.DecodeWorldEntry(p, 1234)); return s;
+        }
+        [Test] public void OneByteToggleReceiptsAndPaddedStateUseTheirExactAbi()
+        {
+            Assert.AreEqual(new byte[1], ProtocolVehicle.TogglePayload());
+            foreach (uint type in new[] { ProtocolVehicle.OnSuccess, ProtocolVehicle.OffSuccess })
+            {
+                Assert.IsTrue(ProtocolVehicle.TryDecode(new ProtocolFrame(type, new byte[1]), out var v));
+                Assert.AreEqual(type == ProtocolVehicle.OnSuccess, v.Mounted);
+                Assert.Throws<ProtocolException>(() => ProtocolVehicle.TryDecode(new ProtocolFrame(type, new byte[4]), out _));
+            }
+            var p = ProtocolTravel.Words(51, unchecked((int)0x7fffff08));
+            ProtocolVehicle.TryDecode(new ProtocolFrame(ProtocolVehicle.StateChanged, p), out var state);
+            Assert.AreEqual(8, state.StateFlags, "Padding must never be read as state bits."); Assert.IsTrue(state.Mounted);
+        }
+        [Test] public void MountFailureForeignStateAndEquipmentAloneNeverInventAMount()
+        {
+            var s = Session(); var before = s.Snapshot;
+            Assert.IsFalse(before.VehicleMounted);
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnFailure, ProtocolTravel.Words(7))); Assert.AreSame(before, s.Snapshot);
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(52, 8))); Assert.AreSame(before, s.Snapshot);
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1])); Assert.IsTrue(s.Snapshot.VehicleMounted);
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OffFailure, ProtocolTravel.Words(3))); Assert.IsTrue(s.Snapshot.VehicleMounted);
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(51, 0))); Assert.IsFalse(s.Snapshot.VehicleMounted);
+        }
+        [Test] public void ExpiryRemovesOnlyAuthoritativeSlotsAndDismountsEquippedVehicle()
+        {
+            var s = Session(); s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1])); var previous = s.Snapshot;
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.ExpiredItems, ProtocolTravel.Words(2, 0, 8, 1, 47)));
+            Assert.IsTrue(s.Snapshot.Equipment[8].IsEmpty); Assert.IsTrue(s.Snapshot.Inventory[47].IsEmpty); Assert.IsFalse(s.Snapshot.VehicleMounted);
+            Assert.AreEqual(1, previous.Equipment[8].ItemId); Assert.AreEqual(4, previous.Inventory[47].ItemId); Assert.IsTrue(previous.VehicleMounted);
+        }
+        [Test] public void BadExpiryPageIsAtomicAndUnopenedBankExpiryDoesNotInventContents()
+        {
+            var s = Session(); var before = s.Snapshot;
+            foreach (var p in new[] { ProtocolTravel.Words(2, 0, 8), ProtocolTravel.Words(2, 0, 8, 0, 9), ProtocolTravel.Words(2, 0, 8, 0, 8), ProtocolTravel.Words(-1) })
+            { Assert.Throws<ProtocolException>(() => s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.ExpiredItems, p))); Assert.AreSame(before, s.Snapshot); }
+            s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.ExpiredItems, ProtocolTravel.Words(1, 3, 199)));
+            Assert.AreEqual(-1, s.Snapshot.BankNumber); Assert.IsEmpty(s.Snapshot.Bank);
+        }
+        [Test] public void RemoteMountedStateSurvivesMovementAndLateAppearanceEntry()
+        {
+            var world = new WorldEntitySession(51); var p = new byte[232]; Protocol0104.Write32(p, 0, 52); p[84] = 8;
+            ProtocolServices.WriteItem(p, 112 + 8 * 12, new EquipmentItem { ItemType = 10, ItemId = 4 });
+            world.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, p));
+            Assert.IsTrue(world.TryGet(WorldEntityKind.Player, 52, out var actor)); Assert.AreEqual(8, actor.StateFlags);
+            var move = new byte[56]; Protocol0104.Write32(move, 44, 52); Protocol0104.Write32(move, 40, 900);
+            world.Apply(new ProtocolFrame(ProtocolWorld.PlayerMove, move)); world.TryGet(WorldEntityKind.Player, 52, out actor);
+            Assert.AreEqual(8, actor.StateFlags); Assert.AreEqual(900, actor.Speed);
+            world.Apply(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(52, 0))); world.TryGet(WorldEntityKind.Player, 52, out actor);
+            Assert.AreEqual(0, actor.StateFlags);
+        }
+        [Test]
+        public void PeerReplicationClearsGroundMotionOnDismountWithoutAnExtraStop()
+        {
+            var session = new WorldEntitySession(51);
+            var entry = new byte[232];
+            Protocol0104.Write32(entry, 0, 52);
+            Protocol0104.Write32(entry, 80, 512);
+            entry[84] = ProtocolVehicle.MountedFlag;
+            Protocol0104.Write32(entry, 92, 3);
+            session.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, entry));
+            var move = new byte[56];
+            Protocol0104.MovementPayload(100, 200, -5000, 90, 2, -3, 0, 360, 4, false).CopyTo(move, 0);
+            Protocol0104.Write32(move, 44, 52);
+            session.Apply(new ProtocolFrame(ProtocolWorld.PlayerMove, move));
+            Assert.IsTrue(session.TryGet(WorldEntityKind.Player, 52, out var peer));
+            Assert.AreEqual(512, peer.ConditionFlags);
+            Assert.AreEqual(4, peer.MoveDirection);
+            session.Apply(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(52, 0)));
+            Assert.IsTrue(session.TryGet(WorldEntityKind.Player, 52, out peer));
+            Assert.AreEqual(0, peer.Speed);
+            Assert.AreEqual(0, peer.MoveDirection);
+            Assert.AreEqual((0f, 0f), peer.HorizontalVelocity);
+            session.Apply(new ProtocolFrame(ProtocolTravel.PeerRiding, ProtocolTravel.Words(52, 1)));
+            session.Apply(new ProtocolFrame(ProtocolTravel.FlightMove, ProtocolTravel.Words(52, 120, 310, -2000, 800)));
+            Assert.IsTrue(session.TryGet(WorldEntityKind.Player, 52, out peer));
+            Assert.AreEqual(1, peer.RideState);
+            Assert.AreEqual(800, peer.Speed);
+            session.Apply(new ProtocolFrame(ProtocolTravel.PeerRiding, ProtocolTravel.Words(52, 0)));
+            Assert.IsTrue(session.TryGet(WorldEntityKind.Player, 52, out peer));
+            Assert.AreEqual(0, peer.RideState);
+            Assert.AreEqual(0, peer.Speed);
+            Assert.AreEqual(-2000, peer.Z);
+        }
+
+        [Test]
+        public void PeerReplicationKeepsNearbyPartyMarkersClearOfTheArrow()
+        {
+            var a = GameplayMinimap.GroupOffset(Vector2.zero, 0);
+            var b = GameplayMinimap.GroupOffset(Vector2.zero, 1);
+            Assert.That(a.magnitude, Is.GreaterThanOrEqualTo(17));
+            Assert.That((a - b).magnitude, Is.GreaterThanOrEqualTo(16));
+            var delta = new Vector2(3, -4);
+            Assert.AreEqual(delta.normalized, GameplayMinimap.GroupOffset(delta, 0).normalized);
+            Assert.AreEqual(delta * 10, GameplayMinimap.GroupOffset(delta * 10, 0));
+        }
+
+        [Test]
+        public void PeerReplicationCanReportAMissWithoutAFakeTarget()
+        {
+            CollectionAssert.AreEqual(new byte[4], ProtocolGameplay.AttackPayload(Array.Empty<int>()));
+            Assert.Throws<ArgumentException>(() => ProtocolGameplay.AttackPayload(new[] { 0 }));
+            Assert.Throws<ArgumentException>(() => ProtocolGameplay.AttackPayload(null));
+        }
+
+        static byte[] MountedEntry(int gender, int item, out FFOne.Network.CharacterInfo character)
+        {
+            var catalog = new CreationCatalog(); int Choice(string category) => (int)catalog.Choices(category, gender)[0]["value"];
+            character = CreationCatalog.Preview(new CharacterCreation { Style = new CharacterStyle { Gender = gender, FaceStyle = Choice("face"), HairStyle = Choice("hair"), EyeColor = 1 },
+                UpperBodyId = Choice("shirt"), LowerBodyId = Choice("pants"), FootId = Choice("shoes") });
+            var entry = new byte[232]; Protocol0104.Write32(entry, 0, 52); Protocol0104.Write64(entry, 4, character.Uid);
+            var style = character.Style;
+            int[] appearance = { style.Gender, style.FaceStyle, style.HairStyle, style.HairColor, style.SkinColor, style.EyeColor, style.Height, style.Body };
+            for (int i = 0; i < appearance.Length; i++) entry[66 + i] = (byte)appearance[i];
+            entry[84] = ProtocolVehicle.MountedFlag; Protocol0104.Write32(entry, 88, 100);
+            for (int i = 0; i < character.Equipment.Length; i++) ProtocolServices.WriteItem(entry, 112 + i * 12, character.Equipment[i]);
+            ProtocolServices.WriteItem(entry, 112 + 8 * 12, new EquipmentItem { ItemType = 10, ItemId = item });
+            return entry;
+        }
+
+        [Test]
+        public void FullUiSwitchAndWindowModesFollowTheOriginalGameFrame()
+        {
+            CollectionAssert.AreEqual(new byte[] { 52, 0, 0, 0, 16, 0, 0, 0 }, ProtocolWorld.FullUiPayload(52));
+            Assert.Throws<ProtocolException>(() => ProtocolWorld.ReadSpecialState(new byte[6]));
+            Assert.Throws<ProtocolException>(() => ProtocolWorld.FullUiPayload(0));
+            var payload = new byte[2700];
+            payload[4 + 112] = 16;
+            Assert.IsTrue(Protocol0104.DecodeWorldEntry(payload, 0).FullUi);
+            var windows = new[] { GameplayWindow.Inventory, GameplayWindow.Nanos, GameplayWindow.Journal,
+                GameplayWindow.Service, GameplayWindow.Trade, GameplayWindow.Map, GameplayWindow.Mail,
+                GameplayWindow.Mentor, GameplayWindow.Barber };
+            foreach (GameplayWindow window in Enum.GetValues(typeof(GameplayWindow)))
+                Assert.AreEqual(windows.Contains(window), GameplayUiController.IsComputerWindow(window), window.ToString());
+            Assert.IsFalse(GameplayUiController.IsComputerWindow(null));
+        }
+
+        [TestCase(1, 1, "board_", 833)]
+        [TestCase(2, 4, "scooter_", 834)]
+        public void JoiningObserverSeesTheComputerAndTracksOtherSpecialFlags(int gender, int item, string prefix, int id)
+        {
+            var entry = MountedEntry(gender, item, out _);
+            entry[85] = ProtocolWorld.FullUiFlag;
+            var page = new byte[236];
+            Protocol0104.Write32(page, 0, 1);
+            Array.Copy(entry, 0, page, 4, entry.Length);
+            var owner = new GameObject("Late observer");
+            try
+            {
+                var replicas = owner.AddComponent<NetworkWorldEntities>();
+                replicas.Begin(51, new[] { new ProtocolFrame(ProtocolWorld.PlayersAround, page) });
+                var peer = replicas.Actors.Single();
+                Assert.IsTrue(peer.Entity.FullUi);
+                Assert.AreEqual(id, peer.Avatar.ComputerId);
+                Assert.AreEqual(prefix + "inven", peer.Avatar.LocomotionClip(peer.LastClip));
+                var update = ProtocolWorld.FullUiPayload(52);
+                update[4] = 32;
+                update[5] = 48;
+                update[6] = update[7] = 255;
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.SpecialStateChanged, update));
+                Assert.AreEqual(id, peer.Avatar.ComputerId);
+                Assert.AreEqual(48, peer.Entity.SpecialStateFlags);
+                replicas.Receive(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(52, 0)));
+                Assert.AreEqual(425, peer.Avatar.ComputerId);
+                update[4] = 16;
+                update[5] = 32;
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.SpecialStateChanged, update));
+                Assert.IsFalse(peer.Entity.FullUi);
+                Assert.AreEqual(0, peer.Avatar.ComputerId);
+                Assert.AreEqual("stand1", peer.LastClip);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(1, 1, "board_")] [TestCase(2, 4, "scooter_")]
+        public void RemoteEquipmentAndOtherStateBitsPreserveMountedJumpUntilGroundMovement(int gender, int item, string prefix)
+        {
+            var entry = MountedEntry(gender, item, out var character);
+            var owner = new GameObject("Remote mounted jump acceptance");
+            try
+            {
+                var replicas = owner.AddComponent<NetworkWorldEntities>(); replicas.Begin(51, new[] { new ProtocolFrame(ProtocolWorld.PlayerEnter, entry) });
+                Assert.That(replicas.ContentFailures, Is.Empty);
+                var peer = replicas.Actors.Single(); var avatar = peer.GetComponent<NativeAvatarPreview>(); var model = avatar.PersonalVehicleObject;
+                var animator = avatar.PlayerAnimation.Animator;
+                var movement = new byte[56]; Protocol0104.Write32(movement, 40, 750); Protocol0104.Write32(movement, 44, 52);
+                movement[36] = WorldCoordinates.Direction(0, 1);
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerJump, movement)); animator.Update(.01f); animator.Update(.2f);
+                Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(prefix + "jumpstart"), Is.True);
+                var equipment = new byte[20]; Protocol0104.Write32(equipment, 0, 52); Protocol0104.Write32(equipment, 4, 1);
+                ProtocolServices.WriteItem(equipment, 8, character.Equipment[1]);
+                var weapon = new byte[20];
+                Protocol0104.Write32(weapon, 0, 52);
+                ProtocolServices.WriteItem(weapon, 8, character.Equipment[0]);
+                foreach (var update in new[] { new ProtocolFrame(ProtocolInventory.EquipmentChanged, equipment),
+                    new ProtocolFrame(ProtocolInventory.EquipmentChanged, weapon),
+                    new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(52, ProtocolVehicle.MountedFlag | 16)) })
+                {
+                    float previous = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                    replicas.Receive(update); animator.Update(.01f);
+                    Assert.That(peer.Entity.Jumping, Is.True);
+                    Assert.AreSame(model, avatar.PersonalVehicleObject, "A peer's ordinary equipment/state update must retain its confirmed mount.");
+                    Assert.That(animator.IsInTransition(0), Is.False, "Equipment and other state bits cannot invent a grounded landing.");
+                    Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(prefix + "jumpstart"), Is.True);
+                    Assert.That(animator.GetCurrentAnimatorStateInfo(0).normalizedTime, Is.GreaterThan(previous));
+                }
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerMove, movement)); animator.Update(.01f);
+                Assert.That(peer.Entity.Jumping, Is.False);
+                Assert.That(animator.GetNextAnimatorStateInfo(0).IsName(prefix + "jumplandrun"), Is.True,
+                    "The actual ground movement packet must still enter the mounted landing animation.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+        [TestCase(1, 1, "board_")] [TestCase(2, 4, "scooter_")]
+        public void RemoteRiderUsesMovementKeysWhileSpeedStaysPositive(int gender, int item, string prefix)
+        {
+            var owner = new GameObject("Remote mounted direction");
+            try
+            {
+                var replicas = owner.AddComponent<NetworkWorldEntities>();
+                replicas.Begin(51, new[] { new ProtocolFrame(ProtocolWorld.PlayerEnter, MountedEntry(gender, item, out _)) });
+                Assert.That(replicas.ContentFailures, Is.Empty);
+                var peer = replicas.Actors.Single();
+                var animator = peer.Avatar.PlayerAnimation.Animator;
+                void Move(int side, int forward, string clip, float left = 0, float right = 0)
+                {
+                    var packet = new byte[56];
+                    packet[36] = WorldCoordinates.Direction(side, forward);
+                    Protocol0104.Write32(packet, 40, 720);
+                    Protocol0104.Write32(packet, 44, 52);
+                    replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerMove, packet));
+                    animator.Update(.01f);
+                    animator.Update(.2f);
+                    Assert.That(peer.Entity.MoveDirection, Is.EqualTo(packet[36]));
+                    Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(prefix + clip), Is.True, clip);
+                    Assert.That(animator.GetFloat("LeftTurn"), Is.EqualTo(left));
+                    Assert.That(animator.GetFloat("RightTurn"), Is.EqualTo(right));
+                }
+                Move(0, 1, "run");
+                Move(1, 1, "run", right: .5f);
+                Move(1, -1, "runback", left: .5f);
+                Move(-1, -1, "runback", right: .5f);
+                Move(0, -1, "runback");
+                Move(0, 0, "stand1");
+                Move(-1, 0, "run", left: 1);
+                peer.Animate("attack1");
+                Assert.That(animator.GetLayerWeight(1), Is.Zero);
+                var stop = new byte[32];
+                Protocol0104.Write32(stop, 20, 52);
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerStop, stop));
+                animator.Update(.01f);
+                animator.Update(.2f);
+                Assert.That(peer.Entity.MoveDirection, Is.Zero);
+                Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(prefix + "stand1"), Is.True);
+                Assert.That(animator.GetFloat("LeftTurn"), Is.Zero);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(1, 1, "board_")] [TestCase(2, 4, "scooter_")]
+        public void MountClearsUpperAttackAndRiderFallsOnlyPastTheLedgeThreshold(int gender, int item, string prefix)
+        {
+            MountedEntry(gender, item, out var character);
+            var owner = new GameObject("Local mounted direction");
+            try
+            {
+                var avatar = owner.AddComponent<NativeAvatarPreview>();
+                avatar.Apply(character);
+                Assert.That(avatar.IsReady, Is.True, avatar.LastError);
+                var motion = avatar.PlayerAnimation;
+                var animator = motion.Animator;
+                Assert.That(motion.Play("stickattack1upper", true), Is.True);
+                Assert.That(animator.GetLayerWeight(1), Is.EqualTo(1));
+                Assert.That(avatar.SetPersonalVehicle(item), Is.True, avatar.LastError);
+                Assert.That(animator.GetLayerWeight(1), Is.Zero);
+                void Tick(bool supported, float vertical, string clip)
+                {
+                    avatar.UpdateVehicleTravel(1, -1, supported, false, .25f, vertical);
+                    animator.Update(.01f);
+                    animator.Update(.2f);
+                    Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(prefix + clip), Is.True, clip);
+                }
+                Tick(true, 0, "runback");
+                Assert.That(animator.GetFloat("LeftTurn"), Is.EqualTo(.5f));
+                Tick(false, -NativePlayerMotor.Gravity * .5f, "runback");
+                Tick(false, -NativePlayerMotor.Gravity * .5f - .1f, "jumpstart");
+                Tick(true, 0, "jumplandrun");
+                Assert.That(avatar.SetPersonalVehicle(0), Is.True);
+                Assert.That(animator.GetFloat("LeftTurn"), Is.Zero);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(1, 1, 900)] [TestCase(4, 2, 900)]
+        public void VehicleCatalogRetainsSourceFamilySpeedAndSound(int id, int family, int speed)
+        {
+            var row = GameplayUiCatalog.Load().Item(10, id);
+            Assert.AreEqual(family, row.VehicleEquipType); Assert.AreEqual(speed, row.VehicleSpeed); Assert.IsNotEmpty(row.VehicleEngineSound);
+        }
+
+        [Test]
+        public void ObserverUsesHorizontalVelocityFromBothMovementLayoutsAndClearsItOnStop()
+        {
+            var session = new WorldEntitySession(51);
+            var entry = new byte[232];
+            Protocol0104.Write32(entry, 0, 52);
+            session.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, entry));
+            void Receive(uint type, byte[] payload, float x, float y)
+            {
+                var packet = new byte[type == ProtocolWorld.PlayerStop ? 32 : 56];
+                Array.Copy(payload, packet, payload.Length);
+                Protocol0104.Write32(packet, type == ProtocolWorld.PlayerStop ? 20 : 44, 52);
+                session.Apply(new ProtocolFrame(type, packet));
+                Assert.IsTrue(session.TryGet(WorldEntityKind.Player, 52, out var peer));
+                Assert.That(peer.HorizontalVelocity.x, Is.EqualTo(x).Within(.0001f));
+                Assert.That(peer.HorizontalVelocity.y, Is.EqualTo(y).Within(.0001f));
+            }
+            Receive(ProtocolWorld.PlayerMove, Protocol0104.MovementPayload(0, 0, 0, 0, 2, -3, 1, 360, 4, false), 2, -3);
+            Receive(ProtocolWorld.PlayerJump, Protocol0104.JumpPayload(0, 0, 0, 0, -300, 250, 550, 568, 8, 5.68f, 1), -3, 2.5f);
+            Receive(ProtocolWorld.PlayerStop, new byte[20], 0, 0);
+        }
+
+        [Test]
+        public void VehicleGroundAlignmentFollowsTheVisualHeadingAndResetsInFlight()
+        {
+            var tilt = new NativeVehicleTilt(1);
+            var heading = Quaternion.Euler(0, 97, 0);
+            var slope = heading * Quaternion.Euler(24, 0, 0);
+            var normal = slope * Vector3.up;
+            var midway = tilt.Step(heading, heading, normal, Vector3.zero, false, .125f);
+            Assert.That(Quaternion.Angle(heading, midway), Is.EqualTo(12).Within(.001f));
+            var aligned = tilt.Step(midway, heading, normal, Vector3.zero, false, .25f);
+            Assert.That(Vector3.Distance(aligned * Vector3.up, normal), Is.LessThan(.00001f));
+            Assert.That(Vector3.Distance(aligned * Vector3.forward, slope * Vector3.forward), Is.LessThan(.00001f));
+            var airborne = tilt.Step(aligned, heading, normal, Vector3.zero, true, .016f);
+            Assert.That(Vector3.Distance(airborne * Vector3.up, Vector3.up), Is.LessThan(.00001f));
+            var verticalFace = heading * Quaternion.Euler(-75, 0, 0) * Vector3.up;
+            var guarded = tilt.Step(heading, heading, verticalFace, Vector3.zero, false, .25f);
+            Assert.That(Vector3.Distance(guarded * Vector3.up, Vector3.up), Is.LessThan(.00001f));
+        }
+
+        [TestCase(1, .25f)] [TestCase(2, .875f)] [TestCase(3, 2.5f)]
+        public void VehicleTurnLeanUsesHorizontalMomentumAndOriginalTypeLimit(int type, float limit)
+        {
+            var tilt = new NativeVehicleTilt(type);
+            var rotation = Quaternion.identity;
+            float Roll(Vector3 velocity, float delta)
+            {
+                rotation = tilt.Step(rotation, Quaternion.identity, Vector3.up, velocity, false, delta);
+                return Mathf.DeltaAngle(0, rotation.eulerAngles.z);
+            }
+            Assert.That(Roll(Vector3.right * 5, .05f), Is.Zero);
+            Assert.That(Roll(Vector3.forward * 2 + Vector3.up * 6, .05f), Is.Zero);
+            Assert.That(Roll(Vector3.right * 5, .05f), Is.EqualTo(-limit * .2f).Within(.001f));
+            Assert.That(Roll(Vector3.right * 5, .05f), Is.EqualTo(-limit * .1f).Within(.001f));
+            Assert.That(Roll(Vector3.zero, .1f), Is.EqualTo(0).Within(.001f));
+            Assert.That(Roll(Vector3.back * 5, .05f), Is.Zero);
+        }
+
+        [TestCase(30)] [TestCase(60)] [TestCase(120)]
+        public void ContinuousVehicleTurnDoesNotAccumulateThePreviousFramesRoll(int fps)
+        {
+            var tilt = new NativeVehicleTilt(3);
+            var local = Quaternion.identity;
+            float delta = 1f / fps;
+            for (int frame = 0; frame <= fps * 3; frame++)
+            {
+                var heading = Quaternion.Euler(0, 90 * frame * delta, 0);
+                var velocity = heading * Vector3.forward * 8f;
+                var rotation = tilt.Step(heading * local, heading, Vector3.up, velocity, false, delta);
+                local = Quaternion.Inverse(heading) * rotation;
+            }
+            Assert.That(Mathf.DeltaAngle(0, local.eulerAngles.z), Is.EqualTo(-.9f).Within(.005f));
+        }
+        [TestCase("board_jumpstart", .683333337f, "Vehicle_JumpStart.wav")]
+        [TestCase("scooter_jumpend", .350000083f, "Vehicle_JumpLnd.wav")]
+        [TestCase("board_jumplandrun", .350000083f, null)]
+        [TestCase("scooter_run", .816666722f, null)]
+        public void VehicleAnimationRetainsOriginalEndAndQuarterSecondSoundEvents(string name, float end, string sound)
+        {
+            Assert.AreEqual(end, NativeVehicleAnimation.EndSeconds(name)); Assert.AreEqual(sound, NativeVehicleAnimation.Sound(name));
+            Assert.AreEqual(.25f, NativeVehicleAnimation.SoundSeconds);
+            foreach (string gender in new[] { "male", "female" })
+            {
+                var profile = ContentAssets.Load<NativePlayerAnimationProfile>("characters/player/shared/animation/" + gender + "-profile");
+                var clip = profile.Controller.animationClips.Single(c => NativePlayerAnimator.MotionName(c) == name);
+                var controller = (AnimatorController)((AnimatorOverrideController)profile.Controller).runtimeAnimatorController;
+                var root = controller.layers.Single(l => l.name == NativePlayerAnimator.BaseLayer).stateMachine;
+                var state = PlayerAnimatorTests.States(root).Single(s => s.name == name);
+                string next = NativeVehicleAnimation.NextClip(name);
+                var timed = state.transitions.Where(t => t.hasExitTime);
+                if (next == null) Assert.That(timed, Is.Empty, gender + "/" + name + " loops across its end event.");
+                else
+                {
+                    var transition = timed.Single();
+                    Assert.That(transition.destinationState.name, Is.EqualTo(next));
+                    Assert.That(transition.hasExitTime, Is.True);
+                    Assert.That(transition.exitTime * clip.length, Is.EqualTo(end).Within(.00001f), gender + "/" + name + " original event boundary");
+                    Assert.That(transition.duration, Is.EqualTo(.3f));
+                }
+            }
+        }
+        [TestCase(0, 1, 1.35f)] [TestCase(0, -1, .54f)] [TestCase(1, 1, 1.215f)] [TestCase(1, 0, .9f)]
+        public void NativeVehicleAccelerationReachesDirectionalCapsAndCoastsPerFrame(float side, float forward, float multiplier)
+        {
+            var motion = new PersonalVehicleMotion();
+            var first = motion.Step(side, forward, 0, 7.5f, true, 1f / 60);
+            Assert.That(first.magnitude, Is.GreaterThan(0).And.LessThan(7.5f * multiplier));
+            Vector3 last = first;
+            for (int i = 0; i < 600; i++) last = motion.Step(side, forward, 0, 7.5f, true, 1f / 60);
+            Assert.That(last.magnitude, Is.EqualTo(7.5f * multiplier).Within(.001));
+            var coast = motion.Step(0, 0, 0, 7.5f, true, 1f / 60);
+            Assert.That(coast.magnitude, Is.EqualTo(last.magnitude * .98f).Within(.00001));
+            var air = motion.Step(0, 0, 0, 7.5f, false, 1f / 60);
+            Assert.That(air.magnitude, Is.EqualTo(coast.magnitude * .997f).Within(.00001));
+            motion.Reset(); Assert.AreEqual(Vector3.zero, motion.Momentum);
+        }
+        [TestCase(0, 1, 1.35f)] [TestCase(0, -1, .54f)] [TestCase(1, 1, 1.215f)] [TestCase(1, 0, .9f)]
+        public void ObstacleResponseRetainsOriginalDirectionalCapAndCoastsFromTheCappedBounce(float side, float forward, float multiplier)
+        {
+            var motion = new PersonalVehicleMotion();
+            var approaching = motion.Step(side, forward, 35, 7.5f, true, 1f / 60);
+            var bounced = motion.Bounce();
+            Assert.That(Vector3.Dot(approaching.normalized, bounced.normalized), Is.EqualTo(-1).Within(.00001f));
+            Assert.That(bounced.magnitude, Is.EqualTo(Mathf.Min(7.5f, 7.5f * multiplier)).Within(.00001f),
+                "The source clamps momentum after its obstacle response, including reverse and strafe limits.");
+            Assert.That(motion.Momentum, Is.EqualTo(bounced));
+            var coast = motion.Step(0, 0, 35, 7.5f, true, 1f / 60);
+            Assert.That(Vector3.Distance(coast, bounced * .98f), Is.LessThan(.00001f));
+            motion.Reset(); Assert.That(motion.Bounce(), Is.EqualTo(Vector3.zero));
+        }
+        [TestCase(1, 1, "board_")] [TestCase(2, 4, "scooter_")]
+        [TestCase(1, 132, "board_")] [TestCase(2, 148, "board_")]
+        [TestCase(1, 31, "scooter_")] [TestCase(2, 32, "board_")]
+        public void VehicleUsesExactFootSocketAndOriginalWorldScaleWhileEquipmentRefreshRetainsIt(int gender, int item, string prefix)
+        {
+            var catalog = new CreationCatalog(); int Choice(string category) => (int)catalog.Choices(category, gender)[0]["value"];
+            var character = CreationCatalog.Preview(new CharacterCreation { Style = new CharacterStyle { Gender = gender, FaceStyle = Choice("face"), HairStyle = Choice("hair"), EyeColor = 1 },
+                UpperBodyId = Choice("shirt"), LowerBodyId = Choice("pants"), FootId = Choice("shoes") });
+            var owner = new GameObject("Vehicle acceptance");
+            try
+            {
+                var avatar = owner.AddComponent<NativeAvatarPreview>(); avatar.Apply(character); Assert.IsTrue(avatar.IsReady, avatar.LastError);
+                Assert.IsTrue(avatar.SetPersonalVehicle(item), avatar.LastError);
+                var model = avatar.PersonalVehicleObject;
+                var exhaust = model.GetComponent<NativeVehicleExhaust>();
+                if (item is 31 or 32)
+                {
+                    Assert.IsNull(exhaust);
+                    Assert.IsEmpty(model.GetComponentsInChildren<Renderer>(true));
+                }
+                else
+                {
+                    Assert.That(exhaust.TrailCount, Is.GreaterThan(0));
+                    Assert.AreEqual(item switch { 1 => "board", 132 or 148 => "cloud", _ => "standard" }, exhaust.Style);
+                    if (item == 132) Assert.AreEqual(2, exhaust.TrailCount);
+                }
+                Assert.AreEqual("vehicle", model.transform.parent.name); Assert.That(model.transform.localPosition.magnitude, Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(model.transform.lossyScale, Vector3.one), Is.LessThan(.001));
+                Assert.AreEqual(prefix + "run", avatar.LocomotionClip("run")); Assert.IsTrue(avatar.PlayerAnimation.Supports(prefix + "run"));
+                Assert.IsTrue(avatar.PlayLocomotion("jumpstart", true));
+                var animator = avatar.PlayerAnimation.Animator; animator.Update(.01f);
+                Assert.That(animator.IsInTransition(0), Is.True, "Mounted jump entry must blend even when the movement caller requests a restart.");
+                Assert.That(animator.GetNextAnimatorStateInfo(0).IsName(prefix + "jumpstart"), Is.True);
+                Assert.That(animator.GetAnimatorTransitionInfo(0).duration, Is.EqualTo(.15f).Within(.00001f));
+                animator.Update(.2f);
+                Assert.IsTrue(avatar.PlayLocomotion("stand1")); animator.Update(.01f);
+                Assert.That(animator.GetNextAnimatorStateInfo(0).IsName(prefix + "jumpend"), Is.True);
+                Assert.That(animator.GetAnimatorTransitionInfo(0).duration, Is.EqualTo(.15f).Within(.00001f));
+                animator.Update(.17f); animator.Update(.21f);
+                Assert.That(animator.IsInTransition(0), Is.True);
+                Assert.That(animator.GetNextAnimatorStateInfo(0).IsName(prefix + "stand1"), Is.True);
+                Assert.That(animator.GetAnimatorTransitionInfo(0).duration, Is.EqualTo(.3f).Within(.00001f));
+                Assert.IsTrue(avatar.PlayLocomotion("run")); animator.Update(.01f);
+                Assert.That(animator.GetNextAnimatorStateInfo(0).IsName(prefix + "stand1"), Is.True,
+                    "Ground movement must not interrupt the confirmed landing return blend.");
+                Assert.That(animator.GetAnimatorTransitionInfo(0).duration, Is.EqualTo(.3f).Within(.00001f));
+                var motion = avatar.PlayerAnimation;
+                var landingState = animator.GetCurrentAnimatorStateInfo(0);
+                var returnState = animator.GetNextAnimatorStateInfo(0);
+                var returnBlend = animator.GetAnimatorTransitionInfo(0);
+                avatar.Apply(character);
+                Assert.AreSame(motion, avatar.PlayerAnimation); Assert.AreEqual(item, avatar.PersonalVehicleId); Assert.IsNotNull(avatar.PersonalVehicleObject);
+                Assert.AreSame(model, avatar.PersonalVehicleObject, "An equipment refresh on the same rig must retain its mounted attachment and exhaust.");
+                Assert.That(animator.IsInTransition(0), Is.True, "Equipment refresh must preserve the landing return blend.");
+                Assert.That(animator.GetCurrentAnimatorStateInfo(0).fullPathHash, Is.EqualTo(landingState.fullPathHash));
+                Assert.That(animator.GetNextAnimatorStateInfo(0).fullPathHash, Is.EqualTo(returnState.fullPathHash));
+                Assert.That(animator.GetAnimatorTransitionInfo(0).normalizedTime, Is.EqualTo(returnBlend.normalizedTime).Within(.00001f));
+                var initial = motion.transform.localRotation;
+                var normal = Quaternion.Euler(18, 0, 0) * Vector3.up;
+                avatar.UpdateVehicleTilt(normal, Vector3.zero, false, .25f);
+                Assert.That(Vector3.Distance(motion.transform.up, normal), Is.LessThan(.00001f));
+                Assert.That(owner.transform.rotation, Is.EqualTo(Quaternion.identity));
+                Assert.IsTrue(avatar.SetPersonalVehicle(0)); Assert.IsNull(avatar.PersonalVehicleObject); Assert.AreEqual("run", avatar.LocomotionClip("run"));
+                Assert.That(Quaternion.Angle(initial, motion.transform.localRotation), Is.LessThan(.001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+    }
+}

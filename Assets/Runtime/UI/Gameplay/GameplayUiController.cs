@@ -1,0 +1,726 @@
+using System;
+using System.Linq;
+using FFOne.Content;
+using FFOne.Integration;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
+
+namespace FFOne.UI
+{
+    /// <summary>Gameplay view lifetime, source pivot placement, navigation and data binding.</summary>
+    public sealed partial class GameplayUiController : IDisposable
+    {
+        readonly VisualElement parent;
+        readonly UiLayers layers;
+        readonly GameplayUiSession session;
+        readonly Action settings, quit, toggleFullscreen;
+        GameplayNanoComView.Slide nanoComSlide;
+        readonly Action<string> playSound;
+        GameplayWindow? previousWindow;
+        readonly GameplayMinimap minimap;
+        internal float MinimapBottom => minimap.Bottom;
+        readonly GameplayRewardCounters rewardCounters;
+        Image mailAlarm;
+        FFOne.Network.CharacterInfo previewCharacter;
+        PreviewStage appearancePreview;
+        float mailAlarmUntil, minimapRatio = GameplayMinimap.DefaultRatio;
+        CharacterLocations.Location lastOverworldLocation, minimapLocation;
+        Label locationCaption;
+        float locationCaptionUntil;
+        string minimapLanguage;
+        string objectiveLanguage;
+        int objectiveMissionId, objectiveNpcType;
+        bool objectiveWaypoint;
+        object objectiveQuests, objectiveInventory;
+        string trackedProgress;
+        int? trackedSeconds;
+        GameplayQuestState trackedQuest;
+        GameplayMissionPresentation trackedObjective;
+        float cameraHeading;
+        readonly EventCallback<GeometryChangedEvent> geometry;
+        readonly StyleSheet gameplayStyle;
+        string language;
+        bool disposed, interactionSuspended;
+        GameplayUiState boundState = GameplayUiState.Empty;
+        int lastWindowChangeFrame = -1;
+        internal bool WindowChangedThisFrame => lastWindowChangeFrame == Time.frameCount;
+        Button menuLeave, menuVehicle, menuWarp, menuMap, menuCancelRace;
+        Label menuVehicleCaption, menuWarpCaption;
+        public GameplayHudController Hud { get; }
+        public GameplayNanoHudController NanoHud { get; }
+        public GameplayWindowHost Windows { get; }
+        public event Action InputGateChanged;
+        public event Action<Image> InventoryAvatarChanged;
+        internal bool AllowsMenuAutoRun => Windows.Current == GameplayWindow.NanoCom && prompt == null &&
+            gameGuide == null && !mentorDeparture && !expandedInvitation;
+        public bool InputBlocked => rewardPreview || Windows.IsOpen || prompt != null || gameGuide != null || mentorDeparture || expandedInvitation;
+        internal bool UsesComputer => IsComputerWindow(Windows.Current);
+        internal bool UsesInventoryLoop => Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos
+            or GameplayWindow.Service or GameplayWindow.Trade or GameplayWindow.Mail ||
+            Windows.Current == GameplayWindow.Travel && crocView;
+
+        // GameFrame.CreateGameMode treats the HUD shortcut menu separately from full-screen modes.
+        internal static bool IsComputerWindow(GameplayWindow? window) => window is GameplayWindow.Inventory
+            or GameplayWindow.Nanos or GameplayWindow.Journal or GameplayWindow.Service or GameplayWindow.Trade
+            or GameplayWindow.Map or GameplayWindow.Mail or GameplayWindow.Mentor or GameplayWindow.Barber or GameplayWindow.Admin;
+        bool allowGroupInvites=true;
+        bool showNpcMessagesInChat = true;
+
+        public GameplayUiController(VisualElement parent, GameplayUiSession session, string language, Action settings, Action quit, Action<string> playSound = null, Action toggleFullscreen = null)
+        {
+            this.parent = parent; this.session = session; this.language = language; this.settings = settings; this.quit = quit;
+            this.playSound = playSound;
+            this.toggleFullscreen = toggleFullscreen;
+            layers = UiLayers.For(parent);
+            gameplayStyle = ContentAssets.Load<StyleSheet>("ui/styles/Gameplay");
+            if (gameplayStyle) parent.styleSheets.Add(gameplayStyle);
+            Hud = new GameplayHudController(layers.Host(UiLayer.Hud), language);
+            rewardCounters = new GameplayRewardCounters(Hud.View, layers.Host(UiLayer.Notification), language, playSound);
+            NanoHud = new GameplayNanoHudController(layers.Host(UiLayer.Hud));
+            hudStatus = new GameplayHudStatus(Hud.View, layers.Host(UiLayer.CombatFrame), "hud", language);
+            targetHud = new GameplayTargetHud(Hud.View, "hud");
+            Hud.View.RegisterCallback<GeometryChangedEvent>(_ => {
+                targetHud.Layout();
+                hudStatus.Layout(Hud.View.resolvedStyle.width, Hud.View.resolvedStyle.height);
+            });
+            minimap = new GameplayMinimap(Hud.View, "hud", "");
+            timeMachineButton = (Button)FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-time-machine");
+            FFView.RequireClass<Label>(timeMachineButton, "ff-time-caption").text = "К МАШИНЕ\nВРЕМЕНИ";
+            timeMachineButton.clicked += GoToTimeLab;
+            minimap.View.Add(timeMachineButton);
+            mailAlarm = FFWidgets.Image(minimap.View, "hud-new-mail", GameplayMinimap.Art + "new-mail", 145.5f, 158, 19, 14);
+            mailAlarm.style.display = DisplayStyle.None;
+            Windows = new GameplayWindowHost(layers.Host(UiLayer.Window),
+                window => window switch
+                {
+                    GameplayWindow.Map => CurrentMapZone() != RetrobutionMapLayout.Unavailable,
+                    GameplayWindow.Admin => AdminAvailable,
+                    _ => true
+                });
+            chatView = FFView.InstantiateClass("ui/views/Retrobution/Chat", "ff-chat-root");
+            BindChat(chatView); layers.Add(chatView, UiLayer.Hud);
+            Windows.Register(GameplayWindow.NanoCom, () => {
+                var root = GameplayNanoComView.Instantiate();
+                BindNanoCom(root);
+                return root;
+            });
+            Register(GameplayWindow.Journal, "MissionJournal", "ff-journal-root", BindJournal);
+            Register(GameplayWindow.Inventory, "Inventory", "inventory-screen", BindInventory);
+            Register(GameplayWindow.Nanos, "Inventory", "inventory-screen", root => BindInventory(root, true));
+            Register(GameplayWindow.Trade, "Trade", "ff-trade-root", BindTrade);
+            Register(GameplayWindow.Admin, "AdminMenu", "ff-admin-root", BindAdmin);
+            Register(GameplayWindow.Map, "WorldMap", "ff-world-map", BindMap);
+            Windows.Register(GameplayWindow.Service, BuildServiceView);
+            Windows.Register(GameplayWindow.Contacts, BuildSocialView);
+            Windows.Register(GameplayWindow.Mail, BuildMailView);
+            Windows.Register(GameplayWindow.Travel, BuildTravelView);
+            Windows.Register(GameplayWindow.Mentor, BuildMentorView);
+            Windows.Register(GameplayWindow.CashMall, BuildCashMall);
+            Windows.Register(GameplayWindow.Race, BuildRaceWindow);
+            Windows.Register(GameplayWindow.NpcServices, BuildNpcServices);
+            Windows.Register(GameplayWindow.Barber, BuildBarber);
+            Windows.Register(GameplayWindow.NpcMissions, BuildNpcMissionMenu);
+            Windows.Changed += WindowChanged;
+            session.ContentChanged += Bind;
+            session.MissionEdge += OnNpcMissionEdge;
+            session.AutomaticMissionSelection += TrackSelectedMission;
+            session.ServerError += OnMissionError;
+            session.RewardReceived += rewardCounters.Receive;
+            session.RewardReceived += CheckRewardHints;
+            session.QuestLootReceived += rewardCounters.QueueQuestLoot;
+            session.RewardReceived += ShowRewardChat;
+            geometry = _ => RefreshViewport();
+            parent.RegisterCallback(geometry);
+            parent.RegisterCallback<KeyDownEvent>(OnInvitationKey, TrickleDown.TrickleDown);
+            // The persistent frontend root can have its final size before this HUD exists.
+            Hud.View.RegisterCallback<GeometryChangedEvent>(_ => PlaceMinimap());
+            PlaceMinimap();
+            PlaceChat();
+            chatView.RegisterCallback<GeometryChangedEvent>(_ => PlaceChat());
+            SetChatActive(false);
+            Bind(session.Snapshot);
+        }
+
+        internal void RefreshViewport()
+        {
+            Hud.Layout(); NanoHud.Layout();
+            targetHud.Layout();
+            hudStatus.Layout(parent.resolvedStyle.width, parent.resolvedStyle.height);
+            PlaceMinimap(); PlaceWindow(); PlaceChat(); LayoutLauncher();
+        }
+
+        void Register(GameplayWindow id, string asset, string role, Action<VisualElement> bind)
+        {
+            Windows.Register(id, () => {
+                string address = "ui/views/Retrobution/" + asset;
+                var root = FFView.InstantiateClass(address, role);
+                bind(root);
+                root.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
+                root.RegisterCallback<GeometryChangedEvent>(_ => PlaceWindow());
+                return root;
+            });
+        }
+
+        internal void ConfigureAppearancePreview(FFOne.Network.CharacterInfo character, PreviewStage preview, Action committed)
+        {
+            previewCharacter = character;
+            appearancePreview = preview;
+            barberCommitted = committed;
+        }
+
+        void WindowChanged()
+        {
+            if (Windows.Current != GameplayWindow.Contacts) selectedPeer = null;
+            if (previousWindow == GameplayWindow.Barber && Windows.Current != GameplayWindow.Barber) appearancePreview?.EndDraft();
+            UpdateNpcConversation();
+            if (gameGuide != null) CloseGuide(false);
+            if (!disposed && session.Snapshot.IsActive && previousWindow != Windows.Current)
+            {
+                if (HasWindowSound(previousWindow) || previousWindow == GameplayWindow.Travel)
+                    playSound?.Invoke("close_screen");
+                if (HasWindowSound(Windows.Current))
+                    playSound?.Invoke("open_screen");
+            }
+            if (Windows.Current != previousWindow)
+            {
+                int tip = Windows.Current switch {
+                    GameplayWindow.Inventory => 3, GameplayWindow.Nanos => 39,
+                    GameplayWindow.Mail => 11, GameplayWindow.Trade => 34, _ => 0
+                };
+                if (tip > 0) CheckFirstUse(tip);
+            }
+            nanoComSlide?.Cancel();
+            if (previousWindow == GameplayWindow.NanoCom && !Windows.IsOpen)
+                nanoComSlide?.Close(minimap.View, () => nanoComSlide = null);
+            else
+                nanoComSlide = null;
+            previousWindow = Windows.Current;
+            var hud = layers.Host(UiLayer.Hud);
+            hud.EnableInClassList("ff-hud--journal", Windows.Current == GameplayWindow.Journal);
+            hud.EnableInClassList("ff-hud--conversation", ConversationNpcId.HasValue);
+            ServiceWindowChanged();
+            lastWindowChangeFrame = Time.frameCount;
+            CancelItemDrag();
+            RefreshMissionNotificationVisibility();
+            foreach (var slot in itemSlots.Keys.Where(slot => Windows.View == null || !Windows.View.Contains(slot)).ToArray()) itemSlots.Remove(slot);
+            if (Windows.Current == GameplayWindow.NanoCom)
+            {
+                GameplayNanoComView.AttachMinimap(Windows.View, minimap.View);
+                nanoComSlide = new GameplayNanoComView.Slide(Windows.View);
+                RefreshShortcuts();
+                RefreshVehicle();
+            }
+            else
+            {
+                menuLeave = menuVehicle = menuWarp = menuMap = menuCancelRace = null;
+                menuVehicleCaption = menuWarpCaption = null;
+                Hud.View.Add(minimap.View);
+                PlaceMinimap();
+            }
+            PlaceWindow();
+            UpdateMinimap();
+            SetChatActive(Windows.Current == GameplayWindow.NanoCom);
+            Windows.View?.SetEnabled(!interactionSuspended);
+            if (Windows.Current == GameplayWindow.Mail) RefreshMail();
+            if (Windows.Current == GameplayWindow.Journal) RefreshJournal();
+            else
+            {
+                if (missionDialog || missionNpc != null) selectedMissionTask = 0;
+                missionDialog = false;
+                missionNpc = null;
+            }
+            if (Windows.Current != GameplayWindow.NpcMissions) missionMenuNpc = null;
+            InventoryAvatarChanged?.Invoke(Windows.Current == GameplayWindow.Trade ? null : Windows.View?.Q<Image>(className: "inventory-avatar"));
+            InputGateChanged?.Invoke();
+        }
+
+        public void SetLanguage(string value)
+        {
+            if (language == value) return;
+            language = value;
+            Hud.SetLanguage(language);
+            rewardCounters.SetLanguage(language);
+            hudStatus.SetLanguage(language);
+            BindActiveNano(session.Snapshot);
+            hudStatus.Layout(Hud.View.resolvedStyle.width, Hud.View.resolvedStyle.height);
+            UpdateMinimap();
+            LocalizeChat();
+            LocalizeLauncher();
+            LocalizeBuddy();
+            if (socialClient != null) guideMails = BuildGuideMail();
+            if (ServiceActive) { _ = CloseService(); return; }
+            Windows.Refresh();
+        }
+
+        internal void ApplyDisplayPreferences(JObject preferences)
+        {
+            minimap.SetClockEnabled((bool?)preferences?["display"]?["nanocom_clock"] ?? true);
+            ApplyChatPreferences(preferences);
+            showNpcMessagesInChat = (bool?)preferences?["display"]?["npc_messages_in_chat"] ?? true;
+            firstUseHintsEnabled = (bool?)preferences?["display"]?["game_hint"] ?? true;
+            ApplyWorldDisplayPreferences(preferences);
+        }
+
+        public void Tick(float delta, JObject preferences, bool externalModal)
+        {
+            SetInteractionSuspended(externalModal);
+            TickNanoReward();
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (worldWelcome != null && CanShowWorldWelcome && keyboard != null &&
+                (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+                DismissWorldWelcome();
+            TickFirstUse(delta);
+            TickMissionCalls();
+            Hud.Tick(delta);
+            // Reward notifications live above the HUD, which hides itself during conversations.
+            bool showRewards = conversationNpc == null && Windows.Current != GameplayWindow.NanoCom &&
+                !rewardPreview && !interactionSuspended;
+            rewardCounters.Tick(delta, showRewards, !InputBlocked && !externalModal);
+            TickMissionClock();
+            TickInventory();
+            TickServices();
+            TickSocial();
+            allowBuddyInvites=(bool?)preferences?["social"]?["buddy"]??true;
+            allowGroupInvites=(bool?)preferences?["social"]?["group"]??true;
+            allowTradeInvites = (bool?)preferences?["social"]?["trade"] ?? true;
+            TickInvitations();
+            TickTravel();
+            RefreshShortcuts();
+            TickBarber();
+            TickRace();
+            TickVehicle();
+            // The motor owns aiming and cancellation. Keep timers running without opening a window.
+            if (launcherHud != null || CrocInProgress) return;
+            if (Windows.Current == GameplayWindow.Race && raceScreen == RaceScreen.Result) return;
+            if (Windows.Current == GameplayWindow.Barber || rewardPreview || expandedInvitation || gameGuide != null || buddyEntry != null || Windows.Current == GameplayWindow.Mentor || externalModal || disposed || Time.frameCount == lastWindowChangeFrame || !session.Snapshot.IsActive || prompt != null || TradeWindowActive || ServiceActive) return;
+            if (UnityEngine.InputSystem.Gamepad.current?.startButton.wasPressedThisFrame == true && GameplayInput.Pressed(GameplayAction.Menu))
+            {
+                Windows.Toggle(GameplayWindow.NanoCom);
+                return;
+            }
+            if (Windows.IsOpen && UnityEngine.InputSystem.Gamepad.current?.dpad.ReadValue().sqrMagnitude > .2f) return;
+            for (var focus = parent.panel?.focusController.focusedElement as VisualElement; focus != null; focus = focus.parent)
+                if (focus is TextField) return;
+            if (!InputBlocked && keyboard?.backquoteKey.wasPressedThisFrame == true && TrySkipFuture()) return;
+            if (!InputBlocked && !session.Snapshot.IsTutorial && session.Snapshot.Hp > 0 && keyboard?.f1Key.wasPressedThisFrame == true)
+            {
+                session.Combat.ToggleTargeting(Time.frameCount);
+                Hud.ShowCombatToggle(session.Combat.IgnorePlayers);
+            }
+            if (!Windows.IsOpen && minimap.UpdateClockInput()) playSound?.Invoke("tab_click01");
+            if (GameplayInput.Pressed(GameplayAction.Menu)) Windows.Toggle(GameplayWindow.NanoCom);
+            else if (GameplayInput.Pressed(GameplayAction.Inventory)) Windows.Toggle(GameplayWindow.Inventory);
+            else if (GameplayInput.Pressed(GameplayAction.Journal)) Windows.Toggle(GameplayWindow.Journal);
+            else if (GameplayInput.Pressed(GameplayAction.Email))
+            {
+                if (Windows.Current == GameplayWindow.Mail) CloseWindow();
+                else OpenMail();
+            }
+            else if (GameplayInput.Pressed(GameplayAction.WorldMap)) Windows.Toggle(GameplayWindow.Map);
+            else if (GameplayInput.Pressed(GameplayAction.NanoBook)) Windows.Toggle(GameplayWindow.Nanos);
+        }
+
+        internal void UnignorePlayer(int slot)
+        {
+            // Settings is an external modal. The normal social gate would block its own action.
+            if (socialClient == null || disposed || !session.Snapshot.IsActive) return;
+            var friends = social.Friends;
+            if (slot < 0 || slot >= friends.Count || friends[slot]?.Blocked != true) return;
+            var friend = friends[slot];
+            _ = SocialSend(() => socialClient.RemoveFriendAsync(friend.Slot, friend.Uid, false, socialToken));
+        }
+
+        public void SetInteractionSuspended(bool value)
+        {
+            if (interactionSuspended == value) return;
+            interactionSuspended = value;
+            if (value) CancelItemDrag();
+            gameGuide?.SetEnabled(!value);
+            Windows.View?.SetEnabled(!value && gameGuide == null);
+            chatView?.SetEnabled(!value && gameGuide == null);
+            prompt?.View.SetEnabled(!value);
+            SetChatActive(Windows.Current == GameplayWindow.NanoCom);
+        }
+
+        public bool CloseWindow()
+        {
+            if (CrocInProgress) return true;
+            if (Windows.Current == GameplayWindow.Barber && barberPending == FFOne.Network.ProtocolBarber.Result) return true;
+            if (rewardPreview)
+            {
+                if (pendingRewardSkill == 0 && !string.IsNullOrEmpty(rewardError.text)) EndNanoReward();
+                return true;
+            }
+            if (expandedInvitation) { _=AnswerInvitation(false,true); return true; }
+            if (buddyEntry != null) { CloseBuddyEntry(); return true; }
+            if (prompt != null) { prompt.Cancel(); return true; }
+            if (gameGuide != null) { CloseGuide(true); return true; }
+            if (quickMenu != null) { CloseQuickChat(); return true; }
+            if (commandHints?.Visible == true) { commandHints.Hide(); return true; }
+            if (CloseInventoryDetail()) return true;
+            if (Windows.Current == GameplayWindow.Mentor && mentorPending != 0 && !travelFaulted) return true;
+            if (ServiceActive) { _ = CloseService(); return true; }
+            if (Windows.Current == GameplayWindow.Trade && TradeWindowActive) { _ = CancelTrade(); return true; }
+            if (Windows.Current is GameplayWindow.NpcMissions or GameplayWindow.Journal) { CloseMissionWindow(); return true; }
+            if (Windows.Close()) return true;
+            if (warpCountdown != null)
+            {
+                ClearWarpCountdown();
+                return true;
+            }
+            if (worldWelcome == null) return false;
+            DismissWorldWelcome();
+            return true;
+        }
+
+        void Bind(GameplayUiState state)
+        {
+            Hud.Bind(state);
+            Hud.ShowCombatToggle(session.Combat.IgnorePlayers);
+            if (!state.IsActive || boundState.PlayerId != state.PlayerId || boundState.CharacterUid != state.CharacterUid)
+            {
+                lastOverworldLocation = null;
+                handInLetters.Clear();
+                announcedGuideMail.Clear();
+                guideMailPending = false;
+            }
+            if (!state.IsActive) DismissWorldWelcome();
+            UpdateMinimap();
+            NanoHud.Bind(state);
+            BindActiveNano(state);
+            if (Windows.View != null) {
+                RefreshInventoryPresentation(Windows.View);
+                if (!ReferenceEquals(boundState.Nanos, state.Nanos)) RefreshNanoCollection(Windows.View);
+            }
+            Hud.SetVisible(state.IsActive);
+            if (!state.IsActive || (boundState.IsActive && boundState.PlayerId != state.PlayerId)) rewardCounters.Reset();
+            if (!ReferenceEquals(boundState.Inventory, state.Inventory))
+                rewardCounters.SetInventoryFull(state.IsActive && state.Inventory.Count != 0 && state.Inventory.All(item => !item.IsEmpty));
+            chatView.style.display = state.IsActive ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!ReferenceEquals(boundState.Inventory, state.Inventory) || !ReferenceEquals(boundState.Equipment, state.Equipment)) RefreshInventoryItems();
+            if (!ReferenceEquals(boundState.Inventory, state.Inventory) || boundState.Taros != state.Taros) RefreshCrocInventory(boundState, state);
+            if (!ReferenceEquals(boundState.Bank, state.Bank) || boundState.Taros != state.Taros || boundState.WeaponBattery != state.WeaponBattery || boundState.NanoBattery != state.NanoBattery) RefreshService();
+            bool missionsChanged = state.MissionDataChanged(boundState);
+            if (missionsChanged) missionIconsDirty = true;
+            if (missionsChanged || boundState.HasBuff(MiniMapEnemyBuff) != state.HasBuff(MiniMapEnemyBuff)) mapContentsDirty = true;
+            if (Windows.Current == GameplayWindow.Map && !Windows.Supports(GameplayWindow.Map)) Windows.Close();
+            RefreshMap();
+            bool journalChanged = showCompletedMissions
+                ? !ReferenceEquals(boundState.CompletedMissions, state.CompletedMissions)
+                : missionsChanged || boundState.CurrentMissionId != state.CurrentMissionId;
+            if (journalChanged) RefreshJournal();
+            if (!ReferenceEquals(boundState.RunningQuests, state.RunningQuests) || !ReferenceEquals(boundState.CompletedMissions, state.CompletedMissions) ||
+                !ReferenceEquals(boundState.QuestInventory, state.QuestInventory) || !ReferenceEquals(boundState.Inventory, state.Inventory) ||
+                !ReferenceEquals(boundState.Nanos, state.Nanos) || boundState.Guide != state.Guide || boundState.Level != state.Level ||
+                boundState.MapNumber != state.MapNumber || boundState.Taros != state.Taros)
+            {
+                if (socialClient != null && missionsChanged) UpdateGuideMailNotices();
+                RefreshMail();
+            }
+            if (boundState.IsActive != state.IsActive || boundState.IsTutorial != state.IsTutorial) SetChatActive(Windows.Current == GameplayWindow.NanoCom);
+            boundState = state;
+            if (!state.IsActive) Windows.Close();
+        }
+
+        void PlaceWindow()
+        {
+            var view = Windows.View;
+            if (view == null) return;
+            if (view.ClassListContains("player-interaction")) return;
+            if (Windows.Current is GameplayWindow.NpcMissions or GameplayWindow.Barber) return;
+            if (view.ClassListContains("npc-service-root"))
+            {
+                ScaleServiceMenu(serviceMenuPanel, parent.resolvedStyle.width, parent.resolvedStyle.height);
+                return;
+            }
+            if (Windows.Current == GameplayWindow.Race && raceScreen == RaceScreen.Result)
+            {
+                PlaceRaceResult(view, parent.resolvedStyle.width, parent.resolvedStyle.height);
+                return;
+            }
+            if (Windows.Current == GameplayWindow.Mentor) return; // Owns the window, backdrop and confirmation transforms.
+            if (Windows.Current == GameplayWindow.Mail || Windows.Current == GameplayWindow.CashMall || Windows.Current == GameplayWindow.Race || Windows.Current == GameplayWindow.Travel && (crocView || transportHub != null))
+            {
+                PlaceInventory(view, parent.resolvedStyle.width, parent.resolvedStyle.height);
+                return;
+            }
+            if (Windows.Current is GameplayWindow.Contacts or GameplayWindow.Admin)
+            {
+                var panel = FFView.RequireClass<VisualElement>(view,
+                    Windows.Current == GameplayWindow.Admin ? "ff-admin-window" : "social-window");
+                float w = parent.resolvedStyle.width, h = parent.resolvedStyle.height;
+                if (w > 0 && h > 0 && panel.layout.width > 0 && panel.layout.height > 0)
+                {
+                    float scale = Mathf.Min(RetrobutionLayout.Scale(h), Mathf.Min(w / panel.layout.width, h / panel.layout.height));
+                    panel.style.scale = new Scale(new Vector3(scale, scale, 1));
+                }
+                return;
+            }
+            if (Windows.Current == GameplayWindow.Travel)
+            {
+                var socialPanel = view.Q("travel-window");
+                const float sw = 880, sh = 630;
+                float pw = parent.resolvedStyle.width, ph = parent.resolvedStyle.height;
+                if (float.IsFinite(pw) && float.IsFinite(ph) && pw > 0 && ph > 0)
+                    FFWidgets.ScaledRect(socialPanel, new Rect(((int)pw - sw) / 2, ((int)ph - sh) / 2, sw, sh), RetrobutionLayout.Scale(ph), new Vector2((int)pw / 2, (int)ph / 2));
+                return;
+            }
+            float width = parent.resolvedStyle.width, height = parent.resolvedStyle.height;
+            if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
+            if (Windows.Current == GameplayWindow.NanoCom) GameplayNanoComView.Place(view, width, height);
+            else if (Windows.Current == GameplayWindow.Journal)
+                GameplayJournalView.Place(view, FFView.RequireClass<VisualElement>(view, "ff-journal-window"));
+            else if (Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos or GameplayWindow.Service or GameplayWindow.Trade)
+                PlaceInventory(view, width, height);
+            else if (Windows.Current == GameplayWindow.Map)
+            {
+                var panel = FFView.RequireClass<VisualElement>(view, "ff-world-map-window");
+                float w = panel.resolvedStyle.width, h = panel.resolvedStyle.height;
+                if (!float.IsFinite(w) || !float.IsFinite(h) || w <= 0 || h <= 0) return;
+                float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / w);
+                FFWidgets.ScaledRect(panel, new Rect((width - w) / 2, (height - h) / 2, w, h), scale,
+                    new Vector2((int)width / 2, (int)height / 2));
+            }
+        }
+
+        static void PlaceInventory(VisualElement view, float width, float height)
+        {
+            var panel = view.Q(className: "transport-window") ?? view.Q(className: "inventory-window") ?? view.Q("inventory-window");
+            if (panel == null || !float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
+            float x = ((int)width - 1036) / 2, y = ((int)height - 653) / 2;
+            float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / 1060f);
+            var pivot = new Vector2((int)width / 2, (int)height / 2);
+            FFWidgets.ScaledRect(panel, new Rect(x, y, 1036, 653), scale, pivot);
+            if (view.ClassListContains("ff-trade-root"))
+            {
+                // Both panes share the inventory backdrop, including its width limit on narrow screens.
+                var tradePanel = FFView.Require<VisualElement>(view, "trade-window");
+                FFWidgets.ScaledRect(tradePanel, new Rect(x + 8, y + 8, 550, 700), scale, pivot);
+            }
+            if (view.ClassListContains("croc-view"))
+            {
+                var frame = FFView.RequireClass<VisualElement>(view, "croc-overlay-frame");
+                FFWidgets.ScaledRect(frame, new Rect(x, y, 1036, 653), scale, pivot);
+            }
+            var backdrop = view.Q(className: "transport-backdrop") ?? view.Q(className: "inventory-backdrop") ?? view.Q("inventory-backdrop");
+            if (backdrop != null) FFWidgets.ScaledRect(backdrop, new Rect((width - 1920) / 2, (height - 1440) / 2, 1920, 1440), scale, pivot);
+        }
+
+        void PlaceMinimap()
+        {
+            if (minimap.View.parent == Hud.View) GameplayMinimap.Layout(minimap.View, parent.resolvedStyle.width, parent.resolvedStyle.height);
+        }
+
+        public void SetCameraHeading(float yaw) => cameraHeading = yaw;
+        internal void PresentMap(float yaw)
+        {
+            SetCameraHeading(yaw);
+            UpdateMinimap();
+            if (boundState.WorldPosition != session.Snapshot.WorldPosition)
+            {
+                boundState = session.Snapshot;
+                RefreshMap();
+            }
+        }
+
+        void UpdateMinimap()
+        {
+            var state = session.Snapshot;
+            bool visible = state.IsActive && !state.IsTutorial;
+            minimap.View.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!visible) return;
+            var position = state.WorldPosition;
+            RefreshTimeLab(state);
+            minimap.SetRoundTrip(mapRoundTrip ?? travelClient?.LastRoundTrip ?? -1);
+            bool mapAvailable = CurrentMapZone() != RetrobutionMapLayout.Unavailable;
+            if (menuMap != null && menuMap.enabledSelf != mapAvailable) menuMap.SetEnabled(mapAvailable);
+            minimap.Update(position, minimapRatio, state.FusionMatterFraction ?? 0, mapHeading, cameraHeading,
+                inside: !mapAvailable);
+            bool inInstance = state.MapNumber != 0;
+            var location = inInstance ? lastOverworldLocation : CharacterLocations.ResolveWorld(position);
+            if (!inInstance && location != null)
+            {
+                if (lastOverworldLocation != null && lastOverworldLocation.District != location.District)
+                {
+                    if (locationCaption == null)
+                    {
+                        locationCaption = FFView.OptionalClass("ui/views/Retrobution/GameplayHud", "world-location-caption") as Label;
+                        if (locationCaption != null) Hud.View.Add(locationCaption);
+                    }
+                    if (locationCaption != null) locationCaption.text = CharacterLocations.District(location, language);
+                    locationCaptionUntil = Time.unscaledTime + 3;
+                }
+                lastOverworldLocation = location;
+            }
+            if (locationCaption != null)
+            {
+                float left = locationCaptionUntil - Time.unscaledTime;
+                locationCaption.style.display = !inInstance && left > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                locationCaption.style.opacity = Mathf.Clamp01(left * 2);
+            }
+            if (location != minimapLocation || language != minimapLanguage)
+            {
+                minimapLocation = location;
+                minimapLanguage = language;
+                minimap.PlaceName.text = CharacterLocations.District(location, language);
+            }
+            bool objectiveChanged = objectiveMissionId != state.CurrentMissionId || !ReferenceEquals(objectiveQuests, state.RunningQuests) ||
+                !ReferenceEquals(objectiveInventory, state.QuestInventory) || objectiveLanguage != language;
+            if (objectiveChanged)
+            {
+                mapProjectionDirty = true;
+                objectiveMissionId = state.CurrentMissionId;
+                objectiveQuests = state.RunningQuests;
+                objectiveInventory = state.QuestInventory;
+                objectiveLanguage = language;
+                trackedQuest = objectiveMissionId > 0
+                    ? state.RunningQuests.FirstOrDefault(q => FFOne.World.WorldMissionCatalog.Load().Find(q.TaskId)?.MissionId == objectiveMissionId)
+                    : null;
+                var rule = trackedQuest == null ? null : FFOne.World.WorldMissionCatalog.Load().Find(trackedQuest.TaskId);
+                CollectObjectiveEnemies(objectiveEnemies, rule, trackedQuest, state.QuestInventory);
+                objectiveWaypoint = rule?.WaypointNpc > 0;
+                objectiveNpcType = rule == null ? 0 : rule.WaypointNpc > 0 ? rule.WaypointNpc : rule.EndNpc;
+                trackedObjective = trackedQuest == null ? null : GameplayUiCatalog.Load().Mission(trackedQuest.TaskId, language);
+            }
+            // PC_LOAD carries no remaining time. Only a live START grant can supply a deadline.
+            int? seconds = trackedQuest?.GrantedTimeSeconds > 0 ? MissionTimeRemaining?.Invoke(trackedQuest.TaskId) : null;
+            if (objectiveChanged || trackedSeconds != seconds)
+            {
+                trackedSeconds = seconds;
+                trackedProgress = GameplayMissionProgression.TrackerText(trackedObjective, language, trackedQuest, state.QuestInventory, seconds);
+            }
+            minimap.SetObjective(trackedObjective, !Windows.IsOpen, trackedProgress);
+            mailAlarm.style.display = Time.unscaledTime < mailAlarmUntil && Windows.Current != GameplayWindow.NanoCom ? DisplayStyle.Flex : DisplayStyle.None;
+            if (Time.unscaledTime < mailAlarmUntil) mailAlarm.tintColor = new Color(1, 1, 1, Mathf.Abs(Mathf.Cos(Time.time * Mathf.PI * 2)));
+        }
+
+        static bool HasWindowSound(GameplayWindow? window) => window is GameplayWindow.NanoCom or GameplayWindow.Mail
+            or GameplayWindow.Service or GameplayWindow.Trade or GameplayWindow.Journal or GameplayWindow.Inventory
+            or GameplayWindow.Nanos or GameplayWindow.Map or GameplayWindow.Admin;
+
+        void RefreshShortcuts()
+        {
+            if (Windows.Current != GameplayWindow.NanoCom || menuLeave == null) return;
+            menuLeave.SetEnabled(SocialAvailable && !socialSending && social.Members.Count > 0);
+            menuWarp.SetEnabled(CanWarpAway);
+            menuCancelRace.parent.EnableInClassList("nanocom-shortcuts--racing", raceRunning);
+            menuCancelRace.SetEnabled(CanCancelRace);
+            menuWarpCaption.text = warpCountdown != null ? T("CANCEL", "ОТМЕНА") : T("WARP AWAY", "ТЕЛЕПОРТАЦИЯ");
+        }
+
+        void BindNanoCom(VisualElement root)
+        {
+            GameplayNanoComView.Localize(root, language);
+            GameplayNanoComView.BindFullscreen(root, toggleFullscreen);
+            GameplayNanoComView.BindZoom(root, () => minimapRatio, ratio => {
+                minimapRatio = ratio;
+                playSound?.Invoke("button");
+                UpdateMinimap();
+            });
+            menuLeave = Bind("leave", () => _ = SocialSend(() => socialClient.LeaveGroupAsync(socialToken)));
+            menuWarp = Bind("warp-away", ToggleWarpAway);
+            menuVehicle = Bind("vehicle", () => { Windows.Close(); _ = ToggleVehicle(); });
+            menuCancelRace = Bind("race-cancel", ConfirmRaceCancellation);
+            var cancelCaption = FFView.RequireClass<Label>(menuCancelRace, "nanocom-label-race-cancel");
+            cancelCaption.text = FFStyle.Caption(ServiceText("race_cancel")).Trim();
+            FFWidgets.AutoFit(cancelCaption, buttonLabel: true);
+            menuVehicleCaption = FFView.RequireClass<Label>(menuVehicle, "nanocom-label-vehicle");
+            menuWarpCaption = FFView.RequireClass<Label>(menuWarp, "nanocom-label-warp-away");
+            menuVehicle.SetEnabled(false);
+            if (AdminAvailable)
+            {
+                var admin = Navigate("admin", GameplayWindow.Admin);
+                FFView.RequireClass<Label>(admin, "nanocom-label-admin").text = T("ADMIN MENU", "АДМИН-МЕНЮ");
+                admin.parent.AddToClassList("nanocom-shortcuts--admin");
+            }
+            Navigate("inventory", GameplayWindow.Inventory);
+            Navigate("journal", GameplayWindow.Journal);
+            Navigate("mail", GameplayWindow.Mail);
+            menuMap = Navigate("map", GameplayWindow.Map);
+            Bind("guide", () => OpenGuide());
+            Bind("settings", () => { Windows.Close(); settings?.Invoke(); });
+            Bind("quit", () => quit?.Invoke());
+            Bind("close", () => Windows.Close());
+
+            Button Navigate(string role, GameplayWindow id)
+            {
+                var button = Bind(role, () => { if (id == GameplayWindow.Mail) OpenMail(); else Windows.Open(id); });
+                button.SetEnabled(Windows.Supports(id));
+                return button;
+            }
+
+            Button Bind(string role, Action run)
+            {
+                var button = GameplayNanoComView.Action(root, role);
+                button.clicked += () => { playSound?.Invoke("button"); run(); };
+                return button;
+            }
+        }
+
+        Button ActionButton(VisualElement root, string name, Action action, string cue = null)
+        {
+            var button = FFView.Require<Button>(root, name);
+            if (cue != null) button.clicked += () => playSound?.Invoke(cue);
+            button.clicked += action;
+            var label = button.Q<Label>(name + "-label");
+            if (label != null)
+            {
+                if (!string.IsNullOrEmpty(label.text)) label.text = Caption(name, label.text);
+            }
+            return button;
+        }
+
+        string Caption(string name, string fallback) => language == "ru" && name == "close" ? "ЗАКРЫТЬ" : fallback;
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            if (hideHud) layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--hidden");
+            disposed = true;
+            FinishChatResize();
+            CloseGuide(false);
+            DisposeTrade();
+            DisposeServices();
+            DisposeSocial();
+            ReleaseRace();
+            DisposeVehicle();
+            EndNanoReward();
+            ClearWarpCountdown();
+            DisposeMissionDialogue();
+            presenceTimer?.Pause();
+            presenceTimer = null;
+            if (worldWaypoint) UnityEngine.Object.Destroy(worldWaypoint);
+            DisposeWorldAnnotations();
+            ShowLauncher(false, 0);
+            targetHud.SetPlayerPortrait(null);
+            hudStatus.RemoveFrame();
+            foreach (var texture in waypointArt.Values) UnityEngine.Object.Destroy(texture);
+            waypointArt.Clear();
+            travelClient = null;
+            CancelItemDrag(); itemSlots.Clear();
+            parent.UnregisterCallback(geometry);
+            parent.UnregisterCallback<KeyDownEvent>(OnInvitationKey, TrickleDown.TrickleDown);
+            session.ContentChanged -= Bind;
+            session.MissionEdge -= OnNpcMissionEdge;
+            session.AutomaticMissionSelection -= TrackSelectedMission;
+            session.ServerError -= OnMissionError;
+            session.RewardReceived -= rewardCounters.Receive;
+            session.RewardReceived -= CheckRewardHints;
+            session.QuestLootReceived -= rewardCounters.QueueQuestLoot;
+            session.RewardReceived -= ShowRewardChat;
+            rewardCounters.Remove();
+            Windows.Changed -= WindowChanged;
+            nanoComSlide?.Cancel();
+            layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--journal");
+            ChatResized = null;
+            layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--conversation");
+            timeMachineButton.clicked -= GoToTimeLab;
+            Windows.Dispose(); Hud.Dispose(); NanoHud.Dispose(); chatView.RemoveFromHierarchy();
+            if (gameplayStyle) parent.styleSheets.Remove(gameplayStyle);
+            InputGateChanged = null; InventoryAvatarChanged = null; Error = null;
+            InventoryRotationRequested = null;
+        }
+    }
+}

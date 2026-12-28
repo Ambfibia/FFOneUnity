@@ -1,0 +1,19 @@
+/* The active Nano panel ends at y=71. The original first slot starts at
+   x=117 - floor(count/2)*26. Centre odd and even rows half a slot apart. */
+.gameplay-buffs {
+    position: absolute; left: 0; top: 72px; width: 260px;
+    flex-direction: row; flex-wrap: wrap; justify-content: center;
+}
+.gameplay-buffs--even { width: 234px; }
+.gameplay-buff-cell { width: 26px; flex-shrink: 0; align-items: center; }
+.gameplay-buff-back {
+    width: 21px; height: 21px; margin-top: 2px;
+    align-items: center; justify-content: center;
+    background-image: url("../Artwork/en/gameplay/nano/skill/buff_icon_back.png");
+}
+.gameplay-buff-icon { width: 20px; height: 20px; }
+.gameplay-buff-timer {
+    width: 26px; height: 14px; margin: 0; padding: 0;
+    font-size: 10px; -unity-text-align: middle-center; white-space: nowrap;
+    color: white; text-shadow: 1px 1px 0 black;
+}

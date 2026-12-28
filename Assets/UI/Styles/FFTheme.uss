@@ -1,0 +1,57 @@
+.ff-screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.ff-artwork { position: absolute; -unity-background-scale-mode: stretch-to-fill; }
+.ff-stamina-fill {
+    position:absolute; left:0; top:0; height:100%;
+    background-image:url("../Artwork/en/gameplay/group/hp_bar.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-label { margin: 0; padding: 0; white-space: nowrap; -unity-font-definition: url("../../Fonts/jeffe-sdf.asset"); font-size: 14px; }
+/* The guide and speech bubbles share alignment. Each view sets its own type size. */
+.ff-bubble-copy { white-space: normal; color: black; -unity-text-align: middle-center; }
+.ff-button {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgba(0, 0, 0, 0);
+    color: rgb(229, 229, 229);
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+    -unity-font-definition: url("../../Fonts/jeffe-sdf.asset");
+    font-size: 14px;
+}
+/* Keep the copy clear of the sliced end caps. Do not inset artwork or icon-only controls. */
+.ff-action-caption, .retro-control > .retro-text.ff-action-caption {
+    padding-left: 7px;
+    padding-right: 7px;
+}
+.ff-button--primary {
+    padding: 4px 8px;
+    background-image: url("../Artwork/en/server-selection/ff-button-normal.png");
+    -unity-slice-left: 5; -unity-slice-right: 5; -unity-slice-top: 5; -unity-slice-bottom: 5;
+}
+.ff-button--primary:hover, .ff-button--primary:focus { background-image: url("../Artwork/en/server-selection/ff-button-hover.png"); }
+.ff-button--primary:active { background-image: url("../Artwork/en/server-selection/ff-button-normal.png"); }
+.ff-button:hover, .ff-button:focus, .ff-button:active { color: white; }
+.ff-button:disabled { opacity: 0.5; }
+.ff-input {
+    margin: 0; padding: 0; border-width: 0; border-radius: 0;
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); font-size: 14px;
+    background-image: url("../Artwork/en/launcher/login/ff-textfield-normal.png");
+    -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2;
+}
+.ff-input > .unity-text-field__input {
+    margin: 0;
+    padding: 5px;
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    border-radius: 0;
+    color: rgb(230, 230, 230);
+    -unity-text-align: middle-left;
+    --unity-selection-color: rgba(30, 160, 220, 0.65);
+    --unity-cursor-color: white;
+}
+.ff-input > .creation-name-input { color: yellow; }
+
+/* Wrapping copy shared by gameplay, tutorial and frontend dialogs. */
+.ff-copy { margin:0; padding:0; white-space:normal; }

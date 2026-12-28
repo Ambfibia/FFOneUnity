@@ -1,0 +1,55 @@
+.ff-warp-countdown {
+    position:absolute; left:0; top:0; right:0; bottom:0;
+    margin:0; padding:0;
+    -unity-text-align:middle-center;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset');
+    font-size:70px; color:white;
+    -unity-text-outline-width:2px;
+    -unity-text-outline-color:rgb(0,35,58);
+}
+.ff-world-welcome {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 320px;
+    padding-bottom: 405px;
+    align-items: flex-start;
+    transform-origin: 0 100%;
+}
+.ff-world-welcome-body {
+    min-width: 100px;
+    max-width: 300px;
+    margin: 0 0 0 10px;
+    padding: 10px;
+    background-image: url("../Artwork/en/gameplay/speech/mission-box.png");
+    -unity-background-scale-mode: stretch-to-fill;
+    -unity-slice-left: 6;
+    -unity-slice-right: 6;
+    -unity-slice-top: 6;
+    -unity-slice-bottom: 6;
+}
+.ff-world-welcome-portrait {
+    position: absolute;
+    left: 0;
+    bottom: 55px;
+    width: 202px;
+    height: 380px;
+    background-image: url("../Artwork/en/gameplay/hints/first-use-computress.png");
+    -unity-background-scale-mode: scale-to-fit;
+}
+.ff-world-welcome-dismiss {
+    position: absolute;
+    bottom: 377px;
+    left: 183px;
+    width: 23px;
+    height: 23px;
+    padding: 0;
+    margin: 0;
+    border-width: 0;
+    background-color: transparent;
+    background-image: url("../Artwork/en/Controls/close_normal.png");
+    -unity-background-scale-mode: stretch-to-fill;
+}
+.ff-world-welcome-dismiss:hover, .ff-world-welcome-dismiss:focus, .ff-world-welcome-dismiss:active {
+    background-image: url("../Artwork/en/Controls/close_over.png");
+}

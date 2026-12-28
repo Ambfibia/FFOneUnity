@@ -1,0 +1,113 @@
+/* The 1036 x 654 frame is painted into the centre of panelback. */
+.ff-barber-screen {
+    align-items:center;
+    justify-content:center;
+    background-color:rgb(0,32,63);
+    overflow:hidden;
+}
+.barber-panel { position:relative; width:1036px; height:654px; flex-shrink:0; }
+.barber-backdrop {
+    left:-442px; top:-393px; width:1920px; height:1440px;
+    background-image:url("../Artwork/en/Controls/panelback.png");
+}
+.barber-title {
+    position:absolute; left:75px; top:10px; width:310px; height:20px;
+    color:rgb(204,255,255); font-size:11px; -unity-text-align:middle-left;
+}
+.barber-close { right:10px; top:10px; width:32px; height:32px; background-image:url("../Artwork/en/Controls/close_normal.png"); }
+.barber-close:hover, .barber-close:focus, .barber-close:active { background-image:url("../Artwork/en/Controls/close_over.png"); }
+.barber-mirror {
+    left:77px; top:44px; width:307px; height:498px;
+    background-image:url("../Artwork/en/character/creation/layout/CCCharacterDisplayArea.png");
+}
+.barber-rotate-left, .barber-rotate-right { top:387px; width:60px; height:100px; }
+.barber-rotate-left { left:10px; }
+.barber-rotate-right { left:242px; }
+.barber-zoom-in, .barber-zoom-out { top:454px; width:38px; height:38px; }
+.barber-zoom-in { left:118px; }
+.barber-zoom-out { left:155px; }
+.barber-reset, .barber-continue { width:295px; height:40px; font-size:13px; }
+.barber-reset { left:84px; top:550px; }
+.barber-continue { left:130px; top:595px; }
+.barber-panel .creation-blue-action:hover, .barber-panel .creation-blue-action:focus { color:rgb(0,71,122); }
+
+.barber-right { position:absolute; left:440px; top:0; width:550px; height:652px; }
+.barber-right-bg {
+    left:0; top:1px; right:0; bottom:0;
+    background-image:url("../Artwork/en/character/creation/layout/CCRightBG.png");
+}
+.barber-shape { height:144px; }
+.barber-features { height:196px; }
+.barber-heading { left:53px; top:15px; width:400px; height:15px; }
+.barber-section {
+    position:absolute; left:45px; width:466px;
+    background-image:url("../Artwork/en/character/creation/layout/CCLeftIn12BG.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.barber-body-section { top:33px; height:113px; }
+.barber-features-section { top:36px; height:148px; }
+.barber-panel .barber-caption { font-size:10px; color:cyan; -unity-text-align:middle-center; }
+.barber-skin-heading { left:251px; top:10px; width:176px; height:14px; }
+.barber-face-heading { left:257px; top:17px; width:164px; height:17px; }
+.barber-eye-heading { left:266px; top:79px; width:146px; height:18px; }
+.barber-boy, .barber-girl { top:11px; width:82px; height:22px; }
+.barber-boy { left:25px; }
+.barber-girl { left:108px; }
+.barber-stepper { position:absolute; flex-direction:row; height:23px; }
+.barber-stepper .ff-button { width:22px; height:22px; flex-shrink:0; -unity-background-scale-mode:stretch-to-fill; }
+.barber-value {
+    height:23px; flex-grow:1; flex-basis:0; margin-left:-1px; margin-right:-1px;
+    background-image:url("../Artwork/en/character/creation/body/CCBodyshapeDisplay.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.barber-height { left:26px; top:42px; width:156px; }
+.barber-body { left:26px; top:71px; width:156px; }
+.barber-hair { left:40px; top:14px; width:167px; }
+.barber-face { left:256px; top:40px; width:171px; }
+
+.barber-palette { position:absolute; left:0; top:0; right:0; bottom:0; }
+.barber-well {
+    position:absolute;
+    background-image:url("../Artwork/en/character/creation/name/CCNameDisplay.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.barber-grid { position:absolute; flex-direction:row; flex-wrap:wrap; align-content:flex-start; }
+.barber-cell { width:22px; height:21px; flex-shrink:0; }
+.barber-skin .barber-well { left:250px; top:27px; width:177px; height:65px; }
+.barber-skin .barber-grid { left:262px; top:34px; width:156px; }
+.barber-skin .barber-cell { margin-right:4px; margin-bottom:9px; }
+.barber-skin .barber-prev, .barber-skin .barber-next { top:28px; width:23px; height:64px; }
+.barber-skin .barber-prev { left:231px; }
+.barber-skin .barber-next { left:422px; }
+.barber-hair_color .barber-well { left:36px; top:46px; width:177px; height:89px; }
+.barber-hair_color .barber-grid { left:46px; top:54px; width:162px; }
+.barber-hair_color .barber-cell { margin-right:5px; margin-bottom:5px; }
+.barber-hair_color .barber-prev, .barber-hair_color .barber-next { top:47px; width:23px; height:88px; }
+.barber-hair_color .barber-prev { left:17px; }
+.barber-hair_color .barber-next { left:209px; }
+.barber-eye .barber-well { left:261px; top:99px; width:164px; height:31px; }
+.barber-eye .barber-grid { left:273px; top:104px; width:150px; }
+.barber-eye .barber-cell { margin-right:8px; }
+.barber-eye .barber-prev, .barber-eye .barber-next { top:100px; width:22px; height:30px; }
+.barber-eye .barber-prev { left:244px; }
+.barber-eye .barber-next { left:420px; }
+.barber-swatch:focus, .barber-swatch:hover { border-width:1px; border-color:white; }
+.barber-eye .barber-swatch { font-size:10px; }
+
+.barber-review-heading { margin-left:53px; height:20px; }
+.barber-receipt { margin-top:5px; }
+.barber-cost { height:28px; color:white; }
+.barber-item, .barber-price { position:absolute; font-size:12px; color:white; }
+.barber-item { left:53px; top:0; height:20px; width:240px; -unity-text-align:middle-left; }
+.barber-price { left:300px; top:0; width:180px; height:22px; -unity-text-align:middle-right; }
+.barber-taros {
+    left:480px; top:-7px; width:28px; height:28px;
+    background-image:url("../Artwork/en/gameplay/journal/tarosicon.png");
+}
+.barber-insufficient .barber-item, .barber-insufficient .barber-price { color:red; }
+.barber-insufficient .barber-taros { -unity-background-image-tint-color:red; }
+.barber-status {
+    position:absolute; bottom:58px; left:45px; width:466px; height:26px;
+    -unity-text-align:middle-center; color:rgb(255,214,142); font-size:10px; white-space:normal;
+}
+.barber-hidden { display:none; }

@@ -1,0 +1,168 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="CreationSwatch" src="CreationSwatch.uxml" />
+  <Style src="../Styles/FFTheme.uss" />
+  <Style src="../Styles/CharacterCreation.uss" />
+  <Style src="../Styles/Barber.uss" />
+  <ui:VisualElement class="ff-screen ff-barber-screen">
+    <ui:VisualElement class="creation-panel barber-panel">
+      <ui:VisualElement class="ff-artwork barber-backdrop" picking-mode="Ignore" />
+      <ui:Label class="ff-label barber-title" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-artwork creation-slice-standard barber-mirror">
+        <ui:Image class="ff-screen barber-avatar" picking-mode="Ignore" scale-mode="ScaleToFit" />
+        <ui:Button class="ff-button creation-rect creation-slice-standard creation-rotate-left barber-rotate-left" />
+        <ui:Button class="ff-button creation-rect creation-slice-standard creation-rotate-right barber-rotate-right" />
+        <ui:Button class="ff-button creation-rect creation-slice-standard creation-zoom-in barber-zoom-in" />
+        <ui:Button class="ff-button creation-rect creation-slice-standard creation-zoom-out barber-zoom-out" />
+      </ui:VisualElement>
+      <ui:Button class="ff-button creation-rect creation-slice-standard creation-blue-action barber-reset" />
+      <ui:VisualElement class="barber-right">
+        <ui:VisualElement class="ff-artwork creation-slice-standard barber-right-bg" picking-mode="Ignore" />
+        <ui:VisualElement class="barber-options">
+          <ui:VisualElement class="barber-shape">
+            <ui:Label class="ff-label creation-rect creation-cyan creation-section-heading barber-heading barber-body-heading" />
+            <ui:VisualElement class="barber-section barber-body-section creation-slice-embedded-panel">
+              <ui:Button class="ff-button creation-rect creation-gender barber-boy">
+                <ui:Label class="ff-label creation-rect creation-label creation-gender-caption" picking-mode="Ignore" />
+              </ui:Button>
+              <ui:Button class="ff-button creation-rect creation-gender barber-girl">
+                <ui:Label class="ff-label creation-rect creation-label creation-gender-caption" picking-mode="Ignore" />
+              </ui:Button>
+              <ui:VisualElement class="barber-stepper barber-height">
+                <ui:Button class="ff-button creation-body-previous barber-prev" />
+                <ui:Label class="ff-label creation-label creation-value creation-slice-standard barber-value" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-body-next barber-next" />
+              </ui:VisualElement>
+              <ui:VisualElement class="barber-stepper barber-body">
+                <ui:Button class="ff-button creation-body-previous barber-prev" />
+                <ui:Label class="ff-label creation-label creation-value creation-slice-standard barber-value" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-body-next barber-next" />
+              </ui:VisualElement>
+              <ui:Label class="ff-label creation-rect creation-label creation-cyan barber-caption barber-skin-heading" />
+              <ui:VisualElement class="barber-palette barber-skin" picking-mode="Ignore">
+                <ui:VisualElement class="barber-well creation-slice-standard" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-rect creation-slice-standard barber-prev creation-clothes-left" />
+                <ui:VisualElement class="barber-grid" picking-mode="Ignore">
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:Button class="ff-button creation-rect creation-slice-standard barber-next creation-clothes-right" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:VisualElement class="barber-features">
+            <ui:Label class="ff-label creation-rect creation-cyan creation-section-heading barber-heading barber-features-heading" />
+            <ui:VisualElement class="barber-section barber-features-section creation-slice-embedded-panel">
+              <ui:VisualElement class="barber-stepper barber-hair">
+                <ui:Button class="ff-button creation-body-previous barber-prev" />
+                <ui:Label class="ff-label creation-label creation-value creation-slice-standard barber-value" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-body-next barber-next" />
+              </ui:VisualElement>
+              <ui:VisualElement class="barber-palette barber-hair_color" picking-mode="Ignore">
+                <ui:VisualElement class="barber-well creation-slice-standard" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-rect creation-slice-standard barber-prev creation-clothes-left" />
+                <ui:VisualElement class="barber-grid" picking-mode="Ignore">
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:Button class="ff-button creation-rect creation-slice-standard barber-next creation-clothes-right" />
+              </ui:VisualElement>
+              <ui:Label class="ff-label creation-rect creation-label creation-cyan barber-caption barber-face-heading" />
+              <ui:VisualElement class="barber-stepper barber-face">
+                <ui:Button class="ff-button creation-body-previous barber-prev" />
+                <ui:Label class="ff-label creation-label creation-value creation-slice-standard barber-value" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-body-next barber-next" />
+              </ui:VisualElement>
+              <ui:Label class="ff-label creation-rect creation-label creation-cyan barber-caption barber-eye-heading" />
+              <ui:VisualElement class="barber-palette barber-eye" picking-mode="Ignore">
+                <ui:VisualElement class="barber-well creation-slice-standard" picking-mode="Ignore" />
+                <ui:Button class="ff-button creation-rect creation-slice-standard barber-prev creation-body-previous" />
+                <ui:VisualElement class="barber-grid" picking-mode="Ignore">
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                  <ui:Instance template="CreationSwatch" class="barber-cell" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:Button class="ff-button creation-rect creation-slice-standard barber-next creation-body-next" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="barber-review" picking-mode="Ignore">
+          <ui:Label class="ff-label creation-cyan creation-section-heading barber-review-heading" />
+          <ui:VisualElement class="barber-receipt" picking-mode="Ignore">
+            <ui:VisualElement class="barber-cost barber-cost-gender" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-body" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-skin" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-hair" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-hair_color" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-face" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-eye" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+            <ui:VisualElement class="barber-cost barber-cost-total" picking-mode="Ignore">
+              <ui:Label class="ff-label barber-item" />
+              <ui:Label class="ff-label barber-price barber-total" />
+              <ui:VisualElement class="ff-artwork barber-taros" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label class="ff-label barber-status" picking-mode="Ignore" />
+        <ui:Button class="ff-button creation-rect creation-slice-standard creation-blue-action barber-continue" />
+      </ui:VisualElement>
+      <ui:Button class="ff-button creation-rect barber-close" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

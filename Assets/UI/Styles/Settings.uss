@@ -1,0 +1,153 @@
+.option-overlay { display:none; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.5); }
+.option-overlay--open {
+    display:flex;
+    background-image:url("../Artwork/en/option/backdrop.png");
+    -unity-background-scale-mode:scale-and-crop;
+}
+.option-overlay--message { background-color:transparent; }
+.option-window { position:absolute; width:1020px; height:638px; transform-origin:0 0; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); color: white; }
+.option-frame { -unity-background-scale-mode:stretch-to-fill; background-image: url("/Assets/UI/Artwork/en/option/outer-frame.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
+.option-flat { background-image: url("/Assets/UI/Artwork/en/option/panel-flat.png"); }
+.option-sky { background-image: url("/Assets/UI/Artwork/en/option/frame.png"); }
+.option-notch { background-image: url("/Assets/UI/Artwork/en/option/panel-notch.png"); }
+.option-side { background-image: url("/Assets/UI/Artwork/en/option/panel-side.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
+.option-small { margin: 0; padding: 0; font-size: 12px; color: white; -unity-text-align: middle-left; }
+VisualElement.option-small { background-image: url("/Assets/UI/Artwork/en/option/panel-small.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
+.option-connector { background-image: url("/Assets/UI/Artwork/en/option/panel-connector.png"); -unity-slice-left: 6; -unity-slice-right: 35; }
+.option-label { margin: 0; padding: 0; font-size: 11px; -unity-text-align: middle-right; white-space: nowrap; }
+.option-title, .option-cyan { margin: 0; padding: 0; font-size: 11px; -unity-font-definition: url("../../Fonts/jeffe-sdf.asset"); -unity-text-align: middle-left; color: rgb(204,255,255); }
+.option-title { color: rgb(15,55,65); }
+.option-floating-tab { position:absolute; left:70px; top:60px; width:280px; height:36px; }
+.option-floating-title { position:absolute; left:86px; top:62px; width:224px; height:20px; white-space:nowrap; }
+.option-description { margin: 0; padding: 0; font-size: 13px; white-space: normal; }
+
+.option-button { -unity-background-scale-mode:stretch-to-fill; font-size: 9px; background-image: url("/Assets/UI/Artwork/en/option/button.png"); -unity-slice-left: 8; -unity-slice-right: 8; -unity-slice-top: 5; -unity-slice-bottom: 5; padding: 0 5px; }
+.option-button:hover, .option-button:focus { background-image: url("/Assets/UI/Artwork/en/option/button-hover.png"); }
+.option-close { -unity-background-scale-mode:scale-to-fit; background-image: url("/Assets/UI/Artwork/en/option/close.png"); }
+.option-close:hover, .option-close:focus { background-image: url("/Assets/UI/Artwork/en/option/close-hover.png"); }
+.option-tab { position:absolute; -unity-background-scale-mode:stretch-to-fill; color: rgb(204,255,255); font-size: 12px; }
+/* Source tab content offsets affect text inside its hit box, not the image. */
+.tab-graphics { -unity-text-align:middle-left; padding-left:10px; padding-bottom:8px; }
+.tab-graphics.selected, .tab-game-ui.selected { padding-bottom:10px; }
+.tab-social { padding-bottom:3px; }
+.tab-social.selected { padding-bottom:12px; padding-right:4px; }
+.tab-controls { -unity-text-align:middle-right; padding-right:24px; padding-bottom:11px; }
+.tab-controls.selected { padding-top:3px; padding-bottom:0; }
+.tab-graphics { left:8px; top:19px; width:275px; height:44px; background-image: url("/Assets/UI/Artwork/en/option/tab-graphics.png"); -unity-slice-bottom: 3; }
+.tab-graphics:hover { background-image: url("/Assets/UI/Artwork/en/option/tab-graphics-hover.png"); }
+.tab-graphics.selected { left:8px; top:17px; width:271px; height:49px; background-image: url("/Assets/UI/Artwork/en/option/tab-graphics-selected.png"); -unity-slice-bottom: 0; }
+.tab-game-ui { left:330px; top:21px; width:188px; height:32px; background-image: url("/Assets/UI/Artwork/en/option/tab-game-ui.png"); }
+.tab-game-ui:hover { background-image: url("/Assets/UI/Artwork/en/option/tab-game-ui-hover.png"); }
+.tab-game-ui.selected { left:329px; top:19px; width:192px; height:44px; background-image: url("/Assets/UI/Artwork/en/option/tab-game-ui-selected.png"); }
+.tab-social { left:560px; top:21px; width:189px; height:33px; background-image: url("/Assets/UI/Artwork/en/option/tab-social.png"); }
+.tab-social:hover { background-image: url("/Assets/UI/Artwork/en/option/tab-social-hover.png"); }
+.tab-social.selected { left:557px; top:20px; width:197px; height:44px; background-image: url("/Assets/UI/Artwork/en/option/tab-social-selected.png"); }
+.tab-controls { left:798px; top:19px; width:196px; height:45px; background-image: url("/Assets/UI/Artwork/en/option/tab-controls.png"); }
+.tab-controls:hover { background-image: url("/Assets/UI/Artwork/en/option/tab-controls-hover.png"); }
+.tab-controls.selected { left:799px; top:3px; width:194px; height:61px; background-image: url("/Assets/UI/Artwork/en/option/tab-controls-selected.png"); }
+.option-radio { background-image: url("/Assets/UI/Artwork/en/option/radio-empty.png"); }
+.option-radio.selected { background-image: url("/Assets/UI/Artwork/en/option/radio-checked.png"); }
+.option-dropdown {
+    font-size:12px; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    padding-right:27px;
+    background-image:url("../Artwork/en/option/pulldown.png");
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:6; -unity-slice-right:27; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.option-dropdown:hover { background-image: url("/Assets/UI/Artwork/en/option/pulldown-hover.png"); }
+.option-choices {
+    position:absolute;
+    padding:4px 8px;
+    background-image:url("../Artwork/en/option/dropdown-panel.png");
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
+}
+.option-choice { height: 23px; font-size: 12px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); }
+.option-choice:hover, .option-choice:focus { background-image: url("/Assets/UI/Artwork/en/option/dropdown-item-hover.png"); color:rgb(0,49,82); }
+.option-slider { margin: 0; padding: 0; }
+.option-slider .unity-base-slider__input { margin: 0; padding: 0; }
+.option-slider .unity-base-slider__tracker,
+.option-slider .unity-base-slider__dragger {
+    position:absolute; margin:0; padding:0; border-width:0; border-radius:0;
+    background-color:transparent; -unity-background-scale-mode:stretch-to-fill;
+}
+.option-slider .unity-base-slider__tracker { height:16px; top:5.5px; background-image:url("/Assets/UI/Artwork/en/option/slider-track.png"); }
+.option-slider .unity-base-slider__dragger { width:13px; height:27px; top:0; background-image:url("/Assets/UI/Artwork/en/option/slider-thumb.png"); }
+.option-slider-range-start { -unity-text-align:middle-right; padding-bottom:1px; }
+.option-page-graphics .option-label,
+.option-page-graphics .unity-label.option-small { padding-bottom:1px; }
+.option-list { background-image: url("/Assets/UI/Artwork/en/option/textfield.png"); -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2; }
+.option-swatch { width: 20px; height: 20px; font-size: 10px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); background-image: url("/Assets/UI/Artwork/en/option/color-box.png"); }
+/* The marker overflows the 20px swatch without changing its hit rectangle. */
+.option-swatch-marker { display:none; position:absolute; left:-2px; top:-2px; width:24px; height:24px; background-image:url('../Artwork/en/option/color-selected.png'); -unity-background-scale-mode:stretch-to-fill; }
+.option-swatch.selected .option-swatch-marker { display:flex; }
+.option-swatch-row { height:30px; flex-direction:row; }
+.option-swatch-slot { width:30px; height:30px; flex-shrink:0; }
+.option-scaling { position:absolute; left:720px; top:300px; width:225px; height:210px; }
+.option-scaling-header { position:absolute; left:0; top:0; width:225px; height:45px; }
+.option-scaling-title { position:absolute; left:10px; top:8px; right:4px; height:24px; white-space:nowrap; }
+.option-ru .option-scaling-title { font-size:10px; }
+.option-swatch:hover > .option-swatch-marker,
+.option-swatch:focus > .option-swatch-marker { display:flex; opacity:.55; }
+.option-swatch.selected > .option-swatch-marker { opacity:1; }
+.option-scaling-body { position:absolute; left:0; top:30px; width:225px; height:180px; }
+.option-scaling-help, .option-scaling-label {
+    position:absolute; left:10px; right:10px; margin:0; padding:0;
+    font-size:12px; white-space:normal; -unity-text-align:upper-left;
+}
+.option-scaling-help { top:10px; height:50px; }
+.option-scaling-label { top:65px; height:20px; }
+.option-scale-factor { position:absolute; left:10px; right:10px; top:91px; height:27px; }
+.option-binding { font-size: 12px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); }
+
+
+.option-blocked-content { position:absolute; left:510px; top:60px; width:410px; height:380px; align-items:center; }
+.option-blocked-help { align-self:stretch; flex-shrink:0; margin-bottom:10px; }
+.option-blocked-list { width:300px; min-height:0; flex-grow:1; flex-basis:0; }
+.option-blocked-content > .option-role-unignore { margin-top:15px; width:290px; height:25px; flex-shrink:0; }
+
+.option-blocked-player--selected {
+    background-image:url('../Artwork/en/option/row-selected.png');
+}
+
+.option-page { display:none; }
+.option-page--selected { display:flex; }
+.option-popup-layer, .option-modal-shield { position:absolute; left:0; top:0; right:0; bottom:0; }
+.option-popup-message { display:none; }
+.option-popup-message--open {
+    display:flex; align-items:center; justify-content:center; background-color:rgba(0,0,0,.75);
+}
+.option-message-box {
+    width:600px; height:164px;
+    background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
+}
+.option-message-text {
+    position:absolute; left:140px; top:20px; width:420px; height:104px;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:14px; -unity-text-align:upper-left; color:white;
+}
+.option-message-ok {
+    position:absolute; left:454px; top:124px; width:110px; height:25px; font-size:12px;
+    background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.option-message-ok:focus { border-width:1px; border-radius:5px; border-color:rgb(105,220,246); }
+.option-message-ok:hover, .option-message-ok:active {
+    background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
+    color:rgb(0,49,82);
+}
+.option-choices-list { max-height:322px; }
+.option-choice { flex-shrink:0; }
+.option-blocked-player { height:16px; }
+
+.option-mappings { height:1140px; flex-shrink:0; }
+.option-mapping-group .option-title { color:rgb(204,255,255); }
+.option-mapping-rows { position:absolute; left:0; right:0; }
+.option-mapping-row-instance, .option-mapping-row { position:relative; height:30px; flex-shrink:0; }
+.option-mapping-caption { position:absolute; left:20px; top:0; width:155px; font-size:10.5px; height:25px; }
+.option-mapping-row > Button { position:absolute; top:0; width:180px; height:25px; }
+.option-mapping-primary { left:180px; }
+.option-mapping-alternate { left:400px; }
+.option-mapping-pad { left:620px; }

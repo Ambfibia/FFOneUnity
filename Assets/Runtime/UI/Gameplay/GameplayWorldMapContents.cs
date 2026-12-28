@@ -1,0 +1,669 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using FFOne.Content;
+using FFOne.Network;
+using FFOne.World;
+using UnityEngine;
+using UnityEngine.UIElements;
+using static FFOne.UI.FFWidgets;
+
+namespace FFOne.UI
+{
+    public sealed partial class GameplayUiController
+    {
+        const string MapMarkerArt = "ui/en/world-map/markers/";
+        const string MapNpcMarkerClass = MapRolePrefix + "npc-marker";
+        // Preserve the bit positions of the twelve original filters in player preferences.
+        static readonly int[][] MapFilters = { new[]{15,16}, new[]{10,4,5,6,7,8,9,31,33}, new[]{13}, new[]{12}, new[]{32}, new[]{22},
+            new[]{21}, new[]{34,14}, new[]{24,23}, new[]{11}, new[]{30}, new[]{25,27}, new[]{18,19,20} };
+        static readonly int AllMapFilters = (1 << MapFilters.Length) - 1;
+        static readonly int[] WaypointHues = { 235, 290, 60, 100, 30, 180 };
+        [Serializable] sealed class SavedMap
+        {
+            public int filters = AllMapFilters;
+            public int filterCount;
+            public Vector2[] positions = new Vector2[6];
+            public int occupied;
+        }
+        SavedMap savedMap = new();
+        readonly HashSet<int> presentNpcTypes = new();
+        readonly Dictionary<int, (int type, Vector3 position)> pendingPlacements = new();
+        (int type, Vector3 position)[] serverPlacements;
+        static (int type, Vector3 position)[] authoredPlacements;
+        readonly List<(Vector3 position, int icon, int serviceIcon, string name)> mapItems = new();
+        readonly List<Image> mapMarkerPool = new();
+        readonly Dictionary<(int icon, int color), Texture2D> waypointArt = new();
+        Rect paintedUv;
+        Vector3 paintedPlayer;
+        bool mapContentsDirty, mapProjectionDirty, mapSnapshotStarted, filtersVisible = true;
+        ulong mapLastSync;
+        float lastPresenceRequest = -5;
+        double? presenceSent;
+        int? mapRoundTrip;
+        VisualElement mapMarkers;
+        VisualElement mapFilterStrip;
+        VisualTreeAsset mapMarkerTemplate;
+        IVisualElementScheduledItem presenceTimer;
+        string MapIconRoute(int id) => MapMarkerArt + (id == 34 ? "map_icon_woosh" : "map_icon_" + id.ToString("00"));
+
+        void LoadMapPreferences()
+        {
+            string json = PlayerPrefs.GetString("FFOne.WorldMap", "");
+            if (json.Length == 0) return;
+            try
+            {
+                var map = JsonUtility.FromJson<SavedMap>(json);
+                if (map?.positions?.Length == 6 && map.filters >= 0 && map.filters <= AllMapFilters && map.occupied >= 0 && map.occupied <= 63 &&
+                    map.positions.All(p => float.IsFinite(p.x) && float.IsFinite(p.y) && p.x >= 0 && p.y >= 0 && p.x <= 8192 && p.y <= 8192))
+                {
+                    if (map.filterCount == 0) map.filters |= 1 << 12;
+                    savedMap = map;
+                }
+            }
+            catch (ArgumentException) { }
+        }
+        void StoreMapPreferences()
+        {
+            mapProjectionDirty = true;
+            if (travelClient == null) return;
+            savedMap.filterCount = MapFilters.Length;
+            PlayerPrefs.SetString("FFOne.WorldMap", JsonUtility.ToJson(savedMap)); PlayerPrefs.Save();
+        }
+        void HideMapTooltip()
+        {
+            SetMapVisible(mapTooltip, false);
+            SetMapVisible(mapHoverIcon, false);
+        }
+
+        void BindMapInteractions(VisualElement root)
+        {
+            var filterTemplate = MapTemplate(root, "filter-template");
+            mapMarkerTemplate = MapTemplate(root, "marker-template");
+            var viewport = MapElement<VisualElement>(root, "viewport");
+            mapMarkers = MapElement<VisualElement>(viewport, "markers");
+            mapFilterStrip = MapElement<VisualElement>(root, "filters");
+            mapMarkerPool.Clear();
+            mapHoverIcon = MapElement<Image>(viewport, "hover-icon");
+            mapTooltip = MapElement<VisualElement>(root, "tooltip");
+            var tip = mapTooltip;
+            var tipLabel = MapElement<Label>(tip, "tooltip-caption");
+            AutoFit(tipLabel);
+            CharacterLocations.Location district = null;
+            string districtName = null;
+            void ShowMapTooltip(Vector2 point, Image marker)
+            {
+                string caption = marker != null && marker.parent == mapMarkers ? marker.tooltip : null;
+                // DoWindow redraws the hovered icon above its neighbours without growing its hit area.
+                bool hoverNpc = marker != null && marker.ClassListContains(MapNpcMarkerClass);
+                SetMapVisible(mapHoverIcon, hoverNpc);
+                if (hoverNpc)
+                {
+                    mapHoverIcon.image = marker.image;
+                    mapHoverIcon.style.left = marker.style.left;
+                    mapHoverIcon.style.top = marker.style.top;
+                }
+                if (string.IsNullOrEmpty(caption) &&
+                    RetrobutionMapLayout.TryMapPoint(point, MapDrawRect, mapTarget, out var normalized))
+                {
+                    var place = CharacterLocations.ResolveWorld(new Vector3(normalized.x * 8192, 0, normalized.y * 8192));
+                    if (mapZone == RetrobutionMapLayout.Overworld && place?.Zone is "The Future" or "The Darklands")
+                        place = null;
+                    if (district != place || districtName == null)
+                    {
+                        district = place;
+                        districtName = place == null ? LocalizationCatalog.Lookup("ui.character_select.location.unknown", language)
+                            : CharacterLocations.District(place, language);
+                    }
+                    caption = districtName;
+                }
+                SetMapVisible(tip, !string.IsNullOrEmpty(caption));
+                if (string.IsNullOrEmpty(caption)) return;
+                tip.style.left = Mathf.Min(viewport.layout.x + point.x, tip.parent.layout.width - 200);
+                tip.style.top = viewport.layout.y + point.y;
+                if (tipLabel.text == caption) return;
+                tipLabel.text = caption;
+                FitTree(tip);
+            }
+            viewport.RegisterCallback<PointerLeaveEvent>(_ => {
+                if (mapRoot == root) HideMapTooltip();
+            });
+            for (int i = 0; i < MapFilters.Length; i++)
+            {
+                int index = i;
+                var button = CloneMapElement<Button>(filterTemplate, "filter");
+                button.name = "map-filter-" + i;
+                MapElement<Image>(button, "filter-icon").image = Texture(MapIconRoute(MapFilters[i][0]));
+                button.clicked += () => {
+                    if (MapInputBlocked) return;
+                    savedMap.filters ^= 1 << index;
+                    StoreMapPreferences();
+                    UpdateMapFilters();
+                    playSound?.Invoke("button");
+                };
+                mapFilterStrip.Add(button);
+            }
+            BindMapButton("show-filters", () => { filtersVisible = !filtersVisible; UpdateMapFilters(); }, true);
+            bool dragging = false;
+            Vector2 last = default;
+            viewport.RegisterCallback<WheelEvent>(e => {
+                if (MapInputBlocked || mapZone < 0 || !mapImage.image || e.delta.y == 0) return;
+                // FuncZoomIn/Out recenter on the cursor in the target UV, even while the display eases toward it.
+                if (!RetrobutionMapLayout.TryMapPoint(viewport.WorldToLocal(e.mousePosition), MapDrawRect, mapTarget, out var center)) return;
+                ZoomMap(e.delta.y < 0 ? 1 : -1, center);
+                e.StopPropagation();
+            });
+            viewport.RegisterCallback<PointerDownEvent>(e => {
+                if (MapInputBlocked || mapZone < 0 || !mapImage.image) return;
+                var p = viewport.WorldToLocal(e.position);
+                if (e.button == 1) { ChangeWaypoint(p); e.StopPropagation(); return; }
+                if (e.button != 0 || mapStep == 0 || !RetrobutionMapLayout.ClickArea.Contains(p)) return;
+                last = p;
+                viewport.CapturePointer(e.pointerId);
+            });
+            viewport.RegisterCallback<PointerMoveEvent>(e => {
+                if (MapInputBlocked || !viewport.enabledInHierarchy || mapZone < 0 || !mapImage.image) return;
+                var p = viewport.WorldToLocal(e.position);
+                if (!viewport.HasPointerCapture(e.pointerId))
+                {
+                    ShowMapTooltip(p, e.target as Image);
+                    return;
+                }
+                var delta = p - last;
+                last = p;
+                if (delta == Vector2.zero || !RetrobutionMapLayout.ClickArea.Contains(p)) return;
+                if (!dragging) playSound?.Invoke("button");
+                dragging = true;
+                PanMap(new Vector2(-delta.x / RetrobutionMapLayout.Viewport.width, delta.y / RetrobutionMapLayout.Viewport.height));
+            });
+            viewport.RegisterCallback<PointerUpEvent>(e => {
+                if (e.button != 0 || !viewport.HasPointerCapture(e.pointerId)) return;
+                if (dragging && !MapInputBlocked) playSound?.Invoke("button");
+                viewport.ReleasePointer(e.pointerId);
+            });
+            viewport.RegisterCallback<PointerCaptureOutEvent>(_ => dragging = false);
+            mapContentsDirty = mapProjectionDirty = true; UpdateMapFilters();
+            _ = RequestMapPresence();
+        }
+
+        static VisualTreeAsset MapTemplate(VisualElement root, string role)
+        {
+            var instance = MapElement<TemplateContainer>(root, role);
+            var template = instance.templateSource;
+            instance.RemoveFromHierarchy();
+            return template;
+        }
+
+        static T CloneMapElement<T>(VisualTreeAsset template, string role) where T : VisualElement
+        {
+            var element = MapElement<T>(template.Instantiate(), role);
+            element.RemoveFromHierarchy();
+            return element;
+        }
+
+        void UpdateMapFilters()
+        {
+            bool allowed = mapZone >= 0;
+            SetMapVisible(mapButtons["show-filters"], mapZone >= 0);
+            mapButtons["show-filters"].EnableInClassList(MapSelectedClass, filtersVisible);
+            SetMapVisible(mapFilterStrip, allowed && filtersVisible);
+            for (int i = 0; i < mapFilterStrip.childCount; i++)
+                mapFilterStrip[i].EnableInClassList("ff-world-map-filter-enabled", (savedMap.filters & (1 << i)) != 0);
+        }
+        async Task RequestMapPresence()
+        {
+            if (disposed || travelClient == null) return;
+            if (mapRoot == null)
+            {
+                if (Windows.Current != GameplayWindow.Journal || travelClient.World == null ||
+                    serverPlacements != null || CurrentMapZone() < 0) return;
+            }
+            else if (mapZone < 0) return;
+            // A reopened map may still have the current response in flight. RustyFusion rate-limits to 1 s.
+            float wait = lastPresenceRequest + 1.05f - Time.unscaledTime;
+            if (wait > 0)
+            {
+                presenceTimer ??= parent.schedule.Execute(() => { presenceTimer = null; _ = RequestMapPresence(); }).StartingIn((long)(wait * 1000) + 1);
+                return;
+            }
+            lastPresenceRequest = Time.unscaledTime;
+            presenceSent = Time.realtimeSinceStartupAsDouble;
+            try { await travelClient.RequestMapPresenceAsync(mapLastSync, travelToken); }
+            catch (OperationCanceledException) when (travelToken.IsCancellationRequested) { }
+            catch (Exception e) { if (!disposed) Error?.Invoke(e.Message); }
+        }
+        internal bool ReceiveMapPresence(ProtocolFrame f)
+        {
+            if (f.PacketType == ProtocolTravel.WarpOk || f.PacketType == ProtocolGameplay.RegenSuccess || f.PacketType == 0x31000141)
+            {
+                presentNpcTypes.Clear(); pendingPlacements.Clear(); serverPlacements = null;
+                presenceSent = null;
+                mapRoundTrip = null;
+                mapSnapshotStarted = false; mapContentsDirty = true; mapLastSync = 0;
+                if (Windows.Current == GameplayWindow.Map) _ = RequestMapPresence();
+                else RefreshJournalContact();
+                return f.PacketType == 0x31000141;
+            }
+            bool types = f.PacketType == 0x31000137;
+            if (!types && f.PacketType != 0x3100013b) return false;
+            if (presenceSent.HasValue)
+            {
+                double elapsed = Time.realtimeSinceStartupAsDouble - presenceSent.Value;
+                if (elapsed >= 0 && elapsed < 10) mapRoundTrip = (int)(elapsed * 1000);
+                presenceSent = null;
+            }
+            var bytes = f.Payload;
+            if (bytes.Length < 8) throw new ProtocolException("Truncated map presence header.");
+            int flags = Protocol0104.Read32(bytes, 0), count = Protocol0104.Read32(bytes, 4);
+            if (count < 0 || count > (types ? 1020 : 203)) throw new ProtocolException("Invalid map presence count.");
+            Protocol0104.RequireSize(bytes, 8 + count * (types ? 4 : 20));
+            if (types)
+            {
+                for (int i = 0; i < count; i++) if (Protocol0104.Read32(bytes, 8 + 4 * i) <= 0) throw new ProtocolException("Invalid map NPC type.");
+                if (flags != 0) presentNpcTypes.Clear();
+                for (int i = 0; i < count; i++) presentNpcTypes.Add(Protocol0104.Read32(bytes, 8 + 4 * i));
+                mapLastSync = travelClient?.World?.ServerTime ?? 0;
+                mapContentsDirty = true; return true;
+            }
+            if ((flags & ~3) != 0 || (!mapSnapshotStarted && (flags & 1) == 0)) throw new ProtocolException("Unexpected map placement chunk.");
+            bool first = (flags & 1) != 0;
+            var chunk = new Dictionary<int, (int type, Vector3 position)>(count);
+            for (int i = 0; i < count; i++)
+            {
+                int o = 8 + 20 * i, id = Protocol0104.Read32(bytes, o), type = Protocol0104.Read32(bytes, o + 4);
+                var position = WorldCoordinates.FromServer(Protocol0104.Read32(bytes, o + 8), Protocol0104.Read32(bytes, o + 12), Protocol0104.Read32(bytes, o + 16));
+                if (id <= 0 || type <= 0 || (!first && pendingPlacements.ContainsKey(id)) || !chunk.TryAdd(id, (type, position)))
+                    throw new ProtocolException("Invalid or duplicate NPC map placement.");
+            }
+            if (first) { pendingPlacements.Clear(); mapSnapshotStarted = true; }
+            foreach (var placement in chunk) pendingPlacements.Add(placement.Key, placement.Value);
+            if ((flags & 2) != 0)
+            {
+                serverPlacements = pendingPlacements.Values.ToArray();
+                pendingPlacements.Clear();
+                mapSnapshotStarted = false;
+                mapContentsDirty = true;
+                RefreshJournalContact();
+            }
+            return true;
+        }
+        static void LoadAuthoredPlacements()
+        {
+            authoredPlacements ??= NativeData.Object("data/missions/client-npc-waypoints")["rows"].Select(row => {
+                    var p = row["clientPosition"]; return ((int)row["npcType"], new Vector3((float)p[0], (float)p[1], (float)p[2]));
+                }).ToArray();
+        }
+
+        string JournalContactDistrict(int type)
+        {
+            if (missionNpc?.NpcType == type)
+                return CharacterLocations.JournalLocation(CharacterLocations.Resolve(missionNpc.X, missionNpc.Y), language);
+            LoadAuthoredPlacements();
+            var points = (serverPlacements ?? Array.Empty<(int type, Vector3 position)>()).Where(p => p.type == type);
+            if (!points.Any()) points = authoredPlacements.Where(p => p.type == type);
+            var place = points.OrderBy(p => (p.position - session.Snapshot.WorldPosition).sqrMagnitude)
+                .Select(p => CharacterLocations.ResolveWorld(p.position)).FirstOrDefault(p => p != null);
+            return CharacterLocations.JournalLocation(place, language);
+        }
+        const int MiniMapEnemyBuff = 13;
+        const int MiniMapTreasureBuff = 14, ShinyMapIcon = 26;
+        readonly Dictionary<int, NpcMissionStatus> missionIcons = new();
+        readonly HashSet<int> objectiveEnemies = new();
+        readonly Dictionary<int, Texture2D> minimapIcons = new();
+        bool missionIconsDirty = true;
+
+        void RefreshMissionIcons()
+        {
+            if (!missionIconsDirty) return;
+            missionIconsDirty = false;
+            missionIcons.Clear();
+            var rules = WorldMissionCatalog.Load();
+            var state = session.Snapshot;
+            foreach (var rule in rules.Tasks)
+                if (rule.GiverNpc > 0 && MissionOffered(rule, rules, state)) missionIcons[rule.GiverNpc] = NpcMissionStatus.Offer;
+            foreach (var quest in state.RunningQuests)
+            {
+                var rule = rules.Find(quest.TaskId);
+                if (rule != null && GameplayMissionProgression.CanInteractWithMarker(rule, rule.EndNpc) &&
+                    GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory))
+                    missionIcons[rule.EndNpc] = NpcMissionStatus.TurnIn;
+            }
+        }
+
+        internal static int NpcIcon(WorldNpcDefinition npc, NpcMissionStatus status, bool radar)
+        {
+            if (npc.AmbientOnly || npc.Hostile && !radar) return 0;
+            return status switch {
+                NpcMissionStatus.TurnIn => 16,
+                NpcMissionStatus.Offer => 15,
+                _ => npc.MapIcon == 0 && npc.IsVendor ? 10 : npc.MapIcon
+            };
+        }
+
+        internal static bool MapIconEnabled(int icon, int filters)
+        {
+            if (icon <= 0 || icon > 34) return false;
+            for (int i = 0; i < MapFilters.Length; i++)
+                if (Array.IndexOf(MapFilters[i], icon) >= 0) return (filters & (1 << i)) != 0;
+            return (filters & (1 << (MapFilters.Length - 1))) != 0;
+        }
+
+        void RefreshMapItems()
+        {
+            mapContentsDirty = false; mapProjectionDirty = true; mapItems.Clear();
+            if (presentNpcTypes.Count == 0) return;
+            RefreshMissionIcons();
+            bool radar = session.Snapshot.HasBuff(MiniMapEnemyBuff);
+            var catalog = WorldNpcCatalog.Load();
+            void Add(int type, Vector3 point)
+            {
+                if (!presentNpcTypes.Contains(type) || new Rect(6144, 6144, 2048, 2048).Contains(new Vector2(point.x, point.z))) return;
+                var npc = catalog.Find(type);
+                if (npc == null) return;
+                int icon = NpcIcon(npc, missionIcons.GetValueOrDefault(type), radar);
+                if (icon <= 0 || icon > 34) return;
+                int zone = RetrobutionMapLayout.Zone(0, point);
+                if (zone != RetrobutionMapLayout.Overworld && zone != mapZone) return;
+                var place = CharacterLocations.ResolveWorld(point);
+                if (place == null || place.District.IndexOf("unknown", StringComparison.OrdinalIgnoreCase) >= 0) return;
+                mapItems.Add((point, icon, NpcIcon(npc, NpcMissionStatus.None, radar),
+                    GameplayWorldAnnotations.NpcName(type, language, npc)));
+            }
+            if (serverPlacements != null) foreach (var p in serverPlacements) Add(p.type, p.position);
+            else
+            {
+                LoadAuthoredPlacements();
+                foreach (var p in authoredPlacements) Add(p.type, p.position);
+            }
+        }
+        readonly List<(int id, string name, Vector3 position)> mapGroupMembers = new();
+
+        void UpdateGroupMapMarkers(NetworkWorldController world, IReadOnlyCollection<ShinyInterest> shinies)
+        {
+            if (!world || !world.IsReady) return;
+            var state = session.Snapshot;
+            int count = 0;
+            foreach (var member in social.Members)
+            {
+                if (member.Id == state.PlayerId || member.Map != state.MapNumber) continue;
+                Vector3 position = WorldCoordinates.FromServer(member.X, member.Y, member.Z);
+                var actor = world.Replicas.FindActor(WorldEntityKind.Player, member.Id);
+                if (actor) position = actor.transform.position;
+                var entry = (member.Id, member.Name, position);
+                if (count == mapGroupMembers.Count) { mapGroupMembers.Add(entry); mapProjectionDirty = true; }
+                else if (mapGroupMembers[count] != entry) { mapGroupMembers[count] = entry; mapProjectionDirty = true; }
+                count++;
+            }
+            if (mapGroupMembers.Count > count)
+            {
+                mapGroupMembers.RemoveRange(count, mapGroupMembers.Count - count);
+                mapProjectionDirty = true;
+            }
+            minimap.SetGroup(mapGroupMembers, state.WorldPosition, minimapRatio);
+            UpdateNearbyMarkers(world, state, shinies);
+        }
+
+        Texture2D MinimapIcon(int icon)
+        {
+            if (!minimapIcons.TryGetValue(icon, out var texture))
+                minimapIcons[icon] = texture = Texture(icon is 2 or 3 or 15 or 16
+                    ? GameplayMinimap.Art + "map_icon_" + icon.ToString("00") : MapIconRoute(icon));
+            return texture;
+        }
+
+        internal static void CollectObjectiveEnemies(HashSet<int> enemies, WorldMissionDefinition rule,
+            GameplayQuestState quest, IReadOnlyList<GameplayItemState> inventory)
+        {
+            enemies.Clear();
+            // RenderMinimap draws a single quest waypoint, separately from enemy radar.
+            // Only objectives with no assigned destination need a nearby enemy as a fallback.
+            if (rule == null || quest == null || rule.TaskId != quest.TaskId ||
+                rule.WaypointNpc > 0 || rule.EndNpc > 0) return;
+            for (int i = 0; i < rule.KillTypes.Length; i++)
+            {
+                int type = rule.KillTypes[i];
+                if (type <= 0) continue;
+                // PC_LOAD may reorder kills and omits enemies that only drop quest items.
+                int remaining = rule.KillCounts[i];
+                for (int slot = 0; slot < quest.KillNpcIds.Count; slot++)
+                    if (quest.KillNpcIds[slot] == type) { remaining = quest.RemainingKillCounts[slot]; break; }
+                if (remaining > 0 || rule.KillCounts[i] == 0 && !GameplayMissionProgression.ObjectivesReady(quest, inventory))
+                    enemies.Add(type);
+            }
+        }
+
+        GameObject worldWaypoint;
+
+        void UpdateWorldWaypoint(NetworkWorldController world, Vector3? point)
+        {
+            if (!point.HasValue)
+            {
+                if (worldWaypoint) UnityEngine.Object.Destroy(worldWaypoint);
+                worldWaypoint = null;
+                return;
+            }
+            if (!worldWaypoint)
+            {
+                worldWaypoint = NativeCombatEffect.Spawn(world.transform, GameplayMissionProgression.WaypointEffect,
+                    GameplayMissionProgression.WaypointScale, false, world.View, -1, point.Value);
+            }
+            worldWaypoint.transform.position = point.Value;
+        }
+
+        internal static bool TryShinyMarker(ShinyInterest shiny, int map, Vector3 player, float ratio, out Vector2 offset)
+        {
+            offset = default;
+            if (shiny.Removed || shiny.Map != map) return false;
+            offset = GameplayMinimap.Project(WorldCoordinates.FromServer(shiny.X, shiny.Y, shiny.Z) - player, ratio);
+            return offset.sqrMagnitude < 74 * 74;
+        }
+
+        void UpdateNearbyMarkers(NetworkWorldController world, GameplayUiState state, IReadOnlyCollection<ShinyInterest> shinies)
+        {
+            RefreshMissionIcons();
+            Vector3 player = state.WorldPosition;
+            Vector3? goal = null;
+            bool radar = state.HasBuff(MiniMapEnemyBuff);
+            foreach (var actor in world.Replicas.Actors)
+            {
+                var npc = actor.Definition;
+                var entity = actor.Entity;
+                if (npc == null || entity.Kind != WorldEntityKind.Npc) continue;
+                var status = actor.CanInteract ? missionIcons.GetValueOrDefault(entity.NpcType) : NpcMissionStatus.None;
+                actor.SetMissionIcon(status, world.View, raceRunning);
+                bool destination = entity.NpcType == objectiveNpcType ||
+                    npc.Hostile && entity.MapIcon && objectiveEnemies.Contains(entity.NpcType);
+                if (entity.Hidden || entity.Hp <= 0 || npc.Hostile && !radar && !destination) continue;
+                Vector3 position = actor.transform.position;
+                var offset = GameplayMinimap.Project(position - player, minimapRatio);
+                bool visible = entity.MapIcon && offset.sqrMagnitude <= 65 * 65;
+                if (destination && (!goal.HasValue ||
+                    (position - player).sqrMagnitude < (goal.Value - player).sqrMagnitude))
+                    goal = position;
+                if (!visible || destination && status == NpcMissionStatus.TurnIn) continue;
+                int icon = NpcIcon(npc, status, radar);
+                if (icon is > 0 and <= 34) minimap.AddMarker(offset, MinimapIcon(icon));
+            }
+            // cnGUINanocom.RenderMinimap draws mapIconsEx[26] for the
+            // current interest set, independently of world model loading.
+            if (state.HasBuff(MiniMapTreasureBuff))
+                foreach (var shiny in shinies)
+                    if (TryShinyMarker(shiny, world.MapNumber, player, minimapRatio, out var offset))
+                        minimap.AddMarker(offset, MinimapIcon(ShinyMapIcon));
+            int zone = CurrentMapZone();
+            if (zone >= 0)
+            {
+                if (objectiveNpcType > 0 && !goal.HasValue)
+                    goal = FindObjectivePoint(player);
+                for (int i = 0; i < savedMap.positions.Length; i++)
+                {
+                    if ((savedMap.occupied & (1 << i)) == 0) continue;
+                    var p = savedMap.positions[i];
+                    var point = new Vector3(p.x, 0, p.y);
+                    if (RetrobutionMapLayout.Zone(0, point) != zone) continue;
+                    var mark = GameplayMinimap.Waypoint(GameplayMinimap.Project(point - player, minimapRatio));
+                    minimap.AddMarker(mark.offset, WaypointTexture(mark.edge ? 3 : 2, i), mark.angle);
+                }
+            }
+            UpdateWorldWaypoint(world, objectiveWaypoint ? goal : null);
+            // Draw the tracked destination in place of its question mark. All other
+            // ready contacts keep their own markers when the selection changes.
+            if (goal.HasValue)
+            {
+                var mark = GameplayMinimap.Waypoint(GameplayMinimap.Project(goal.Value - player, minimapRatio));
+                minimap.AddMarker(mark.offset, MinimapIcon(mark.edge ? 3 : 2), mark.angle);
+            }
+            minimap.FinishMarkers();
+        }
+
+        readonly List<Vector3> objectivePoints = new();
+        int cachedObjectiveNpc;
+        (int type, Vector3 position)[] cachedPlacements;
+
+        Vector3? FindObjectivePoint(Vector3 player, int? zone = null)
+        {
+            // A waypoint may refer to several spawns. Filter the full placement
+            // table once, then choose the nearest candidate as the player moves.
+            if (cachedObjectiveNpc != objectiveNpcType || cachedPlacements != serverPlacements)
+            {
+                cachedObjectiveNpc = objectiveNpcType;
+                cachedPlacements = serverPlacements;
+                objectivePoints.Clear();
+                if (serverPlacements != null)
+                    foreach (var entry in serverPlacements)
+                        if (entry.type == objectiveNpcType) objectivePoints.Add(entry.position);
+                if (objectivePoints.Count == 0)
+                {
+                    LoadAuthoredPlacements();
+                    foreach (var entry in authoredPlacements)
+                        if (entry.type == objectiveNpcType) objectivePoints.Add(entry.position);
+                }
+            }
+            Vector3? closest = null;
+            float distance = float.MaxValue;
+            foreach (var position in objectivePoints)
+            {
+                if (zone.HasValue && RetrobutionMapLayout.Zone(0, position) != zone.Value) continue;
+                float d = (position - player).sqrMagnitude;
+                if (d >= distance) continue;
+                distance = d;
+                closest = position;
+            }
+            return closest;
+        }
+
+        void DrawMapContents(Rect draw)
+        {
+            if (mapMarkers == null) return;
+            if (mapContentsDirty) RefreshMapItems();
+            var player = session.Snapshot.WorldPosition;
+            if (!mapProjectionDirty && paintedUv == mapUv && paintedPlayer == player) return;
+            mapProjectionDirty = false; paintedUv = mapUv; paintedPlayer = player;
+            int used = 0;
+            void Mark(Vector3 point, int icon, string caption, Texture2D art = null, float angle = 0, int waypoint = -1, bool npc = false, int teammate = -1)
+            {
+                var p = RetrobutionMapLayout.Marker(point, mapUv, draw);
+                if (teammate >= 0)
+                {
+                    var center = RetrobutionMapLayout.Marker(player, mapUv, draw);
+                    p = center + GameplayMinimap.GroupOffset(p - center, teammate);
+                }
+                if (used == mapMarkerPool.Count)
+                {
+                    var next = CloneMapElement<Image>(mapMarkerTemplate, "marker");
+                    mapMarkers.Add(next);
+                    mapMarkerPool.Add(next);
+                }
+                var mark = mapMarkerPool[used++]; mark.image = art ? art : Texture(MapIconRoute(icon)); mark.tooltip = caption;
+                mark.userData = waypoint;
+                mark.EnableInClassList(MapNpcMarkerClass, npc);
+                SetMapVisible(mark, true);
+                mark.style.left = p.x; mark.style.top = p.y; mark.style.rotate = new Rotate(new Angle(angle));
+            }
+            if (mapZone >= 0)
+            {
+                foreach (var entry in mapItems)
+                {
+                    if (!mapUv.Contains(new Vector2(entry.position.x, entry.position.z) / 8192)) continue;
+                    int icon = entry.icon;
+                    if (!MapIconEnabled(icon, savedMap.filters))
+                    {
+                        if (icon == entry.serviceIcon || !MapIconEnabled(entry.serviceIcon, savedMap.filters)) continue;
+                        icon = entry.serviceIcon;
+                    }
+                    Mark(entry.position, icon, entry.name, npc: true);
+                }
+                void Waypoint(Vector2 point, string caption, int slot)
+                {
+                    var clipped = new Vector2(Mathf.Clamp(point.x, mapUv.xMin, mapUv.xMax), Mathf.Clamp(point.y, mapUv.yMin, mapUv.yMax));
+                    bool edge = point != clipped;
+                    float angle = edge ? Mathf.Atan2(-(clipped.y - mapUv.center.y) / mapUv.height, (clipped.x - mapUv.center.x) / mapUv.width) * 180 / 3.14f + 90 : 0;
+                    int icon = edge ? 3 : 2;
+                    Mark(new Vector3(clipped.x * 8192, 0, clipped.y * 8192), icon, caption,
+                        slot >= 0 ? WaypointTexture(icon, slot) : null, angle, slot);
+                }
+                if (objectiveNpcType > 0 && MapIconEnabled(15, savedMap.filters) &&
+                    FindObjectivePoint(player, mapZone) is Vector3 goal)
+                    Waypoint(new Vector2(goal.x, goal.z) / 8192, trackedObjective?.Title, -2);
+                for (int i = 0; i < savedMap.positions.Length; i++)
+                    if ((savedMap.occupied & (1 << i)) != 0)
+                        Waypoint(savedMap.positions[i] / 8192, LocalizationCatalog.Lookup("ui.world_map.custom_waypoint", language)
+                            .Replace("{number}", (i + 1).ToString()), i);
+                for (int i = 0; i < mapGroupMembers.Count; i++)
+                {
+                    var member = mapGroupMembers[i];
+                    if (mapUv.Contains(new Vector2(member.position.x, member.position.z) / 8192))
+                        Mark(member.position, 17, member.name, teammate: i);
+                }
+            }
+            for (int i = used; i < mapMarkerPool.Count; i++) SetMapVisible(mapMarkerPool[i], false);
+        }
+        void ChangeWaypoint(Vector2 point)
+        {
+            var hit = mapMarkerPool.LastOrDefault(m => !m.ClassListContains(MapHiddenClass) && m.userData is int id && id >= 0 && m.layout.Contains(point));
+            if (hit != null)
+            {
+                savedMap.occupied &= ~(1 << (int)hit.userData);
+                playSound?.Invoke("scroll_down");
+            }
+            else
+            {
+                if (!RetrobutionMapLayout.TryMapPoint(point, MapDrawRect, mapTarget, out var normalized)) return;
+                if (savedMap.occupied == 63)
+                {
+                    playSound?.Invoke("action_failure01");
+                    return;
+                }
+                int color = 0; while ((savedMap.occupied & (1 << color)) != 0) color++;
+                savedMap.positions[color] = normalized * 8192;
+                savedMap.occupied |= 1 << color;
+                playSound?.Invoke("select_color");
+            }
+            HideMapTooltip();
+            StoreMapPreferences(); DrawMap();
+        }
+        Texture2D WaypointTexture(int icon, int color)
+        {
+            if (waypointArt.TryGetValue((icon, color), out var texture)) return texture;
+            var source = Texture(MapIconRoute(icon)); if (!source) return null;
+            var rt = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var previous = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(source, rt); RenderTexture.active = rt;
+                texture = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+                texture.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0);
+                var pixels = texture.GetPixels();
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    float a = pixels[i].a; Color.RGBToHSV(pixels[i], out _, out var s, out var v);
+                    pixels[i] = Color.HSVToRGB(WaypointHues[color] / 360f, s, v); pixels[i].a = a;
+                }
+                texture.SetPixels(pixels); texture.Apply(false, true); waypointArt[(icon, color)] = texture;
+                return texture;
+            }
+            finally { RenderTexture.active = previous; RenderTexture.ReleaseTemporary(rt); }
+        }
+    }
+}

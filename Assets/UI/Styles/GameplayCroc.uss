@@ -1,0 +1,158 @@
+/* The cabinet and the inventory detail popup share the rating grid. */
+.croc-view .croc-hidden { display:none; }
+.croc-panel, .croc-looks-selection, .croc-stats-selection, .croc-background {
+    left:0; top:0; width:585px; height:653px;
+}
+.croc-background { background-image:url("../Artwork/en/combi/panel.png"); }
+.croc-copy {
+    color:#bde7ff; font-size:8px; white-space:normal; -unity-text-align:upper-left;
+}
+.croc-copy.croc-copy--body {
+    font-size:10px; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    -unity-text-align:middle-left;
+}
+.croc-copy.croc-copy--center { -unity-text-align:middle-center; }
+.ff-button.croc-action {
+    padding:3px 6px; font-size:8px; white-space:nowrap;
+    background-image:url("../Artwork/en/combi/button-normal.png");
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4;
+}
+.ff-button.croc-action:hover {
+    color:white; background-image:url("../Artwork/en/combi/button-hover.png");
+}
+.ff-button.croc-action:disabled { opacity:0.5; }
+.croc-drop-area { background-color:transparent; background-image:none; }
+.croc-npc { left:363px; top:2px; width:143px; height:128px; }
+.croc-title { left:28px; top:19px; width:299px; height:16px; font-size:12px; white-space:nowrap; }
+.croc-intro.croc-copy { left:28px; top:36px; width:327px; height:49px; color:yellow; font-size:12px; }
+.croc-style-caption, .croc-stats-caption {
+    left:52px; width:55px; height:11px; white-space:nowrap; -unity-text-align:middle-center;
+}
+.croc-style-caption { top:154px; }
+.croc-stats-caption { top:340px; }
+.croc-ru .croc-stats-caption { left:33px; width:86px; }
+/* The tab is already part of the source panel. */
+.croc-new {
+    left:259px; top:151px; width:120px; height:10px; color:#00273d;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    font-size:7px; white-space:nowrap; -unity-text-align:middle-center;
+}
+.croc-cost, .croc-taros { left:48px; width:55px; height:11px; -unity-text-align:middle-center; }
+.croc-cost { top:518px; }
+.croc-taros { top:537px; }
+.croc-wallet-icon { left:106px; top:532px; width:23px; height:24px; background-image:url("../Artwork/en/vendor/taros-icon.png"); }
+.croc-chance-title { left:81px; top:581px; width:69px; height:30px; font-size:6px; -unity-text-align:middle-center; }
+.croc-chance { left:75px; top:603px; width:80px; height:28px; -unity-text-align:middle-center; }
+.croc-chance-number { left:39px; top:595px; width:25px; height:25px; font-size:24px; -unity-text-align:middle-center; }
+.croc-rank-empty { color:#264f80; }
+.croc-rank-0 { color:#990000; }
+.croc-rank-1 { color:#ff0000; }
+.croc-rank-2 { color:#cc9900; }
+.croc-rank-3 { color:#ffff00; }
+.croc-rank-4 { color:#33ff00; }
+.croc-rank-5 { color:#00cc33; }
+.looks-back, .croc-looks-drop { left:168px; top:167px; width:305px; height:133px; }
+.looks-back { background-image:url("../Artwork/en/combi/look-item-bg.png"); }
+.looks-empty { left:233px; top:203px; width:176px; height:50px; }
+.looks-empty, .stats-empty {
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    font-size:10px;
+}
+.looks-selected-icon, .croc-looks { left:45px; top:176px; width:64px; height:64px; }
+.looks-preview-icon { left:191px; top:180px; width:60px; height:60px; }
+.looks-name { left:258px; top:179px; width:201px; height:12px; white-space:nowrap; }
+.looks-level, .stats-level, .croc-result-level { white-space:nowrap; color:yellow; }
+.looks-level { left:258px; top:214px; width:104px; height:14px; opacity:0.3; }
+.looks-description { left:180px; top:250px; width:285px; height:36px; color:cyan; }
+.stats-back, .croc-stats-drop { left:168px; top:321px; width:305px; height:230px; }
+.stats-back { background-image:url("../Artwork/en/combi/stat-item-bg.png"); }
+.stats-empty { left:233px; top:396px; width:163px; height:45px; }
+.stats-selected-icon, .croc-stats { left:44px; top:363px; width:64px; height:64px; }
+.stats-level { left:280px; top:328px; width:81px; height:14px; -unity-text-align:middle-center; }
+.croc-ru .stats-level { left:260px; width:121px; }
+.croc-badge { width:25px; height:25px; background-image:url("../Artwork/en/user-equip/combined.png"); }
+.looks-badge { left:83px; top:212px; width:26px; height:26px; }
+.stats-badge { left:82px; top:399px; width:26px; height:26px; }
+.croc-preview-badge { left:225px; top:215px; }
+.croc-result-badge { left:70px; top:136px; }
+.croc-restricted { background-image:url("../Artwork/en/bank-mode/locked-slot.png"); }
+.looks-error { left:168px; top:169px; width:303px; height:131px; background-image:url("../Artwork/en/combi/look-error.png"); }
+.stats-error { left:168px; top:323px; width:304px; height:228px; background-image:url("../Artwork/en/combi/stat-error.png"); }
+.croc-error-copy { left:77px; width:152px; height:24px; font-size:8px; color:white; white-space:normal; -unity-text-align:middle-center; }
+.looks-error .croc-error-copy { top:52px; }
+.stats-error .croc-error-copy { top:100px; }
+.croc-error-wide .croc-error-copy, .croc-ru .croc-error-copy { left:47px; width:212px; }
+.croc-clear { left:174px; top:579px; width:116px; height:20px; }
+.croc-combine { left:327px; top:576px; width:131px; height:24px; }
+
+.croc-section {
+    left:2px; width:301px; padding-left:8px; height:16px;
+    background-color:rgb(5,53,99); color:rgb(189,231,255);
+    -unity-text-align:middle-left; font-size:9px;
+}
+.croc-status-heading { top:32px; }
+.croc-info-heading { top:132px; }
+.croc-ratings { left:17px; top:104px; width:270px; height:27px; flex-direction:row; color:white; }
+.croc-ratings > .inventory-detail-column > Label, .croc-attributes Label {
+    margin:0; padding:0; white-space:nowrap;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+}
+.croc-ratings > .inventory-detail-column > Label { height:13px; font-size:11px; }
+.croc-attributes { left:0; top:149px; width:305px; height:81px; }
+.croc-attributes > VisualElement { flex-direction:row; height:20.25px; flex-shrink:0; }
+.croc-attributes Label {
+    width:142px; padding-left:10px; color:white;
+    font-size:12px; -unity-text-align:middle-left;
+}
+
+/* Keep these overrides inside the workshop. Inventory reuses the details template. */
+.croc-view .croc-section { left:7px; width:120px; height:14px; padding:0; font-size:8px; background-color:transparent; }
+.croc-view .croc-status-heading { top:31px; }
+.croc-view .croc-info-heading { top:132px; }
+.croc-view .croc-ratings { left:16px; top:109px; width:274px; height:14px; color:#bde7ff; }
+.croc-view .croc-ratings > .inventory-detail-column > Label {
+    height:14px; font-size:8px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset");
+}
+.croc-view .inventory-rating-point-caption, .croc-view .inventory-rating-group-caption,
+.croc-view .inventory-rating-defense-caption { display:none; }
+.croc-view .croc-attributes { top:149px; }
+.croc-view .croc-attributes > VisualElement { height:20.5px; }
+.croc-view .croc-attributes Label { padding:0; height:14px; font-size:10px; color:#ccffff; -unity-text-align:middle-center; }
+.croc-view .croc-attributes .croc-type-caption, .croc-view .croc-attributes .croc-range-caption,
+.croc-view .croc-attributes .croc-rarity-caption, .croc-view .croc-attributes .croc-trade-caption {
+    width:142px; padding-right:9px; color:cyan; -unity-text-align:middle-right;
+}
+.croc-view .croc-type, .croc-view .croc-range, .croc-view .croc-rarity, .croc-view .croc-trade { width:160px; }
+
+.croc-shade { left:0; top:0; right:0; bottom:0; background-color:rgba(0,0,0,0.75); }
+.croc-overlay-frame { width:1036px; height:653px; }
+.croc-wait { left:340px; top:134px; width:357px; height:384px; }
+.croc-wait-mask, .croc-wait-art, .croc-waiting-npc { left:0; top:0; width:357px; height:384px; }
+.croc-wait-art { background-image:url("../Artwork/en/combi/waiting.png"); }
+/* Only the English caption is baked into the platform. */
+.croc-wait-label { display:none; }
+.croc-ru .croc-wait-mask { height:326px; overflow:hidden; }
+.croc-ru .croc-wait-label {
+    display:flex; top:330px; left:10px; width:337px; height:27px;
+    font-size:12px; color:cyan; -unity-text-align:middle-center;
+}
+.croc-success { left:342px; top:51px; width:352px; height:550px; }
+.croc-result-art { left:0; top:0; width:352px; height:550px; background-image:url("../Artwork/en/combi/success.png"); }
+.croc-result-npc { left:10px; top:10px; width:64px; height:64px; background-image:url("../Artwork/en/combi/npc-icon.png"); }
+.croc-result-title.croc-copy { left:80px; top:7px; width:185px; height:18px; font-size:12px; color:cyan; -unity-text-align:middle-left; }
+.croc-result-message { left:80px; top:28px; width:250px; height:36px; color:#ccffff; }
+.result-icon { left:38px; top:102px; width:60px; height:60px; }
+.result-name { left:106px; top:101px; width:201px; height:25px; }
+.croc-result-level { left:106px; top:138px; width:106px; height:14px; }
+.croc-result-description { left:32px; top:180px; width:285px; height:40px; color:cyan; }
+.croc-result-details { left:24px; top:198px; width:305px; height:230px; }
+.croc-success .croc-ratings { top:107px; }
+.croc-success .croc-attributes { top:150px; }
+.croc-success .croc-attributes > VisualElement { height:20px; }
+/* success.png includes the English headings. Cover only those two lines in Russian. */
+.croc-success .croc-section { display:none; }
+.croc-ru .croc-success .croc-section { display:flex; left:2px; width:301px; height:16px; padding-left:7px; background-color:#053563; }
+.combine-more, .my-stuff { left:70px; width:210px; height:25px; }
+.combine-more { top:478px; }
+.my-stuff { top:513px; }

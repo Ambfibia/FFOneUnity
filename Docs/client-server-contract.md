@@ -1,0 +1,160 @@
+# FFOneUnity / RustyFusion contract
+
+Audit: 2026-11-14. This is a source-backed starting contract, not a claim of complete gameplay parity. Paths below are relative to `D:/CodexProject/FusionFallProject` unless they start with `Assets/` (FFOneUnity).
+
+## Product boundary
+
+FFOneUnity is the production Unity client. RustyFusion is the production server. FFOneClient is the previous Rust/Bevy client and a source of accepted identities, behavior, regression tests and engineering implementations. The local OpenFusion checkout is a legacy reference, not the destination for new server features.
+
+Support one FFOne / Retrobution 0104 protocol and preserve local extensions. The production implementations live in RustyFusion and FFOneUnity. RustyFusion owns the server-side table validators in its checkout.
+
+## Shared gameplay tables
+
+RustyFusion pins the authoritative `tabledata` revision as a Git submodule. Live placements, drops and eggs come from the server. Unity ships an editable native publication of XDT for presentation and gameplay lookups. Its publication metadata has a separate lifecycle.
+
+After changing the server's XDT, run `python Tools/Validation/check_tabledata.py` from FFOneUnity. The check compares the entire gameplay payload and reports the two SHA-256 hashes and any divergent sections. The metadata check accepts additional Unity-only direct `ffone/<32 hex digits>` prefab routes with unique logical names in `native_asset_routes.m_pCharacterModelData`. It reports their count and flags other metadata differences as `unexpected_difference`. Inspect a disagreement before publishing. Use the existing `FFOne.Editor.InstanceRoutesPublication.Publish` editor command for a reviewed publication. It checks asset identity and preserves authored direct model routes. Keep the source and native document in sync and preserve the asset GUID. Use a reviewed overlay for any intended gameplay divergence and record its scope here before accepting it.
+
+The 2026-11-21 check against tabledata `f3285f1` found the same gameplay values in server XDT, the Unity source JSON and the serialized Unity document. Unity carries its own model routes under `_ffone`.
+
+The accepted Nano landing samples are stored in `tabledata/unstable_landings.json`. Review and publish that file with the server tabledata revision.
+
+## Wire format
+
+Source owners: `Assets/Runtime/Network/Protocol0104.cs`, `FrameConnection.cs`; `RustyFusion/src/net/{mod,crypto,ffconnection,packet}.rs`; `FFOneClient/crates/ffone-protocol` and `ffone-net`.
+
+| Property | Inspected contract |
+| --- | --- |
+| Transport | TCP; four-byte little-endian plaintext body length |
+| Body | Encrypted four-byte packet ID followed by payload; 4..4096 bytes including ID |
+| ID mask | `0xff000fff`; bits 12..23 carry a 12-bit Fletcher-style payload checksum |
+| Client sequence | Outgoing sequence XORs checksum flags; preserve socket writer ordering |
+| Initial key | `0x51217e5472243e62`; legacy XOR and byte-swap transform |
+| Derived FE key | `0x3989a24fb8c56068` in accepted vectors |
+| Login request | 468-byte payload; password and cookie formats have different field encodings |
+| Roster character | 204-byte payload, account-owned 64-bit UID, signed coordinates, appearance and equipment |
+| World entry | 2700-byte payload containing 2688-byte load data; selected UID must match |
+| Names | UTF-16LE fixed fields; cookie fields use byte buffers |
+
+Validation is asymmetric in the inspected code. Unity validates server frame checksum, size, truncation and trailing data. RustyFusion `FFConnection::read_next_packet` strips inbound checksum/sequence bits before decoding the ID; it does not validate their value in that path. Do not describe this as symmetric checksum validation or change it as part of infrastructure setup.
+
+The historical generated wire mirror has 2552/2564-byte load/entry layouts. Active accepted codecs use 2688/2700. Generated declarations are evidence, not permission to replace active codecs. Preserve explicit field packing, counts and signedness; compare both active implementations before any wire change.
+
+## Session and error ownership
+
+`FusionClient.cs` owns login, shard and retiring-shard connections, world entry and return. `FrameConnection.cs` maintains exactly one reader and serialized writer per socket. One pending transaction owns its expected reply set. Timeout/cancellation closes the socket so a late response cannot complete a subsequent transaction. Heartbeats are handled during handshake and pumping. Shard generation filters discard stale ingress.
+
+Character flow is authenticated login -> roster -> name check/save -> appearance create -> character/shard selection -> shard handshake -> world snapshot -> loading completion. Creation requires the account-owned UID from successful name save. An unfinished appearance entry is distinct from a completed character. The retained login connection supports return-to-roster. Test actual reconnection and rehydration; socket fields existing in code are not recovery acceptance.
+
+Server-side state determines inventory, currency, rewards, Nano ownership/stamina/tuning and mission progress. UI submits typed intent and applies accepted post-state. Preserve failure replies, transaction correlation, timeouts and disconnect behavior; never infer success from a packet send.
+
+## Subsystem owners and integration gates
+
+| Area | RustyFusion owner | FFOneUnity owner | Required behavioral gate |
+| --- | --- | --- | --- |
+| Characters | `src/server/login/login.rs`, `src/state/login.rs` | `FusionClient.Characters.cs`, `LoginServer.cs` | Name-save/create/delete/select, unfinished roster, account UID authorization |
+| NPC/services | `src/server/shard/npc.rs`, `src/barber.rs`, `src/tabledata.rs` | `ProtocolWorld.cs`, `FusionClient.Services.cs`, `WorldEntitySession.cs` | Accepted type and placement identity; service outcome and prerequisite checks |
+| Nano | `src/server/shard/nano.rs`, `src/nano.rs` | `ProtocolGameplay.cs`, `ProtocolNanoSkill.cs` | Ownership, active state, tuning row/skill identity, stamina and cost |
+| Progression/quests | `src/mission.rs`, `src/mission_stage.rs`, `src/server/shard/mission.rs` | `FusionClient.Missions.cs` and gameplay state | Task transitions, prerequisites, costs, rewards, exactly-once completion |
+| Inventory/vendor/bank | `src/item.rs`, `src/entity/player/inventory_actions.rs`, `src/server/shard/item.rs` | `ProtocolInventory.cs`, `FusionClient.Inventory.cs` | Equipment 9/inventory 50/bank 200 slot boundaries; authoritative post-state |
+| Trade/mail/social | `src/server/shard/{trade,email,buddy,group}.rs`, `src/trade.rs` | `FusionClient.Trade.cs`, `FusionClient.Social.cs`, family codecs | Both-party confirmation, replay/cancellation, malformed bodies |
+| Travel/instances | `src/server/shard/transport.rs`, `npc.rs`, `src/instance_route_tests.rs` | `ProtocolTravel.cs`, world session and scene loading | Destination identity, cost/item/task gates, loaded-scene admission |
+| Persistence | `src/database/{mod,sqlite,postgresql}.rs` | Session rehydration and visible UI state | Save/reopen isolated DB, retained identities, rejoin and authoritative snapshot |
+
+Nano acquisition is not synonymous with level advancement. Growth missions may change level and charge Fusion Matter; ordinary quest/item/GM awards may require a level while preserving it. Never infer level from Nano ID, globally suppress Nano level-ups or rewrite saved ownership to match a different model.
+
+## Changes spanning both sides
+
+Inspect both codecs, dispatch and state reducers together. Check compatibility, retained identities, test fixtures and rollback before changing packet semantics.
+
+Use isolated accounts, distinct local ports and a disposable database under ignored `target/` for mutating tests. The existing `RustyFusion/src/database/native_stage_persistence_tests.rs` uses UUID-named SQLite files under `target/mission-stage-tests`. Do not launch ordinary `cargo dev` against the user's current configuration as a smoke test: it may open the live database.
+
+## Reproducible verification
+
+From `RustyFusion`:
+
+```powershell
+cargo test --locked --offline --lib net::
+```
+
+Executed 2026-11-14: exit 0, **6 passed, 0 failed, 228 filtered out**. Covers aligned/misaligned buffers, packet roundtrip, encryption roundtrip and delayed service heartbeat using the negotiated key. One pre-existing-style `unused_braces` warning at `src/server/shard/item_move_tests.rs:114` was emitted; no automatic fix applied. Full log: `FFOneUnity/Logs/Studio/server-net-baseline.log`. This is a focused server network unit baseline, not a full server build matrix or Unity/server round trip.
+
+Existing Unity EditMode `FFOne.Tests.NetworkProtocolTests` contains independent accepted vectors, malformed-frame cases, login-cookie bounds, roster fields, world entry UID checks and movement layouts. Other owners include `NetworkSessionTests`, `NetworkShardSessionTests`, `NetworkWorldContractTests`. Check current results before relying on these tests.
+
+Useful existing encrypted character-select vectors for packet `0x12000005`, payload `08 07 06 05 04 03 02 01`, initial key:
+
+- Sequence 0: `0C000000737EE6605C792754663D2667`.
+- Sequence 7: `0C000000730EE6605C792754663D2667`.
+
+Reuse these actual codec fixtures; do not substitute tests that only match source strings. Baseline pure unit success does not prove NPC interaction, quest completion, persistence, visual correctness or client/server interoperability. For avatar-related changes verify the actual client's first visible frame, occupied roster portraits, creation and world entry.
+
+## Vendor catalogue and buyback
+
+FFOne extends the 0104 vendor listing reply `0x3100005c` to 50 rows of 24 bytes
+(1200 bytes total). Unused rows are zero-filled. Keep source slot indices when
+filtering the catalogue. The client and shard must be updated together because
+this replaces the original fixed 20-row reply.
+
+The client and shard keep the 15 most recent unredeemed sales per player for
+the session. Each successful sale appends one entry and evicts the oldest entry
+if full. A failed sale or restore leaves the list intact. The shard validates
+the item, destination slot and balance before removing a matching sale.
+
+## Race cancellation and instance exits
+
+Manual cancellation from NanoCom or the start agent sends `0x1300005d` with the
+placed start NPC ID. On success the shard sends `0x310000a8` and a GOTO to a
+respawn point in the same instance. A denied cancellation leaves an unexpired
+race active.
+
+The exit confirmation authorizes one warp request. A committed portal clears
+each passenger's race on the shard. The client clears the timer, rings and any
+pending race request on `WarpOk` (`0x31000090`), including for a passenger
+without a local request. Declining the prompt or receiving `WarpFail` preserves
+the run.
+
+When leaving an instance for a buddy on the same shard, the buddy success
+(`0x31000101`) precedes `WarpOk`. The client completes the usual loading
+handshake to rejoin the overworld. Buddy travel within the overworld continues
+to use GOTO.
+
+## Personal Future skip
+
+Backquote (Ё) in the Future overworld uses the 32-byte time-lab request
+`0x13000088`. Its eight little-endian i32 words are
+`[0, 0x40000000, 4, 0, 4, 0, 0, 0]`. The regular time-lab button keeps
+the second word at zero and the usual level and group rules.
+
+The shard checks the authenticated account for another saved character with
+`PayZoneFlag` set. The requesting character must have finished the tutorial
+and still be in the Future. Only that character takes route 28. The shard
+raises the level to at least 4, completes growth missions 504, 512 and 516
+and grants missing Nanos 2, 3 and 4. Existing tuning and FM are preserved.
+
+The shard sends level, task removal, mission completion (`0x310000de`, one
+i32 mission ID) and Nano creation updates as needed before `WarpOk`. A
+rejected skip returns `WarpFail` without these changes. The client offers
+free first tuning after loading the lab. Choosing a guide and taking route
+76 sets the Past flag through the ordinary time machine flow.
+
+## Monkey Skyway and Slider
+
+The 0104 transportation request `0x13000069` has four signed little-endian words.
+The client sends the placed NPC ID, trip ID, item location 4 and slot 0.
+FFOne reserves bit 30 of the trip ID (`0x40000000`) for Turbo Time.
+Ordinary trips retain their existing bytes. Only Monkey Skyway accepts this bit.
+The shard removes the bit before table lookup, checks both registrations, source
+NPC, proximity, available funds and route availability, and rejects a second
+departure during a flight. A successful reply quotes the balance after the
+fare. The shard deducts the quoted fare once at landing, as for ordinary trips.
+
+Turbo doubles the fare and sends the same waypoints every 500 ms instead of
+1000 ms. In the 20-byte flight frame `0x310000da`, the word at offset 16 is
+the speed in server units per second. Zero retains one-second interpolation.
+For Turbo the shard sends twice the segment distance and both local and remote
+riders interpolate at this speed.
+
+The shared XDT maps trips 107–114 to routes 69–76. Their flight paths in
+`RustyFusion/tabledata/paths.json` use FFOne waypoints between existing
+boarding and landing positions. Each return trip reverses the same path.
+Slider runs at 2000 server units per second and slows to 450 near stops.
+Its cyclic path lists each of the 18 stops once, including the closing seam.

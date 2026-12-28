@@ -1,0 +1,25 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="inventory-detail-window">
+    <ui:VisualElement class="retro-style-2bc5d862fece3e93 inventory-detail-tag" picking-mode="Ignore">
+      <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement class="inventory-detail-art" picking-mode="Ignore" />
+    <ui:Label class="ff-label inventory-detail-equipped" picking-mode="Ignore" />
+    <ui:VisualElement class="inventory-detail-body" picking-mode="Ignore">
+      <ui:VisualElement class="inventory-detail-slot retro-style-33e4d519281e21ab" picking-mode="Ignore">
+        <ui:VisualElement class="retro-background" picking-mode="Ignore" />
+        <ui:Image class="inventory-detail-icon inventory-item-image" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Label class="inventory-detail-title" picking-mode="Ignore" enable-rich-text="false" />
+      <ui:Label class="inventory-detail-level" picking-mode="Ignore" />
+      <ui:VisualElement class="inventory-detail-ratings" picking-mode="Ignore" />
+      <ui:ScrollView class="inventory-detail-description-box retro-scrollbar retro-scrollbar-short" horizontal-scroller-visibility="Hidden" mouse-wheel-scroll-size="16">
+        <ui:Label class="inventory-detail-description" enable-rich-text="false" />
+      </ui:ScrollView>
+      <ui:Button class="retro-control retro-style-cd3897e5dac4c7de inventory-detail-trash"><ui:VisualElement class="retro-background" picking-mode="Ignore" /></ui:Button>
+      <ui:Button class="ff-button ff-button--primary inventory-detail-action" />
+      <ui:Button class="ff-button ff-button--primary inventory-detail-secondary" />
+      <ui:Button class="ff-button inventory-detail-close" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

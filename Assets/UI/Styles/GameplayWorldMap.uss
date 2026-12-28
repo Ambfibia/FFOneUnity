@@ -1,0 +1,96 @@
+.ff-world-map-hidden { display:none; }
+
+.ff-world-map-backdrop {
+    left:50%; top:50%; translate:-50% -50%; width:1920px; height:1440px;
+    background-image:url("../Artwork/en/Controls/panelback.png");
+}
+.ff-world-map-scan {
+    overflow:hidden;
+    background-image:url("../Artwork/en/world-map/overlays/line_main.png");
+}
+.ff-world-map-scan-large {
+    left:0; right:0; top:0; height:64px;
+    background-image:url("../Artwork/en/world-map/overlays/line_main00.png");
+}
+.ff-world-map-scan-small {
+    left:0; right:0; top:0; height:4px;
+    background-image:url("../Artwork/en/world-map/overlays/line_main01.png");
+}
+.ff-world-map-markers, .ff-world-map-tooltip, .ff-world-map-marker,
+.ff-world-map-filters, .ff-world-map-filter-glow, .ff-world-map-filter-icon, .ff-world-map-filter-arrow {
+    position:absolute;
+}
+.ff-world-map-markers { left:0; top:0; right:0; bottom:0; }
+.ff-world-map-marker { width:16px; height:16px; }
+.ff-world-map-hover-icon { position:absolute; width:20px; height:20px; translate:-2px -2px; }
+.ff-world-map-tooltip { width:200px; height:20px; translate:0 -50%; }
+.ff-world-map-filters { right:99px; top:45px; width:416px; height:30px; flex-direction:row; }
+.ff-world-map-filter {
+    width:30px; height:30px; flex-shrink:0; margin-right:2px;
+    background-image:url("../Artwork/en/character/creation/layout/CCLeftIn3BG.png");
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.ff-world-map-filter-glow {
+    left:0; top:0; right:0; bottom:0; opacity:.06;
+    background-image:url("../Artwork/en/world-map/markers/neon-shine-background.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-world-map-filter-outline {
+    position:absolute; left:2px; top:2px; right:2px; bottom:2px;
+    border-width:1px; border-radius:4px; border-color:transparent;
+}
+.ff-world-map-filter-enabled > .ff-world-map-filter-outline { border-color:#30FBFB; }
+.ff-world-map-filter-icon { left:7px; top:7px; width:16px; height:16px; opacity:.55; }
+.ff-world-map-filter-enabled > .ff-world-map-filter-icon { opacity:1; }
+.ff-world-map-filter:focus > .ff-world-map-filter-glow { opacity:.14; }
+.ff-world-map-filter:hover > .ff-world-map-filter-glow { opacity:.22; }
+.ff-world-map-filter:active > .ff-world-map-filter-glow { opacity:.1; }
+.ff-world-map-filter-enabled > .ff-world-map-filter-glow { opacity:.333; }
+.ff-world-map-filter-enabled:focus > .ff-world-map-filter-glow { opacity:.44; }
+.ff-world-map-filter-enabled:hover > .ff-world-map-filter-glow { opacity:.65; }
+.ff-world-map-filter-enabled:active > .ff-world-map-filter-glow { opacity:.28; }
+.ff-world-map-filter:active > .ff-world-map-filter-icon { translate:0 1px; }
+.ff-world-map-filter-arrow {
+    left:10px; top:-7px; width:8px; height:11px; rotate:90deg;
+    background-image:url("../Artwork/en/world-map/filters/filter-arrow.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+
+.ff-world-map .retro-control > .retro-text {
+    -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); font-size:12px; -unity-font-style:normal;
+}
+.ff-world-map .ff-world-map-tooltip > .ff-world-map-tooltip-caption {
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    -unity-text-align:middle-center; white-space:nowrap;
+}
+.ff-world-map .retro-control > .ff-world-map-control-caption {
+    top:0; bottom:0; font-size:8px; -unity-text-align:middle-center; white-space:nowrap;
+    color:rgb(204,255,255);
+}
+.ff-world-map .retro-control:hover > .ff-world-map-control-caption {
+    color:rgb(0,36,62);
+}
+.ff-world-map .retro-control:active > .ff-world-map-control-caption {
+    color:rgb(204,255,255);
+}
+/* FusionFallMapSkin view_off stays lit, including while the filter drawer is open. */
+.ff-world-map .retro-control.ff-world-map-selected { opacity:1; }
+.ff-world-map .retro-control.ff-world-map-selected > .retro-background {
+    background-image:url("../Artwork/en/shared/1185417a494a9f0a2d83bc5b.png");
+}
+.ff-world-map .retro-control.ff-world-map-selected:active > .retro-background {
+    -unity-background-image-tint-color:rgb(175,225,235);
+}
+.ff-world-map .retro-control.ff-world-map-selected > .ff-world-map-control-caption {
+    color:rgb(0,36,62);
+}
+.ff-world-map .retro-control > .ff-world-map-location-heading,
+.ff-world-map .retro-control > .ff-world-map-location {
+    top:0; bottom:0; font-size:9px; -unity-text-align:middle-left; white-space:nowrap;
+}
+.ff-world-map .retro-control > .ff-world-map-location-heading { -unity-text-align:middle-center; }
+.ff-world-map-location-frame { left:55px; top:616px; width:110px; height:20px; }
+.ff-world-map-location-value { left:170px; top:616px; width:270px; height:20px; }
+.ff-world-map--russian .ff-world-map-location-frame { width:144px; }
+.ff-world-map--russian .ff-world-map-location-value { left:204px; width:266px; }
