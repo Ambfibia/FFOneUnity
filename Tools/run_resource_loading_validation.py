@@ -117,7 +117,7 @@ def main():
             if args.audio:
                 passed = passed and bool(audible_sfx)
         if phase == "creation-world" and args.overworld:
-            passed = passed and "FRONTEND RECOVERY CAPTURE: overworld-entry;" in text and "FRONTEND RECOVERY HNPC PASSED:" in text and "CELL SOURCE BINDINGS PASSED:" in text
+            passed = passed and "FRONTEND RECOVERY CAPTURE: overworld-entry;" in text and "FRONTEND RECOVERY HNPC PASSED:" in text and "WORLD SCENE OBJECTS PASSED:" in text
         native_input = "NATIVE GAMEPLAY INPUT PASSED:" in text
         if phase == "creation-world" and args.input_actions:
             passed = passed and native_input

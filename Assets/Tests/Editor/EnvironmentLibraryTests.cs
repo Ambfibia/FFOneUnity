@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using FFOne.Editor;
 using UnityEditor;
 using NUnit.Framework;
@@ -32,46 +33,48 @@ namespace FFOne.Tests
             Assert.That(EnvironmentAssetRules.IsEnvironment(identity), Is.False);
             Assert.Throws<ArgumentException>(() => EnvironmentAssetRules.Classify(identity, "Assets/Environment/Buildings/Civic/Prop.prefab"));
         }
+
+        static TerrainData SceneTerrain(string tile) => EnvironmentCellBinding.Read(tile,
+            scene => NativeWorldColliderTests.AssertTerrain(scene).terrainData);
+
         [Test]
         public void TerrainBillboardUsesTheWorldShaderAndTutorialGrassTextures()
         {
             var shader = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.terrainDetailGrassBillboardShader;
             Assert.That(shader, Is.EqualTo(AssetDatabase.LoadAssetAtPath<Shader>("Assets/Rendering/Shaders/WorldTerrainBillboard.shader")));
             Assert.That(ShaderUtil.ShaderHasError(shader), Is.False);
-            var data = AssetDatabase.LoadAssetAtPath<TerrainData>("Assets/World/Tiles/map_01_01/Terrain/Vegetation.asset");
+            var data = SceneTerrain("map_01_01");
             var grass = Array.FindAll(data.detailPrototypes, prototype => prototype.renderMode == DetailRenderMode.GrassBillboard);
             Assert.That(grass, Is.Not.Empty);
             foreach (var prototype in grass)
                 Assert.That(prototype.prototypeTexture, Is.Not.Null);
         }
 
-        [TestCase(0, 36)]
-        [TestCase(1, 69)]
-        [TestCase(2, 36)]
-        public void SavedTerrainDetailsPreserveDensityRowsAndCounts(int layer, int total)
+        [TestCase(0, 36, "54b99017b0afa704122d60f2bba53ea704590ebe139e3dee827cfc81704a5571")]
+        [TestCase(1, 69, "a9617dbc1920f358a2fcf59f01caf450ea8b3bb0c98720d7a8cb426f3c681ad2")]
+        [TestCase(2, 36, "4d32a37f9cad3d2a36018be5cc427781bf7ac8bc6534428ef978328209c699b4")]
+        public void SavedTerrainDetailsPreserveDensityRowsAndCounts(int layer, int total, string expected)
         {
-            var data = AssetDatabase.LoadAssetAtPath<TerrainData>(AssetDatabase.GUIDToAssetPath("61aae195cdaec914d87f0f09613c5126"));
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
-            try
+            var data = SceneTerrain("map_02_03");
+            int width = data.detailWidth, height = data.detailHeight;
+            Assert.AreEqual(512, width);
+            Assert.AreEqual(512, height);
+            var actual = data.GetDetailLayer(0, 0, width, height, layer);
+            // The authored masks ran from the first terrain Z row to the last.
+            // Hash every cell in that order so a transpose or flip also fails.
+            var rows = new byte[height * width];
+            int count = 0;
+            for (int z = 0; z < height; z++)
+            for (int x = 0; x < width; x++)
             {
-                string path = EnvironmentWorldWorkspace.Folder("map_02_03") + $"/Textures/Density_{layer:00}.png";
-                Assert.That(texture.LoadImage(File.ReadAllBytes(path)), Is.True);
-                Assert.That(texture.width, Is.EqualTo(data.detailWidth));
-                Assert.That(texture.height, Is.EqualTo(data.detailHeight));
-                var actual = data.GetDetailLayer(0, 0, data.detailWidth, data.detailHeight, layer);
-                var pixels = texture.GetPixels32();
-                int count = 0;
-                for (int z = 0; z < data.detailHeight; z++)
-                    for (int x = 0; x < data.detailWidth; x++)
-                    {
-                        int expected = pixels[(data.detailHeight - 1 - z) * data.detailWidth + x].r;
-                        if (actual[z, x] != expected) Assert.Fail($"Unexpected density at {x}, {z} in layer {layer}");
-                        count += actual[z, x];
-                    }
-                Assert.That(count, Is.EqualTo(total));
+                rows[z * width + x] = checked((byte)actual[z, x]);
+                count += actual[z, x];
             }
-            finally { UnityEngine.Object.DestroyImmediate(texture); }
+            Assert.That(count, Is.EqualTo(total));
+            using var sha = SHA256.Create();
+            Assert.That(BitConverter.ToString(sha.ComputeHash(rows)).Replace("-", "").ToLowerInvariant(), Is.EqualTo(expected));
         }
+
         [Test]
         public void LibraryNamesAndCategoriesFollowTheSavedPrefabIdentities()
         {

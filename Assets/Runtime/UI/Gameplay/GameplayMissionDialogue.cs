@@ -160,16 +160,25 @@ namespace FFOne.UI
             nextBark[next.Id] = Time.unscaledTime + 15;
             string greeting = speaker == null ? null : SpeechText(
                 "content.tabledata.npc.npc_string." + speaker.GreetingId + ".str_comment", speaker.Greeting);
-            if (ConversationNpcId.HasValue)
+            // A shop or portal can also offer a mission. Keep its actual quest
+            // dialogue and any authored directions in chat, without a greeting balloon.
+            if (speaker?.IsVendor == true || speaker?.Category == 5 ||
+                travelCatalog?.Warps.Any(w => w.Npc == next.NpcType) == true)
             {
-                // Transport operators and several other services have a blank XDT greeting.
-                // This line belongs to the conversation, independently of ambient balloon chat.
-                bool authored = !string.IsNullOrWhiteSpace(greeting);
-                if (!authored)
-                    greeting = transportHub?.Npc == next.NpcType ? T("Where are you headed?", "Куда хочешь отправиться?")
-                        : T("How can I help?", "Чем могу помочь?");
+                worldAnnotations?.DismissGreeting(next.Id);
+                if (showNpcMessagesInChat && !string.IsNullOrWhiteSpace(greeting))
+                    AppendNpcChat(NpcSpeaker(next.NpcType), greeting);
+            }
+            else if (string.IsNullOrWhiteSpace(greeting))
+            {
+                if (ConversationNpcId.HasValue && transportHub?.Npc == next.NpcType)
+                    GetWorldAnnotations().ShowNpcGreeting(next, T("Where are you headed?", "Куда хочешь отправиться?"));
+                else worldAnnotations?.DismissGreeting(next.Id);
+            }
+            else if (ConversationNpcId.HasValue)
+            {
                 GetWorldAnnotations().ShowNpcGreeting(next, greeting);
-                if (authored && showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(next.NpcType), greeting);
+                if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(next.NpcType), greeting);
             }
             else PublishNpcSpeech(next, greeting);
             ServiceVoice?.Invoke(next, quest ? "QGreeting" : "Greeting");
@@ -303,6 +312,7 @@ namespace FFOne.UI
         {
             if (disposed) return;
             var definition = WorldMissionCatalog.Load().Find(task);
+            if (definition?.IsTechnical == true) return;
             var dialogue = GameplayMissionProgression.Dialogue(definition, edge);
             if (dialogue == null) return;
             PublishMissionSpeech(definition, edge, dialogue);
@@ -319,7 +329,7 @@ namespace FFOne.UI
 
             int speakerType = dialogue.BubbleNpc;
             var catalog = GameplayUiCatalog.Load();
-            string message = catalog.MissionLine(dialogue.BubbleString, language);
+            string message = catalog.DialogueLine(task, edge, true, language);
             bool deliveryReply = false;
             // A delivery can end with the destination character speaking, while
             // the rescued companion's reply introduces the next journal entry.

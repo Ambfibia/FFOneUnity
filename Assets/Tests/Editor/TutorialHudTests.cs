@@ -275,27 +275,54 @@ namespace FFOne.Tests
         [Test]
         public void PlanetFusionUsesTheFutureSkyInTutorialAndTechSquare()
         {
-            var world = FFOne.Content.ContentAssets.Load<WorldCatalog>("World/Catalog");
-            Assert.That(WorldStreamer.FutureSkyAt(TutorialController.StartPosition), Is.True);
-            Assert.That(WorldStreamer.FutureSkyAt(new Vector3(6319, -57, 1873)), Is.True);
-            Assert.That(WorldStreamer.FutureSkyAt(new Vector3(3500, 0, 3500)), Is.False);
-            var planet = world.FutureSky.GetTexture("_FusionStar");
+            static Material SkyAt(Vector3 position)
+            {
+                var cell = WorldTileReference.Grid(position);
+                string path = FFOne.Editor.EnvironmentWorldWorkspace.ScenePath(WorldTileReference.IdAt(cell.x, cell.y));
+                string material = UnityEditor.AssetDatabase.GetDependencies(path, false)
+                    .Single(asset => asset.EndsWith("Skybox.mat", System.StringComparison.Ordinal));
+                return UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(material);
+            }
+
+            var future = SkyAt(TutorialController.StartPosition);
+            var past = SkyAt(new Vector3(3500, 0, 3500));
+            Assert.AreSame(future, SkyAt(new Vector3(6319, -57, 1873)));
+            var planet = future.GetTexture("_FusionStar");
             Assert.That(planet, Is.Not.Null);
-            Assert.That(world.PastSky.GetTexture("_FusionStar"), Is.EqualTo(planet));
-            Assert.That(world.FutureSky.GetFloat("_FusionStarScale"), Is.EqualTo(1));
-            Assert.That(world.PastSky.GetFloat("_FusionStarScale"), Is.EqualTo(.5f));
+            Assert.That(past.GetTexture("_FusionStar"), Is.EqualTo(planet));
+            Assert.That(future.GetFloat("_FusionStarScale"), Is.EqualTo(1));
+            Assert.That(past.GetFloat("_FusionStarScale"), Is.EqualTo(.5f));
+        }
+
+        [TestCase(4, 5, 2494, 2870, true)]
+        [TestCase(4, 5, 2496, 2870, false)]
+        [TestCase(4, 5, 2498, 2870, false)]
+        [TestCase(5, 5, 2798, 2826, true)]
+        [TestCase(5, 5, 2802, 2826, false)]
+        [TestCase(7, 7, 3899, 3716, true)]
+        [TestCase(7, 7, 3900, 3716, false)]
+        [TestCase(7, 7, 3900, 3720, true)]
+        [TestCase(9, 6, 4866, 3250, false)]
+        [TestCase(9, 6, 4870, 3250, true)]
+        public void ImportedInfectionCellsUseTheCorrectTileAndAxis(int tileX, int tileZ, int x, int z, bool infected)
+        {
+            var tile = WorldTileReference.IdAt(tileX, tileZ);
+            var painted = Editor.EnvironmentCellBinding.Read(tile, scene =>
+            {
+                var terrain = scene.RequireTerrain(out var collider);
+                return new SurfaceInfection(terrain, collider).Painted(new Vector3(x, 0, z));
+            });
+            Assert.That(painted, Is.EqualTo(infected));
         }
 
         [Test]
         public void InfectionRequiresSurfaceContactAndCombatDefersAtMostOneHeal()
         {
-            var attributes = new byte[129 * 129];
             var point = new Vector3(520, -92, 516);
-            attributes[131] = 12;
-            Assert.That(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Water, attributes, point, Vector2Int.one), Is.True);
-            Assert.That(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Other, attributes, point, Vector2Int.one), Is.False);
-            attributes[131] = 72;
-            Assert.That(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Terrain, attributes, point, Vector2Int.one), Is.False);
+            Assert.True(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.FusionMatter, point, null));
+            Assert.False(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Water, point, null));
+            Assert.False(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Other, point, null));
+            Assert.False(NativePlayerMotor.IsPoisoned(NativePlayerMotor.Surface.Terrain, point, null));
             float poison = 0, heal = 0;
             int Tick(bool infected, bool combat, float seconds) =>
                 TutorialController.HealthTick(infected, combat, seconds, ref poison, ref heal);

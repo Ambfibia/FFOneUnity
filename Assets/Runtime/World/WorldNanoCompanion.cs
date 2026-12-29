@@ -168,7 +168,6 @@ namespace FFOne.World
                 foreach (var collider in Model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                 animationPlayer = Model.GetComponentInChildren<Animation>(true);
                 IndexEffectAnchors();
-                NativeNanoFaceTrack.Attach(Model, presentation);
                 calling = Play("call");
                 if (!calling && !PlayPendingAction()) PlayIdle();
             }

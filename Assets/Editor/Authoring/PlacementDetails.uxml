@@ -1,0 +1,20 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="Placement.uss" />
+    <ui:Vector3Field class="placement-point" label="Позиция, м" tooltip="Координаты Unity" />
+    <ui:FloatField class="placement-angle" label="Поворот Y, °" is-delayed="true" />
+    <ui:VisualElement class="placement-line">
+        <ui:Button class="ff-button ff-button--primary placement-frame" text="Найти в Scene" />
+        <ui:Button class="ff-button ff-button--primary placement-edit" text="Карточка NPC" />
+        <ui:Button class="ff-button ff-button--primary placement-quest" text="Выдать квест" />
+    </ui:VisualElement>
+    <ui:VisualElement class="placement-preview-slot" />
+    <ui:VisualElement class="placement-references" />
+    <ui:Foldout text="Настройки размещения" value="false">
+        <ui:Label class="placement-key author-note" />
+        <ui:Label class="placement-coordinates author-note" />
+        <ui:Button class="ff-button ff-button--primary placement-snap" text="Опустить на поверхность" />
+        <ui:Button class="ff-button ff-button--primary placement-clone" text="Выбрать для добавления" />
+        <ui:Button class="ff-button ff-button--primary placement-remove" text="Удалить" />
+    </ui:Foldout>
+    <ui:Label class="placement-links author-note" />
+</ui:UXML>

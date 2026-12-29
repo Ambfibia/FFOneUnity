@@ -54,7 +54,7 @@ namespace FFOne.UI
             var rules = WorldMissionCatalog.Load();
             var text = GameplayUiCatalog.Load();
             var result = new List<GuideMailEntry>();
-            var active = state.RunningQuests.Select(quest => rules.Find(quest.TaskId)).Where(rule => rule != null).ToArray();
+            var active = state.RunningQuests.Select(quest => rules.Find(quest.TaskId)).Where(rule => rule != null && !rule.IsTechnical).ToArray();
             int mentorIndex = state.Guide - 1;
             foreach (var rule in active)
             {
@@ -77,11 +77,16 @@ namespace FFOne.UI
             {
                 if (npc <= 0 || body <= 0 || result.Any(mail => mail.Index == -rule.TaskId ||
                     mail.Npc == npc && mail.BodyId == body || offer && mail.Mission == rule.MissionId)) return;
-                string message = text.MissionLine(body, language);
+                string message = body == rule.StartDialogue?.MessageString
+                    ? text.DialogueLine(rule, GameplayMissionEdge.Start, false, language)
+                    : body == rule.SuccessDialogue?.MessageString
+                        ? text.DialogueLine(rule, GameplayMissionEdge.Success, false, language)
+                        : text.MissionLine(body, language);
                 if (string.IsNullOrWhiteSpace(message)) return;
                 result.Add(new GuideMailEntry { Index = -rule.TaskId, Npc = npc, Offer = offer,
                     Mission = rule.MissionId, BodyId = body, Sender = GameplayWorldAnnotations.NpcName(npc, language),
-                    Subject = text.MissionLine(rule.MissionNameString, language), Body = message });
+                    Subject = text.MissionEdits.TryGetValue((-rule.MissionId, "title", language), out var title)
+                        ? title : text.MissionLine(rule.MissionNameString, language), Body = message });
             }
 
             void AddAvailableGuideMail()
@@ -96,7 +101,7 @@ namespace FFOne.UI
                     // CheckToStartTaskCondition chooses either the Korean expansion
                     // or the normal level table (IL_017c). Both shards use CTRReqLvMin.
                     // A later task can carry the mission's only invitation (1627).
-                    if (mentorIndex >= (rule.MentorEmailIds?.Length ?? 0) || rule.MentorEmailIds[mentorIndex] <= 0 ||
+                    if (rule.IsTechnical || mentorIndex >= (rule.MentorEmailIds?.Length ?? 0) || rule.MentorEmailIds[mentorIndex] <= 0 ||
                         rule.RepeatFlag != 0 || rule.MinimumLevel > state.Level ||
                         // Primary IL_0221 is clt for m_iCTRReqLvMax as well.
                         rule.MaximumLevel > 0 && state.Level < rule.MaximumLevel ||

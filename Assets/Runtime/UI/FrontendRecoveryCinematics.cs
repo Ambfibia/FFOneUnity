@@ -11,7 +11,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UIElements;
 using UnityEngine.Rendering;
-using UnityEngine.Playables;
+using UnityEngine.Timeline;
 
 namespace FFOne.UI
 {
@@ -28,6 +28,7 @@ namespace FFOne.UI
                 forward["primary"] = "<Keyboard>/t";
                 forward["alternate"] = "";
                 forward["pad"] = "<Gamepad>/dpad/up";
+                options["input"]["bindings"]["WorldMap"]["pad"] = "";
                 GameplayInput.Apply(options);
                 InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.DpadUp));
                 await Frames(3);
@@ -76,7 +77,21 @@ namespace FFOne.UI
                 finally { world.SetPlayerDead(false); }
                 await Frames(4);
                 Require(world.MoveDirection == 0, "Revival restored the cancelled auto-run.");
-                Debug.Log("NATIVE GAMEPLAY INPUT PASSED: rebound keyboard, gamepad hotplug and auto-run cancellation on death.");
+                GameplayInput.Apply(SettingsPreferences.Defaults());
+                await Frames(2);
+                InputSystem.QueueStateEvent(pad, new GamepadState(GamepadButton.LeftShoulder, GamepadButton.LeftStick)
+                    { leftStick = Vector2.up });
+                await Frames(3);
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                await Frames(3);
+                Require(world.MoveDirection == WorldCoordinates.Direction(0, 1),
+                    "LB + L3 must keep auto-run active after releasing the forward stick.");
+                InputSystem.QueueStateEvent(pad, new GamepadState(GamepadButton.LeftShoulder, GamepadButton.LeftStick));
+                await Frames(2);
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                await Frames(3);
+                Require(world.MoveDirection == 0, "A second LB + L3 must stop auto-run.");
+                Debug.Log("NATIVE GAMEPLAY INPUT PASSED: rebound keyboard, gamepad hotplug, LB + L3 and auto-run cancellation on death.");
             }
             finally
             {
@@ -191,11 +206,11 @@ namespace FFOne.UI
                     }
                     else type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { scene.Chapter, scene.Step, false });
                     Require(playback.Director && playback.Director.playableGraph.IsValid(), "The scene has no live PlayableDirector graph.");
-                    Require(playback.Director.playableGraph.GetRootPlayable(0).GetPlayableType() == typeof(TutorialSceneBehaviour),
-                        "The scene bypassed its native Timeline mixer.");
-                    var cuts = playback.TimelineClips.Where(c => (string)c.Action["type"] == "Camera" &&
-                            ((string)c.Action["args"][0]["type"] == "CurrentTarget" || (string)c.Action["args"][0]["type"] == "Start"))
-                        .Select(c => (float)c.Start + .25f).Distinct().ToArray();
+                    Require(playback.Stage && playback.Director == playback.Stage.Director,
+                        "The stage must play directly on its bound director.");
+                    var cuts = playback.Stage.Timeline.GetOutputTracks().OfType<AnimationTrack>()
+                        .Where(track => playback.Director.GetGenericBinding(track) == playback.Stage.Shot.GetComponentInParent<Animator>())
+                        .SelectMany(track => track.GetClips()).Select(c => (float)c.start + .25f).Distinct().ToArray();
                     if (scene.Scene == TutorialScene.InfectionC)
                         cuts = cuts.Concat(new[] { 2.3f, 2.9f, 38f, 42f }).OrderBy(t => t).ToArray();
                     if (scene.Scene == TutorialScene.NanoPowerA)
@@ -203,7 +218,7 @@ namespace FFOne.UI
                     int capture = 0, shot = 0, frame = 0;
                     bool locationCaptured = false, voiceCaptionCaptured = false, panCaptured = false, cyberusArrivalCaptured = false;
                     bool holdCaptured = false, cutCaptured = false;
-                    bool voiceExpected = playback.TimelineClips.Any(c => (string)c.Action["type"] == "AudioCue" && (int)c.Action["kind"] == 0);
+                    bool voiceExpected = playback.Stage.HasVoice;
                     while (!playback.Finished)
                     {
                         await Task.Yield();
@@ -273,18 +288,18 @@ namespace FFOne.UI
                         if (!cyberusArrivalCaptured && scene.Scene == TutorialScene.BasicCombatB && playback.Elapsed is >= 33.45f and < 35.1f)
                         {
                             var cyberus = tutorial.Actor(1005).GetComponentInChildren<NativeNpcAnimator>();
-                            Require(cyberus && cyberus.CurrentClip == "stand2" && cyberus.MotionTime > 0,
+                            Require(cyberus && PlayingMotion(playback, cyberus.Animator, "stand2"),
                                 "Cyberus must advance its authored stand2 motion on arrival.");
                             Capture("cinematic-cyberus-arrival");
                             cyberusArrivalCaptured = true;
                         }
                         if (scene.Scene == TutorialScene.BasicMove && playback.Elapsed < 11.6f)
-                            Require(tutorial.Actor(202).activeSelf == (playback.Elapsed >= 8.15f),
+                            Require((tutorial.Actor(202) && tutorial.Actor(202).activeSelf) == (playback.Elapsed >= 8.15f),
                                 "The fly-in should first appear at its camera-relative placement.");
                         if (scene.Scene == TutorialScene.NanoPowerA && playback.Elapsed is > 5 and < 14)
                         {
                             var scenery = tutorial.Actor(2).GetComponentInChildren<NativeNpcAnimator>();
-                            Require(scenery && scenery.CurrentClip == "fall" && !scenery.CurrentMotion.isLooping,
+                            Require(scenery && PlayingMotion(playback, scenery.Animator, "fall", true),
                                 "Collapsing scenery must hold its final pose.");
                         }
                         if (scene.Scene == TutorialScene.NanoPowerA && playback.Elapsed < 2)
@@ -292,7 +307,7 @@ namespace FFOne.UI
                                 Require(tutorial.Actor(id).transform.position.y >= 10.8f, "NPC fell through the tutorial bridge: " + id);
                         if (scene.Scene == TutorialScene.InfectionB)
                         {
-                            var target = (Vector3)typeof(TutorialCinematics).GetField("cameraCurrentTarget", flags).GetValue(playback);
+                            var target = playback.Stage.Focus.position;
                             var eye = tutorial.ViewCamera.transform.position;
                             var offset = eye - target;
                             Require(!Physics.RaycastAll(target, offset.normalized, offset.magnitude, ~0, QueryTriggerInteraction.Ignore)
@@ -451,6 +466,14 @@ namespace FFOne.UI
             Debug.Log("TUTORIAL MISSION ACTORS PASSED: Oil Ogre and Buttercup headings, hidden waypoint roots, and ES653 melee impact.");
         }
 
+        static bool PlayingMotion(TutorialCinematics playback, Animator animator, string name, bool hold = false)
+        {
+            return animator.isActiveAndEnabled && playback.Stage.Timeline.GetOutputTracks().OfType<AnimationTrack>()
+                .Where(track => !track.mutedInHierarchy && playback.Director.GetGenericBinding(track) == animator)
+                .SelectMany(track => track.GetClips()).Any(c => c.start < playback.Elapsed && c.end >= playback.Elapsed &&
+                    c.animationClip && c.animationClip.name.Split(' ')[0] == name && (!hold || !c.animationClip.isLooping));
+        }
+
         async Task ValidateTutorialOpening(TutorialController tutorial, TutorialCinematics playback)
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -476,7 +499,7 @@ namespace FFOne.UI
             Capture("tutorial-opening-mob-defeat");
             await Wait(() => playback.Elapsed >= 18.95f, "opening mob defeat effect");
             RequireMotion(330, "standup");
-            Require(effects.transform.Find("Tutorial effect 372"), "The scene did not spawn its authored mob defeat effect.");
+            Require(playback.Stage.GetComponentsInChildren<TutorialEffectPlayback>().Any(fx => fx.Id == 372), "The scene did not spawn its authored mob defeat effect.");
             Capture("tutorial-opening-mob-effect");
             await Wait(() => playback.Elapsed >= 27.5f, "opening cast before departure");
             Vector3 playerStart = tutorial.Player.position;
@@ -530,7 +553,7 @@ namespace FFOne.UI
             void RequireMotion(int id, string name)
             {
                 var motion = tutorial.Actor(id).GetComponentInChildren<NativeNpcAnimator>();
-                Require(motion && motion.CurrentClip == name && motion.MotionTime > 0,
+                Require(motion && PlayingMotion(playback, motion.Animator, name),
                     $"Opening actor {id} failed to advance {name}.");
             }
         }
@@ -673,9 +696,9 @@ namespace FFOne.UI
 
             var creation = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics
                 .Single(scene => scene.Scene == TutorialScene.InfectionC);
-            var equip = TutorialActionData.Read(creation.Skip)["scene_specific"]
-                .Single(action => (string)action["type"] == "Nano" && (string)action["args"][0]["type"] == "Equip");
-            tutorial.ApplyCinematicAction("Nano", equip["args"][0]);
+            Require(creation.NanoOnSkip, "Nano creation has no skip award.");
+            Stage(4, 13);
+            type.GetMethod("SkipScene", flags).Invoke(tutorial, null);
             Stage(4, 15);
             await Frames(4);
             Require(tutorialHud.Q("nano-slot-0")?.resolvedStyle.display == DisplayStyle.Flex,
@@ -895,17 +918,15 @@ namespace FFOne.UI
                 tutorial.WarpPlayer(TutorialController.StartPosition);
                 await Drive(60);
                 Require(Grounded(), "The jump check did not begin on the authored floor.");
-                // Measure the peak: a released jump can already have landed by
-                // a fixed screenshot frame now that release correctly cuts ascent.
                 float tap = await JumpPeak(3);
                 float held = await JumpPeak(60);
-                Require(Mathf.Abs(tap - .49f) <= .06f && Mathf.Abs(held - 1.78f) <= .06f,
-                    $"Tutorial jump peaks differ from Retrobution at 60 Hz: tap={tap:F3}, held={held:F3}.");
-                Require(held > tap + 1, $"Space hold did not change actual jump height: tap={tap:F3}, held={held:F3}.");
+                Require(Mathf.Abs(tap - 1.66f) <= .06f && Mathf.Abs(held - 1.66f) <= .06f,
+                    $"Tutorial jump peaks differ from Retro at 60 Hz: tap={tap:F3}, held={held:F3}.");
+                Require(Mathf.Abs(held - tap) < .01f, $"Space hold changed actual jump height: tap={tap:F3}, held={held:F3}.");
                 Require(Grounded() && Vector3.Angle(tutorial.Player.up, Vector3.up) < .01f,
                     "The actual tutorial player did not land upright.");
                 Capture("motion-held-jump-landed");
-                Debug.Log($"TUTORIAL VARIABLE JUMP PASSED: tap={tap:F3}m; held={held:F3}m.");
+                Debug.Log($"TUTORIAL RETRO JUMP PASSED: tap={tap:F3}m; held={held:F3}m.");
                 Debug.Log("TUTORIAL MOTION SMOKE PASSED: run, backward, strafe, turn, jump and landing.");
             }
             finally
@@ -932,7 +953,7 @@ namespace FFOne.UI
                     peak = Mathf.Max(peak, tutorial.Player.position.y);
                     if (frame == 25) Capture(holdFrames > 3 ? "motion-held-jump" : "motion-tap-jump");
                 }
-                Require(Grounded() && Mathf.Abs(tutorial.Player.position.y - floor) < .1f, "Variable jump did not return to its floor.");
+                Require(Grounded() && Mathf.Abs(tutorial.Player.position.y - floor) < .1f, "Jump did not return to its floor.");
                 return peak - floor;
             }
 

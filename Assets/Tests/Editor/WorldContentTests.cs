@@ -44,58 +44,60 @@ namespace FFOne.Tests
             Assert.That((int)material.GetFloat("_ColorMask"), Is.EqualTo((int)rgb));
         }
 
-        // This is a source-contract check: the tutorial may select a world-owned
-        // dong, but that does not remove that dong from the main-world registry.
         [Test]
-        public void WorldCatalogHasUniqueTilesAndMatchingAtmospheres()
+        public void SceneStreamerUsesOnlyCoordinateAddresses()
         {
-            var catalog = FFOne.Content.ContentAssets.Load<WorldCatalog>("World/Catalog");
-            Assert.That(catalog, Is.Not.Null);
-            var ids = catalog.Tiles.Select(tile => tile.Id).ToArray();
+            Assert.IsFalse(File.Exists("Assets/World/WorldStreamer.prefab"));
+            var fields = typeof(WorldStreamer).GetFields();
+            Assert.IsFalse(fields.Any(field => field.Name is "Tiles" or "NeighborWater" or "FutureSky" or
+                "PastSky" or "WindLeaves" or "InfectedSpores"));
+            var cells = WorldTileReference.All();
+            var ids = cells.Select(tile => tile.Id).ToArray();
             Assert.That(ids, Is.Unique);
             Assert.That(ids, Does.Contain("map_01_01"));
-            Assert.That(catalog.Atmospheres.Length, Is.EqualTo(ids.Length));
+            Assert.That(cells.Select(tile => tile.SceneAddress), Is.Unique);
         }
 
         [Test]
-        public void NativeGridPreservesPrecisionShiftsAndFrontFaceCollision()
+        public void NativeTerrainPreservesTheAcceptedHeightGrid()
         {
-            // This cell has horizontal shifts. A Terrain height field alone would lose them.
-            var prefab = FFOne.Content.ContentAssets.Load<GameObject>("World/Tiles/map_02_04/Terrain");
-            var mesh = prefab.GetComponent<MeshFilter>().sharedMesh;
-            Assert.That(prefab.GetComponent<MeshCollider>().sharedMesh, Is.SameAs(mesh));
-            Assert.That(mesh.vertexCount, Is.EqualTo(16641));
-            Assert.That(mesh.triangles.Length, Is.EqualTo(98304));
-            Assert.That(mesh.triangles.Take(3), Is.EqualTo(new[] { 0, 129, 1 }));
-            Assert.That(mesh.normals.Length, Is.EqualTo(mesh.vertexCount));
-            Assert.That(mesh.colors.Length, Is.EqualTo(mesh.vertexCount));
-
-            var vertices = mesh.vertices;
-            Assert.That(vertices[128].x, Is.EqualTo(512));
-            Assert.That(vertices[128 * 129].z, Is.EqualTo(512));
-            var heights = TutorialHeightmap.Read(File.ReadAllBytes(
-                EnvironmentWorldWorkspace.Folder("map_02_04") + "/Textures/Heightmap.png"), 129);
-            for (int row = 0; row < 129; row++)
-                for (int column = 0; column < 129; column++)
-                    Assert.That(vertices[129 * row + column].y, Is.EqualTo(heights[row, column] * 600).Within(.0001));
-
-            int shifted = 2 * 129 + 33;
-            Assert.That(vertices[shifted].x, Is.EqualTo(132));
-            Assert.That(vertices[shifted].z, Is.EqualTo(12));
-            Assert.That(mesh.uv[shifted], Is.EqualTo(new Vector2(33f / 128, 1 - 2.5f / 128)));
-            var root = new GameObject("terrain collision fixture");
-            try
+            EnvironmentCellBinding.Read("map_02_04", scene =>
             {
-                var collider = root.AddComponent<MeshCollider>();
-                collider.sharedMesh = mesh;
-                Physics.SyncTransforms();
-                var expected = (vertices[0] + vertices[129] + vertices[1]) / 3;
+                var terrain = NativeWorldColliderTests.AssertTerrain(scene);
+                Assert.False(PrefabUtility.IsPartOfPrefabInstance(terrain));
+                var data = terrain.terrainData;
+                Assert.AreEqual(513, data.heightmapResolution);
+                var heights = data.GetHeights(0, 0, 513, 513);
+                // The original survey grid has a sample every four metres.
+                // Hash Unity's decoded heights. Raw serialized samples can round one unit lower.
+                using var buffer = new MemoryStream();
+                using var writer = new BinaryWriter(buffer);
+                for (int z = 0; z <= 512; z += 4)
+                    for (int x = 0; x <= 512; x += 4)
+                        writer.Write((ushort)Mathf.RoundToInt(heights[z, x] * 32767));
+                using var hash = System.Security.Cryptography.SHA256.Create();
+                Assert.AreEqual("cbef122605763ad644c7ec6e41cf83fa484da8b8d84346bb416ed3a828379d5b",
+                    System.BitConverter.ToString(hash.ComputeHash(buffer.ToArray())).Replace("-", "").ToLowerInvariant());
+                return true;
+            });
+        }
+
+        [Test]
+        public void NativeTerrainSamplesTheSurfaceAcrossShiftedRows()
+        {
+            EnvironmentCellBinding.Read("map_02_04", scene =>
+            {
+                var terrain = scene.RequireTerrain(out var collider);
+                var data = terrain.terrainData;
+                Assert.AreSame(data, collider.terrainData);
+                // This point lay between the displaced survey rows at z=4 and z=12.
+                var expected = new Vector3(1024 + 132, -300 + 249.73601f, 2048 + 8);
                 var ray = new Ray(expected + Vector3.up * 10, Vector3.down);
-                Assert.That(collider.Raycast(ray, out var hit, 20), Is.True);
-                Assert.That(hit.point.y, Is.EqualTo(expected.y).Within(.001));
-                Assert.That(hit.normal.y, Is.GreaterThan(.9f));
-            }
-            finally { Object.DestroyImmediate(root); }
+                Assert.True(collider.Raycast(ray, out var hit, 20));
+                Assert.That(hit.point.y, Is.EqualTo(expected.y).Within(data.size.y / 32767f));
+                Assert.Greater(hit.normal.y, .9f);
+                return true;
+            });
         }
 
         [Test]
@@ -106,12 +108,12 @@ namespace FFOne.Tests
             var root = new GameObject("terrain root chain fixture");
             try
             {
-                Matrix4x4 TransformOf(JToken trs) => Matrix4x4.TRS(WorldBehaviour.NativeVector(trs["translation"]),
-                    WorldBehaviour.NativeRotation(trs["rotation"]), WorldBehaviour.Vector(trs["scale"]));
+                Matrix4x4 TransformOf(JToken trs) => Matrix4x4.TRS(WorldMotionPublication.NativeVector(trs["translation"]),
+                    WorldMotionPublication.NativeRotation(trs["rotation"]), WorldMotionPublication.Vector(trs["scale"]));
                 var matrix = TransformOf(instance["transform"]);
                 foreach (var node in instance["rootChain"]["nodes"])
                     matrix = TransformOf(node["nativeLocalTransform"]) * matrix;
-                WorldBehaviour.SetMatrix(root.transform, matrix);
+                WorldMotionPublication.SetMatrix(root.transform, matrix);
                 Assert.That(Vector3.Distance(root.transform.position, new Vector3(526, 10, 516)), Is.LessThan(.001));
                 Assert.That(Vector3.Distance(root.transform.forward, Vector3.right), Is.LessThan(.00001));
                 Assert.That(Vector3.Distance(root.transform.localScale, Vector3.one * 2), Is.LessThan(.00001));

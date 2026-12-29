@@ -36,8 +36,10 @@ namespace FFOne.Tests
             Assert.That(effect.Emitters.Length, Is.EqualTo(emitterCount));
             foreach (var emitter in effect.Emitters)
             {
-                Assert.That(emitter.WorldMaterial, Is.Not.Null, emitter.Name);
-                Assert.That(emitter.WorldMaterial.mainTexture, Is.Not.Null, emitter.Name);
+                Assert.True(emitter.System, emitter.Id);
+                var material = emitter.WorldMaterial;
+                Assert.That(material, Is.Not.Null, emitter.System.name);
+                Assert.That(material.mainTexture, Is.Not.Null, emitter.System.name);
             }
         }
 

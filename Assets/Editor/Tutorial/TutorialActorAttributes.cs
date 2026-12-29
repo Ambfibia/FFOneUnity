@@ -14,7 +14,6 @@ namespace FFOne.Editor
         static JToken Npc(JObject xdt, int id) =>
             xdt["m_pNpcTable"]["m_pNpcData"].Single(row => (int)row["m_iNpcNumber"] == id);
 
-        [MenuItem("FFOne/Tutorial/Sync Actor Attributes From XDT")]
         public static void RepairActorDefinitions()
         {
             var content = ContentAssets.Load<TutorialContent>("Tutorial/Content")

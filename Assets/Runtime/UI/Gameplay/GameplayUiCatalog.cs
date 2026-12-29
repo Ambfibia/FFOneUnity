@@ -98,6 +98,7 @@ namespace FFOne.UI
         sealed class MissionRewardRow { public int Taros, FusionMatter; public int[] Items, Types; }
         readonly Dictionary<(int, int), ItemRow> items = new Dictionary<(int, int), ItemRow>();
         readonly Dictionary<int, MissionRow> missions = new Dictionary<int, MissionRow>();
+        internal readonly Dictionary<(int task, string field, string language), string> MissionEdits = new();
         readonly Dictionary<int, string> missionStrings = new();
         readonly Dictionary<int, MissionRewardRow> missionRewards = new();
         readonly Dictionary<int, string> buffIcons = new Dictionary<int, string>();
@@ -105,6 +106,7 @@ namespace FFOne.UI
         readonly Dictionary<int, string> skillIcons = new Dictionary<int, string>();
         readonly Dictionary<int, string> skillNames = new Dictionary<int, string>();
         readonly Dictionary<int, string> npcPortraits = new Dictionary<int, string>();
+        readonly Dictionary<int, NpcMediaBinding> portraitOverrides = new();
         readonly Dictionary<int, int> npcLevels = new Dictionary<int, int>();
         static GameplayUiCatalog cached;
         public static GameplayUiCatalog Load() => cached ?? (cached = ContentAssets.Read<NativeDataDocument, GameplayUiCatalog>(
@@ -217,7 +219,12 @@ namespace FFOne.UI
                 Localize(skillKey + ".description", Localize(key + ".str_comment", tune.JournalDescription, language), language));
         }
 
-        public string NpcPortrait(int npcId) => npcPortraits.TryGetValue(npcId, out var icon) ? icon : null;
+        public string NpcPortrait(int npcId, string language = "en")
+        {
+            if (portraitOverrides.TryGetValue(npcId, out var media) && media.Address(language) is string address)
+                return address;
+            return npcPortraits.TryGetValue(npcId, out var icon) ? icon : null;
+        }
         public int? NpcLevel(int npcId) => npcLevels.TryGetValue(npcId, out var level) ? level : (int?)null;
 
         public string BuffIcon(int id) => buffIcons.TryGetValue(id, out var icon) ? icon : null;
@@ -241,6 +248,7 @@ namespace FFOne.UI
 
             string JournalText(string field, int index)
             {
+                if (MissionEdits.TryGetValue((field == "title" ? -row.Mission : taskId, field, language), out var edited)) return edited;
                 string key = prefix + field;
                 string value = LocalizationCatalog.Lookup(key, language);
                 return value == key ? MissionLine(index, language) : value;
@@ -344,6 +352,9 @@ namespace FFOne.UI
                 int icon = At(npcIconRows, iconReference);
                 if (icon >= 0) result.npcPortraits[id] = IconAddress(Number(document, icon, "m_iIconType"), Number(document, icon, "m_iIconNumber"));
             }
+            foreach (var media in NpcMediaBinding.Read(document, npcTable))
+                if (media.Cue == NpcMediaBinding.Portrait && result.npcLevels.ContainsKey(media.Npc))
+                    result.portraitOverrides[media.Npc] = media;
             int skillTable = Child(document, 0, "m_pSkillTable");
             int[] skillIconRows = Rows(document, Child(document, skillTable, "m_pSkillIconData"));
             int[] skillStringRows = Rows(document, Child(document, skillTable, "m_pSkillStringData"));

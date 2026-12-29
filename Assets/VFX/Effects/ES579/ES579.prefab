@@ -1,0 +1,140 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &100000
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 400000}
+  - component: {fileID: 11400000}
+  m_Layer: 0
+  m_Name: ES579
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &400000
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100000}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 1000000001}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100000}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40916c2e50c7430792c50095d40b47b3, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.Tutorial.TutorialEffectPlayback
+  Identity: map/shared/effects/es579.closure
+  SourceHash: v2:c34d69ce8e30b3bb6548c1861ec88fcf82a24c0da6ffc92ac1f6a7fb9eb1709b
+  ModelPath:
+  Id: 579
+  Model: {fileID: 1000000002}
+  DisableUpdate: 0
+  MaximumTimer: 1
+  LongestLifetime: 0
+  ElementParticles: []
+  Emitters: []
+  FloatCurves:
+  - Path: Plane01
+    Attribute: _MainTex.offset.x
+    Curve:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.26666668
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.3
+        value: 0
+        inSlope: 1.8750001
+        outSlope: 1.8750001
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.33333334
+        value: 0.125
+        inSlope: 3.7500002
+        outSlope: 3.7500002
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.43333334
+        value: 0.5
+        inSlope: 3.7500002
+        outSlope: 3.7500002
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+  MeshMaterials: []
+  WorldTrailMaterial: {fileID: 0}
+  TutorialTrailMaterial: {fileID: 0}
+  TrailLength: 0
+  TrailHeight: 0
+  TrailStep: 0
+--- !u!1001 &1000000000
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 400000}
+    m_Modifications: []
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 4b70078f5a0ddd74bacfaa61a0c20de3, type: 3}
+--- !u!4 &1000000001 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1969148133955562129, guid: 4b70078f5a0ddd74bacfaa61a0c20de3, type: 3}
+  m_PrefabInstance: {fileID: 1000000000}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &1000000002 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 7266420059007283148, guid: 4b70078f5a0ddd74bacfaa61a0c20de3, type: 3}
+  m_PrefabInstance: {fileID: 1000000000}
+  m_PrefabAsset: {fileID: 0}

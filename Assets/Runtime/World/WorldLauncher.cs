@@ -1,5 +1,5 @@
+using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace FFOne.World
@@ -7,7 +7,7 @@ namespace FFOne.World
     internal sealed class WorldLauncher
     {
         internal static readonly List<WorldLauncher> Loaded = new();
-        internal readonly WorldBehaviour Owner;
+        internal readonly WorldSceneLauncher Owner;
         internal readonly Camera View;
         internal readonly Vector3 Center, CameraPosition, InitialRotation, MaximumRotation;
         internal readonly Renderer[] Models;
@@ -15,37 +15,23 @@ namespace FFOne.World
         const float RotationSpeed = 1.6f / .0334f;
         internal readonly float Radius, MinPower, MaxPower;
         internal readonly int ObjectId;
-        internal WorldLauncher(WorldBehaviour owner, Camera view, JToken record, Renderer[] models)
-        {
-            Owner = owner;
-            View = view;
-            var placement = owner.transform.localToWorldMatrix * WorldBehaviour.NativeMatrix(record["worldMatrix"]);
-            // The sphere center is already expressed in Unity local coordinates. The camera
-            // belongs at the launcher's pivot, independently of the trigger's vertical offset.
-            Center = placement.MultiplyPoint3x4(WorldBehaviour.Vector(record["startPosition"]));
-            CameraPosition = placement.MultiplyPoint3x4(Vector3.zero) + Vector3.up * CameraHeight;
-            Models = models;
-            Radius = (float)record["radius"];
-            InitialRotation = placement.rotation.eulerAngles + WorldBehaviour.Vector(record["initialRotation"]);
-            MaximumRotation = WorldBehaviour.Vector(record["maxRotation"]);
-            MinPower = (float)record["minPower"];
-            MaxPower = (float)record["maxPower"];
-            ObjectId = (int)record["objectId"];
-        }
+        internal bool Active => Owner && Owner.isActiveAndEnabled && Owner.Launcher == this;
 
-        internal WorldLauncher(WorldBehaviour owner, Camera view, WorldLauncherPlacement placement)
+        internal WorldLauncher(WorldSceneLauncher launcher, Camera view)
         {
-            Owner = owner;
+            Owner = launcher;
             View = view;
-            Center = owner.transform.TransformPoint(placement.Center);
-            CameraPosition = owner.transform.TransformPoint(placement.Center + placement.OriginOffset) + Vector3.up * CameraHeight;
-            Models = WorldBehaviour.Renderers(owner.Resolve(new JObject { ["models"] = new JArray(placement.Models) }));
-            InitialRotation = new Vector3(0, owner.transform.eulerAngles.y + placement.Heading, 0);
-            MaximumRotation = new Vector3(placement.AimLimits.x, placement.AimLimits.y, 0);
-            Radius = placement.Radius;
-            MinPower = placement.MinimumPower;
-            MaxPower = placement.MaximumPower;
-            ObjectId = placement.ObjectId;
+            var pivot = launcher.transform;
+            // The camera belongs at the barrel pivot, independently of the trigger offset.
+            Center = pivot.TransformPoint(launcher.Center);
+            CameraPosition = pivot.position + Vector3.up * CameraHeight;
+            Models = WorldObjectRange.RenderersOf(launcher.Models);
+            InitialRotation = pivot.eulerAngles + launcher.InitialRotation;
+            MaximumRotation = launcher.AimLimits;
+            Radius = launcher.Radius;
+            MinPower = launcher.MinimumPower;
+            MaxPower = launcher.MaximumPower;
+            ObjectId = launcher.ObjectId;
         }
 
         internal Vector2 Aim(Vector2 current, float horizontal, float up, float delta)
@@ -72,7 +58,7 @@ namespace FFOne.World
             float best = float.PositiveInfinity;
             foreach (var launcher in Loaded)
             {
-                if (launcher.View != view || !launcher.Owner || !launcher.Owner.isActiveAndEnabled || !launcher.Owner.Ready) continue;
+                if (launcher.View != view || !launcher.Active) continue;
                 float distance = launcher.DistanceSquared(midpoint, halfSegment, motor.radius);
                 if (distance >= best) continue;
                 closest = launcher;

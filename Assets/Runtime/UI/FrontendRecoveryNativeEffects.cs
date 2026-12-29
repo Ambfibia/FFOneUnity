@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using FFOne.World;
 using FFOne.Content;
+using FFOne.Tutorial;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace FFOne.UI
 {
@@ -16,12 +18,23 @@ namespace FFOne.UI
             public string[] emitterNames;
             public int publishedEffects, legacyEffectDocuments;
         }
-        void VerifyNativeEnvironment(EnvironmentCellBehaviour[] cells)
+        void VerifyNativeEnvironment(Scene[] cells)
         {
-            Require(cells.All(c=>c.Definition.MotionVersion==1),"World motion was not published as native clips.");
-            Require(cells.All(c=>c.Runtime.UnsupportedBehaviours==0),"Native environment has unsupported behavior bindings.");
+            T[] Active<T>() where T : Behaviour => cells.SelectMany(c => c.GetComponentsInChildren<T>())
+                .Where(component => component.isActiveAndEnabled).ToArray();
+            var animations = Active<WorldSceneAnimation>();
+            var platforms = Active<MovingWorldPlatform>();
+            var effects = Active<WorldSceneEffect>();
+            Require(animations.All(a => a.Ready) && platforms.All(p => p.Ready) && effects.All(e => e.Ready) &&
+                Active<WorldBillboard>().All(b => b.Ready) && Active<WorldBarrierPanel>().All(b => b.Ready),
+                "A world component did not finish starting.");
+            var clips = animations.SelectMany(a => a.Clip.Channels).Select(channel => channel.Clip)
+                .Concat(platforms.Select(p => p.Clip))
+                .Concat(effects.Where(e => e.SpinTargets.Length > 0).Select(e => e.SpinClip))
+                .Distinct().ToArray();
+            Require(clips.All(clip => clip), "Missing world animation clip.");
             var systems=cells.SelectMany(c=>c.GetComponentsInChildren<ParticleSystem>(true)).ToArray();
-            int bindings=cells.Sum(c=>c.Runtime.ParticleEmitterBindings);
+            int bindings = effects.Sum(e => e.Definitions.Count());
             Require(bindings>0 && systems.Length>=bindings,"World emitters have no native ParticleSystems.");
             foreach(var system in systems)
             {
@@ -31,13 +44,16 @@ namespace FFOne.UI
             }
             var legacy=Resources.FindObjectsOfTypeAll<NativeDataDocument>().Where(d=>d.Identity.EndsWith(".closure.json",StringComparison.Ordinal)).ToArray();
             Require(legacy.Length==0,"Runtime loaded a legacy VFX closure payload: "+string.Join(",",legacy.Select(d=>d.Identity)));
-            Require(cells.All(c=>c.Definition.Effects),"A world cell has no published VFX library.");
+            Require(cells.SelectMany(c => c.GetComponentsInChildren<WorldSceneEffect>(true))
+                .All(e => e.Particles.All(p => p.Definition) && e.Elements.All(p => p.Definition)),
+                "Missing world effect definition.");
             var evidence=new NativeEnvironmentEvidence {
-                publishedEffects=Resources.FindObjectsOfTypeAll<NativeEffectDefinition>().Length, legacyEffectDocuments=legacy.Length,
+                publishedEffects = Resources.FindObjectsOfTypeAll<TutorialEffectPlayback>().Count(effect => !effect.gameObject.scene.IsValid()),
+                legacyEffectDocuments = legacy.Length,
                 cells=cells.Length, particleSystems=systems.Length, liveParticles=systems.Sum(s=>s.particleCount),
-                expiredBudget=cells.Sum(c=>c.Runtime.RetainedExpiredParticles), transformChannels=cells.Sum(c=>c.Runtime.TransformChannels),
-                platforms=cells.Sum(c=>c.Runtime.PlatformBindings),
-                clips=cells.SelectMany(c=>c.Definition.Motion).SelectMany(m=>m.Channels).Distinct().Count(),
+                expiredBudget = effects.Sum(e => e.RetainedExpiredParticles), transformChannels = animations.Sum(a => a.TransformChannels),
+                platforms = platforms.Sum(p => p.Models.Length),
+                clips = clips.Length,
                 emitterNames=systems.Where(s=>s.particleCount>0).Select(s=>s.name).Distinct().OrderBy(n=>n).ToArray()
             };
             Require(evidence.clips>0 && evidence.transformChannels>0,"Native environment animation was not bound.");

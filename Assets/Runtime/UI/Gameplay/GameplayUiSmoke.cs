@@ -235,20 +235,13 @@ namespace FFOne.UI
             var keys = InputSystem.AddDevice<Keyboard>();
             try
             {
-                var crossed = FFView.RequireClass<VisualElement>(container, "hud-combat-toggle");
-                for (int press = 0; press < 2; press++)
-                {
-                    InputSystem.QueueStateEvent(keys, new KeyboardState(Key.F1));
-                    yield return null;
-                    ui.Tick(0, null, false);
-                    ui.Tick(0, null, false);
-                    InputSystem.QueueStateEvent(keys, new KeyboardState());
-                    yield return null; yield return new WaitForEndOfFrame();
-                    Require(session.Combat.IgnorePlayers == (press == 0) &&
-                        (crossed.resolvedStyle.display == DisplayStyle.Flex) == session.Combat.IgnorePlayers,
-                        "F1 should switch player targeting and the HUD indicator once per press.");
-                    Capture(press == 0 ? "combat-toggle-on" : "combat-toggle-off");
-                }
+                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.F1));
+                yield return null;
+                ui.Tick(0, null, false);
+                Require(container.Q(className: "hud-combat-toggle") == null && !ui.Windows.IsOpen,
+                    "F1 must not open the retired combat mode.");
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return null;
                 for (int press = 0; press < 2; press++)
                 {
                     InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Period));
@@ -624,7 +617,7 @@ namespace FFOne.UI
             session.SetWorld(journalEntry); yield return null; yield return null;
             var groups = FFView.RequireClass<VisualElement>(ui.Windows.View, "ff-tutorial-mission-groups");
             Require(groups.Query<Label>(className: "ff-tutorial-mission-category-count").ToList()
-                    .Select(count => count.text).SequenceEqual(new[] { "0/1", "1/1", "1/4" }) &&
+                    .Select(count => count.text).SequenceEqual(new[] { "0/1", "1/1", "1/4", "0/12", "0/4", "0/4" }) &&
                 groups.Query(className: "ff-journal-empty-slot").ToList().Count == 4,
                 "Journal capacity, category order or empty mission places changed.");
             var guideGroup = FFView.RequireClass<VisualElement>(groups, "ff-tutorial-mission-category--guide");
@@ -655,7 +648,11 @@ namespace FFOne.UI
             CheckJournalHeadings(groups);
             CheckMissionTracker(trackedRow, false);
             Capture("journal-browse");
-            SubmitHit(FFView.RequireClass<Button>(otherRow, "ff-track-mission"));
+            var primary = FFView.RequireClass<Button>(ui.Windows.View, "mission-primary");
+            Require(primary.resolvedStyle.display == DisplayStyle.Flex &&
+                !string.IsNullOrWhiteSpace(FFView.RequireClass<Label>(primary, "mission-primary-copy").text),
+                "A non-current mission needs a visible Make Primary action.");
+            SubmitHit(primary);
             Require(requestedMission == worldMission.MissionId && session.Snapshot.CurrentMissionId == benMission.MissionId,
                 "Tracking must request the mission ID and wait for the server.");
             Require(session.ApplyFrame(new ProtocolFrame(0x310000ef, ProtocolTravel.Words(requestedMission))),
@@ -1581,12 +1578,12 @@ namespace FFOne.UI
                 {
                     var cell = strip.ElementAt(i);
                     var icon = FFView.RequireClass<Image>(cell, "gameplay-buff-icon");
-                    float x = 117 + (i - ids.Length / 2) * 26;
+                    float x = 126 + i * 18;
                     Require(icon.image && icon.image == FFWidgets.Texture(catalog.BuffIcon(ids[i])) &&
-                        Mathf.Abs(icon.worldBound.width - 20 * scale) < 1 &&
+                        Mathf.Abs(icon.worldBound.width - 16 * scale) < 1 &&
                         Mathf.Abs(cell.worldBound.xMin - ui.Hud.View.worldBound.xMin - x * scale) < 1 &&
-                        Mathf.Abs(cell.worldBound.yMin - ui.Hud.View.worldBound.yMin - 72 * scale) < 1 &&
-                        cell.worldBound.yMin >= active.worldBound.yMax &&
+                        Mathf.Abs(cell.worldBound.yMin - ui.Hud.View.worldBound.yMin - 36 * scale) < 1 &&
+                        cell.worldBound.yMax <= active.worldBound.yMin + .1f &&
                         (i == 0 || strip.ElementAt(i - 1).worldBound.xMax <= cell.worldBound.xMin + .1f),
                         "Effect " + ids[i] + " is missing, out of order or covered by the active Nano.");
                 }
@@ -1600,7 +1597,7 @@ namespace FFOne.UI
             CheckStrip(1);
             Capture("hud-nano-run");
             var buffs = new BuffState();
-            buffs.Apply(new BuffUpdate { Id = 3, Operation = 1, Condition = running | jumping,
+            buffs.Apply(new BuffUpdate { Id = 3, Operation = 1, Source = BuffState.EggSource, Condition = running | jumping,
                 RemainingMilliseconds = 60000 }, Time.unscaledTimeAsDouble);
             ui.ShowEggPickup(154, 3);
             ui.ShowEggPickup(155, 1);
@@ -1617,8 +1614,9 @@ namespace FFOne.UI
                     "Coco's Egg must show the confirmed power independently of the active Nano.");
             }
             CheckEgg(154, 3);
-            Require(!string.IsNullOrEmpty(FFView.RequireClass<Label>(strip.ElementAt(1), "gameplay-buff-timer").text),
-                "The jump egg needs its own timer alongside the Nano's running effect.");
+            Require(FFView.RequireClass<Label>(strip.ElementAt(1), "gameplay-buff-timer").resolvedStyle.display == DisplayStyle.None &&
+                buffs.EggFraction(3, Time.unscaledTimeAsDouble) is > 0 and <= 1,
+                "The jump egg should count down on the icon without a numeric timer.");
             Capture("hud-nano-egg");
             ui.Tick(2.2f, null, false);
             ui.Tick(1.9f, null, false);
@@ -1980,9 +1978,9 @@ namespace FFOne.UI
             Require(offer.Q<Image>(className: "npc-mission-option-icon").image &&
                 !string.IsNullOrWhiteSpace(offers.Q<Label>(className: "npc-mission-name").text), "NPC mission name or icon is missing.");
             var optionTitle = FFView.RequireClass<Label>(offer, "npc-mission-option-title");
-            Require(optionTitle.resolvedStyle.unityTextAlign == TextAnchor.MiddleCenter &&
-                Mathf.Abs(optionTitle.worldBound.center.x - offer.worldBound.center.x) <= 2,
-                "The NPC mission title is not centered in its button.");
+            Require(optionTitle.resolvedStyle.unityTextAlign == TextAnchor.MiddleLeft &&
+                optionTitle.worldBound.xMin >= FFView.RequireClass<Image>(offer, "npc-mission-option-icon").worldBound.xMax,
+                "The NPC mission title must align left after its icon.");
             Hit(offer);
             Capture("npc-mission-offers");
             SubmitHit(offer);
@@ -2086,7 +2084,7 @@ namespace FFOne.UI
             yield return null; yield return new WaitForEndOfFrame();
             Require(journal.Q(className: "ff-mission-row") == null &&
                 journal.Query(className: "ff-journal-empty-slot").ToList().Count == 6,
-                "Returning to an empty journal must restore all six unused places.");
+                "Returning to an empty journal must restore one empty place per visible category.");
             Capture("journal-active-empty");
             ui.CloseWindow();
             var closing = WaitForConversation();
@@ -2118,9 +2116,9 @@ namespace FFOne.UI
             var header = FFView.RequireClass<VisualElement>(journal, "ff-mission-header");
             var title = FFView.RequireClass<Label>(header, "ff-mission-title-label");
             var level = FFView.RequireClass<Label>(header, "ff-mission-level-label");
-            Require(!string.IsNullOrWhiteSpace(title.text) && title.resolvedStyle.unityTextAlign == TextAnchor.MiddleCenter &&
-                Mathf.Abs(title.worldBound.center.x - header.worldBound.center.x) <= 2 && title.worldBound.yMax <= level.worldBound.yMin,
-                "The mission dialog title is off center or overlaps the level.");
+            Require(!string.IsNullOrWhiteSpace(title.text) && title.resolvedStyle.unityTextAlign == TextAnchor.MiddleLeft &&
+                Mathf.Abs(title.worldBound.xMin - level.worldBound.xMin) <= 2 && title.worldBound.yMax <= level.worldBound.yMin,
+                "The mission dialog title must align left above the level.");
             var size = title.MeasureTextSize(title.text, title.contentRect.width, VisualElement.MeasureMode.AtMost,
                 0, VisualElement.MeasureMode.Undefined);
             var line = title.MeasureTextSize("A", 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
@@ -2327,7 +2325,7 @@ namespace FFOne.UI
         static void CheckJournalHeadings(VisualElement journal)
         {
             var headings = journal.Query(className: "ff-tutorial-mission-category-heading").ToList();
-            Require(headings.Count == 3, "Journal category headings are missing.");
+            Require(headings.Count == 6, "Journal category headings are missing.");
             foreach (var heading in headings)
             {
                 var title = FFView.RequireClass<Label>(heading, "ff-tutorial-mission-category-title");

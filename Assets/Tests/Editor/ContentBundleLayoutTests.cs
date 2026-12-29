@@ -12,33 +12,116 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEditor.AddressableAssets.Settings.GroupSchemas;
+using UnityEngine;
 
 namespace FFOne.Tests
 {
     public sealed class ContentBundleLayoutTests
     {
         [Test]
+        public void TerrainDataKeepsItsPublishedAddressesAndOwners()
+        {
+            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            var catalog = ContentAssets.Load<NativeContentCatalog>("NativeContent");
+            int documents = 0, albedos = 0;
+            foreach (var item in catalog.Entries.Concat(catalog.Supplements))
+            {
+                if (!item.Identity.StartsWith("map/", StringComparison.Ordinal)) continue;
+                Assert.That(item.Identity, Does.Not.EndWith(".bin"));
+                bool document = item.Identity.EndsWith("/terrain/terrain.json", StringComparison.Ordinal);
+                bool albedo = item.Identity.StartsWith("map/shared/terrain/details/", StringComparison.Ordinal) &&
+                    item.Identity.EndsWith("/albedo.png", StringComparison.Ordinal);
+                if (!document && !albedo) continue;
+
+                string path = ContentPaths.ResourcePath(item.Resource);
+                Assert.That(path, Is.EqualTo(ContentPaths.Resolve("Assets/Resources/" + item.Identity)), item.Identity);
+                var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+                Assert.That(entry, Is.Not.Null, item.Identity);
+                Assert.That(entry.address, Is.EqualTo(item.Resource));
+                Assert.That(entry.labels.Any(key => key.EndsWith(".bin", StringComparison.Ordinal)), Is.False, path);
+                Assert.That(ContentLayoutSetup.Group(path), Is.EqualTo(entry.parentGroup.Name), path);
+                if (document)
+                {
+                    documents++;
+                    Assert.That(item.Kind, Is.EqualTo(NativeContentCatalog.AssetKind.Data));
+                    Assert.That(item.Resource, Is.EqualTo(NativeData.Resource(item.Identity)));
+                    Assert.That(catalog.Load(item.Identity), Is.TypeOf<NativeDataDocument>());
+                }
+                else
+                {
+                    albedos++;
+                    Assert.That(path, Does.StartWith("Assets/Environment/Vegetation/GroundCover/"));
+                    Assert.That(item.Kind, Is.EqualTo(NativeContentCatalog.AssetKind.Texture));
+                    Assert.That(catalog.Load(item.Identity), Is.TypeOf<Texture2D>());
+                }
+            }
+            Assert.That(documents, Is.EqualTo(170));
+            Assert.That(albedos, Is.EqualTo(111));
+        }
+
+        [Test]
+        public void TerrainDensityLayersBelongToNativeSceneData()
+        {
+            var catalog = ContentAssets.Load<NativeContentCatalog>("NativeContent");
+            int layers = 0, masks = 0, cells = 0;
+            foreach (var item in catalog.Entries.Concat(catalog.Supplements))
+            {
+                if (!item.Identity.EndsWith("/terrain/terrain.json", StringComparison.Ordinal)) continue;
+                string tile = item.Identity.Split('/')[2];
+                string scene = EnvironmentWorldWorkspace.ScenePath(tile);
+                string folder = EnvironmentWorldWorkspace.Folder(tile) + "/Terrain/";
+                string path = AssetDatabase.GetDependencies(scene, false).Single(asset =>
+                    asset.StartsWith(folder, StringComparison.Ordinal) && AssetDatabase.GetMainAssetTypeAtPath(asset) == typeof(TerrainData));
+                var data = AssetDatabase.LoadAssetAtPath<TerrainData>(path);
+                Assert.That(data.heightmapResolution, Is.GreaterThanOrEqualTo(513), scene);
+                Assert.That(data.terrainLayers, Is.Not.Empty, scene);
+                Assert.That(data.terrainLayers.All(layer => layer), Is.True, scene);
+
+                var document = (NativeDataDocument)catalog.Load(item.Identity);
+                var density = document.Nodes.Where(node => node.Key == "path" &&
+                        node.Value?.StartsWith("details/density/", StringComparison.Ordinal) == true)
+                    .Select(node => node.Value).ToArray();
+                if (density.Length == 0) continue;
+                layers += density.Length;
+                var sources = density.Distinct(StringComparer.Ordinal).ToArray();
+                masks += sources.Length;
+                foreach (string source in sources)
+                    Assert.That(catalog.Resolve(item.Identity, source), Is.Null, item.Identity + " " + source);
+
+                Assert.That(data.detailWidth, Is.EqualTo(512), scene);
+                Assert.That(data.detailHeight, Is.EqualTo(512), scene);
+                Assert.That(data.detailPrototypes, Is.Not.Empty, scene);
+                cells++;
+            }
+            Assert.That(cells, Is.EqualTo(90));
+            Assert.That(layers, Is.EqualTo(1673));
+            Assert.That(masks, Is.EqualTo(1127));
+        }
+
+        [Test]
         public void TileScenesAndTutorialTimelinesKeepTheirPublishedGroups()
         {
             var settings = AddressableAssetSettingsDefaultObject.Settings;
-            void Check(string path, string group)
+            void Check(string path, string group, string expectedAddress = null)
             {
                 var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
                 Assert.That(entry, Is.Not.Null, path);
                 Assert.That(entry.parentGroup.Name, Is.EqualTo(group), path);
                 Assert.That(ContentLayoutSetup.Group(path), Is.EqualTo(group), path);
+                if (expectedAddress != null) Assert.That(entry.address, Is.EqualTo(expectedAddress), path);
             }
 
-            Check(EnvironmentWorldWorkspace.WorldPath, "Worlds-Overworld");
-            var world = ContentAssets.Load<World.WorldCatalog>("World/Catalog");
-            foreach (var tile in world.Tiles)
+            foreach (var tile in World.WorldTileReference.All())
             {
-                Check(EnvironmentWorldWorkspace.ScenePath(tile.Id), "World-" + tile.Id);
-                Check(EnvironmentWorldWorkspace.DefinitionPath(tile.Id), "World-" + tile.Id);
+                string path = EnvironmentWorldWorkspace.ScenePath(tile.Id);
+                Check(path, "World-" + tile.Id, "ffone/" + AssetDatabase.AssetPathToGUID(path));
             }
 
             Check(ContentPaths.ResourcePath("Tutorial/Content"), "Worlds-Tutorial");
-            Check(ContentPaths.ResourcePath("Tutorial/Geometry/Terrain"), "Worlds-Tutorial");
+            string terrain = ContentPaths.ResourcePath("Tutorial/Geometry/Terrain");
+            Check(terrain, "Worlds-Tutorial", "Tutorial/Geometry/Terrain");
+            Assert.That(AssetDatabase.GetDependencies(EnvironmentWorldWorkspace.ScenePath("map_01_01"), false),
+                Does.Contain(terrain));
             var tutorial = ContentAssets.Load<Tutorial.TutorialContent>("Tutorial/Content");
             Assert.That(tutorial.Cinematics, Has.Length.EqualTo(10));
             foreach (var scene in tutorial.Cinematics)
@@ -46,6 +129,79 @@ namespace FFOne.Tests
                 Check(AssetDatabase.GetAssetPath(scene), "Worlds-Tutorial");
                 Check(AssetDatabase.GetAssetPath(scene.Timeline), "Worlds-Tutorial");
             }
+        }
+
+        [Test]
+        public void WorldScenesAndTutorialUseTheSharedSkyBundle()
+        {
+            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            var tutorial = ContentAssets.Load<Tutorial.TutorialContent>("Tutorial/Content");
+            string future = AssetDatabase.GetAssetPath(tutorial.Skybox);
+            Assert.That(future, Is.EqualTo(EnvironmentWorldWorkspace.Folder("map_01_01") + "/Skybox/TutorialSkybox.mat"));
+            const string past = "Assets/Environment/Sky/Materials/PastSkybox.mat";
+            var scenes = EnvironmentWorldWorkspace.TileIds().Select(EnvironmentWorldWorkspace.ScenePath).ToArray();
+            var dependencies = AssetDatabase.GetDependencies(scenes, false);
+            foreach (string path in new[] { past, future })
+            {
+                Assert.That(dependencies, Does.Contain(path), "World scenes must reference the shared skybox.");
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                var entry = settings.FindAssetEntry(guid);
+                Assert.That(entry, Is.Not.Null, path);
+                Assert.That(entry.address, Is.EqualTo("ffone/" + guid), path);
+                Assert.That(entry.parentGroup.Name, Is.EqualTo("Environment-Sky"), path);
+                Assert.That(ContentLayoutSetup.Group(path), Is.EqualTo(entry.parentGroup.Name), path);
+                var schema = entry.parentGroup.GetSchema<BundledAssetGroupSchema>();
+                Assert.That(schema.BundleMode, Is.EqualTo(BundledAssetGroupSchema.BundlePackingMode.PackTogether));
+                Assert.That(schema.IncludeAddressInCatalog && entry.parentGroup.IncludeInBuild, Is.True, path);
+            }
+        }
+
+        [TestCase("WindLeaves")]
+        [TestCase("InfectedSpores")]
+        public void AmbientEffectsShareAWorldParticleBundle(string name)
+        {
+            string path = "Assets/Rendering/Effects/" + name + ".vfx";
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            var entry = AddressableAssetSettingsDefaultObject.Settings.FindAssetEntry(guid);
+            Assert.That(entry, Is.Not.Null, path);
+            Assert.That(entry.address, Is.EqualTo("ffone/" + guid), path);
+            Assert.That(entry.parentGroup.Name, Is.EqualTo("VFX-Particles"), path);
+            Assert.That(ContentLayoutSetup.Group(path), Is.EqualTo(entry.parentGroup.Name), path);
+            var schema = entry.parentGroup.GetSchema<BundledAssetGroupSchema>();
+            Assert.That(schema.BundleMode, Is.EqualTo(BundledAssetGroupSchema.BundlePackingMode.PackTogether));
+            Assert.That(schema.IncludeAddressInCatalog && entry.parentGroup.IncludeInBuild, Is.True, path);
+            var scenes = EnvironmentWorldWorkspace.TileIds().Select(EnvironmentWorldWorkspace.ScenePath).ToArray();
+            Assert.That(AssetDatabase.GetDependencies(scenes, false), Does.Contain(path));
+        }
+
+        [Test]
+        public void WorldCoordinatesSelectOnlyTheirPublishedSceneAndKeepDocumentAliases()
+        {
+            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            var labels = settings.GetLabels().ToHashSet(StringComparer.Ordinal);
+            var owners = settings.groups.Where(group => group).SelectMany(group => group.entries)
+                .SelectMany(entry => entry.labels.Select(label => (label, entry)))
+                .ToLookup(pair => pair.label, pair => pair.entry, StringComparer.Ordinal);
+            var tiles = World.WorldTileReference.All();
+            Assert.That(tiles, Has.Length.EqualTo(170));
+            Assert.That(labels, Does.Contain(World.WorldTileReference.NoCollisionLabel));
+            foreach (var tile in tiles)
+            {
+                string path = EnvironmentWorldWorkspace.ScenePath(tile.Id);
+                string key = $"map/tiles/{tile.Id}/unity";
+                Assert.That(tile.SceneAddress, Is.EqualTo(key));
+                Assert.That(labels, Does.Contain(key));
+                Assert.That(owners[key].Select(entry => entry.AssetPath), Is.EqualTo(new[] { path }), key);
+                var scene = owners[key].Single();
+                var schema = scene.parentGroup.GetSchema<BundledAssetGroupSchema>();
+                Assert.That(schema.IncludeLabelsInCatalog && schema.IncludeAddressInCatalog, Is.True, key);
+                string document = $"map/tiles/{tile.Id}/scene";
+                Assert.That(owners[document].Select(entry => entry.address),
+                    Is.EqualTo(new[] { "NativeData/" + document + ".json" }), document);
+            }
+            var empty = owners[World.WorldTileReference.NoCollisionLabel].Select(entry => entry.AssetPath).ToArray();
+            Assert.That(empty, Has.Length.EqualTo(16));
+            Assert.That(empty, Is.SubsetOf(tiles.Select(tile => EnvironmentWorldWorkspace.ScenePath(tile.Id))));
         }
 
         [Test]

@@ -62,7 +62,7 @@ namespace FFOne.World
         bool TickZipline()
         {
             if (!Ziplining) return false;
-            if (!Player || !Stream || !MovementEnabled || zipline.Owner == null)
+            if (!Player || !Stream || !MovementEnabled || !zipline.Active)
             {
                 StopZipline();
                 return false;
@@ -95,7 +95,7 @@ namespace FFOne.World
         {
             ziplinePacketTime = 0;
             ZiplineMoved?.Invoke(new ZiplineMovement(zipline.Start, Player.position, ziplineDirection, ziplineDistance,
-                ziplineLength, zipline.Speed, yaw, started, detached));
+                ziplineLength, zipline.Speed, Player.eulerAngles.y, started, detached));
         }
 
         void StopZipline(bool detached = false)

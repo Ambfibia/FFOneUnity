@@ -1,0 +1,91 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce06c4532922447096abc6ecbeef4acd, type: 3}
+  m_Name: Plane01_4d9d8ce497
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldAnimationClip
+  SourceId: CustomAssetBundle-eb3e0153c75d642be888dac9b6af516e#1361
+  ClipName: nif-default
+  Duration: 3.33333158
+  Looped: 0
+  ClosedMotion: 1
+  TargetPaths:
+  - .
+  - Plane01
+  - Plane03
+  - Plane04
+  - Plane05
+  - Cylinder01
+  Channels:
+  - Target: 1
+    Property: translation
+    Clip: {fileID: 7400000, guid: ec2c0a78dbc2e2b46af91fb9b660c070, type: 2}
+    First: 0
+    Last: 3.33333158
+    Pre: 1
+    Post: 1
+  - Target: 3
+    Property: translation
+    Clip: {fileID: 7400000, guid: 4e8d20b1bd80bd64b843826fedc20a87, type: 2}
+    First: 0
+    Last: 3.33333158
+    Pre: 1
+    Post: 1
+  - Target: 4
+    Property: translation
+    Clip: {fileID: 7400000, guid: 00b8ea0f4e652464589db2f7acc81109, type: 2}
+    First: 0
+    Last: 3.33333158
+    Pre: 1
+    Post: 1
+  Materials:
+  - Target: 2
+    Attribute: _MainTex.offset.y
+    Curve:
+      Times:
+      - 0
+      - 1.66666639
+      - 3.33333158
+      Values:
+      - 0
+      - -0.499999851
+      - -0.999999285
+      In:
+      - -0.300000012
+      - -0.299999565
+      - -0.300000012
+      Out:
+      - -0.300000012
+      - -0.299999565
+      - -0.300000012
+      Pre: 1
+      Post: 1
+  - Target: 5
+    Attribute: _MainTex.offset.y
+    Curve:
+      Times:
+      - 0
+      - 1.66666639
+      - 3.33333158
+      Values:
+      - 0
+      - 0.499999851
+      - 0.999999285
+      In:
+      - 0.300000012
+      - 0.299999565
+      - 0.300000012
+      Out:
+      - 0.300000012
+      - 0.299999565
+      - 0.300000012
+      Pre: 1
+      Post: 1

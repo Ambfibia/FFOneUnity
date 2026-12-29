@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace FFOne.World
 {
@@ -73,17 +74,18 @@ namespace FFOne.World
 
             internal void Release()
             {
-                foreach (var material in materials.Values) WorldBehaviour.Release(material);
-                foreach (var texture in textures.Values) WorldBehaviour.Release(texture);
+                foreach (var material in materials.Values) CoreUtils.Destroy(material);
+                foreach (var texture in textures.Values) CoreUtils.Destroy(texture);
                 materials.Clear();
                 textures.Clear();
             }
         }
 
-        public static void Prepare(GameObject instance) => Prepare(instance.GetComponentsInChildren<Renderer>(true), null);
+        public static void Prepare(GameObject instance, WorldStreamer stream = null) =>
+            Prepare(instance.GetComponentsInChildren<Renderer>(true), null, stream);
 
         // Inspect the same material slots for the range contract while preparing them.
-        internal static bool Prepare(Renderer[] renderers, CellTextures textures)
+        internal static bool Prepare(Renderer[] renderers, CellTextures textures, WorldStreamer stream = null)
         {
             bool supportsRange = true;
             using var pooled = UnityEngine.Pool.ListPool<Material>.Get(out var slots);
@@ -106,10 +108,11 @@ namespace FFOne.World
                         }
                         else if (material.GetFloat("_ColorMask") == 7) material.SetFloat("_ColorMask", 14);
                     }
-                    if (FFOne.Runtime.World.WorldTerrainEnvironment.TutorialScope &&
-                        shader == "FFOne/NativeWater" && material.GetFloat("_InfectionPulse") > 0)
+                    if (shader == "FFOne/NativeWater" && material.GetFloat("_InfectionPulse") > 0)
                     {
                         // Streamed scenes and temporary neighbour surfaces share the overworld material.
+                        if (!stream) stream = WorldStreamer.ForScene(renderer.gameObject.scene);
+                        if (!stream || !stream.Tutorial) continue;
                         var block = new MaterialPropertyBlock();
                         renderer.GetPropertyBlock(block);
                         block.SetVector("_AerialTint", new Vector4(.012f, .115f, .025f, 1));

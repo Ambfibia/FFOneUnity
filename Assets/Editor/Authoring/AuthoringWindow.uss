@@ -1,0 +1,105 @@
+/* Let the game admin window follow the Editor dock and keep the two lists scrollable. */
+.ff-admin-window.author {
+    width: auto; height: auto; flex-grow: 1; flex-basis: 0; min-height: 0;
+    padding: 0 12px; font-size: 14px;
+}
+.author.author-popup { padding: 10px; }
+.author-head, .author-tools, .author-caption, .author-status, .author-search, .author-count { flex-shrink: 0; }
+.author-tools, .author-row { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.author-head > Button { padding-left: 12px; padding-right: 12px; margin-left: 6px; }
+.author .author-title { white-space: normal; font-size: 16px; }
+.author-tools { margin: 0 0 6px; }
+.author-tools .ff-button--primary, .author-body .ff-button--primary {
+    height: auto; min-height: 25px; padding: 3px 9px; margin: 1px 2px;
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); font-size: 14px;
+}
+.author .author-workspace, .author-panes, .author-scroll, .author-list { flex-grow: 1; flex-basis: 0; min-height: 0; }
+.author .author-workspace { padding: 7px; height: auto; flex-shrink: 1; }
+.author-index { min-width: 185px; padding-right: 6px; }
+.author-detail { min-width: 300px; }
+.author .author-search { margin-bottom: 4px; }
+.author .author-count { margin-bottom: 3px; }
+.author .author-item { height: 26px; padding: 0 8px; font-size: 14px; }
+.author .unity-collection-view__item:checked .author-item,
+.author .author-item:checked { color: rgb(0,41,75); }
+.author-body { padding: 4px 8px 18px; }
+.author .author-caption { height: auto; padding: 4px 8px 7px; white-space: normal; }
+.author .author-section { margin: 8px 0 4px; font-size: 16px; color: cyan; }
+.author .author-note { white-space: normal; margin: 3px 2px 6px; color: rgb(179,219,232); }
+.author .author-status { height: auto; min-height: 20px; padding: 3px 8px 6px; max-height: 72px; }
+.author .author-status.error { color: rgb(255,154,119); }
+.author-body .unity-base-field__label { color: rgb(207,239,255); min-width: 142px; white-space: normal; }
+.author-body .unity-foldout__text { color: cyan; }
+.author-body Foldout { margin-top: 6px; }
+.author .author-choice {
+    width: auto; height: 25px; margin: 1px 2px; padding: 1px 10px; font-size: 14px;
+    flex-grow: 1; flex-shrink: 1; -unity-text-align: middle-left; overflow: hidden; text-overflow: ellipsis;
+}
+.author-body .author-row > .author-choice { flex-basis: 110px; }
+.author .author-choice-label { width: 144px; color: rgb(207,239,255); }
+.author .author-long { height: auto; min-height: 100px; white-space: normal; margin-bottom: 8px; }
+.author-long .unity-text-field__input { white-space: normal; padding: 6px; -unity-text-align: upper-left; }
+.author-wide { flex-grow: 1; }
+.author-body .author-color {
+    height: 21px; width: 22px; padding: 0; margin: 1px;
+    background-image: url("../../UI/Artwork/en/character/creation/colors/CCColorInside.png");
+    -unity-background-scale-mode: stretch-to-fill;
+}
+.author-body .author-color.selected { border-width: 2px; border-color: yellow; }
+.author-body TextField .unity-text-field__input { white-space: normal; }
+.author-body PopupField { min-width: 0; }
+.author-body .unity-base-popup-field__text { overflow: hidden; text-overflow: ellipsis; }
+.npc-filter { min-width: 170px; }
+.author-toggle { display: none; }
+.author-query { flex-shrink: 0; }
+.author-compact.ff-admin-window { padding: 0 7px; }
+.author-compact .author-toggle { display: flex; }
+.author-compact .author-head { height: 40px; }
+.author-compact .author-head > Button {
+    padding: 0 7px; margin: 0 2px; height: 26px; flex-grow: 1;
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); font-size: 14px;
+}
+.author-compact .ff-admin-logo { width: 88px; height: 30px; margin-right: 6px; }
+.author-compact .author-title {
+    font-size: 15px; flex-basis: 0; min-width: 0; margin-right: 5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.author-compact .author-head .author-toggle, .author-compact .author-head .author-save { flex-grow: 0; }
+.author-narrow .author-title { display: none; }
+.author-narrow .author-head .author-toggle, .author-narrow .author-head .author-save { flex-grow: 1; }
+.author .author-head .author-more { flex-grow: 0; width: 61px; height: 26px; padding: 1px 5px; font-size: 14px; }
+.author .author-head .author-hidden { display: none; }
+.author .author-save { color: yellow; }
+.author-gallery .author-caption { font-size: 14px; }
+.author-gallery .author-item { height: auto; }
+.author-compact .author-index { min-height: 75px; padding: 0 0 6px; }
+.author-compact .author-detail { min-height: 108px; min-width: 0; }
+.author-compact .author-query { flex-direction: row; align-items: center; }
+.author-compact .author-query .author-search { flex-grow: 1; min-width: 0; flex-basis: 0; margin-right: 6px; }
+.author-compact .author-body { padding: 0 3px 12px; }
+.author-compact .author-caption { padding: 5px 3px; }
+.author-compact .author-tools > Label { white-space: normal; }
+.author-compact .author-body .unity-base-field__label { min-width: 100px; width: 106px; }
+.author-compact .author-choice-label { width: 110px; white-space: normal; }
+.author-compact .author-workspace { padding: 4px; }
+.author-narrow .ff-admin-logo { display: none; }
+.author-narrow .author-count { font-size: 12px; }
+.author-narrow .author-tools .ff-button--primary,
+.author-narrow .author-body .ff-button--primary { padding: 2px 6px; font-size: 13px; }
+.author .unity-base-field__input { min-height: 21px; }
+.author .unity-base-popup-field__input, .author .unity-base-text-field__input, .author .unity-object-field__input {
+    background-image: url("../../UI/Artwork/en/launcher/login/ff-textfield-normal.png");
+    -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2;
+    border-width: 0; padding-left: 5px; color: white;
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); font-size: 14px;
+}
+.author .ff-input > .unity-text-field__input { background-image: none; }
+.author .unity-base-text-field__input:focus { -unity-background-image-tint-color: cyan; }
+.author .table-location { flex-shrink: 1; min-width: 0; white-space: normal; font-size: 13px; }
+.author .author-body .table-field .unity-base-field__label {
+    width: 45%; min-width: 128px; max-width: 224px; padding-right: 6px; -unity-text-align: middle-left;
+}
+.author .table-field .unity-base-text-field__input { padding: 3px 6px; min-height: 24px; }
+.author .table-readonly .unity-base-text-field__input {
+    background-image: none; background-color: rgb(5, 42, 69); color: rgb(198, 244, 255);
+}

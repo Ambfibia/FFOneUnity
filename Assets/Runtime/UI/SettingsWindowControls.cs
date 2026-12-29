@@ -43,7 +43,9 @@ namespace FFOne.UI
                 ("CameraLeft", "ui.option.controls.action.camera_left", "CAMERA LEFT"),
                 ("CameraRight", "ui.option.controls.action.camera_right", "CAMERA RIGHT"),
                 ("ZoomIn", "ui.option.controls.action.zoom_in", "ZOOM IN"),
-                ("ZoomOut", "ui.option.controls.action.zoom_out", "ZOOM OUT")
+                ("ZoomOut", "ui.option.controls.action.zoom_out", "ZOOM OUT"),
+                ("CameraFocus", "ui.option.controls.action.camera_focus", "LOCK TARGET"),
+                ("FreeCamera", "ui.option.controls.action.free_camera", "FREE LOOK")
             },
             new[]
             {
@@ -79,12 +81,42 @@ namespace FFOne.UI
                         refreshers.Add(() =>
                         {
                             string path = SettingsInputDefaults.ControlPath(Preferences.Get<string>("input.bindings." + action + "." + slot), slot);
-                            binding.text = InputControlPath.ToHumanReadableString(path, InputControlPath.HumanReadableStringOptions.OmitDevice);
+                            string text = InputControlPath.ToHumanReadableString(path, InputControlPath.HumanReadableStringOptions.OmitDevice);
+                            if (slot == "pad" && path.Length > 0)
+                            {
+                                if ((action is "AutoRun" or "ZoomIn" or "ZoomOut") &&
+                                    (path is "<Gamepad>/dpad/up" or "<Gamepad>/dpad/down" or "<Gamepad>/leftStickPress"))
+                                    text = "LB + " + text;
+                                if (path == "<Gamepad>/select" && Gamepad.current is UnityEngine.InputSystem.DualShock.DualSenseGamepadHID)
+                                    text = "Touchpad";
+                            }
+                            binding.text = text;
                         });
                     }
                 }
             }
-            B("default-bindings").clicked += () => { Preferences.Set("input.bindings",SettingsInputDefaults.Create()); Preferences.Set("input.pad_profile",0); Refresh(); };
+            B("default-bindings").clicked += () => { Preferences.ResetBindings(false); Refresh(); };
+            B("default-gamepad").clicked += () => { Preferences.ResetBindings(true); Refresh(); };
+            var toggleCamera = B("camera-settings");
+            toggleCamera.clicked += () =>
+            {
+                EndCapture();
+                window.ToggleInClassList("option-camera-open");
+                Refresh();
+            };
+            refreshers.Add(() =>
+            {
+                if (window.ClassListContains("option-camera-open"))
+                    toggleCamera.text = T("ui.option.controls.key_mapping", "KEY MAPPING");
+            });
+            var camera = FFView.RequireClass<VisualElement>(window, "option-camera");
+            var values = camera.Query<Label>(className: "option-camera-value").ToList();
+            int valueIndex = 0;
+            camera.Query<Slider>().ForEach(slider =>
+            {
+                var value = values[valueIndex++];
+                refreshers.Add(() => value.text = Preferences.Get<int>(slider.name).ToString());
+            });
             overlay.RegisterCallback<WheelEvent>(e =>
             {
                 if (captureAction == null || captureSlot == "pad") return;
@@ -173,24 +205,35 @@ namespace FFOne.UI
                 e.StopImmediatePropagation(); return;
             }
             if (e.keyCode != KeyCode.Escape) return;
-            if (modalOpen) DismissPopup(); else Close();
+            GoBack();
             e.StopImmediatePropagation();
+        }
+        ColorPalette colorPalette;
+        internal VisualElement ActivePalette => colorPalette?.ActiveView;
+        internal void GoBack()
+        {
+            if (modalOpen) DismissPopup(); else Close();
         }
         void BindPalettes()
         {
-            foreach (string channel in new[] { "general","buddy","group" })
+            colorPalette = new ColorPalette(window, chat: true) { Dismissed = () => modalOpen = false };
+            foreach (string channel in new[] { "general", "buddy", "group" })
             {
-                var parent = FFView.RequireClass<VisualElement>(window, "option-role-palette-" + channel);
-                var swatches = parent.Query<Button>(className: "option-swatch").ToList();
+                var button = B("palette-" + channel);
                 string key = "colors." + channel;
-                for (int index = 0; index < swatches.Count; index++)
+                button.clicked += () =>
                 {
-                    int value = index;
-                    var button = swatches[index];
-                    button.style.color = GameplayChatPresentation.PaletteColor(index);
-                    button.clicked += () => { Preferences.Set(key, value); Refresh(); };
-                    refreshers.Add(() => button.EnableInClassList("selected", Preferences.Get<int>(key) == value));
-                }
+                    if (modalOpen) return;
+                    modalOpen = true;
+                    colorPalette.Open(button, T("ui.option.game_ui." + channel + "_chat", channel),
+                        Preferences.Get<int>(key), code => Execute(() =>
+                        {
+                            Preferences.Set(key, code);
+                            Refresh();
+                        }));
+                };
+                refreshers.Add(() => ColorPalette.Preview(button, T("ui.common.palette", "PALETTE"),
+                    GameplayChatPresentation.PaletteColor(Preferences.Get<int>(key))));
             }
         }
     }

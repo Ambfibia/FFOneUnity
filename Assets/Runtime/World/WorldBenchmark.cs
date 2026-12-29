@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 
 namespace FFOne.World
@@ -118,8 +119,11 @@ namespace FFOne.World
             }
             if (fixedSimulation) { Time.timeScale = 0; Time.captureDeltaTime = 0; }
             var sorted = samples.OrderBy(v => v).ToArray();
-            var behaviours = GetComponentsInChildren<WorldBehaviour>();
-            var renderers = GetComponentsInChildren<Renderer>();
+            var cells = stream.PresentedScenes.ToArray();
+            var errors = new List<string>();
+            var coverage = cells.Select(cell => Measure(cell, errors)).ToArray();
+            var renderers = cells.SelectMany(cell => cell.GetComponentsInChildren<Renderer>())
+                .Concat(GetComponentsInChildren<Renderer>()).Distinct().ToArray();
             var meshes = renderers.Select(r => r.GetComponent<MeshFilter>()?.sharedMesh).Where(m => m != null).Distinct().ToArray();
             var materials = renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct().ToArray();
             var process = Process.GetCurrentProcess();
@@ -140,16 +144,15 @@ namespace FFOne.World
                 ["frames"] = samples.Count, ["frameMs"] = JArray.FromObject(samples), ["readySeconds"] = initialReady,
                 ["totalReadySeconds"] = totalReady,
                 ["residentTileIds"] = JArray.FromObject(stream.LoadedTileIds), ["maximumRoots"] = stream.MaximumObservedRoots,
-                ["visualPlacements"] = stream.Catalog.Tiles.Where(t => stream.LoadedTileIds.Contains(t.Id)).Sum(t => t.SourceVisuals) + stream.NeighborWaterVisuals,
+                ["visualPlacements"] = stream.PresentedScenes.Sum(scene => scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<WorldObjectRange>(true)).Sum(range => range.transform.childCount)) + stream.NeighborWaterVisuals,
                 ["neighborWaterVisuals"] = stream.NeighborWaterVisuals,
                 ["renderedVisualPlacements"] = stream.VisualCount + stream.NeighborWaterVisuals, ["colliders"] = stream.ColliderCount,
-                ["placementCountPolicy"] = "visualPlacements counts authored source roots as in Rust; renderedVisualPlacements excludes collision-alpha and the accepted zero-contribution model",
+                ["placementCountPolicy"] = "visualPlacements counts authored scenery roots. renderedVisualPlacements counts visual placements in the loaded scenes. Both include neighboring water.",
                 ["rendererCount"] = renderers.Length, ["meshAssets"] = meshes.Length, ["materialAssets"] = materials.Length,
                 ["processWorkingSetBytes"] = process.WorkingSet64, ["processPrivateBytes"] = process.PrivateMemorySize64,
-                ["unityAllocatedBytes"] = Profiler.GetTotalAllocatedMemoryLong(), ["sourceCatalogSha256"] = stream.Catalog.SourceCatalogSha256,
-                ["behaviourErrors"] = JArray.FromObject(behaviours.SelectMany(b => b.Errors)),
-                ["sourceCoverageNotes"] = JArray.FromObject(behaviours.SelectMany(b => b.SourceCoverageNotes)),
-                ["behaviourCoverage"] = JArray.FromObject(behaviours.Select(b => new { tile = b.gameObject.name, counters = b.GetType().GetFields().Where(f => f.FieldType == typeof(int)).ToDictionary(f => f.Name, f => f.GetValue(b)) })),
+                ["unityAllocatedBytes"] = Profiler.GetTotalAllocatedMemoryLong(),
+                ["behaviourErrors"] = JArray.FromObject(errors),
+                ["behaviourCoverage"] = JArray.FromObject(coverage),
                 ["cacheCondition"] = "New process; filesystem cache not flushed; ready excludes process startup and initial catalog load"
             };
             File.WriteAllText(Path.Combine(output, "report.json"), report.ToString());
@@ -158,6 +161,42 @@ namespace FFOne.World
             yield return new WaitForEndOfFrame(); yield return null; yield return null;
             Application.Quit(0);
         }
+        static object Measure(Scene cell, List<string> errors)
+        {
+            T[] Inspect<T>(Func<T, bool> ready) where T : Behaviour
+            {
+                var active = cell.GetComponentsInChildren<T>().Where(item => item.isActiveAndEnabled).ToArray();
+                foreach (var item in active)
+                    if (!ready(item)) errors.Add($"{cell.name}/{item.name}: {typeof(T).Name} did not start");
+                return active;
+            }
+
+            var animations = Inspect<WorldSceneAnimation>(a => a.Ready);
+            var platforms = Inspect<MovingWorldPlatform>(p => p.Ready);
+            var boards = Inspect<WorldBillboard>(b => b.Ready);
+            var effects = Inspect<WorldSceneEffect>(e => e.Ready);
+            var barriers = Inspect<WorldBarrierPanel>(b => b.Ready);
+            return new
+            {
+                tile = cell.name,
+                counters = new
+                {
+                    AnimationRecords = animations.Length,
+                    AnimationPlayers = animations.Count(a => a.Ready),
+                    TransformChannels = animations.Sum(a => a.TransformChannels),
+                    MaterialCurves = animations.Sum(a => a.MaterialCurves),
+                    PlatformRecords = platforms.Length,
+                    PlatformBindings = platforms.Sum(p => p.Models.Length),
+                    BillboardRecords = boards.Length,
+                    BillboardBindings = boards.Sum(b => b.Models.Length),
+                    EffectRecords = effects.Length + barriers.Length,
+                    ParticleEmitterBindings = effects.Sum(e => e.ParticleEmitterBindings),
+                    ElementEffectRecords = effects.Sum(e => e.Elements.Length),
+                    ElementEffectBindings = effects.Sum(e => e.ElementEffectBindings)
+                }
+            };
+        }
+
         void PlaceCamera()
         { var rotation = Quaternion.Euler(0, 135, 0); stream.View.transform.SetPositionAndRotation(stream.Anchor + Vector3.up * 1.4f - rotation * Vector3.forward * 4, rotation); }
         bool Failed() => !string.IsNullOrEmpty(stream.LastError);

@@ -17,11 +17,10 @@ namespace FFOne.UI
             await movementTask;
             cancellation.ThrowIfCancellationRequested();
             if (!networkWorld || !networkWorld.Player || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || !Session.IsWorldLoaded) return false;
+            // Recheck after the movement write using the same reach as opening the portal.
+            if (!InInteractionRange(npc)) return false;
             var position = networkWorld.Player.position;
             var point = WorldCoordinates.ToServer(position);
-            var delta = new Vector3(point.x - npc.X, point.y - npc.Y, point.z - npc.Z);
-            // Keep the same 800 server-unit reach as RustyFusion.
-            if (delta.sqrMagnitude > 800 * 800) return false;
             movementPending = lastMovementWasMoving = false;
             lastMovementPosition = movementPosition = position;
             lastMovementAt = Time.unscaledTime;
@@ -35,7 +34,10 @@ namespace FFOne.UI
             if (!networkWorld || !ProtocolTravel.TryDecode(frame, out var u) || u.Failed) return;
             if (u.Type == ProtocolTravel.WarpOk) { _ = FinishWarpAsync(u); return; }
             if (u.Type == ProtocolTravel.TripOk && u.Transport == 1)
-            { ApplyServerRelocation(networkWorld.MapNumber, u.X, u.Y, u.Z); return; }
+            {
+                TeleportTo(networkWorld.MapNumber, u.X, u.Y, u.Z);
+                return;
+            }
             if (u.PlayerId != gameplayState.Snapshot.PlayerId) return;
             if (u.Type == ProtocolTravel.Riding || u.Type == ProtocolTravel.PeerRiding)
             {
@@ -48,6 +50,12 @@ namespace FFOne.UI
             }
             if (u.Type == ProtocolTravel.FlightMove) networkWorld.FlyTo(u.X, u.Y, u.Z, u.FlightSpeed);
         }
+        void TeleportTo(int map, int x, int y, int z)
+        {
+            ApplyServerRelocation(map, x, y, z);
+            gameplayUi?.ShowTeleportArrival();
+        }
+
         async Task PresentWarpDepartureAsync(CancellationToken cancellation)
         {
             var layers = UiLayers.For(Root);
@@ -65,7 +73,7 @@ namespace FFOne.UI
                 PlayUiSound("dexbot_warp");
                 float start = Time.realtimeSinceStartup;
                 float elapsed = 0;
-                while (elapsed < TutorialEffectPlayback.WarpDuration)
+                while (elapsed < TutorialEffectPlayback.WarpDuration + 1f)
                 {
                     bars.style.backgroundColor = new Color(0, 0, 0, TutorialEffectPlayback.WarpFade(elapsed));
                     await Task.Yield();

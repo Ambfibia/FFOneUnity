@@ -163,13 +163,18 @@ namespace FFOne.UI
                             Submit(FFView.Require<Button>(root, "display.nanocom_clock-off"));
                             AssertHit("display.chat_timestamp-on");
                             Submit(FFView.Require<Button>(root, "display.chat_timestamp-on"));
-                            var general = FFView.RequireClass<VisualElement>(root, "option-role-palette-general");
-                            var cyan = general.Query<Button>(className: "option-swatch").ToList()[12];
+                            Submit(FFView.RequireClass<Button>(root, "option-role-palette-general"));
+                        })) yield break;
+                        yield return null; yield return new WaitForEndOfFrame();
+                        if (!Step(() =>
+                        {
+                            Capture("settings-chat-palette");
+                            var cyan = root.Query<Button>(className: "option-swatch").ToList()[12];
                             var picked = root.panel.Pick(cyan.worldBound.center);
                             if (picked != cyan && !cyan.Contains(picked))
                                 throw new InvalidOperationException("The general chat palette is occluded.");
                             Submit(cyan);
-                            if (!cyan.ClassListContains("selected"))
+                            if (FFView.RequireClass<VisualElement>(FFView.RequireClass<Button>(root, "option-role-palette-general"), "ff-color-sample").style.backgroundColor.value != GameplayChatPresentation.PaletteColor(12))
                                 throw new InvalidOperationException("The general chat palette ignored selection.");
                         })) yield break;
                         yield return null; yield return new WaitForEndOfFrame();
@@ -211,7 +216,7 @@ namespace FFOne.UI
                         if (!Step(() =>
                         {
                             var general = FFView.RequireClass<VisualElement>(root, "option-role-palette-general");
-                            if (!general.Query<Button>(className: "option-swatch").ToList()[1].ClassListContains("selected") ||
+                            if (FFView.RequireClass<VisualElement>(general, "ff-color-sample").style.backgroundColor.value != GameplayChatPresentation.PaletteColor(1) ||
                                 (apply && RetrobutionLayout.ScaleFactor != 1) ||
                                 FFView.RequireClass<Slider>(root, "option-scale-factor").value != 1 ||
                                 !FFView.Require<Button>(root, "display.nanocom_clock-on").ClassListContains("selected") ||
@@ -319,6 +324,10 @@ namespace FFOne.UI
             for (int frame = 0; frame < 3; frame++) yield return null;
             yield return new WaitForEndOfFrame();
             if (!Step(() => {
+                // Both preview characters are in the same district. Highlighting must preserve the separator.
+                var locations = root.Query<Label>(className: "selection-slot-location").ToList();
+                if (!locations[0].text.Contains(" - ") || locations[0].text != locations[1].text)
+                    throw new InvalidOperationException("Selected and unselected slots must show the same district - region label.");
                 Capture("selection-occupied");
                 FrontendAvatarSmokeEvidence.AssertSelection(frontend, OutputDirectory(), "selection-occupied", "NATIVE UI");
             })) yield break;
@@ -350,6 +359,28 @@ namespace FFOne.UI
             yield return new WaitForEndOfFrame();
             if (!Step(() => {
                 Capture("appearance");
+                Submit(FFView.RequireClass<Button>(root, "ff-picker-hair"));
+            })) yield break;
+            yield return null; yield return new WaitForEndOfFrame();
+            if (!Step(() =>
+            {
+                var palette = FFView.RequireClass<VisualElement>(root, "ff-palette-open");
+                var colors = palette.Query<Button>(className: "option-swatch").ToList();
+                if (colors.Count != ColorPalette.Count) throw new InvalidOperationException("Incomplete creation palette.");
+                Capture("appearance-palette");
+                Submit(colors[26]);
+            })) yield break;
+            deadline = Time.realtimeSinceStartup + 120;
+            yield return null;
+            while (!frontend.GetComponent<PreviewStage>().DraftReady && Time.realtimeSinceStartup < deadline) yield return null;
+            yield return new WaitForEndOfFrame();
+            if (!Step(() =>
+            {
+                var picker = FFView.RequireClass<Button>(root, "ff-picker-hair");
+                var sample = FFView.RequireClass<VisualElement>(picker, "ff-color-sample");
+                if (sample.style.backgroundColor.value != ColorPalette.Shade(26))
+                    throw new InvalidOperationException("Creation did not retain the chosen hair color.");
+                Capture("appearance-color");
                 foreach (string name in new[] { "save-character", "appearance-exit", "gender-boy", "gender-girl", "height-next", "hair-next" }) AssertHit(name);
                 var arrow = FFView.RequireClass<Button>(root, "creator-bind-shoes-previous");
                 Vector2 center = arrow.worldBound.center;

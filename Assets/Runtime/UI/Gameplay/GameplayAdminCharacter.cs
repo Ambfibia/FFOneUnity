@@ -13,6 +13,8 @@ namespace FFOne.UI
         internal int CurrentAdminValue(string key) => key switch
         {
             "level" => session.Snapshot.Level,
+            "batteryW" => session.Snapshot.WeaponBattery,
+            "batteryN" => session.Snapshot.NanoBattery,
             "taro" => session.Snapshot.Taros,
             "fm" => session.Snapshot.FusionMatter,
             "speed" when locationDebugWorld => locationDebugWorld.ChatRunSpeed,
@@ -50,6 +52,8 @@ namespace FFOne.UI
             return key switch
             {
                 "level" => T($"Character level set to {target}.", $"Установлен уровень {target}."),
+                "batteryW" => T($"+{amount} weapon boosts. Total {target}.", $"+{amount} бустов оружия. Всего {target}."),
+                "batteryN" => T($"+{amount} Nano potions. Total {target}.", $"+{amount} зелий Нано. Всего {target}."),
                 "speed" => T($"Run speed set to {target} cm/s.", $"Скорость бега — {target} см/с."),
                 "jump" => T($"Jump speed set to {target} cm/s.", $"Скорость прыжка — {target} см/с."),
                 "taro" => T($"+{amount} Taros. Balance {target}.", $"+{amount} таро. На счету {target}."),
@@ -75,12 +79,15 @@ namespace FFOne.UI
                 case "fly":
                     if (amount is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(amount));
                     return amount;
+                case "batteryW":
+                case "batteryN":
                 case "taro":
                 case "fm":
                     // GM_SET_VALUE accepts an absolute balance. Check the headroom before adding.
-                    if (current < 0 || current >= AdminBalanceLimit)
+                    int limit = key is "batteryW" or "batteryN" ? 9999 : AdminBalanceLimit;
+                    if (current < 0 || current >= limit)
                         throw new InvalidOperationException(ru ? "Баланс достиг предела." : "Balance limit reached.");
-                    int remaining = AdminBalanceLimit - current;
+                    int remaining = limit - current;
                     if (amount < 1 || amount > remaining)
                         throw new ArgumentException(ru ? $"Можно добавить от 1 до {remaining}." : $"Add between 1 and {remaining}.");
                     return current + amount;
@@ -92,7 +99,7 @@ namespace FFOne.UI
         {
             if (key == "level")
                 return payload.Length == 8 && Protocol0104.Read32(payload, 0) == player && Protocol0104.Read16(payload, 4) == target;
-            int kind = key switch { "fm" => 4, "taro" => 5, "speed" => 6, "jump" => 7, _ => 0 };
+            int kind = key switch { "batteryW" => 2, "batteryN" => 3, "fm" => 4, "taro" => 5, "speed" => 6, "jump" => 7, _ => 0 };
             return kind != 0 && payload.Length == 12 && Protocol0104.Read32(payload, 0) == player &&
                 Protocol0104.Read32(payload, 4) == kind && Protocol0104.Read32(payload, 8) == target;
         }

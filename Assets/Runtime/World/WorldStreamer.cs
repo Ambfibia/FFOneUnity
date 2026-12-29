@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.AddressableAssets;
@@ -14,24 +15,47 @@ using Debug = UnityEngine.Debug;
 namespace FFOne.World
 {
     [DefaultExecutionOrder(-10000)]
+    [RequireComponent(typeof(WorldNeighborWater))]
     public sealed class WorldStreamer : MonoBehaviour
     {
         sealed class Tile
         {
             internal WorldTileReference Reference;
-            internal GameObject Root;
+            internal Scene Scene;
+            internal GameObject[] Roots = Array.Empty<GameObject>();
             internal AsyncOperationHandle<SceneInstance> SceneLease;
             internal bool SceneRequested, SceneUnloading;
             internal bool Ready, Retiring;
             internal bool AdmissionFinished;
             internal int Visuals, Colliders;
-            internal EnvironmentCellBehaviour Cell;
-            internal WorldBehaviour Behaviour;
-            internal Terrain[] Terrains;
-            internal FFOne.Runtime.World.WorldTerrainGrassVisibility[] Grass;
+            internal Terrain Terrain;
+            internal SurfaceInfection Surface;
+
+            internal void Deactivate()
+            {
+                foreach (var root in Roots)
+                    if (root) root.SetActive(false);
+            }
+
+            internal void ReleaseScene(AsyncOperationHandle<SceneInstance> handle)
+            {
+                if (!handle.IsValid()) return;
+                if (!handle.IsDone) { handle.Completed += ReleaseScene; return; }
+                if (handle.Status != AsyncOperationStatus.Succeeded)
+                {
+                    Addressables.Release(handle);
+                    return;
+                }
+                // A destroyed streamer can still have a scene waiting for activation.
+                if (Roots.Length == 0 && handle.Result.Scene.isLoaded)
+                    Roots = handle.Result.Scene.GetRootGameObjects();
+                Deactivate();
+                UnloadCellScene(handle);
+            }
         }
         public const float LoadDistance = 356, UnloadDistance = 420;
         internal const float MaximumViewRadius = 496;
+        // The benchmark's historical "roots" counter measures resident cells.
         public const int MaximumRoots = 9;
 
         // Tile distance is radial. Camera culling uses eye depth, so the far
@@ -45,15 +69,81 @@ namespace FFOne.World
 
         float ViewRadius => MapNumber == 0 && View
             ? TileRadius(View.farClipPlane, View.fieldOfView, View.aspect) : LoadDistance;
+        // Awake runs before the Addressables completion callback. The pending request
+        // supplies the view until the exact additive scene is available.
+        static readonly List<WorldStreamer> active = new();
+
+        void OnEnable()
+        {
+            active.Add(this);
+            lifetime = new System.Threading.CancellationTokenSource();
+            plan = new WorldTilePlan();
+            LastError = null;
+            MaximumObservedRoots = 0;
+            StartCoroutine(LoadPipeline());
+        }
+
+        internal static WorldStreamer ForScene(Scene scene)
+        {
+            WorldStreamer pending = null;
+            foreach (var stream in active)
+            {
+                foreach (var tile in stream.tiles.Values)
+                {
+                    if (tile.Scene != default)
+                    {
+                        if (tile.Scene == scene) return stream;
+                    }
+                    else if (!tile.Retiring && tile.Reference.Id == scene.name) pending = stream;
+                }
+            }
+            return pending;
+        }
+
+        internal static Camera ViewFor(Scene scene)
+        {
+            var stream = ForScene(scene);
+            return stream && stream.View ? stream.View : Camera.main;
+        }
+
+        internal int ParticleQuality => particleQuality;
+        internal float Visibility => visibility;
+        internal IEnumerable<Scene> PresentedScenes => tiles.Values
+            .Where(tile => tile.Ready && !tile.Retiring && tile.Scene.isLoaded).Select(tile => tile.Scene);
+        internal bool Tutorial { get; set; }
+
         public Camera View;
         public Vector3 Anchor;
         public bool Optimized = true;
-        public WorldCatalog CatalogOverride;
-        public string CatalogAddress = "World/Catalog";
-        public WorldCatalog Catalog { get; private set; }
+        public bool NeighborhoodOnly;
+        Vector2Int districtCenter;
+
+        void Awake()
+        {
+            districtCenter = WorldTileReference.Grid(Anchor);
+            neighborWater = GetComponent<WorldNeighborWater>();
+        }
+
         public int MapNumber;
-        public bool Includes(WorldTileReference tile) => MapNumber == 0 ||
-            WorldTravelCatalog.Load().Maps.TryGetValue(MapNumber, out var cell) && tile.X == cell.X && tile.Z == cell.Z;
+
+        bool InDistrict(int x, int z) => !NeighborhoodOnly ||
+            Math.Abs(x - districtCenter.x) <= 1 && Math.Abs(z - districtCenter.y) <= 1;
+
+        internal bool AllowsWater(int x, int z) => MapNumber == 0 &&
+            (uint)x < WorldTileReference.GridSize && (uint)z < WorldTileReference.GridSize &&
+            InDistrict(x, z) && (!Tutorial || x != 1 || z != 1);
+
+        internal bool Includes(int x, int z)
+        {
+            if (!InDistrict(x, z)) return false;
+            if (Tutorial) return z == 1 && (x == 1 || x == 2);
+            return MapNumber == 0 ||
+                WorldTravelCatalog.Load().Maps.TryGetValue(MapNumber, out var cell) && x == cell.X && z == cell.Z;
+        }
+
+        public bool Includes(WorldTileReference tile) => Includes(tile.X, tile.Z);
+        public WorldTileReference[] AvailableTiles() => WorldTileReference.All().Where(Includes).ToArray();
+
         public string LastError { get; private set; }
         public int ResidentTiles => tiles.Count;
         public int PendingTiles => tiles.Values.Count(t => !t.Ready || t.Retiring);
@@ -62,20 +152,20 @@ namespace FFOne.World
         public int ColliderCount { get; private set; }
         public int MaximumObservedRoots { get; private set; }
         public string[] LoadedTileIds => tiles.Values.Where(t => t.Ready && !t.Retiring).Select(t => t.Reference.Id).OrderBy(id => id).ToArray();
-        public string[] LoadedSceneTileIds => tiles.Values.Where(t => t.SceneRequested && t.Ready && !t.Retiring).Select(t => t.Reference.Id).OrderBy(id => id).ToArray();
-        public bool IsReady => initialized && Catalog && string.IsNullOrEmpty(LastError) &&
+        public string[] LoadedSceneTileIds => PresentedScenes.Select(scene => scene.name).OrderBy(id => id).ToArray();
+        public bool IsReady => initialized && string.IsNullOrEmpty(LastError) &&
             (neighborWater == null || neighborWater.Ready) && RequiredTilesReady(false);
 
         // Entry waits for the full horizon. A distant load or retirement must not freeze
-        // a running player. Include overflow footprints and both sides of a cell border.
-        internal bool CanMove => initialized && Catalog && string.IsNullOrEmpty(LastError) && RequiredTilesReady(true);
+        // a running player. Check both sides of a cell border.
+        internal bool CanMove => initialized && string.IsNullOrEmpty(LastError) && RequiredTilesReady(true);
 
-        readonly WorldTilePlan plan = new();
+        WorldTilePlan plan;
         readonly List<Tile> retiring = new(MaximumRoots);
 
         bool RequiredTilesReady(bool movement)
         {
-            plan.Refresh(Catalog.Tiles, Anchor, MapNumber, ViewRadius);
+            plan.Refresh(this, ViewRadius);
             bool covered = false;
             foreach (var target in plan.Required)
             {
@@ -91,55 +181,23 @@ namespace FFOne.World
         WorldNeighborWater neighborWater;
         public int NeighborWaterVisuals => neighborWater ? neighborWater.VisualCount : 0;
         public int PresentedVersion { get; private set; }
-        float visibility = 5, requestedHorizon = WorldObjectRange.DefaultHorizon;
+        float visibility = 5;
         int particleQuality = 2;
         bool vegetation = true;
-        WorldGlowPass glow;
 
         internal void ApplyGraphics(Newtonsoft.Json.Linq.JToken graphics)
         {
-            if (graphics == null || !View) return;
+            if (graphics == null) return;
             visibility = Mathf.Clamp((float?)graphics["visibility"] ?? 5, 0, 10);
             vegetation = (bool?)graphics["vegetation"] ?? true;
             particleQuality = Mathf.Clamp((int?)graphics["particles"] ?? 2, 0, 3);
-            if ((bool?)graphics["glow"] ?? true) glow ??= new WorldGlowPass(View);
-            else { glow?.Dispose(); glow = null; }
-            ApplyResidentGraphics();
-        }
-
-        // Keep the default 340 m horizon and the authored cinematic override.
-        // Higher visibility extends individual prop ranges within resident terrain.
-        internal static float GameplayHorizon(float value) =>
-            WorldObjectRange.DefaultHorizon * Mathf.Clamp(.5f + value * .1f, .5f, 1);
-
-        internal void SetResidentHorizon(float distance)
-        {
-            if (requestedHorizon == distance) return;
-            requestedHorizon = distance;
-            ApplyResidentGraphics(horizonOnly: true);
-        }
-
-        void ApplyResidentGraphics(bool horizonOnly = false)
-        {
-            if (!View) return;
-            float distance = requestedHorizon;
-            View.farClipPlane = distance > WorldObjectRange.DefaultHorizon ? distance : GameplayHorizon(visibility);
             foreach (var tile in tiles.Values)
-            {
-                if (!tile.Ready || tile.Retiring || !tile.Root) continue;
-                if (horizonOnly) tile.Cell.SetHorizon(View.farClipPlane, visibility);
-                else ApplyTileGraphics(tile);
-            }
+                if (tile.Ready && !tile.Retiring) ApplyTileGraphics(tile);
         }
 
         void ApplyTileGraphics(Tile tile)
         {
-            if (tile.Behaviour) tile.Behaviour.ParticleQuality = particleQuality;
-            foreach (var grass in tile.Grass)
-                if (grass) grass.Configure(View, vegetation);
-            foreach (var terrain in tile.Terrains)
-                if (terrain) terrain.drawTreesAndFoliage = vegetation;
-            if (View) tile.Cell.SetHorizon(View.farClipPlane, visibility);
+            if (tile.Terrain) tile.Terrain.drawTreesAndFoliage = vegetation;
         }
 
         public bool TilePresented(string id) => tiles.TryGetValue(id, out var tile) && tile.Ready && !tile.Retiring;
@@ -169,116 +227,72 @@ namespace FFOne.World
             return floor;
         }
 
-        public bool Owns(Collider collider)
+        internal float? StandingNpcFloor(Vector3 position, float height)
         {
-            if (!collider) return false;
-            var target = collider.transform;
-            foreach (var tile in tiles.Values)
-                if (tile.Ready && !tile.Retiring && tile.Root && target.IsChildOf(tile.Root.transform)) return true;
-            return false;
+            // A speaker's spawn can be slightly underground. Prefer support
+            // below the feet to a low canopy, and never climb an entire storey.
+            float reach = height * .5f;
+            float rise = Mathf.Min(reach, 1f);
+            var ray = new Ray(position + Vector3.up * rise, Vector3.down);
+            float? above = null;
+            foreach (var hit in floorHits.Ray(ray, rise + reach, QueryTriggerInteraction.Ignore, sorted: true))
+            {
+                if (hit.normal.y < .5f || hit.collider is not (MeshCollider or TerrainCollider) || !Owns(hit.collider)) continue;
+                if (hit.point.y <= position.y) return hit.point.y;
+                above = hit.point.y;
+            }
+            return above;
         }
 
-        internal WorldSlope FindSlope(Collider surface)
+        internal SurfaceInfection SurfaceAt(Vector3 point)
         {
             foreach (var tile in tiles.Values)
-                if (tile.Ready && !tile.Retiring && tile.Behaviour && tile.Behaviour.isActiveAndEnabled &&
-                    tile.Behaviour.Slopes.TryGetValue(surface, out var route)) return route;
+                if (tile.Ready && !tile.Retiring && tile.Terrain && tile.Surface.Contains(point))
+                    return tile.Surface;
             return null;
         }
 
-        internal WorldJumpPad FindJumpPad(CharacterController motor)
+        public bool Owns(Collider collider) => collider && Owns(collider.transform);
+
+        internal bool Owns(Transform target)
         {
-            var midpoint = motor.transform.TransformPoint(motor.center);
-            float radius = motor.radius;
-            float half = Mathf.Max(0, motor.height * .5f - radius);
-            float best = float.PositiveInfinity;
-            WorldJumpPad nearest = null;
+            if (!target) return false;
+            var scene = target.gameObject.scene;
             foreach (var tile in tiles.Values)
-            {
-                if (!tile.Ready || tile.Retiring || !tile.Behaviour || !tile.Behaviour.isActiveAndEnabled) continue;
-                foreach (var pad in tile.Behaviour.JumpPads)
-                {
-                    float distance = pad.DistanceSquared(midpoint, half, radius);
-                    if (distance >= best) continue;
-                    best = distance;
-                    nearest = pad;
-                }
-            }
-            return nearest;
+                if (tile.Ready && !tile.Retiring && tile.Scene == scene) return true;
+            return false;
         }
 
         readonly Dictionary<string, Tile> tiles = new Dictionary<string, Tile>();
         int loading;
         ThreadPriority? previousLoadPriority;
-        Transform ambienceTarget;
+        System.Threading.CancellationTokenSource lifetime;
         bool initialized;
         RenderPipelineAsset previousPipeline, worldPipeline;
 
-        Skybox worldSky;
-        Material skyInstance, skySource;
-
-        internal static bool FutureSkyAt(Vector3 position) =>
-            position.x >= 512 && position.x <= 1024 && position.z >= 512 && position.z <= 1024 ||
-            position.x >= 5632 && position.x <= 7680 && position.z >= 512 && position.z <= 2560;
-
-        void UpdateWorldSky()
-        {
-            if (!worldSky) return;
-            var source = FutureSkyAt(Anchor) ? Catalog.FutureSky : Catalog.PastSky;
-            if (source != skySource)
-            {
-                skySource = source;
-                if (!skyInstance) worldSky.material = skyInstance = new Material(source);
-                else skyInstance.CopyPropertiesFromMaterial(source);
-            }
-        }
-
-        IEnumerator Start()
+        IEnumerator LoadPipeline()
         {
             previousPipeline = QualitySettings.renderPipeline;
             var pipelineRequest = FFOne.Content.ContentAssets.LoadAsync<RenderPipelineAsset>("World/RenderPipeline");
+            var poisonRequest = FFOne.Content.ContentAssets.LoadAsync<Texture2D>(SurfaceInfection.PoisonTexture);
             yield return pipelineRequest;
+            yield return poisonRequest;
             worldPipeline = pipelineRequest.asset as RenderPipelineAsset;
             if (worldPipeline) QualitySettings.renderPipeline = worldPipeline;
-            if (CatalogOverride) Catalog = CatalogOverride;
-            else
-            {
-                var catalogRequest = FFOne.Content.ContentAssets.LoadAsync<WorldCatalog>(CatalogAddress);
-                yield return catalogRequest;
-                Catalog = catalogRequest.asset as WorldCatalog;
-            }
-            if (!Catalog || Catalog.Tiles.Length == 0) LastError = "World catalog missing. Run FFOne → World → Import Entire Native World.";
-            if (Catalog) { neighborWater = gameObject.AddComponent<WorldNeighborWater>(); neighborWater.Stream = this; }
-            if (Catalog)
-                foreach (var atmosphere in Catalog.Atmospheres)
-                    FFOne.Runtime.World.WorldTerrainEnvironment.Register(atmosphere.Grid, atmosphere.FogDepth, atmosphere.Fog, atmosphere.Sky, atmosphere.Light);
-            if (!View) View = Camera.main;
-            if (View && Catalog && Catalog.FutureSky && Catalog.PastSky && !View.TryGetComponent<Skybox>(out _))
-            {
-                worldSky = View.gameObject.AddComponent<Skybox>();
-                UpdateWorldSky();
-            }
-            if (View) View.clearFlags = View.TryGetComponent<Skybox>(out var skybox) && skybox.material
-                ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
-            if (View && !View.GetComponent<WorldCameraProjection>()) View.gameObject.AddComponent<WorldCameraProjection>();
-            ambienceTarget = new GameObject("World ambience anchor").transform; ambienceTarget.SetParent(transform, false);
-            FFOne.Runtime.World.WorldTerrainEnvironment.SamplingTarget = ambienceTarget;
             initialized = true;
         }
+
         void Update()
         {
             WorldSimulationClock.Advance();
             if (previousLoadPriority.HasValue && (loading == 0 || !CanMove)) RestoreLoadPriority();
-            if (!initialized || !Catalog || !string.IsNullOrEmpty(LastError)) return;
-            neighborWater.Tick();
+            if (!initialized || !string.IsNullOrEmpty(LastError)) return;
             if (!string.IsNullOrEmpty(neighborWater.Error)) { Fail(neighborWater.Error); return; }
-            ambienceTarget.position = Anchor;
-            UpdateWorldSky();
             Shader.SetGlobalFloat("_FFWorldElapsedSeconds", WorldSimulationClock.Seconds);
-            plan.Refresh(Catalog.Tiles, Anchor, MapNumber, ViewRadius);
+            plan.Refresh(this, ViewRadius);
             if (plan.Required.Count > MaximumRoots)
             {
-                Fail($"World catalog requires {plan.Required.Count} simultaneous cells at {Anchor}, limit {MaximumRoots}.");
+                Fail($"World streaming requires {plan.Required.Count} simultaneous cells at {Anchor}, limit {MaximumRoots}.");
                 return;
             }
 
@@ -309,109 +323,148 @@ namespace FFOne.World
             if (!unloading && retiring.Count == 0 && candidate != null && tiles.Count >= MaximumRoots && spare != null)
                 retiring.Add(spare);
             foreach (var tile in retiring)
-            {
-                tile.Retiring = true;
-                PresentedVersion++;
-                tile.Root.SetActive(false);
                 StartCoroutine(Retire(tile));
-            }
             if (unloading || retiring.Count != 0 || tiles.Count >= MaximumRoots || candidate == null) return;
             // Keep the entry/teleport path parallel. At a traversable border, avoid
-            // activating and binding two additive scenes in the same frame.
+            // activating two additive scenes in the same frame.
             if (loading >= 2 || loading > 0 && CanMove) return;
-            var pending = new Tile { Reference = candidate, Root = new GameObject(candidate.Id) };
-            pending.Root.transform.SetParent(transform, false);
-            tiles.Add(candidate.Id, pending); loading++;
+            var pending = new Tile { Reference = candidate };
+            tiles.Add(candidate.Id, pending);
+            loading++;
             MaximumObservedRoots = Mathf.Max(MaximumObservedRoots, tiles.Count);
-            StartCoroutine(Admit(pending));
+            _ = AdmitAsync(pending);
         }
-        IEnumerator Admit(Tile tile)
+
+        async Task AdmitAsync(Tile tile)
         {
-            // Physics belongs to the authored Unity scene. Reconstructing an
-            // absent cell from legacy meshes silently restores broken winding.
-            if (string.IsNullOrEmpty(tile.Reference.SceneAddress))
+            string id = tile.Reference.Id;
+            var cancellation = lifetime.Token;
+            try
             {
-                Fail("Missing authored Unity scene for world tile " + tile.Reference.Id);
-                tile.AdmissionFinished = true; loading--; yield break;
+                TraceScene("request " + id);
+                // Keep scene integration cheap during background loads at a traversable border.
+                if (CanMove && !previousLoadPriority.HasValue && Application.backgroundLoadingPriority != ThreadPriority.Low)
+                {
+                    previousLoadPriority = Application.backgroundLoadingPriority;
+                    Application.backgroundLoadingPriority = ThreadPriority.Low;
+                }
+
+                tile.SceneLease = Addressables.LoadSceneAsync(tile.Reference.SceneAddress, LoadSceneMode.Additive, true);
+                tile.SceneRequested = true;
+                // The tile retains its handle until UnloadAllEmbeddedSceneObjects, even on cancellation.
+                var instance = await tile.SceneLease.Task;
+                if (cancellation.IsCancellationRequested) return;
+                TraceScene("loaded " + id + " " + tile.SceneLease.Status);
+                if (tile.SceneLease.Status != AsyncOperationStatus.Succeeded)
+                    throw new InvalidOperationException("Cannot load authored cell " + id, tile.SceneLease.OperationException);
+
+                tile.Scene = instance.Scene;
+                tile.Roots = tile.Scene.GetRootGameObjects();
+                if (tile.Retiring)
+                {
+                    tile.Deactivate();
+                    return;
+                }
+
+                if (tile.Scene.name != id || !tile.Roots.Any(root => root.activeInHierarchy))
+                    throw new InvalidOperationException("Invalid or inactive authored scene: " + id);
+
+                // Allow Unity to run Start before the player can enter this scene.
+                await Awaitable.NextFrameAsync(cancellation);
+                if (tile.Retiring || cancellation.IsCancellationRequested) return;
+                TraceScene("activated " + id);
+                Present(tile);
             }
-            yield return AdmitScene(tile);
+            catch (Exception error)
+            {
+                if (tile.Retiring || cancellation.IsCancellationRequested) return;
+                Fail($"World cell {id}: {error}");
+                StartCoroutine(Retire(tile));
+            }
+            finally
+            {
+                tile.AdmissionFinished = true;
+                if (!cancellation.IsCancellationRequested) loading--;
+            }
         }
-        IEnumerator AdmitScene(Tile tile)
+
+        void Present(Tile tile)
         {
-            TraceScene("request " + tile.Reference.Id);
-            // Unity integrates additive scenes on the main thread. Use its smallest
-            // integration budget only for background loads while the player can move.
-            if (CanMove && !previousLoadPriority.HasValue && Application.backgroundLoadingPriority != ThreadPriority.Low)
+            tile.Terrain = tile.Scene.RequireTerrain(out var ground);
+            tile.Surface = new SurfaceInfection(tile.Terrain, ground);
+            using var rendererPool = UnityEngine.Pool.ListPool<Renderer>.Get(out var renderers);
+            using var colliderPool = UnityEngine.Pool.ListPool<Collider>.Get(out var colliders);
+            foreach (var root in tile.Roots)
             {
-                previousLoadPriority = Application.backgroundLoadingPriority;
-                Application.backgroundLoadingPriority = ThreadPriority.Low;
+                root.GetComponentsInChildren(true, renderers);
+                root.GetComponentsInChildren(true, colliders);
+                tile.Visuals += renderers.Count(r => r is MeshRenderer or SkinnedMeshRenderer);
+                tile.Colliders += colliders.Count;
+                foreach (var collider in colliders) tile.Surface.Include(collider);
             }
-            tile.SceneRequested = true;
-            tile.SceneLease = Addressables.LoadSceneAsync(tile.Reference.SceneAddress, LoadSceneMode.Additive, true);
-            yield return tile.SceneLease;
-            TraceScene("loaded " + tile.Reference.Id + " " + tile.SceneLease.Status);
-            if (tile.SceneLease.Status != AsyncOperationStatus.Succeeded)
-            {
-                Fail("Cannot load authored cell " + tile.Reference.Id + ": " + tile.SceneLease.OperationException);
-                tile.AdmissionFinished = true; loading--; yield break;
-            }
-            var roots = tile.SceneLease.Result.Scene.GetRootGameObjects();
-            var cell = roots.SelectMany(r => r.GetComponentsInChildren<EnvironmentCellBehaviour>(true)).SingleOrDefault();
-            if (!cell || cell.TileId != tile.Reference.Id)
-            {
-                Fail("Invalid authored cell root: " + tile.Reference.Id);
-                tile.AdmissionFinished = true; loading--; yield break;
-            }
-            Destroy(tile.Root); tile.Root = cell.gameObject;
-            cell.View = View;
-            if (!tile.Retiring)
-            {
-                yield return cell.Initialize();
-                TraceScene("initialized " + tile.Reference.Id);
-                if (!string.IsNullOrEmpty(cell.LastError) || !cell.Runtime || !cell.Runtime.Ready || cell.Runtime.Errors.Count > 0)
-                    Fail("Authored cell behaviour failed: " + tile.Reference.Id + ": " + (cell.LastError ?? (cell.Runtime ? string.Join("; ",cell.Runtime.Errors.Take(10)) : "missing behaviour")));
-                tile.Visuals = cell.Bindings.Count(b => b.Visual && b.Target);
-                tile.Colliders = tile.Root.GetComponentsInChildren<Collider>(true).Length;
-                VisualCount += tile.Visuals; ColliderCount += tile.Colliders;
-                tile.Cell = cell;
-                tile.Behaviour = cell.Runtime;
-                tile.Terrains = tile.Root.GetComponentsInChildren<Terrain>(true);
-                tile.Grass = tile.Root.GetComponentsInChildren<FFOne.Runtime.World.WorldTerrainGrassVisibility>(true);
-                ApplyTileGraphics(tile);
-                tile.Ready = string.IsNullOrEmpty(LastError); PresentedVersion++;
-            }
-            if (tile.Retiring) tile.Root.SetActive(false);
-            tile.AdmissionFinished = true; loading--;
+            ApplyTileGraphics(tile);
+            VisualCount += tile.Visuals;
+            ColliderCount += tile.Colliders;
+            tile.Ready = true;
+            PresentedVersion++;
         }
+
         IEnumerator Retire(Tile tile)
         {
-            // The request owns its root until admission observes cancellation.
-            while (!tile.AdmissionFinished) yield return null;
-            if (tile.SceneRequested)
+            tile.Retiring = true;
+            if (tile.Ready)
             {
-                if (tile.SceneLease.IsValid())
-                {
-                    if (tile.SceneLease.Status == AsyncOperationStatus.Succeeded)
-                    {
-                        tile.SceneUnloading = true;
-                        yield return UnloadCellScene(tile.SceneLease);
-                    }
-                    else Addressables.Release(tile.SceneLease);
-                }
-                VisualCount -= tile.Visuals; ColliderCount -= tile.Colliders;
-                tiles.Remove(tile.Reference.Id);
-                yield break;
+                VisualCount -= tile.Visuals;
+                ColliderCount -= tile.Colliders;
             }
-            if (tile.Root) Destroy(tile.Root);
+            PresentedVersion++;
+            tile.Deactivate();
+
+            // A pending request deactivates the new roots when activation finishes.
+            while (!tile.AdmissionFinished) yield return null;
+            if (tile.SceneRequested && tile.SceneLease.IsValid())
+            {
+                if (tile.SceneLease.Status == AsyncOperationStatus.Succeeded)
+                {
+                    tile.SceneUnloading = true;
+                    yield return UnloadCellScene(tile.SceneLease);
+                }
+                else Addressables.Release(tile.SceneLease);
+            }
             tiles.Remove(tile.Reference.Id);
         }
+
         void RestoreLoadPriority()
         {
             if (previousLoadPriority.HasValue && Application.backgroundLoadingPriority == ThreadPriority.Low)
                 Application.backgroundLoadingPriority = previousLoadPriority.Value;
             previousLoadPriority = null;
         }
-        void OnDisable() => RestoreLoadPriority();
+        void OnDisable()
+        {
+            active.Remove(this);
+            // The same scene object is used again after leaving a character or
+            // completing the tutorial. A pending activation still owns its handle.
+            initialized = false;
+            lifetime.Cancel();
+            lifetime.Dispose();
+            lifetime = null;
+            StopAllCoroutines();
+            RestoreLoadPriority();
+            if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline ||
+                GetComponent<WorldBenchmark>()?.Running == true))
+                QualitySettings.renderPipeline = previousPipeline;
+            previousPipeline = worldPipeline = null;
+            foreach (var tile in tiles.Values)
+                if (!quitting && tile.SceneRequested && !tile.SceneUnloading) tile.ReleaseScene(tile.SceneLease);
+            tiles.Clear();
+            retiring.Clear();
+            loading = VisualCount = ColliderCount = 0;
+            PresentedVersion++;
+            visibility = 5;
+            particleQuality = 2;
+            vegetation = true;
+        }
         void Fail(string error) { LastError = error; Debug.LogError(error); }
         [Conditional("DEBUG")]
         static void TraceScene(string message)
@@ -425,26 +478,6 @@ namespace FFOne.World
         // another copy on every visit until a global unused-asset sweep.
         internal static AsyncOperationHandle<SceneInstance> UnloadCellScene(AsyncOperationHandle<SceneInstance> handle) =>
             Addressables.UnloadSceneAsync(handle, UnloadSceneOptions.UnloadAllEmbeddedSceneObjects, autoReleaseHandle: true);
-
-        static void ReleaseScene(AsyncOperationHandle<SceneInstance> handle)
-        {
-            if (!handle.IsValid()) return;
-            if (!handle.IsDone) { handle.Completed += ReleaseScene; return; }
-            if (handle.Status == AsyncOperationStatus.Succeeded) UnloadCellScene(handle);
-            else Addressables.Release(handle);
-        }
-        void OnDestroy()
-        {
-            glow?.Dispose();
-            if (worldSky) Destroy(worldSky);
-            if (skyInstance) Destroy(skyInstance);
-            if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline || GetComponent<WorldBenchmark>()?.Running == true))
-                QualitySettings.renderPipeline = previousPipeline;
-            StopAllCoroutines();
-            if (neighborWater) Destroy(neighborWater);
-            foreach (var tile in tiles.Values) if (tile.SceneRequested && !tile.SceneUnloading && !quitting) ReleaseScene(tile.SceneLease);
-            if (FFOne.Runtime.World.WorldTerrainEnvironment.SamplingTarget == ambienceTarget) FFOne.Runtime.World.WorldTerrainEnvironment.SamplingTarget = null;
-        }
     }
 
     internal sealed class WorldTilePlan
@@ -452,42 +485,44 @@ namespace FFOne.World
         // Larger than a single capped movement step, including a dash and the capsule.
         internal const float CollisionMarginSquared = 16f * 16f;
         internal readonly List<(WorldTileReference Tile, float Distance)> Required = new(WorldStreamer.MaximumRoots);
-        const float CandidateMargin = 64;
-        readonly List<WorldTileReference> candidates = new();
-        Vector2 candidateCenter;
-        float candidateRadius;
-        WorldTileReference[] catalog;
+        readonly List<WorldTileReference> candidates = new(WorldStreamer.MaximumRoots);
+        Vector2Int center;
         Vector3 anchor;
         int map;
+        bool initialized;
         internal float Radius { get; private set; }
 
-        void CollectCandidates(WorldTileReference[] tiles, Vector3 position, int mapNumber, float radius)
+        internal void Refresh(WorldStreamer stream, float radius)
         {
-            candidates.Clear();
-            candidateCenter = new Vector2(position.x, position.z);
-            candidateRadius = Mathf.Max(radius, WorldStreamer.MaximumViewRadius);
-            // DistanceSquared includes overflow footprints. Nothing outside this larger
-            // disk can enter the view until the anchor has travelled at least the margin.
-            float limit = candidateRadius + CandidateMargin;
-            (int X, int Z) cell = default;
-            if (mapNumber != 0 && !WorldTravelCatalog.Load().Maps.TryGetValue(mapNumber, out cell)) return;
-            foreach (var tile in tiles)
+            var position = stream.Anchor;
+            int mapNumber = stream.MapNumber;
+            var grid = WorldTileReference.Grid(position);
+            if (!initialized || map != mapNumber || grid != center)
             {
-                if (mapNumber != 0 && (tile.X != cell.X || tile.Z != cell.Z)) continue;
-                if (tile.DistanceSquared(position) <= limit * limit) candidates.Add(tile);
+                // Both streaming radii fit inside one 512 m cell. Probe at most nine
+                // addresses, and only when crossing a boundary or changing maps.
+                candidates.Clear();
+                for (int x = Math.Max(0, grid.x - 1); x <= Math.Min(WorldTileReference.GridSize - 1, grid.x + 1); x++)
+                for (int z = Math.Max(0, grid.y - 1); z <= Math.Min(WorldTileReference.GridSize - 1, grid.y + 1); z++)
+                    if (stream.Includes(x, z) && WorldTileReference.Published(x, z))
+                        candidates.Add(WorldTileReference.At(x, z));
+                center = grid;
+                map = mapNumber;
+                initialized = true;
             }
+            else if (position.x == anchor.x && position.z == anchor.z && radius == Radius) return;
+
+            anchor = position;
+            Select(candidates, position, radius);
         }
 
-        internal void Refresh(WorldTileReference[] tiles, Vector3 position, int mapNumber, float radius = WorldStreamer.LoadDistance)
+        internal void Select(IReadOnlyList<WorldTileReference> nearby, Vector3 position, float radius = WorldStreamer.LoadDistance)
         {
-            if (tiles == catalog && position.x == anchor.x && position.z == anchor.z && mapNumber == map && radius == Radius) return;
-            if (tiles != catalog || mapNumber != map || radius > candidateRadius ||
-                (new Vector2(position.x, position.z) - candidateCenter).sqrMagnitude >= CandidateMargin * CandidateMargin)
-                CollectCandidates(tiles, position, mapNumber, radius);
             Radius = radius;
             Required.Clear();
-            foreach (var tile in candidates)
+            for (int i = 0; i < nearby.Count; i++)
             {
+                var tile = nearby[i];
                 float distance = tile.DistanceSquared(position);
                 if (distance >= radius * radius) continue;
                 int index = Required.Count;
@@ -500,14 +535,10 @@ namespace FFOne.World
                 }
                 Required.Insert(index, (tile, distance));
             }
-            // Overflow footprints can require additional roots. Only drop
-            // optional prefetch cells, never suppress a core coverage failure.
+            // Only drop optional prefetch cells, never suppress a core coverage failure.
             while (Required.Count > WorldStreamer.MaximumRoots &&
                 Required[^1].Distance >= WorldStreamer.LoadDistance * WorldStreamer.LoadDistance)
                 Required.RemoveAt(Required.Count - 1);
-            catalog = tiles;
-            anchor = position;
-            map = mapNumber;
         }
     }
 }

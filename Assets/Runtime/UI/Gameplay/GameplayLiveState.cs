@@ -201,6 +201,8 @@ namespace FFOne.UI
         {
             int npc = ProtocolGameplay.I(reward, 28);
             if (npc <= 0) return;
+            int task = ProtocolGameplay.I(reward, 32);
+            if (task > 0 && MissionDefinition(task)?.IsTechnical == true) return;
             bool found = false;
             for (int i = 0; i < reward[16]; i++)
             {
@@ -211,9 +213,7 @@ namespace FFOne.UI
                 found = true;
                 QuestLootReceived?.Invoke(npc, item, true);
             }
-            if (found) return;
-            int task = ProtocolGameplay.I(reward, 32);
-            if (task <= 0 || !previous.RunningQuests.Any(q => q.TaskId == task)) return;
+            if (found || task <= 0 || !previous.RunningQuests.Any(q => q.TaskId == task)) return;
             var rule = FFOne.World.WorldMissionCatalog.Load().Find(task);
             if (rule == null) return;
             for (int i = 0; i < rule.KillTypes.Length; i++)

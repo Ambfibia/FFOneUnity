@@ -1,0 +1,236 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &100000
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 400000}
+  - component: {fileID: 11400000}
+  m_Layer: 0
+  m_Name: ES39_k_reward_blob_03
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &400000
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100000}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 1000000001}
+  - {fileID: 1000000011}
+  - {fileID: 1000000021}
+  - {fileID: 1000000031}
+  - {fileID: 1000000041}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100000}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40916c2e50c7430792c50095d40b47b3, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.Tutorial.TutorialEffectPlayback
+  Identity: map/shared/effects/es39.closure
+  SourceHash: v2:84d9b409b46b75685f05a87808efdbacff49161762fa6ec4f2ac981afe981e37
+  ModelPath:
+  Id: 39
+  Model: {fileID: 0}
+  DisableUpdate: 0
+  MaximumTimer: 1.5
+  LongestLifetime: 1
+  ElementParticles: []
+  Emitters:
+  - Id: map/shared/effects/es39.closure#10230
+    System: {fileID: 1000000002}
+    Keys:
+    - Time: 0
+      Translation: {x: 0, y: 1, z: 0}
+      Emit: 1
+    - Time: 1
+      Translation: {x: 0, y: 1, z: 0}
+      Emit: 1
+    TutorialMaterial: {fileID: 2100000, guid: 93e4e6ee726d5304dafa31bc29109778, type: 2}
+  - Id: map/shared/effects/es39.closure#8594
+    System: {fileID: 1000000012}
+    Keys:
+    - Time: 0
+      Translation: {x: 0, y: 1, z: 0}
+      Emit: 1
+    - Time: 1
+      Translation: {x: 0, y: 1, z: 0}
+      Emit: 1
+    TutorialMaterial: {fileID: 2100000, guid: 93e4e6ee726d5304dafa31bc29109778, type: 2}
+  - Id: map/shared/effects/es39.closure#9069
+    System: {fileID: 1000000022}
+    Keys:
+    - Time: 0
+      Translation: {x: 0, y: 1, z: 0}
+      Emit: 1
+    - Time: 1
+      Translation: {x: 0, y: 1, z: 0}
+      Emit: 1
+    TutorialMaterial: {fileID: 2100000, guid: 908e7af98294ee7499a06ce86e9140e2, type: 2}
+  - Id: map/shared/effects/es39.closure#11423
+    System: {fileID: 1000000032}
+    Keys:
+    - Time: 0
+      Translation: {x: 0, y: 0, z: 0}
+      Emit: 1
+    - Time: 1
+      Translation: {x: 0, y: 0, z: 0}
+      Emit: 1
+    TutorialMaterial: {fileID: 2100000, guid: 08f8ac7b29d24ea4cbb9142bba569185, type: 2}
+  FloatCurves: []
+  MeshMaterials: []
+  Accent: {fileID: 1000000042}
+  WorldTrailMaterial: {fileID: 0}
+  TutorialTrailMaterial: {fileID: 0}
+  TrailLength: 0
+  TrailHeight: 0
+  TrailStep: 0
+--- !u!1001 &1000000000
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 400000}
+    m_Modifications:
+    - target: {fileID: 5867770245230790432, guid: 3eaed80329c911c4a9d1134519495b96, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 1
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 3eaed80329c911c4a9d1134519495b96, type: 3}
+--- !u!4 &1000000001 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 5867770245230790432, guid: 3eaed80329c911c4a9d1134519495b96, type: 3}
+  m_PrefabInstance: {fileID: 1000000000}
+  m_PrefabAsset: {fileID: 0}
+--- !u!198 &1000000002 stripped
+ParticleSystem:
+  m_CorrespondingSourceObject: {fileID: 342753730505494471, guid: 3eaed80329c911c4a9d1134519495b96, type: 3}
+  m_PrefabInstance: {fileID: 1000000000}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1000000010
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 400000}
+    m_Modifications:
+    - target: {fileID: 3187823391743336146, guid: e3c2669cb8c48354d9625033bdf4078e, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 1
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: e3c2669cb8c48354d9625033bdf4078e, type: 3}
+--- !u!4 &1000000011 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3187823391743336146, guid: e3c2669cb8c48354d9625033bdf4078e, type: 3}
+  m_PrefabInstance: {fileID: 1000000010}
+  m_PrefabAsset: {fileID: 0}
+--- !u!198 &1000000012 stripped
+ParticleSystem:
+  m_CorrespondingSourceObject: {fileID: 5716390837001845892, guid: e3c2669cb8c48354d9625033bdf4078e, type: 3}
+  m_PrefabInstance: {fileID: 1000000010}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1000000020
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 400000}
+    m_Modifications:
+    - target: {fileID: 2416867544771512012, guid: 178e538e361f8da4fba79b731d9a4b96, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 1
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 178e538e361f8da4fba79b731d9a4b96, type: 3}
+--- !u!4 &1000000021 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2416867544771512012, guid: 178e538e361f8da4fba79b731d9a4b96, type: 3}
+  m_PrefabInstance: {fileID: 1000000020}
+  m_PrefabAsset: {fileID: 0}
+--- !u!198 &1000000022 stripped
+ParticleSystem:
+  m_CorrespondingSourceObject: {fileID: 8325539604459234013, guid: 178e538e361f8da4fba79b731d9a4b96, type: 3}
+  m_PrefabInstance: {fileID: 1000000020}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1000000030
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 400000}
+    m_Modifications: []
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 7de5bef1639cddb48a3459e31a601fe6, type: 3}
+--- !u!4 &1000000031 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1616508233939596482, guid: 7de5bef1639cddb48a3459e31a601fe6, type: 3}
+  m_PrefabInstance: {fileID: 1000000030}
+  m_PrefabAsset: {fileID: 0}
+--- !u!198 &1000000032 stripped
+ParticleSystem:
+  m_CorrespondingSourceObject: {fileID: 7196979319415239286, guid: 7de5bef1639cddb48a3459e31a601fe6, type: 3}
+  m_PrefabInstance: {fileID: 1000000030}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1000000040
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 400000}
+    m_Modifications: []
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 2bd760a50f96a2243844e59d0558cd6e, type: 3}
+--- !u!4 &1000000041 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 283417139297308527, guid: 2bd760a50f96a2243844e59d0558cd6e, type: 3}
+  m_PrefabInstance: {fileID: 1000000040}
+  m_PrefabAsset: {fileID: 0}
+--- !u!199 &1000000042 stripped
+ParticleSystemRenderer:
+  m_CorrespondingSourceObject: {fileID: 8191477273499871683, guid: 2bd760a50f96a2243844e59d0558cd6e, type: 3}
+  m_PrefabInstance: {fileID: 1000000040}
+  m_PrefabAsset: {fileID: 0}

@@ -32,6 +32,27 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase("npc_passenger_car", 2917, 2921, 226)]
+        [TestCase("npc_pickup_truck", 2922, 2926, 194)]
+        public void TrafficVariantsCarryBakedSolidCollisionOnTheMovingRig(string name, int first, int last, int vertices)
+        {
+            string directory = "Assets/Characters/NPCs/" + name;
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>($"{directory}/Prefabs/{name}.collision.prefab")
+                .GetComponentInChildren<MeshFilter>(true).sharedMesh;
+            Assert.AreEqual(vertices, original.vertexCount);
+            Assert.True(original.HasPreBakeCollisionMesh(false));
+            for (int type = first; type <= last; type++)
+            {
+                var npc = FFOne.World.WorldNpcCatalog.Load().Find(type);
+                var prefab = NativeModelAssets.Load(npc.Model);
+                var collider = prefab.GetComponentsInChildren<MeshCollider>(true).Single();
+                Assert.AreEqual("collision", collider.name);
+                Assert.AreSame(original, collider.sharedMesh);
+                Assert.True(collider.enabled && !collider.isTrigger && !collider.convex);
+                Assert.IsTrue(npc.AmbientOnly, "Traffic must not consume NPC interaction.");
+            }
+        }
+
         [TestCase("npc_pickup_truck")]
         [TestCase("npc_passenger_car")]
         [TestCase("npc_nano_station")]
@@ -163,13 +184,25 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(EmbeddedAnimationCatalog.Catalog, typeof(EmbeddedAnimationCatalog))]
+        [TestCase(NpcAnimationCues.Catalog, typeof(NpcAnimationCues))]
+        public void AnimationCatalogsUseThePublishedAddress(string address, System.Type assetType)
+        {
+            string path = ContentPaths.ResourcePath(address);
+            var entry = AddressableAssetSettingsDefaultObject.Settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+            Assert.That(entry.address, Is.EqualTo(address));
+            Assert.That(AssetDatabase.GetMainAssetTypeAtPath(path), Is.EqualTo(assetType));
+        }
+
         [Test]
         public void EmbeddedAnimationAddressesSelectThePublishedSubAsset()
         {
             var settings = AddressableAssetSettingsDefaultObject.Settings;
             var entries = ContentPaths.Entries.Where(e => !string.IsNullOrEmpty(e.glbClip)).ToArray();
-            var catalog = File.ReadAllLines("Assets/Data/Catalogs/EmbeddedAnimations.txt");
-            Assert.That(catalog, Is.EquivalentTo(entries.Select(e => $"{ContentPaths.Resource(e.old)}\t{e.guid}\t{e.glbClip}")));
+            var catalog = ContentAssets.Load<EmbeddedAnimationCatalog>(EmbeddedAnimationCatalog.Catalog);
+            Assert.That(catalog, Is.Not.Null);
+            Assert.That(catalog.Bindings.Select(b => (b.Address, b.ModelGuid, b.ClipName)),
+                Is.EquivalentTo(entries.Select(e => (ContentPaths.Resource(e.old), e.guid, e.glbClip))));
             var model = entries.GroupBy(e => e.guid).OrderByDescending(group => group.Count()).First();
             Assert.That(model.Select(e => e.glbClip).Distinct().Count(), Is.GreaterThan(1));
             Assert.That(settings.FindAssetEntry(model.Key).address, Is.EqualTo("ffone/" + model.Key));
@@ -191,10 +224,18 @@ namespace FFOne.Tests
             var plan=JObject.Parse(File.ReadAllText("Tools/ContentMigration/ownership-plan.json"));
             var published = ContentPaths.Entries.ToDictionary(entry => entry.old);
             using var sha = SHA256.Create();
-            int retiredMeshes = 0, retiredTools = 0;
+            int retiredMeshes = 0, retiredTools = 0, retiredTerrainMeshes = 0;
             foreach(var move in plan["moves"])
             {
                 string path=AssetDatabase.GUIDToAssetPath((string)move["guid"]),old=(string)move["old"],previous=(string)move["from"];
+                // Native TerrainData owns the surface and grass in every cell.
+                if ((string)move["reason"] == "terrain-Mesh")
+                {
+                    Assert.That(published.ContainsKey(old), Is.False, old);
+                    Assert.That(File.Exists(path), Is.False, old);
+                    retiredTerrainMeshes++;
+                    continue;
+                }
                 // The historical plan predates the removal of exported mip chains.
                 if (TextureOwnershipTests.IsArchivedLevel(old)) continue;
                 // Scene-owned collision replaced a subset of the shared meshes and editor helpers.
@@ -256,6 +297,7 @@ namespace FFOne.Tests
             }
             Assert.That(retiredMeshes, Is.EqualTo(82));
             Assert.That(retiredTools, Is.EqualTo(2));
+            Assert.That(retiredTerrainMeshes, Is.EqualTo(4139));
         }
         [Test]
         public void AllNanoModelsRemainLoadableUnderTheirStableIdentities()

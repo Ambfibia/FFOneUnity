@@ -28,7 +28,6 @@ namespace FFOne.UI
             var requests = new List<Task> {
                 NativeAvatarPreview.PreloadAsync(NativeAvatarPreview.Snapshot(character), cancellation),
                 NativeAvatarPreview.PreloadMovementVoicesAsync(character, (string)preferences.Committed["voice_locale"], cancellation),
-                ContentAssets.GetAsync<WorldCatalog>("World/Catalog", cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/player/character_info", cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/ru/gameplay/player/character_info", cancellation),
                 GameplayRewardCounters.PreloadAsync(language, cancellation),
@@ -65,6 +64,7 @@ namespace FFOne.UI
                 requests.Add(PrepareShortEffectAsync("audio/sfx/ui/" + cue, cancellation));
             requests.Add(PrepareShortEffectAsync("audio/sfx/environment/taros", cancellation));
             requests.Add(PrepareShortEffectAsync("audio/sfx/world_events/fusionmatter", cancellation));
+            requests.Add(PrepareShortEffectAsync("audio/sfx/world_events/resurrectm_warp", cancellation));
             requests.Add(ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/sfx_poisondamage", cancellation));
             if (!character.Style.TutorialComplete) requests.Add(TutorialController.PreloadResourcesAsync(character, cancellation));
             int completed = 0, total = requests.Count;

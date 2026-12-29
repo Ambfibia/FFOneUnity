@@ -1,75 +1,112 @@
-using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FFOne.World;
-using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace FFOne.Editor
 {
     public static class WorldCellPublication
     {
-        public static string[] Calculate(WorldCellDefinition definition)
+        public static (int visuals, int colliders, int animations, int effects) Prepare(string tile)
         {
-            return EnvironmentCellBinding.Read(definition.TileId, cell =>
+            return EnvironmentCellBinding.Read(tile, cell =>
             {
-                if (cell.Definition != definition)
-                    throw new InvalidDataException("Unexpected cell definition: " + definition.TileId);
-                if (!definition.Effects || string.IsNullOrEmpty(definition.Effects.Behaviour))
-                    throw new InvalidDataException("Missing world behaviour: " + definition.TileId);
-                if (definition.MotionVersion != 1 || definition.Motion == null ||
-                    definition.Motion.Any(binding => binding.Channels == null || binding.Channels.Any(clip => !clip)))
-                    throw new InvalidDataException("Missing environment motion: " + definition.TileId);
-                string document = definition.Effects.Behaviour;
-                var ids = WorldSourceBindings.FindUnpublishedModels(document, cell.Bindings.Select(b => b.LegacyId));
-                // Removing a whole binding must not silently exempt a required gameplay target.
-                if (definition.SourceBindingsVersion == 1)
-                {
-                    var missing = ids.Except(definition.UnpublishedModelIds).ToArray();
-                    if (missing.Length != 0)
-                        throw new InvalidDataException($"Missing scene bindings in {definition.TileId}: {string.Join(", ", missing)}");
-                }
-                return ids.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                var geometry = cell.GeometryCounts();
+                return (geometry.visuals, geometry.colliders,
+                    cell.GetComponentsInChildren<WorldSceneAnimation>(true).Length,
+                    cell.GetComponentsInChildren<WorldSceneEffect>(true).Length +
+                    cell.GetComponentsInChildren<WorldBarrierPanel>(true).Length);
             });
         }
 
-        public static void Prepare(WorldCellDefinition definition)
-        {
-            Apply(definition, Calculate(definition));
-        }
-
-        static void Apply(WorldCellDefinition definition, string[] ids)
-        {
-            if (definition.SourceBindingsVersion == 1 && definition.UnpublishedModelIds != null &&
-                definition.UnpublishedModelIds.SequenceEqual(ids)) return;
-            definition.UnpublishedModelIds = ids;
-            definition.SourceBindingsVersion = 1;
-            EditorUtility.SetDirty(definition);
-        }
-
-        [MenuItem("FFOne/World/Publish Cell Source Bindings")]
         public static void RebuildAll()
         {
-            // Check every saved scene before changing any definition.
-            var plans = AssetDatabase.FindAssets("t:WorldCellDefinition", new[] { EnvironmentWorldWorkspace.TilesRoot })
-                .Select(guid => AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(AssetDatabase.GUIDToAssetPath(guid)))
-                .OrderBy(d => d.TileId, StringComparer.Ordinal)
-                .Select((d, index) =>
-                {
-                    if (index > 0 && index % 8 == 0) EditorUtility.UnloadUnusedAssetsImmediate();
-                    return (Definition: d, Ids: Calculate(d));
-                }).ToArray();
-            AssetDatabase.StartAssetEditing();
-            try
+            foreach (var tile in EnvironmentWorldWorkspace.TileIds())
+                EnvironmentWorldWorkspace.Publish(tile);
+        }
+
+        internal static void ValidateObjects(Scene cell)
+        {
+            void Require(Component owner, bool valid, string field)
             {
-                foreach (var plan in plans)
-                {
-                    Apply(plan.Definition, plan.Ids);
-                    AssetDatabase.SaveAssetIfDirty(plan.Definition);
-                }
+                if (!valid)
+                    throw new InvalidDataException($"Invalid {field} in {cell.name} on {owner.name} ({owner.GetType().Name})");
             }
-            finally { AssetDatabase.StopAssetEditing(); }
-            Debug.Log("CELL SOURCE BINDINGS PUBLISHED: " + plans.Length + " cells; " + plans.Sum(p => p.Ids.Length) + " missing IDs.");
+
+            void Check(Component owner, Transform[] items, string field, bool required = true)
+            {
+                Require(owner, items != null && (!required || items.Length > 0) &&
+                    items.All(t => t && t.gameObject.scene == cell), field);
+            }
+
+            foreach (var panel in cell.GetComponentsInChildren<WorldBarrierPanel>(true))
+            {
+                Check(panel, new[] { panel.Generator, panel.Glow, panel.Marker, panel.Surface }, "barrier");
+                Check(panel, panel.Waves, "waves");
+            }
+            foreach (var effect in cell.GetComponentsInChildren<WorldSceneEffect>(true))
+            {
+                Require(effect, effect.Particles.All(p => p.Definition && p.Definition.Prefab &&
+                    p.Keys != null && p.Keys.Length > 0), "particles");
+                Require(effect, effect.Elements.All(e => e.Definition), "elements");
+                Check(effect, effect.SpinTargets, "rotation targets", false);
+                Require(effect, effect.SpinTargets.Length == 0 || effect.SpinClip, "rotation clip");
+            }
+            foreach (var animation in cell.GetComponentsInChildren<WorldSceneAnimation>(true))
+            {
+                var clip = animation.Clip;
+                var rig = animation.Rig;
+                Require(animation, clip && (rig || clip.Channels.Length == 0), "animation clip or rig");
+                Require(animation, !rig || rig.Pivots.Length == clip.TargetPaths.Length &&
+                    rig.Pivots.All(t => t && t.IsChildOf(rig.transform)), "animation pivots");
+                Require(animation, clip.Channels.All(c => c.Clip && (uint)c.Target < clip.TargetPaths.Length) &&
+                    clip.Materials.All(m => (uint)m.Target < clip.TargetPaths.Length && m.Curve.Times.Length > 0),
+                    "animation channel");
+                foreach (var target in animation.Targets)
+                {
+                    Require(animation, (uint)target.Slot < clip.TargetPaths.Length &&
+                        target.Path == clip.TargetPaths[target.Slot], "animation path");
+                    Require(animation, !target.Billboard || target.Billboard.gameObject.scene == cell, "billboard");
+                    Check(animation, target.Models, target.Path, !target.Billboard);
+                }
+                Check(animation, animation.Visibility, "visibility", false);
+            }
+            foreach (var board in cell.GetComponentsInChildren<WorldBillboard>(true))
+            {
+                Check(board, board.Models, "models");
+                Check(board, board.Visibility, "visibility", false);
+            }
+            foreach (var platform in cell.GetComponentsInChildren<MovingWorldPlatform>(true))
+            {
+                Require(platform, platform.Clip && platform.Mode >= 0 && platform.Mode <= 10, "platform motion");
+                Check(platform, platform.Models, "models");
+            }
+            var ringKeys = new HashSet<string>();
+            foreach (var ring in cell.GetComponentsInChildren<WorldRaceRing>(true))
+            {
+                Require(ring, !string.IsNullOrWhiteSpace(ring.Key) && ringKeys.Add(ring.Key) && ring.Radius > 0, "ring");
+                Check(ring, ring.Models, "models");
+            }
+            foreach (var launcher in cell.GetComponentsInChildren<WorldSceneLauncher>(true))
+            {
+                Require(launcher, launcher.Radius > 0 && launcher.MaximumPower >= launcher.MinimumPower, "launcher");
+                Check(launcher, launcher.Models, "models");
+            }
+            foreach (var slope in cell.GetComponentsInChildren<WorldSceneSlope>(true))
+            {
+                Check(slope, slope.Models, "models");
+                Check(slope, slope.Waypoints, "waypoints");
+                Require(slope, slope.Waypoints.Length >= 2 && slope.Speed > 0, "slope path");
+            }
+            foreach (var pad in cell.GetComponentsInChildren<WorldSceneJumpPad>(true))
+            {
+                Check(pad, pad.Models, "models");
+                Require(pad, pad.Radius > 0 && pad.Power > 0, "jump pad");
+            }
+            foreach (var route in cell.GetComponentsInChildren<WorldSceneZipline>(true))
+                Require(route, float.IsFinite(route.Speed) && route.Speed != 0 && route.From != route.To, "zipline");
         }
     }
 }

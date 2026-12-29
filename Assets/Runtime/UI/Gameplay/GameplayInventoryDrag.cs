@@ -46,14 +46,18 @@ namespace FFOne.UI
             }, TrickleDown.TrickleDown);
             slot.RegisterCallback<PointerDownEvent>(evt => {
                 if (evt.button != 0 || !CanStartDrag(container, index)) return;
-                if (container != ItemContainer.Bank) playSound?.Invoke("button");
+                if (container != ItemContainer.Bank && !PersonalInventoryOpen) playSound?.Invoke("button");
                 dragSource = (container, index); dragOwner = slot; dragPointer = evt.pointerId; dragStart = evt.position;
                 slot.CapturePointer(evt.pointerId);
             }, TrickleDown.TrickleDown);
             slot.RegisterCallback<PointerMoveEvent>(evt => {
                 if (dragOwner != slot || evt.pointerId != dragPointer || !dragSource.HasValue) return;
                 if (dragImage == null && Vector2.Distance(dragStart, evt.position) < 4) return;
-                if (dragImage == null) SetItemDragFeedback(slot, ItemAt(container, index));
+                if (dragImage == null)
+                {
+                    if (PersonalInventoryOpen) playSound?.Invoke("button");
+                    SetItemDragFeedback(slot, ItemAt(container, index));
+                }
                 UpdateItemDragPreview(slot, icon, evt.position);
             }, TrickleDown.TrickleDown);
             slot.RegisterCallback<PointerUpEvent>(evt => {
@@ -130,6 +134,13 @@ namespace FFOne.UI
         public void ReceiveInventory(ProtocolFrame frame)
         {
             if (!ProtocolInventory.TryDecode(frame, out var update)) return;
+            // TASK_STOP can clear several quest counters with the same reply ID.
+            // These packets never settle a player's pending inventory deletion.
+            if (update.Kind == InventoryUpdateKind.Delete && update.FromContainer == ItemContainer.Quest)
+            {
+                session.ApplyFrame(frame);
+                return;
+            }
             if (update.Kind == InventoryUpdateKind.Delete && update.FromSlot != deletingSlot) throw new ProtocolException("Item deletion reply does not match the requested slot.");
             var before = session.Snapshot;
             if (!session.ApplyFrame(frame)) return;

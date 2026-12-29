@@ -46,6 +46,7 @@ namespace FFOne.Editor
             public bool playerRig = false;
             public float standEnd = 0, angryEnd = 0;
             public bool corrections = false;
+            public bool faceEvents = false;
         }
 
         sealed class AnimationAddon : ImportAddon
@@ -122,7 +123,8 @@ namespace FFOne.Editor
                 var loop = new HashSet<string>(playback.actorLoop ?? Array.Empty<string>());
                 var once = new HashSet<string>(playback.actorOnce ?? Array.Empty<string>());
                 var sources = gltf.GetAnimationClips() ?? Array.Empty<AnimationClip>();
-                var edits = playback.corrections ? ReadCorrections(context.assetPath) : null;
+                var document = playback.corrections || playback.faceEvents ? ReadDocument(context.assetPath) : null;
+                var edits = playback.corrections ? ReadCorrections(document) : null;
                 if (playback.playerRig)
                 {
                     // Bind-pose and additive curves need the instantiated transform hierarchy.
@@ -145,6 +147,7 @@ namespace FFOne.Editor
                     if (once.Remove(clip.name)) AddMotion(clip, false, edits);
                     Apply(clip, edits);
                 }
+                if (playback.faceEvents) BindFaces(context, document, sources);
                 var missing = modes.Keys.Concat(loop).Concat(once).Concat(edits?.Keys.AsEnumerable() ?? Enumerable.Empty<string>());
                 if (missing.Any())
                     throw new InvalidDataException("Missing GLB animations: " + string.Join(", ", missing));
@@ -172,7 +175,10 @@ namespace FFOne.Editor
 
         // glTF has no Unity events, renderer bindings or playback tails. Keep
         // only authored differences from the imported channels in GLB extras.
-        [Serializable] sealed class Document { public Extras extras = null; }
+        [Serializable] sealed class Document { public Extras extras = null; public Motion[] animations = null; }
+        [Serializable] sealed class Motion { public string name = null; public MotionExtras extras = null; }
+        [Serializable] sealed class MotionExtras { public NonTrs nonTrs = null; }
+        [Serializable] sealed class NonTrs { public Cue[] events = null; }
         [Serializable] sealed class Extras { public Correction[] ffonePlayback = null; }
         [Serializable] sealed class Correction
         {
@@ -193,17 +199,57 @@ namespace FFOne.Editor
             public float[] keys = null;
         }
 
-        static Dictionary<string, Correction> ReadCorrections(string path)
+        static Document ReadDocument(string path)
         {
             using var reader = new BinaryReader(File.OpenRead(path));
             reader.BaseStream.Position = 12;
             int size = reader.ReadInt32();
             if (reader.ReadUInt32() != 0x4E4F534A) throw new InvalidDataException("Missing GLB JSON: " + path);
-            var data = JsonUtility.FromJson<Document>(Encoding.UTF8.GetString(reader.ReadBytes(size)));
+            return JsonUtility.FromJson<Document>(Encoding.UTF8.GetString(reader.ReadBytes(size)));
+        }
+
+        static Dictionary<string, Correction> ReadCorrections(Document data)
+        {
             var result = new Dictionary<string, Correction>(StringComparer.Ordinal);
             foreach (var edit in data.extras.ffonePlayback)
                 foreach (string name in edit.clips) result.Add(name, edit);
             return result;
+        }
+
+        static void BindFaces(AssetImportContext context, Document data, AnimationClip[] clips)
+        {
+            // Legacy Animation does not sample object-reference curves. Store the texture
+            // itself on the event so playback never opens a file or resolves a name.
+            string owner = Path.GetDirectoryName(Path.GetDirectoryName(context.assetPath)).Replace('\\', '/');
+            Texture2D Load(string source)
+            {
+                string path = $"{owner}/Textures/{Path.GetFileNameWithoutExtension(source)}.png";
+                context.DependsOnArtifact(path);
+                var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (!texture) throw new InvalidDataException($"Missing face texture for {context.assetPath}: {path}");
+                return texture;
+            }
+
+            var motions = data.animations.ToDictionary(motion => motion.name, StringComparer.Ordinal);
+            foreach (var clip in clips)
+            {
+                // Discharge has no off event. Every destination clip must restore the resting face.
+                var keys = new SortedDictionary<float, Texture2D> { [0] = null };
+                var events = motions[clip.name].extras?.nonTrs?.events;
+                foreach (var cue in events ?? Array.Empty<Cue>())
+                {
+                    // A reset and a new expression may share one timestamp. Preserve source order.
+                    if (cue.functionName == "emote_face_off") keys[cue.time] = null;
+                    if (cue.functionName == "emote_face_on") keys[cue.time] = Load(cue.stringParameter);
+                }
+                AnimationUtility.SetAnimationEvents(clip, clip.events.Concat(keys.Select(key => new AnimationEvent
+                {
+                    time = key.Key,
+                    functionName = nameof(World.NativeNanoFaceTrack.SetNanoFace),
+                    objectReferenceParameter = key.Value,
+                    messageOptions = SendMessageOptions.DontRequireReceiver
+                })).OrderBy(item => item.time).ToArray());
+            }
         }
 
         internal static bool HoldPoseThrough(AnimationClip clip, float seconds)

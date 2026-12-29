@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using FFOne.Content;
 using FFOne.World;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -48,7 +49,7 @@ namespace FFOne.UI
                 }
             }
             var value = preferences.Committed;
-            AudioListener.volume = (bool)value["sound"]["master_enabled"] ? (float)value["sound"]["master"] / 10 : 0;
+            GameAudio.SetMasterGain(AudioGain(value, "master"));
             audio?.SetEffectsGain(AudioGain(value, "effects"));
             audio?.SetGain(AudioGain(value, "music"), AudioGain(value, "ambient"), playMusic);
         }
@@ -87,11 +88,13 @@ namespace FFOne.UI
             string nextLanguage = (string)value["text_locale"];
             if (nextLanguage != language) SetLanguage(nextLanguage);
             PrepareAudioPreferences();
+            tutorial?.ConfigureCamera(preferences);
             tutorial?.ApplyPreferences(value, playMusic);
             gameplayUi?.ApplyDisplayPreferences(value);
             if (networkWorld)
             {
                 networkWorld.Preferences = value;
+                networkWorld.ConfigureCamera(preferences);
                 networkWorld.ApplyGraphics();
                 networkWorld.ApplyAvatarEffectsGain();
                 networkWorld.MouseSensitivity = (float)value["input"]["sensitivity"] / 5;
@@ -170,7 +173,7 @@ namespace FFOne.UI
         void ToggleWorldMenuCore(bool fromGameplayNavigation)
         {
             if (busy || !fromGameplayNavigation && Time.frameCount == menuDismissedFrame) return;
-            if (settings?.Visible == true) { settings.Close(); return; }
+            if (settings?.Visible == true) { settings.GoBack(); return; }
             if (worldMenu != null) { CloseWorldMenu(); return; }
             if (!fromGameplayNavigation && gameplayUi?.CloseWindow() == true) { UpdateWorldInputGate(); return; }
             worldMenu = FFView.Instantiate("ui/views/Retrobution/QuitMenu", "quit-root");

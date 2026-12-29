@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FFOne.Editor;
@@ -34,16 +35,45 @@ namespace FFOne.Tests
         {
             var receipt=JObject.Parse(File.ReadAllText("Tools/ContentMigration/world-boundary-applied.json"));
             var hashes=receipt.Properties().ToDictionary(c=>c.Name,c=>EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.ScenePath(c.Name)));
+            var boundary = new List<Vector3>();
             foreach (var entry in receipt.Properties())
             {
-                EnvironmentCellBinding.Read(entry.Name, cell =>
+                EnvironmentCellBinding.Read(entry.Name, scene =>
                 {
-                    var surface = cell.GetComponentsInChildren<FFOne.Runtime.World.WorldTerrainParameters>(true)
-                        .Select(parameters => parameters.GetComponent<MeshFilter>()).Single(mesh => mesh && mesh.GetComponent<MeshCollider>());
-                    Assert.That(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(surface.sharedMesh)),
-                        Is.EqualTo((string)entry.Value["meshGuid"]));
+                    var terrain = NativeWorldColliderTests.AssertTerrain(scene);
+                    var data = terrain.terrainData;
+                    string path = AssetDatabase.GUIDToAssetPath((string)entry.Value["meshGuid"]);
+                    var surface = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+                    Assert.True(surface, entry.Name);
+                    var spacing = data.heightmapScale;
+                    var size = data.size;
+                    var origin = terrain.transform;
+                    int count = 0;
+                    // The receipt covers the seams. Saved collision surfaces can already
+                    // differ from the repair mesh in the interior of a tile.
+                    foreach (var vertex in surface.vertices)
+                    {
+                        if (vertex.x != 0 && vertex.x != size.x && vertex.z != 0 && vertex.z != size.z)
+                            continue;
+                        int x = Mathf.RoundToInt(vertex.x / spacing.x);
+                        int z = Mathf.RoundToInt(vertex.z / spacing.z);
+                        float y = data.GetHeight(x, z);
+                        Assert.That(y, Is.EqualTo(vertex.y).Within(size.y / 32767f), $"{entry.Name} [{x}, {z}]");
+                        boundary.Add(origin.TransformPoint(x * spacing.x, y, z * spacing.z));
+                        count++;
+                    }
+                    Assert.AreEqual(512, count, entry.Name);
                     return true;
                 });
+            }
+            var plan = JObject.Parse(File.ReadAllText("Tools/ContentMigration/world-boundary-repair-plan.json"));
+            foreach (var point in plan["points"])
+            {
+                var heights = boundary.Where(v => Mathf.Abs(v.x - (float)point["x"]) < .001f &&
+                    Mathf.Abs(v.z - (float)point["z"]) < .001f).Select(v => v.y).ToArray();
+                Assert.That(heights.Length, Is.GreaterThanOrEqualTo(2));
+                Assert.That(heights.Max() - heights.Min(), Is.LessThan(.0001f));
+                Assert.That(heights[0], Is.EqualTo((float)point["height"]).Within(600f / 32767f));
             }
             foreach(var pair in hashes)Assert.That(EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.ScenePath(pair.Key)),Is.EqualTo(pair.Value));
         }

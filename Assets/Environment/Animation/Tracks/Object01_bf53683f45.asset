@@ -1,0 +1,64 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce06c4532922447096abc6ecbeef4acd, type: 3}
+  m_Name: Object01_bf53683f45
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldAnimationClip
+  SourceId: CustomAssetBundle-8e708e0a88a7c4ef1b2b5f51ace52370#526
+  ClipName: nif-default
+  Duration: 3.99999762
+  Looped: 1
+  ClosedMotion: 0
+  TargetPaths:
+  - .
+  - Object01
+  - Object01/PolyMesh
+  Channels:
+  - Target: 1
+    Property: rotation
+    Clip: {fileID: 7400000, guid: b1fd3f203231e694f8cd9b93a83fd61c, type: 2}
+    First: 0
+    Last: 0.03
+    Pre: 2
+    Post: 2
+  - Target: 1
+    Property: scale
+    Clip: {fileID: 7400000, guid: a6fe3d84e117a44428d63763ab2d0d9b, type: 2}
+    First: 0
+    Last: 0.0333333351
+    Pre: 2
+    Post: 2
+  Materials:
+  - Target: 2
+    Attribute: _MainTex.offset.y
+    Curve:
+      Times:
+      - 0
+      - 1.66666639
+      - 3.33333158
+      - 3.99999762
+      Values:
+      - 0
+      - 1.66666639
+      - 3.33333158
+      - 3.99999762
+      In:
+      - 1
+      - 1
+      - 1
+      - 1
+      Out:
+      - 1
+      - 1
+      - 1
+      - 1
+      Pre: 1
+      Post: 1

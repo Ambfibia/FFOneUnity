@@ -322,8 +322,8 @@
     left:0; right:0; top:0; bottom:0; -unity-text-align:upper-left;
     white-space:normal; overflow:hidden;
 }
-.ff-journal-details--dialog .ff-mission-title { left:86px; right:86px; top:5px; height:40px; }
-.ff-journal-details--dialog .ff-mission-title > .ff-mission-title-label { -unity-text-align:middle-center; }
+.ff-journal-details--dialog .ff-mission-title { left:31px; right:141px; top:5px; height:40px; }
+.ff-journal-details--dialog .ff-mission-title > .ff-mission-title-label { -unity-text-align:middle-left; }
 .ff-mission-level { left:31px; right:100px; bottom:2px; height:18px; }
 .ff-mission-level > .ff-mission-level-label {
     left:0; top:0; bottom:0; -unity-text-align:middle-left; white-space:nowrap;
@@ -714,15 +714,12 @@
 .ff-tutorial-mission-category--guide .ff-tutorial-mission-category-icon {
     background-image:url('../Artwork/en/gameplay/journal/nrcomicon.png');
 }
+.ff-tutorial-mission-category--event .ff-tutorial-mission-category-icon,
+.ff-tutorial-mission-category--temporary .ff-tutorial-mission-category-icon,
+.ff-tutorial-mission-category--secret .ff-tutorial-mission-category-icon,
+.ff-tutorial-mission-category--technical .ff-tutorial-mission-category-icon,
 .ff-tutorial-mission-category--world .ff-tutorial-mission-category-icon {
     background-image:url('../Artwork/en/gameplay/journal/nrworldicon.png');
-}
-.ff-tutorial-mission-slot {
-    width:334px; height:27px;
-    margin:4px 0 10px 6px; opacity:0.45;
-    background-image:url('../Artwork/en/gameplay/mission/npc/mission_back.png');
-    -unity-background-scale-mode:stretch-to-fill;
-    -unity-background-image-tint-color:rgb(99,126,145);
 }
 .ff-mission-row-tracked { display:none; }
 .ff-mission-row--tracked .ff-mission-row-tracked { display:flex; }
@@ -770,7 +767,7 @@
 .ff-journal-root--dialog .ff-tutorial-mission-category-heading {
     min-height:20px; margin-bottom:0; border-bottom-width:0;
 }
-.ff-journal-root--dialog .ff-tutorial-mission-slot { margin-top:6px; margin-bottom:9px; }
+.ff-journal-root--dialog .ff-journal-empty-slot { margin-top:6px; margin-bottom:9px; }
 
 .ff-rank-shell, .ff-rank-title, .ff-rank-locations-back, .ff-rank-right-back, .ff-rank-tab-box, .ff-rank-selection-outline {
     position:absolute; left:0; top:0; -unity-background-scale-mode:stretch-to-fill;
@@ -895,6 +892,10 @@
 }
 .retro-screen .ff-chat-input, .retro-screen .ff-chat-input > .unity-base-text-field__input {
     --unity-cursor-color:white; --unity-selection-color:rgba(30,160,220,.65);
+}
+.retro-screen .ff-chat-input--caret-hidden,
+.retro-screen .ff-chat-input--caret-hidden > .unity-base-text-field__input {
+    --unity-cursor-color:transparent;
 }
 .ff-chat-alert {
     display:none;

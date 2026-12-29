@@ -92,6 +92,14 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
             AssertGameUiGeometry(root.Q("page-game-ui"));
             WritePreview("settings-en-game-ui.png");
+            Assert.That(preferences.Get<bool>("display.face_movement"), Is.True);
+            Assert.That(preferences.Get<bool>("display.hide_idle_weapon"), Is.False);
+            Submit(root.Q<Button>("display.face_movement-off"));
+            Submit(root.Q<Button>("display.hide_idle_weapon-on"));
+            yield return null;
+            Assert.That(preferences.Get<bool>("display.face_movement"), Is.False);
+            Assert.That(preferences.Get<bool>("display.hide_idle_weapon"), Is.True);
+            Submit(root.Q<Button>("display.face_movement-on"));
             Submit(root.Q<Button>("tab-social")); yield return null;
             Assert.That(root.Q("page-social").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             AssertBlockedHelpBeforeList(root.Q("page-social"));
@@ -122,6 +130,35 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
             AssertGameUiGeometry(root.Q("page-game-ui"));
             WritePreview("settings-ru-game-ui.png");
+            foreach (var channel in new[] { "general", "buddy", "group" })
+            {
+                var trigger = FFView.RequireClass<Button>(root, "option-role-palette-" + channel);
+                Assert.That(root.panel.Pick(trigger.worldBound.center), Is.SameAs(trigger));
+                Submit(trigger);
+                yield return null; yield return null;
+                var palette = FFView.RequireClass<VisualElement>(root, "ff-palette-host");
+                var colors = palette.Query<Button>(className: "option-swatch").ToList();
+                Assert.That(colors.Count, Is.EqualTo(90));
+                var swatch = colors[57];
+                Assert.That(root.panel.Pick(swatch.worldBound.center), Is.SameAs(swatch));
+                if (channel == "general") WritePreview("settings-ru-palette.png");
+                Submit(swatch);
+                yield return null; yield return null;
+                Assert.That(preferences.Get<int>("colors." + channel), Is.EqualTo(57));
+                Assert.That(palette.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            }
+            foreach (var key in new[] { "player_status", "minimap", "nano_hud", "compass" })
+            {
+                bool desired = key == "compass";
+                var choice = root.Q<Button>("display." + key + (desired ? "-on" : "-off"));
+                Assert.That(root.panel.Pick(choice.worldBound.center), Is.SameAs(choice));
+                Submit(choice);
+                Assert.That(preferences.Get<bool>("display." + key), Is.EqualTo(desired));
+            }
+            yield return null; yield return null;
+            WritePreview("settings-ru-hud-switched.png");
+            Submit(root.Q<Button>("default-display"));
+            Submit(root.Q<Button>("default-colors"));
             Submit(root.Q<Button>("tab-controls")); yield return null;
             var controls = root.Q("page-controls");
             var sensitivityLabels = controls.Query<Label>(className:"option-slider-range-start").ToList();
@@ -130,6 +167,26 @@ namespace FFOne.Tests
             Assert.That(sensitivityLabels.Zip(sensitivitySliders, (label, slider) => slider.worldBound.xMin - label.worldBound.xMax),
                 Is.All.GreaterThanOrEqualTo(6f), "Sensitivity captions must clear their tracks.");
             WritePreview("settings-ru-controls.png");
+            var cameraOptions = controls.Q<Button>(className: "option-role-camera-settings");
+            Submit(cameraOptions); yield return null;
+            var cameraPanel = controls.Q(className: "option-camera");
+            Assert.That(cameraPanel.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(controls.Q(className: "option-role-key-mappings").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Submit(cameraPanel.Q<Button>("camera.follow-on"));
+            Submit(cameraPanel.Q<Button>("camera.combat_focus-on"));
+            cameraPanel.Q<Slider>("camera.fov").value = 60;
+            cameraPanel.Q<Slider>("camera.vehicle.near_x").value = 40;
+            yield return null;
+            Assert.That(preferences.Get<bool>("camera.follow"), Is.True);
+            Assert.That(preferences.Get<bool>("camera.combat_focus"), Is.True);
+            Assert.That(preferences.Get<int>("camera.fov"), Is.EqualTo(60));
+            Assert.That(preferences.Get<int>("camera.vehicle.near_x"), Is.EqualTo(40));
+            Assert.That(preferences.Get<int>("camera.foot.near_x"), Is.Zero);
+            WritePreview("settings-ru-camera.png");
+            Submit(cameraPanel.Q<Button>(className: "option-role-default-camera")); yield return null;
+            Assert.That(preferences.Get<int>("camera.fov"), Is.EqualTo(45));
+            Submit(cameraOptions); yield return null;
+            Assert.That(cameraPanel.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             var forwardPrimary = root.Q<Button>("binding-Up-primary");
             keyboard = InputSystem.AddDevice<Keyboard>();
             gamepad = InputSystem.AddDevice<Gamepad>();
@@ -186,6 +243,14 @@ namespace FFOne.Tests
 
         static void AssertGameUiGeometry(VisualElement page)
         {
+            foreach (var row in page.Query(className: "option-movement").ToList())
+            {
+                var caption = row.Q<Label>(className: "option-label");
+                Assert.That(caption.MeasureTextSize(caption.text, 0, VisualElement.MeasureMode.Undefined,
+                    0, VisualElement.MeasureMode.Undefined).x, Is.LessThanOrEqualTo(caption.layout.width + 1));
+                foreach (var choice in row.Query<Button>().ToList())
+                    Assert.That(page.panel.Pick(choice.worldBound.center), Is.SameAs(choice), choice.name);
+            }
             var title = page.Q<Label>(className: "option-floating-title");
             var tab = page.Q(className: "option-floating-tab");
             var measured = title.MeasureTextSize(title.text, 0, VisualElement.MeasureMode.Undefined,

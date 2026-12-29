@@ -224,6 +224,7 @@ namespace FFOne.UI
             if (root.Q(className: "ff-chat-hints") is { } hints)
                 commandHints = new ChatCommandHints(hints, input, LocationChoices);
             chatList = FFView.RequireClass<ScrollView>(root, "ff-chat-history");
+            BindChatCaret(input);
             FFWidgets.BindTextEditing(input);
             input.maxLength = ProtocolChat.MaximumTextUnits;
             FFWidgets.Font(input, true, 12);
@@ -304,6 +305,15 @@ namespace FFOne.UI
             input.RegisterCallback<FocusInEvent>(_ => RefreshCommandHints());
             input.RegisterCallback<KeyDownEvent>(evt =>
             {
+                // A single-line TextField consumes Return before bubbling it back to the field.
+                if (evt.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
+                {
+                    evt.StopImmediatePropagation();
+                    if (WindowChangedThisFrame || !input.enabledInHierarchy) return;
+                    if (string.IsNullOrWhiteSpace(input.value)) Windows.Close();
+                    else if (send.enabledInHierarchy) _ = SubmitChat(input, send);
+                    return;
+                }
                 if (!evt.altKey && !evt.ctrlKey && !evt.commandKey && !evt.shiftKey && commandHints?.HandleKey(evt.keyCode) == true)
                     evt.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
@@ -313,14 +323,36 @@ namespace FFOne.UI
                 {
                     historyCursor = Mathf.Clamp(historyCursor + (evt.keyCode == KeyCode.UpArrow ? -1 : 1), 0, sentHistory.Count);
                     if (historyCursor < sentHistory.Count) { input.value = sentHistory[historyCursor]; input.SelectRange(input.value.Length, input.value.Length); }
-                    evt.StopPropagation(); return;
+                    evt.StopPropagation();
                 }
-                if (evt.keyCode != UnityEngine.KeyCode.Return && evt.keyCode != UnityEngine.KeyCode.KeypadEnter) return;
-                evt.StopPropagation();
-                if (string.IsNullOrWhiteSpace(input.value)) Windows.Close();
-                else if (send.enabledInHierarchy) _ = SubmitChat(input, send);
             });
             UpdateChatSend(); RefreshChat(root);
+        }
+
+        static void BindChatCaret(TextField input)
+        {
+            const int interval = 500;
+            const string hidden = "ff-chat-input--caret-hidden";
+            var blink = input.schedule.Execute(() => input.ToggleInClassList(hidden)).Every(interval);
+            blink.Pause();
+
+            void ShowCaret()
+            {
+                input.RemoveFromClassList(hidden);
+                blink.ExecuteLater(interval);
+            }
+
+            void StopBlinking()
+            {
+                blink.Pause();
+                input.RemoveFromClassList(hidden);
+            }
+
+            input.RegisterCallback<FocusInEvent>(_ => ShowCaret());
+            input.RegisterCallback<FocusOutEvent>(_ => StopBlinking());
+            input.RegisterCallback<DetachFromPanelEvent>(_ => StopBlinking());
+            input.RegisterCallback<KeyDownEvent>(_ => ShowCaret(), TrickleDown.TrickleDown);
+            input.RegisterCallback<PointerDownEvent>(_ => { if (blink.isActive) ShowCaret(); }, TrickleDown.TrickleDown);
         }
 
         async Task SubmitChat(TextField input, Button send)
@@ -399,10 +431,9 @@ namespace FFOne.UI
         void RefreshChatVisibility()
         {
             // Keep the history laid out so incoming lines and the scroll position
-            // stay current. Only the corner button remains visible while folded.
+            // stay current. Enter restores the controls, including the visibility toggle.
             bool folded = !showChatInGame && !session.Snapshot.IsTutorial && !chatView.ClassListContains("ff-chat-root--active");
             chatWindow.style.visibility = folded ? Visibility.Hidden : StyleKeyword.Null;
-            chatToggle.style.visibility = folded ? Visibility.Visible : StyleKeyword.Null;
             chatToggle.EnableInClassList("ff-chat-toggle--hidden", !showChatInGame);
             chatToggle.tooltip = showChatInGame
                 ? T("Hide chat during gameplay", "Скрыть чат во время игры")
@@ -508,7 +539,8 @@ namespace FFOne.UI
             Color.cyan, new(0,.7f,1), new(.56f,.12f,.35f), new(.39f,.39f,.39f), new(1,.6f,.8f), new(1,.8f,.6f)
         };
 
-        internal static Color PaletteColor(int index) => Palette[index];
+        internal static Color PaletteColor(int index) => index < Palette.Length
+            ? Palette[index] : ColorPalette.Shade(index - Palette.Length);
 
         internal static string Timestamp(bool enabled) =>
             enabled ? DateTime.Now.ToString("'['HH:mm:ss'] '", System.Globalization.CultureInfo.InvariantCulture) : null;

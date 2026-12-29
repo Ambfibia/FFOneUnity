@@ -23,6 +23,9 @@ namespace FFOne.Editor
         public override void OnInspectorGUI()
         {
             var document = (NativeDataDocument)target;
+            string assetPath = AssetDatabase.GetAssetPath(document);
+            if (assetPath.StartsWith("Assets/Data/Tables/", StringComparison.Ordinal) && GUILayout.Button("Открыть в окне «Таблицы»"))
+                NativeTableWindow.OpenDocument(assetPath);
             EditorGUILayout.LabelField(document.Identity, EditorStyles.wordWrappedLabel);
             EditorGUILayout.LabelField($"{document.Nodes.Length:N0} typed values • ordered keys/rows • precise numeric IDs");
             using (new EditorGUILayout.HorizontalScope())
@@ -109,9 +112,8 @@ namespace FFOne.Editor
     {
         string search = "";
         int page, kind;
-        static readonly string[] Kinds = { "All", "Model", "Data", "Texture", "Audio", "Font", "Binary", "Shader source" };
+        static readonly string[] Kinds = new[] { "All" }.Concat(Enum.GetNames(typeof(NativeContentCatalog.AssetKind))).ToArray();
         Vector2 scroll;
-        [MenuItem("FFOne/Content/All Native Assets and Data")]
         static void Open() => GetWindow<NativeContentBrowser>("Native content");
         void OnGUI()
         {

@@ -1,3 +1,5 @@
+using FFOne.UI;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace FFOne.World
@@ -38,11 +40,113 @@ namespace FFOne.World
             return Mathf.Clamp(distance + change, 1, 15);
         }
 
-        float targetDistance = InitialDistance;
-        internal float UpdateDistance(float distance, float delta)
+        internal struct Profile
         {
-            targetDistance = UI.GameplayInput.CameraDistance(targetDistance, delta);
-            return ApproachDistance(distance, targetDistance, delta);
+            public float Distance;
+            readonly Vector2 near, mid, far;
+
+            internal Profile(JToken settings)
+            {
+                Distance = (float?)settings?["distance"] ?? InitialDistance;
+                Vector2 Offset(string key) => settings == null ? Vector2.zero :
+                    new Vector2((float)settings[key + "_x"], (float)settings[key + "_y"]) * .01f;
+                near = Offset("near");
+                mid = Offset("mid");
+                far = Offset("far");
+            }
+
+            // Preserve the original shoulder compensation and add the player's
+            // screen-space offsets. The last preset holds out to maximum zoom.
+            internal Vector2 Shift(float distance) => distance <= InitialDistance
+                ? Vector2.Lerp(near, mid, Mathf.InverseLerp(1, InitialDistance, distance))
+                : Vector2.Lerp(mid, far, Mathf.InverseLerp(InitialDistance, 9, distance));
+        }
+
+        Profile foot = new(null), vehicle = new(null);
+        SettingsPreferences preferences;
+        float flushAt = float.PositiveInfinity;
+        float mountBlend;
+        float? followStartYaw;
+        float stickLookTime;
+        bool followMovement, manualLook;
+        internal float Fov { get; private set; } = 45;
+        internal bool CombatFocus { get; private set; }
+
+        internal float Configure(SettingsPreferences source)
+        {
+            preferences = source;
+            var options = source.Committed["camera"];
+            Fov = (float)options["fov"];
+            followMovement = (bool)options["follow"];
+            CombatFocus = (bool)options["combat_focus"];
+            foot = new Profile(options["foot"]);
+            vehicle = new Profile(options["vehicle"]);
+            return foot.Distance;
+        }
+
+        internal Vector3 Shift(float distance) => Vector2.Lerp(foot.Shift(distance), vehicle.Shift(distance), mountBlend);
+
+        internal float UpdateDistance(float distance, float delta, bool mounted = false, bool acceptInput = true)
+        {
+            ref Profile profile = ref (mounted ? ref vehicle : ref foot);
+            float next = acceptInput ? GameplayInput.CameraDistance(profile.Distance, delta) : profile.Distance;
+            if (next != profile.Distance)
+            {
+                profile.Distance = next;
+                preferences?.RememberCameraDistance(mounted, next);
+                flushAt = Time.unscaledTime + .45f;
+            }
+            if (Time.unscaledTime >= flushAt) Flush();
+            mountBlend = ApproachDistance(mountBlend, mounted ? 1 : 0, delta);
+            return ApproachDistance(distance, profile.Distance, delta);
+        }
+
+        internal void Flush()
+        {
+            preferences?.FlushCameraDistance();
+            flushAt = float.PositiveInfinity;
+        }
+
+        internal void ResetStickTimer() => stickLookTime = 0;
+
+        // Both worlds supply the vector from the actual camera, including any
+        // collision or shoulder offset. Return whether the same lock should persist.
+        internal bool UpdateAngles(ref float yaw, ref float pitch, Vector3? toEnemy, bool locked,
+            Vector2 mouse, Vector2 pad, float turn, float delta, float elapsed)
+        {
+            manualLook = mouse != Vector2.zero || pad != Vector2.zero || turn != 0;
+            stickLookTime = locked && pad != Vector2.zero ? stickLookTime + elapsed : 0;
+            if (toEnemy is Vector3 direction && (locked ? stickLookTime < 2 : CombatFocus && !manualLook))
+            {
+                if (direction.sqrMagnitude > .0001f)
+                {
+                    var angles = Quaternion.LookRotation(direction).eulerAngles;
+                    float blend = 1 - Mathf.Exp(-12 * delta);
+                    yaw = Mathf.LerpAngle(yaw, angles.y, blend);
+                    pitch = Mathf.Lerp(pitch, ClampPitch(Mathf.DeltaAngle(0, angles.x)), blend);
+                }
+                return true;
+            }
+            yaw += mouse.x + pad.x + turn;
+            pitch = ClampPitch(pitch + mouse.y + pad.y);
+            return false;
+        }
+
+        internal void StopFollowing() => followStartYaw = null;
+        internal float MovementYaw(float yaw) => followStartYaw ?? yaw;
+        internal void Follow(ref float yaw, float side, float forward, float delta, bool running)
+        {
+            if (!followMovement || !running || manualLook || Mathf.Abs(side) < .01f && forward >= 0)
+            {
+                StopFollowing();
+                return;
+            }
+            // Keep the movement basis fixed during one continuous strafe. Feeding
+            // the follow yaw back into camera-relative movement would run in circles.
+            followStartYaw ??= yaw;
+            float heading = followStartYaw.Value + Mathf.Atan2(side, forward) * Mathf.Rad2Deg;
+            float turn = Mathf.DeltaAngle(yaw, heading) * (1 - Mathf.Exp(-1.6f * delta));
+            yaw += Mathf.Clamp(turn, -75 * delta, 75 * delta);
         }
 
         internal static float ApproachDistance(float distance, float target, float delta)

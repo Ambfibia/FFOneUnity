@@ -11,7 +11,7 @@ namespace FFOne.World
         internal bool InventoryLoopRequested { get; set; }
         AudioSource computerLoop;
         internal bool CanUseComputer => Player && !playerDead && !Riding && !Ziplining && !Sliding &&
-            !UsingLauncher && nanoDashTime <= 0 && !Buffs.Has(10) && !Buffs.Has(11) && surface != NativePlayerMotor.Surface.Water;
+            !UsingLauncher && nanoDashTime <= 0 && !Buffs.Has(10) && !Buffs.Has(11) && !NativePlayerMotor.IsWater(surface);
 
         void UpdateComputer()
         {
@@ -25,8 +25,7 @@ namespace FFOne.World
             }
             if (!computerLoop)
             {
-                computerLoop = Player.gameObject.AddComponent<AudioSource>();
-                computerLoop.playOnAwake = false;
+                computerLoop = GameAudio.AddSource(Player.gameObject, AudioBus.UI);
                 computerLoop.loop = true;
                 computerLoop.spatialBlend = 0;
                 computerLoop.clip = ContentAssets.Load<AudioClip>("audio/sfx/ui/invenlooping");
@@ -96,9 +95,10 @@ namespace FFOne.Content
                 state.normalizedTime * playerAnimation.Duration(computerPose) < (ComputerId == 425 ? .25f : .3f)) return;
 
             computerAssets = TutorialEffectAssets.Load(ComputerId, null, worldShader: true, defaultModel: true);
-            ComputerEffect = new GameObject("NanoCom ES" + ComputerId);
-            ComputerEffect.transform.SetParent(transform, false);
-            ComputerEffect.AddComponent<TutorialEffectPlayback>().Initialize(computerAssets, 1, computerCamera, true);
+            var playback = computerAssets.Instantiate(transform);
+            ComputerEffect = playback.gameObject;
+            ComputerEffect.name = "NanoCom ES" + ComputerId;
+            playback.Initialize(computerAssets, 1, computerCamera, true);
         }
 
         internal void ClearComputer()

@@ -31,15 +31,16 @@ namespace FFOne.World
             int id = selected ? SelectedEffect : definition.Effect;
             if (effect && EffectId == id) return;
             var nextAssets = TutorialEffectAssets.Load(id, null);
-            var next = new GameObject("Recall Point effect " + id);
+            var playback = nextAssets.Instantiate(transform);
+            var next = playback.gameObject;
+            next.name = "Recall Point effect " + id;
             try
             {
-                next.transform.SetParent(transform, false);
                 // RXcom has neither GameIcon nor Bip01 Head. Preserve the exact
                 // original coroutine's root fallback, height offset and rotation.
                 next.transform.localPosition = Vector3.up * (definition.Height * .9f);
                 next.transform.localRotation = Quaternion.Euler(90, 0, 0);
-                next.AddComponent<TutorialEffectPlayback>().Initialize(nextAssets, 1, view);
+                playback.Initialize(nextAssets, 1, view);
             }
             catch { TutorialEffectAssets.Release(next); nextAssets.Dispose(); throw; }
             Clear(); assets = nextAssets; effect = next; EffectId = id;

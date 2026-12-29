@@ -70,14 +70,14 @@ namespace FFOne.UI
         // Opening NanoCom suspends aiming and clears the HUD target.
         void CaptureAdministrationTarget(bool active)
         {
-            administrationTarget = active && IsVisible(targetActor) && targetActor.IsNpc ? targetActor : null;
+            administrationTarget = active && IsVisible(targetActor) ? targetActor : null;
         }
 
         async Task SendAdministration(ChatCommand command, string[] args)
         {
             if (socialClient?.World == null || !command.Available('/', socialClient.World.UserLevel))
                 throw new InvalidOperationException(T("Command unavailable.", "Команда недоступна."));
-            int selected = IsVisible(administrationTarget) ? administrationTarget.Entity.Id : 0;
+            int selected = IsVisible(administrationTarget) && administrationTarget.IsNpc ? administrationTarget.Entity.Id : 0;
             if (command.Name == "unsummon" && args.Length == 0 && selected == 0)
                 throw new InvalidOperationException(T("Aim at a summoned NPC or supply its ID.", "Наведите прицел на призванного NPC или укажите его ID."));
             (int x, int y, int z) shiny = default;

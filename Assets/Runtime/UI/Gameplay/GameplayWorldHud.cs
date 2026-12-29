@@ -162,7 +162,7 @@ namespace FFOne.UI
             int? nanoStyle = state.ActiveNanoSlot >= 0 && state.ActiveNanoSlot < state.NanoSlots.Count
                 ? catalog.Nano(state.NanoSlots[state.ActiveNanoSlot])?.NanoStyle : null;
             targetHud.Bind(actor, title == key ? npc.Name : title, catalog.NpcLevel(type), actor.Hostile,
-                hp, npc.Style, nanoStyle, FFWidgets.Texture(catalog.NpcPortrait(type)), language);
+                hp, npc.Style, nanoStyle, FFWidgets.Texture(catalog.NpcPortrait(type, language)), language);
         }
 
         static bool IsVisible(NetworkEntityView actor) => actor && actor.isActiveAndEnabled && actor.Entity != null &&
@@ -181,7 +181,7 @@ namespace FFOne.UI
             var nano = state.ActiveNanoSlot >= 0 && state.ActiveNanoSlot < state.NanoSlots.Count
                 ? state.Nanos.FirstOrDefault(value => value.Id == state.NanoSlots[state.ActiveNanoSlot]) : default;
             int? max = nano.IsOwned ? GameplayUiCatalog.Load().Nano(nano.Id)?.NanoMaxStamina : null;
-            hudStatus.BindNano(nano.Id, nano.SkillId, max > 0 ? (float)nano.Stamina / max.Value : 0);
+            hudStatus.BindNano(showNanoHud ? nano.Id : 0, nano.SkillId, max > 0 ? (float)nano.Stamina / max.Value : 0);
         }
     }
 }

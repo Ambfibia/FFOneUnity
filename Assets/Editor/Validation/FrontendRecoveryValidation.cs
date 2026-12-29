@@ -14,7 +14,6 @@ namespace FFOne.Editor
             SessionState.SetBool(Pending, false);
             new GameObject("Frontend recovery validation").AddComponent<FrontendRecoverySmoke>().Port = DevelopmentSettings.LoginPort;
         };
-        [MenuItem("FFOne/Validation/Run Frontend Recovery")]
         public static void Run()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new System.InvalidOperationException("Stop Play before starting frontend recovery validation.");
@@ -22,7 +21,6 @@ namespace FFOne.Editor
             SessionState.SetBool(Pending, true);
             DevelopmentServer.PlayWithServer();
         }
-        [MenuItem("FFOne/Validation/Build Recovered Client")]
         public static void Build() => NativeUiValidationBuild.BuildWithUpdatedContent();
     }
 }

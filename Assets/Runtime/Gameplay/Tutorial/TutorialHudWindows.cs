@@ -208,10 +208,16 @@ namespace FFOne.Tutorial
             });
 
             VisualElement row = null;
-            int type = listed?.MissionType ?? 0;
-            BindCategory("nano", 1, type == 2);
-            BindCategory("guide", 1, type == 1);
-            BindCategory("world", 4, listed != null && type is not (1 or 2));
+            var list = new GameplayJournalView.MissionList(tutorialWindow, Language, null, tutorial: true);
+            if (list.Includes(listed))
+            {
+                Action select = npc ? null : () => TutorialUiAction(() => ShowDetails(listed, listedContent, false, false, archived), rebuild: false);
+                row = GameplayJournalView.AddRow(tutorialWindow, listedContent?.Title ?? "",
+                    archived ? listedContent?.CompletedSummary ?? "" : listedContent?.Objective ?? "",
+                    select, tracked: !archived, rule: listed, destination: list.Rows(listed), language: Language);
+                GameplayJournalView.SelectRow(tutorialWindow, row);
+            }
+            list.ShowCounts(archived);
             if (Stage.Chapter == 3 && !archived)
             {
                 tutorialWindowHintTarget = Stage.Step switch
@@ -248,31 +254,6 @@ namespace FFOne.Tutorial
                         tutorialWindowHintTarget = accept;
                         tutorialWindowHintDirection = TutorialPointerDirection.Down;
                     }
-                }
-            }
-
-            void BindCategory(string category, int capacity, bool hasEntry)
-            {
-                var group = FFView.RequireClass<VisualElement>(tutorialWindow, "ff-tutorial-mission-category--" + category);
-                FFView.RequireClass<Label>(group, "ff-tutorial-mission-category-title").text =
-                    Localized("ui.mission.journal.category." + category);
-                int count = hasEntry ? 1 : 0;
-                FFView.RequireClass<Label>(group, "ff-tutorial-mission-category-count").text = archived ? count.ToString() : $"{count}/{capacity}";
-                var rows = FFView.RequireClass<VisualElement>(group, "ff-tutorial-mission-category-rows");
-                if (hasEntry)
-                {
-                    Action select = npc ? null : () => TutorialUiAction(() => ShowDetails(listed, listedContent, false, false, archived), rebuild: false);
-                    row = GameplayJournalView.AddRow(tutorialWindow, listedContent?.Title ?? "",
-                        archived ? listedContent?.CompletedSummary ?? "" : listedContent?.Objective ?? "",
-                        select, tracked: !archived, rule: listed, destination: rows, language: Language);
-                    GameplayJournalView.SelectRow(tutorialWindow, row);
-                }
-                if (archived) return;
-                for (int i = count; i < capacity; i++)
-                {
-                    var slot = new VisualElement { pickingMode = PickingMode.Ignore };
-                    slot.AddToClassList("ff-tutorial-mission-slot");
-                    rows.Add(slot);
                 }
             }
 

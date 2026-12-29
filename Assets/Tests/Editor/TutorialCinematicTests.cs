@@ -1,151 +1,118 @@
-using FFOne.Content;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using FFOne.Content;
 using FFOne.Tutorial;
-using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace FFOne.Tests
 {
     public sealed class TutorialCinematicTests
     {
-        // These are the actors required by the next playable step, including the
-        // source's explicit 3000 replacement from Numbuh Two to the combat rig.
         static IEnumerable<TestCaseData> CastCases()
         {
-            yield return Cast("BasicMove", new int[0], new[] { 100, 2669, 101, 2670 });
-            yield return Cast("BasicCombatA", new[] { 100, 2669, 101, 2670 }, new[] { 100, 2669, 101, 2670, 1001, 2674, 1002, 2674, 1003, 2674, 1004, 2897 });
-            yield return Cast("BasicCombatB", new[] { 100, 2669, 101, 2670, 1004, 2897 }, new[] { 100, 2669, 101, 2670, 1005, 2675 });
-            yield return Cast("BasicCombatC", new[] { 100, 2669, 101, 2670, 1005, 2675 }, new int[0]);
-            yield return Cast("InfectionA", new int[0], new int[0]);
-            yield return Cast("InfectionB", new[] { 3000, 2673 }, new[] { 3000, 2902, 4000, 2678 });
-            yield return Cast("InfectionC", new[] { 3000, 2902, 4000, 2678 }, new[] { 4001, 2696 });
-            yield return Cast("NanoPowerA2", new int[0], new[] { 5000, 2677 });
+            yield return Cast(TutorialScene.BasicMove, 100, 2669, 101, 2670);
+            yield return Cast(TutorialScene.BasicCombatA, 100, 2669, 101, 2670, 1001, 2674, 1002, 2674, 1003, 2674, 1004, 2897);
+            yield return Cast(TutorialScene.BasicCombatB, 100, 2669, 101, 2670, 1005, 2675);
+            yield return Cast(TutorialScene.BasicCombatC);
+            yield return Cast(TutorialScene.InfectionA);
+            yield return Cast(TutorialScene.InfectionB, 3000, 2902, 4000, 2678);
+            yield return Cast(TutorialScene.InfectionC, 4001, 2696);
+            yield return Cast(TutorialScene.NanoPowerA, 5100, 2671, 5101, 2800);
+            yield return Cast(TutorialScene.NanoPowerA2, 5000, 2677);
+            yield return Cast(TutorialScene.NanoPowerB, 5101, 2800, 6000, 2665, 6001, 2669, 6002, 2666, 6003, 2903);
         }
 
-        static TestCaseData Cast(string scene, int[] seed, int[] expected) =>
-            new TestCaseData(scene, seed, expected).SetName("Cinematic_cast_survives_every_skip_checkpoint_" + scene);
+        static TestCaseData Cast(TutorialScene scene, params int[] expected) => new TestCaseData(scene, expected)
+            .SetName("Cinematic_cast_and_exit_" + scene);
 
         [TestCaseSource(nameof(CastCases))]
-        public void SkipAtEveryAuthoredPointLeavesTheCastRequiredByTheNextStep(string name, int[] seed, int[] expected)
-        {
-            var scene = Scene(name);
-            var actions = scene["actions"].ToArray();
-            var natural = Roster(seed);
-            foreach (var item in actions) ApplyRoster(natural, item["action"]);
-            Assert.That(natural, Is.EquivalentTo(Roster(expected)), name + " natural ending");
-
-            // Includes skipping before the coroutine has spawned anything, and
-            // immediately after each intermediate replacement/deletion point.
-            foreach (float checkpoint in new[] { -1f }.Concat(actions.Select(a => (float)a["time"]).Distinct()))
-            {
-                var roster = Roster(seed);
-                foreach (var item in actions.Where(a => (float)a["time"] <= checkpoint)) ApplyRoster(roster, item["action"]);
-                foreach (var action in scene["skip"]["scene_specific"]) ApplyRoster(roster, action);
-                Assert.That(roster, Is.EquivalentTo(Roster(expected)), name + " skipped at " + checkpoint);
-            }
-        }
-
-        [Test]
-        public void ComicPanHasSourceTimingAndBothExitPathsReleaseAllFrames()
-        {
-            var scene = Scene("BasicCombatC");
-            var pan = scene["actions"].Where(a => Kind(a["action"]) == "Pan").ToArray();
-            Assert.That(pan.Select(a => Kind(Arg(a["action"]))), Is.EqualTo(new[] { "LoadEightTextures", "Start", "Stop", "ReleaseEightTextures" }));
-            Assert.That(pan.Select(a => (float)a["time"]), Is.EqualTo(new[] { 0f, 17.5f, 39f, 45f }));
-            Assert.That(scene["skip"]["scene_specific"].Where(a => Kind(a) == "Pan").Select(a => Kind(Arg(a))), Is.EqualTo(new[] { "Stop", "ReleaseEightTextures" }));
-        }
-
-        [Test]
-        public void QuakeSurvivesInfectionEndingAndPortalEndingRemainsOpaque()
-        {
-            var quake = Scene("InfectionC")["loops"].Single();
-            Assert.That((string)quake["cue"], Is.EqualTo("LairCollapse_Quake_LOOP"));
-            Assert.That((bool)quake["persists_after_scene"], Is.True);
-            Assert.That(Kind(quake["skip_action"]), Is.EqualTo("StartIfAbsent"));
-            var nextSceneStop = Scene("NanoPowerA")["actions"].Single(a => Kind(a["action"]) == "Loop" && Kind(Arg(a["action"])) == "StopIfPresent");
-            Assert.That((float)nextSceneStop["time"], Is.EqualTo(13.5f));
-            Assert.That(Kind(Arg(nextSceneStop["action"])), Is.EqualTo("StopIfPresent"));
-            Assert.That(Kind(Scene("NanoPowerB")["skip"]["final_fade"]), Is.EqualTo("OpaqueOverlay"));
-        }
-
-        [Test]
-        public void SerializedStartAnchorDoesNotFollowThePlayersLiveTransform()
-        {
-            var host = new GameObject("cinematic anchor fixture");
-            var player = new GameObject("moved player");
-            try
-            {
-                var owner = host.AddComponent<TutorialController>();
-                typeof(TutorialController).GetProperty(nameof(TutorialController.Player)).SetValue(owner, player.transform);
-                player.transform.position = new Vector3(907, 11, 687);
-                var expressions = new TutorialCinematicExpressions(owner);
-                var start = Entity("StartPosition");
-                Assert.That(expressions.Position(new JObject { ["type"] = "Entity", ["args"] = new JArray(start) }), Is.EqualTo(TutorialController.StartPosition));
-                var offset = new JObject { ["type"] = "EntityOffset", ["entity"] = start.DeepClone(), ["offset"] = new JArray(0, 1, 0) };
-                Assert.That(expressions.Position(offset), Is.EqualTo(TutorialController.StartPosition + Vector3.up));
-                var midpoint = new JObject { ["type"] = "Midpoint", ["left"] = start.DeepClone(), ["right"] = Entity("Player") };
-                Assert.That(expressions.Position(midpoint), Is.EqualTo((TutorialController.StartPosition + player.transform.position) / 2));
-                player.transform.position += Vector3.one * 100;
-                Assert.That(expressions.Position(offset), Is.EqualTo(TutorialController.StartPosition + Vector3.up));
-            }
-            finally { Object.DestroyImmediate(host); Object.DestroyImmediate(player); }
-        }
-
-        [Test]
-        public void InfectionCameraCaptureKeepsItsPoseAfterTheLiveCameraMoves()
-        {
-            var host = new GameObject("cinematic camera fixture");
-            var cameraRoot = new GameObject("captured camera");
-            try
-            {
-                var owner = host.AddComponent<TutorialController>();
-                var camera = cameraRoot.AddComponent<Camera>();
-                typeof(TutorialController).GetProperty(nameof(TutorialController.ViewCamera)).SetValue(owner, camera);
-                var expressions = new TutorialCinematicExpressions(owner);
-                var position = new Vector3(574, -128, 969);
-                camera.transform.SetPositionAndRotation(position, Quaternion.Euler(25, 45, 0));
-                expressions.Capture("InfectionEntry");
-                camera.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-                var captured = new JObject { ["type"] = "CapturedCamera", ["args"] = new JArray(Entity("InfectionEntry")) };
-                Assert.That(expressions.Position(captured), Is.EqualTo(position));
-                var offset = new JObject {
-                    ["type"] = "OrientedOffset", ["origin"] = captured,
-                    ["world_offset"] = new JArray(0, 2, 0), ["local_offset"] = new JArray(0, 0, -6),
-                    ["orientation"] = new JObject { ["type"] = "CapturedCameraYaw", ["args"] = new JArray(Entity("InfectionEntry")) }
-                };
-                var expected = position + Vector3.up * 2 + Quaternion.Euler(0, 45, 0) * new Vector3(0, 0, -6);
-                Assert.That(Vector3.Distance(expressions.Position(offset), expected), Is.LessThan(.0001f));
-            }
-            finally { Object.DestroyImmediate(host); Object.DestroyImmediate(cameraRoot); }
-        }
-
-        static JObject Entity(string kind) => new JObject { ["type"] = kind };
-        static string Kind(JToken token) => (string)token?["type"];
-        static JToken Arg(JToken token) => token?["args"]?[0];
-        static JObject Scene(string name)
+        public void NaturalAndSkippedEndingsReleaseTheExpectedActors(TutorialScene scene, int[] expected)
         {
             var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
-            Assert.That(content, Is.Not.Null);
-            return content.Cinematics.Single(scene => scene.Scene.ToString() == name).Definition();
-        }
-        static Dictionary<int, int> Roster(int[] pairs)
-        {
-            var roster = new Dictionary<int, int>();
-            for (int i = 0; i < pairs.Length; i += 2) roster.Add(pairs[i], pairs[i + 1]);
-            return roster;
-        }
-        static void ApplyRoster(Dictionary<int, int> roster, JToken action)
-        {
-            if (Kind(action) != "Npc") return;
-            var npc = Arg(action);
-            switch (Kind(npc))
+            var prefab = content.Cinematics.Single(s => s.Scene == scene);
+            var step = TutorialStages.All.Single(s => s.Scene == scene);
+            var host = new GameObject("Cinematic fixture");
+            var world = new GameObject("World");
+            var player = new GameObject("Player");
+            player.transform.SetParent(host.transform);
+            var controller = host.AddComponent<TutorialController>();
+            var type = typeof(TutorialController);
+            FieldInfo Field(string name) => type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            var playback = new TutorialCinematics(controller, new[] { prefab });
+            var pan = new TutorialPanPlayer();
+            try
             {
-                case "Spawn": roster[(int)Arg(npc)["id"]] = (int)Arg(npc)["npc_type"]; break;
-                case "SpawnBatch": foreach (var spawn in Arg(npc)) roster[(int)spawn["id"]] = (int)spawn["npc_type"]; break;
-                case "Delete": roster.Remove((int)Arg(npc)); break;
-                case "DeleteInclusive": for (int id = (int)npc["first"]; id <= (int)npc["last"]; id++) roster.Remove(id); break;
+                Field("worldRoot").SetValue(controller, world);
+                Field("content").SetValue(controller, content);
+                // These tests advance the director in large steps without waiting
+                // for real-time speech. Keep localized voice pacing out of the clock.
+                var voice = host.AddComponent<AudioSource>();
+                voice.volume = 0;
+                Field("voice").SetValue(controller, voice);
+                type.GetProperty(nameof(controller.Player)).SetValue(controller, player.transform);
+                type.GetProperty(nameof(controller.ViewCamera)).SetValue(controller, host.AddComponent<Camera>());
+                type.GetProperty(nameof(controller.Stage)).SetValue(controller, step);
+                type.GetProperty(nameof(controller.PanPlayer)).SetValue(controller, pan);
+                if (prefab.WeaponOnSkip)
+                {
+                    var model = Object.Instantiate(prefab.PreviewPlayer.gameObject, player.transform);
+                    model.AddComponent<NativePlayerAnimator>().Configure("male", 2, 1);
+                }
+
+                foreach (float at in new[] { 0f, .52f, .975f, 1f })
+                {
+                    Field("nanoEquipped").SetValue(controller, false);
+                    playback.Begin(scene);
+                    Assert.That(playback.Director, Is.SameAs(playback.Stage.Director));
+                    foreach (var animation in playback.Stage.GetComponentsInChildren<Animator>(true))
+                        animation.fireEvents = false;
+                    playback.Director.Pause();
+                    playback.Tick(1);
+                    Assert.That(playback.Elapsed, Is.Zero);
+                    playback.Director.Resume();
+                    if (scene == TutorialScene.NanoPowerB && at == 1)
+                    {
+                        // Tech Wing came from the preceding encounter, outside the stage cast.
+                        controller.SpawnActor(5000, 2677, Vector3.zero);
+                        playback.Tick(13.24f);
+                        Assert.That(controller.Actor(5000), Is.Not.Null);
+                        playback.Tick(.02f);
+                        Assert.That(controller.Actor(5000), Is.Null);
+                    }
+                    playback.Tick(at == 1 ? playback.Duration + 1 : playback.Duration * at);
+                    Assert.That(playback.Finished, Is.EqualTo(at == 1));
+                    if (at != 1) playback.Skip();
+                    playback.Skip();
+                    Assert.That(playback.Finished, Is.True);
+                    Assert.That(playback.Stage, Is.Null);
+                    Assert.That(Field("eventScene").GetValue(controller), Is.False);
+                    Assert.That(Field("hiddenHud").GetValue(controller), Is.Zero);
+                    Assert.That(Field("bars").GetValue(controller), Is.Zero);
+                    Assert.That(Field("fade").GetValue(controller), Is.EqualTo(scene == TutorialScene.NanoPowerB ? 1f : 0f));
+                    Assert.That(Field("nanoEquipped").GetValue(controller), Is.EqualTo(scene == TutorialScene.InfectionC));
+                    Assert.That(pan.Active || pan.Loaded, Is.False);
+                    if (scene == TutorialScene.BasicCombatA) Assert.That(player.GetComponent<TutorialPlayerEquipment>(), Is.Not.Null);
+                    var cast = world.GetComponentsInChildren<TutorialActor>(true).OrderBy(a => a.RuntimeId).ToArray();
+                    var wanted = scene == TutorialScene.NanoPowerB && at != 1 ? System.Array.Empty<int>() : expected;
+                    Assert.That(cast.SelectMany(a => new[] { a.RuntimeId, a.NpcType }), Is.EqualTo(wanted), "Exit at " + at);
+                    foreach (var actor in cast)
+                    {
+                        Assert.That(controller.Actor(actor.RuntimeId), Is.SameAs(actor.gameObject));
+                        Assert.That(actor.ForceUpdate, Is.False);
+                        Assert.That(actor.gameObject.activeInHierarchy, Is.True);
+                    }
+                }
+            }
+            finally
+            {
+                playback.Dispose();
+                Field("worldRoot").SetValue(controller, null);
+                Object.DestroyImmediate(world);
+                Object.DestroyImmediate(host);
+                pan.Dispose();
             }
         }
     }

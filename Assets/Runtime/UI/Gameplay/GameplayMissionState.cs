@@ -45,7 +45,7 @@ namespace FFOne.UI
         // An empty journal after a hand-in differs from a server selection of zero.
         internal bool ResumeMissionTracking { get; private set; }
         internal GameplayUiState WithQuests(IEnumerable<GameplayQuestState> quests, int? tracked = null, int? completed = null,
-            bool resumeTracking = false)
+            bool resumeTracking = false, int? started = null)
         {
             var next = (GameplayUiState)MemberwiseClone(); next.RunningQuests = Array.AsReadOnly(quests.ToArray());
             if (tracked.HasValue)
@@ -53,6 +53,9 @@ namespace FFOne.UI
                 next.CurrentMissionId = tracked.Value;
                 next.ResumeMissionTracking = resumeTracking;
             }
+            // An acknowledged administrative restart returns a completed mission to the active journal.
+            if (started.HasValue && CompletedMissions.Contains(started.Value))
+                next.CompletedMissions = Array.AsReadOnly(CompletedMissions.Where(id => id != started.Value).ToArray());
             if (completed > 0) next.CompletedMissions = Array.AsReadOnly(CompletedMissions.Concat(new[] { completed.Value }).Distinct().ToArray());
             return next;
         }
@@ -150,7 +153,7 @@ namespace FFOne.UI
             {
                 remaining = remaining.ToArray();
                 tracked = remaining.Where(q => q.TaskId > 0).Select(q => MissionDefinition(q.TaskId))
-                    .Where(rule => rule?.MissionId > 0)
+                    .Where(rule => rule?.MissionId > 0 && !rule.IsTechnical)
                     .OrderByDescending(rule => rule.MissionType == removed.MissionType)
                     .FirstOrDefault()?.MissionId ?? 0;
             }
@@ -166,11 +169,37 @@ namespace FFOne.UI
             }
         }
 
+        // Pages immediately follow PC_LOAD. Restore progress silently before branch replies arrive.
+        const uint MissionPage = 0x31000148;
+
+        GameplayUiState ReadMissionPage(GameplayUiState state, byte[] payload)
+        {
+            if (payload.Length < 8) throw new ProtocolException("Truncated mission page.");
+            int offset = ProtocolGameplay.I(payload, 0), count = ProtocolGameplay.I(payload, 4);
+            if (offset < 9 || offset != state.RunningQuests.Count || count is < 1 or > 64 || offset + count > 2048 + 6)
+                throw new ProtocolException("Invalid mission page range.");
+            Protocol0104.RequireSize(payload, 8 + count * 52);
+            var quests = state.RunningQuests.ToList();
+            var active = new HashSet<int>(quests.Where(q => q.TaskId > 0).Select(q => RequireMission(q.TaskId).MissionId));
+            for (int i = 0; i < count; i++)
+            {
+                var quest = ReadQuest(payload, 8 + i * 52, offset + i);
+                var rule = RequireMission(quest.TaskId);
+                if (!active.Add(rule.MissionId) || quest.RemainingKillCounts.Any(n => n < 0) || quest.NeededItemCounts.Any(n => n < 0))
+                    throw new ProtocolException("Invalid mission page row.");
+                quests.Add(quest);
+            }
+            return state.WithQuests(quests);
+        }
+
         bool ApplyMissionFrame(ProtocolFrame frame)
         {
             var p = frame.Payload;
             switch (frame.PacketType)
             {
+                case MissionPage:
+                    Publish(ReadMissionPage(Snapshot, p));
+                    return true;
                 case 0x310000de: // MISSION_COMPLETE_SUCC carries a mission ID, without a task hand-in.
                     Protocol0104.RequireSize(p, 4);
                     int mission = ProtocolGameplay.I(p, 0);
@@ -180,11 +209,12 @@ namespace FFOne.UI
                 case 0x3100001c: // TASK_START_SUCC
                     Protocol0104.RequireSize(p, 8); int task = ProtocolGameplay.I(p, 0); var start = RequireMission(task);
                     var quests = Snapshot.RunningQuests.Where(q => q.TaskId > 0 && MissionDefinition(q.TaskId)?.MissionId != start.MissionId).ToList();
-                    int slot = Enumerable.Range(0, 9).FirstOrDefault(i => quests.All(q => q.Slot != i));
-                    if (quests.Count >= 9) throw new ProtocolException("Server started more than nine running tasks.");
+                    var occupied = new HashSet<int>(quests.Select(q => q.Slot));
+                    int slot = 0;
+                    while (occupied.Contains(slot)) slot++;
                     quests.Add(new GameplayQuestState(slot, task, start.KillTypes, start.KillCounts, start.ItemIds, start.ItemCounts, ProtocolGameplay.I(p, 4)));
-                    bool resume = Snapshot.ResumeMissionTracking;
-                    Publish(Snapshot.WithQuests(quests, resume ? start.MissionId : null));
+                    bool resume = Snapshot.ResumeMissionTracking && !start.IsTechnical;
+                    Publish(Snapshot.WithQuests(quests, resume ? start.MissionId : null, started: start.MissionId));
                     if (resume) AutomaticMissionSelection?.Invoke(start.MissionId);
                     MissionEdge?.Invoke(task, GameplayMissionEdge.Start); return true;
                 case 0x3100013f: // NativeCompletionBranch, supported by the current RustyFusion checkout

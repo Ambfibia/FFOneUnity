@@ -11,12 +11,14 @@ namespace FFOne.Tutorial
         bool tutorialAnimatedNanos = true, tutorialNpcMessagesInChat = true;
         bool tutorialClock = true;
         bool tutorialChatTimestamp;
+        bool faceMovement = true, hideIdleWeapon;
         UnityEngine.Vector2? tutorialChatSize;
 
         public void ApplyPreferences(JObject options, bool musicEnabled = true)
         {
             Russian = (string)options["text_locale"] == "ru";
             if (worldStream) worldStream.ApplyGraphics(options["graphics"]);
+            if (projection) projection.ApplyGraphics(options["graphics"]);
             allCharacterShadows = (int?)options["graphics"]?["shadow"] != 0;
             foreach (var actor in actors.Values)
                 if (actor && actor.ContactShadow) actor.ContactShadow.enabled = allCharacterShadows;
@@ -27,6 +29,8 @@ namespace FFOne.Tutorial
             minimapDisk?.SetClockEnabled(tutorialClock);
             tutorialNpcMessagesInChat = (bool?)options["display"]?["npc_messages_in_chat"] ?? true;
             tutorialChatTimestamp = (bool?)options["display"]?["chat_timestamp"] ?? false;
+            faceMovement = (bool?)options["display"]?["face_movement"] ?? true;
+            hideIdleWeapon = (bool?)options["display"]?["hide_idle_weapon"] ?? false;
             if (options["chat"] is JObject chat)
             {
                 tutorialChatSize = new UnityEngine.Vector2((float)chat["width"], (float)chat["height"]);

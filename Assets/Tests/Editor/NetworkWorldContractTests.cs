@@ -7,7 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -145,6 +144,59 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase("audio/sfx/creatures/almonster/walk", true, true)]
+        [TestCase("audio/sfx/creatures/ghost_s/run_1_1", true, true)]
+        [TestCase("OilMonster_OO_Walk_LOOP.wav", true, true)]
+        [TestCase("Spawn_CS_Run1_(RAND:1-2).wav", true, true)]
+        [TestCase("audio/sfx/creatures/doomboiler/run", false, false)]
+        [TestCase("audio/sfx/creatures/bicyclegoral_r/melee1", true, false)]
+        [TestCase("audio/voice/en/cabinester/vc_walk", true, false)]
+        public void MobFootstepsOnlyMatchGaitEffects(string cue, bool moving, bool expected)
+        {
+            Assert.That(NativeNpcAnimator.IsMobFootstep(cue, moving), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void NearbyMovingMobsShareOneFootstep()
+        {
+            var root = new GameObject("Roaming pack");
+            try
+            {
+                var replicas = root.AddComponent<NetworkWorldEntities>();
+                var actors = (Dictionary<(WorldEntityKind, int), NetworkEntityView>)
+                    typeof(NetworkWorldEntities).GetField("views", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(replicas);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Characters/Mobs/mob_almonster/Prefabs/mob_almonster.prefab");
+                var source = Mob(1, Vector3.zero, "walk");
+                Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(1f));
+                var left = Mob(2, 5 * Vector3.left, "walk");
+                var back = Mob(3, 5 * Vector3.back, "run");
+                Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(1f / 3));
+                source.Definition.Team = 1;
+                Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(1f));
+                source.Definition.Team = 2;
+                left.transform.position = 15 * Vector3.left;
+                Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(.5f));
+                back.Entity.Hp = 0;
+                Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(1f));
+
+                NetworkEntityView Mob(int id, Vector3 position, string gait)
+                {
+                    var model = Object.Instantiate(prefab, root.transform, false);
+                    model.transform.position = position;
+                    var view = model.AddComponent<NetworkEntityView>();
+                    view.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, Id = id, Hp = 100 };
+                    view.Definition = new WorldNpcDefinition { Team = 2 };
+                    var rig = view.NpcAnimator = model.GetComponentInChildren<NativeNpcAnimator>();
+                    rig.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    rig.Animator.Rebind();
+                    Assert.True(rig.Play(gait, true, fade: 0));
+                    actors.Add((WorldEntityKind.Npc, id), view);
+                    return view;
+                }
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
         [Test]
         public void StationaryMobsFaceTheVictimOrThePinnedSpellPoint()
         {
@@ -238,12 +290,61 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(root); }
         }
 
+        [TestCase(2501, 729916, 106206, -5365, -53.013f)]
+        [TestCase(2501, 729243, 106240, -5356, -53.059f)]
+        [TestCase(717, 433785, 379489, -5228, -52.727f)]
+        public void BridgeGuardsAndWiltStandOnTheirTerrain(int type, int x, int y, int z, float floor)
+        {
+            var host = new GameObject("Overworld");
+            host.SetActive(false);
+            var npc = new GameObject("Speaker");
+            var random = UnityEngine.Random.state;
+            try
+            {
+                var world = host.AddComponent<NetworkWorldController>();
+                var stream = host.AddComponent<WorldStreamer>();
+                typeof(NetworkWorldController).GetProperty(nameof(world.Stream)).SetValue(world, stream);
+                var view = npc.AddComponent<NetworkEntityView>();
+                view.Definition = WorldNpcCatalog.Load().Find(type);
+                view.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = type, Hp = 1, X = x, Y = y, Z = z };
+                view.Destination = npc.transform.position = WorldCoordinates.FromServer(x, y, z);
+                if (view.Definition.HnpcAppearance >= 0)
+                {
+                    view.Avatar = npc.AddComponent<NativeAvatarPreview>();
+                    view.Avatar.ApplyHnpc(view.Definition.HnpcAppearance);
+                    Assert.That(view.Avatar.LastError, Is.Null);
+                }
+                else
+                {
+                    var model = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
+                        "Assets/Characters/NPCs/npc_wilt_idle/Prefabs/npc_wilt_idle.prefab"), npc.transform, false);
+                    model.transform.localScale = Vector3.one * view.Definition.Scale;
+                }
+                int column = x / 51200, row = y / 51200;
+                using var cell = new GroundingTestCell();
+                cell.AddTerrain($"map_{column:00}_{row:00}");
+                cell.Present(stream);
+                view.BindNpcRig(world);
+                Assert.That(view.FollowsFloor, Is.True);
+                Assert.That(npc.transform.position.y, Is.EqualTo(floor).Within(.02f));
+                Assert.That(view.FloorHeight(stream, npc.transform.position), Is.EqualTo(floor).Within(.02f));
+                Assert.That(view.HasPath, Is.False);
+                Assert.That(view.Destination, Is.EqualTo(WorldCoordinates.FromServer(x, y, z)));
+                Assert.That(view.Entity.Z, Is.EqualTo(z));
+            }
+            finally
+            {
+                UnityEngine.Random.state = random;
+                Object.DestroyImmediate(npc);
+                Object.DestroyImmediate(host);
+            }
+        }
+
         [Test]
         public void StandingSpeakerSettlesOnGeniusGroveTerrainWithoutChangingThePacket()
         {
             var host = new GameObject("Overworld");
             host.SetActive(false);
-            var terrain = new GameObject("Genius Grove terrain");
             try
             {
                 var world = host.AddComponent<NetworkWorldController>();
@@ -261,17 +362,10 @@ namespace FFOne.Tests
                 Assert.That(view.FollowsFloor, Is.True);
                 Assert.That(npc.transform.position.y, Is.EqualTo(-56f), "Before admission the packet owns the height.");
 
-                terrain.transform.position = new Vector3(5632, -300, 512);
-                terrain.AddComponent<MeshCollider>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(
-                    EnvironmentWorldWorkspace.Folder("map_11_01") + "/Terrain/Surface.asset");
-                Physics.SyncTransforms();
-                const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-                var tiles = (System.Collections.IDictionary)typeof(WorldStreamer).GetField("tiles", fields).GetValue(stream);
-                var tileType = typeof(WorldStreamer).GetNestedType("Tile", BindingFlags.NonPublic);
-                var tile = Activator.CreateInstance(tileType, true);
-                tileType.GetField("Root", fields).SetValue(tile, terrain);
-                tileType.GetField("Ready", fields).SetValue(tile, true);
-                tiles.Add("map_11_01", tile);
+                using var cell = new GroundingTestCell();
+                var terrain = cell.AddTerrain("map_11_01");
+                var origin = terrain.position;
+                cell.Present(stream);
                 var position = npc.transform.position;
                 position.y = view.FloorHeight(stream, position);
                 npc.transform.position = position;
@@ -279,14 +373,22 @@ namespace FFOne.Tests
                 Assert.That(view.HasPath, Is.False);
                 Assert.That(view.Destination.y, Is.EqualTo(-56f));
                 Assert.That(view.Entity.Z, Is.EqualTo(-5600));
-                foreach (float offset in new[] { 1f, -3f })
+                var canopy = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                canopy.name = "Low canopy";
+                cell.AddRoot(canopy);
+                canopy.transform.position = position + Vector3.up;
+                Physics.SyncTransforms();
+                Assert.IsTrue(stream.Owns(canopy.GetComponent<MeshCollider>()));
+                Assert.That(view.FloorHeight(stream, position), Is.EqualTo(-56.70f).Within(.02f));
+                canopy.SetActive(false);
+                foreach (float offset in new[] { 2f, -3f })
                 {
-                    terrain.transform.position = new Vector3(5632, -300 + offset, 512);
+                    terrain.position = origin + Vector3.up * offset;
                     Physics.SyncTransforms();
                     Assert.That(view.FloorHeight(stream, position), Is.EqualTo(-56f), "Do not move a speaker to another storey.");
                 }
             }
-            finally { Object.DestroyImmediate(terrain); Object.DestroyImmediate(host); }
+            finally { Object.DestroyImmediate(host); }
         }
 
         [TestCase(771, "npc_mandark", 0, true)]
@@ -575,55 +677,73 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(root); }
         }
 
+        static T CopySceneComponent<T>(Transform parent, T source) where T : MonoBehaviour
+        {
+            var host = new GameObject(source.name);
+            host.transform.SetParent(parent, false);
+            host.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
+            host.transform.localScale = source.transform.lossyScale;
+            var copy = host.AddComponent<T>();
+            EditorUtility.CopySerialized(source, copy);
+            return copy;
+        }
+
         [Test]
         public void PublishedKndZiplineUsesItsNativeVolumeAndLeavesTheActiveCell()
         {
-            string path = EnvironmentWorldWorkspace.DefinitionPath("map_12_15");
-            var asset = AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(path);
-            Assert.IsNotNull(asset);
-            Assert.IsNotNull(asset.Effects);
-            var data = JObject.Parse(asset.Effects.Behaviour);
-            var trigger = data["triggers"].First(t => (string)t["kind"] == "zipline" && (bool)t["enabled"]);
-            var volume = data["triggerVolumes"].First(v => (string)v["node"] == (string)trigger["node"] && (bool)v["isTrigger"]);
             var root = new GameObject("KND zipline contract");
-            var camera = root.AddComponent<Camera>();
-            var fixture = new JObject { ["triggers"] = new JArray(trigger), ["triggerVolumes"] = new JArray(volume) };
+            WorldSceneZipline trigger = null;
             try
             {
-                var owner = WorldBehaviour.Attach(root, fixture.ToString(), new(), new(), camera);
-                var matrix = WorldBehaviour.NativeMatrix(trigger["worldMatrix"]);
-                var center = matrix.MultiplyPoint3x4(WorldBehaviour.Vector(volume["center"]));
+                trigger = EnvironmentCellBinding.Read("map_12_15", cell =>
+                    CopySceneComponent(root.transform, cell.GetComponentsInChildren<WorldSceneZipline>()
+                        .Single(t => t.ObjectId == 402000002)));
+                LifecycleTest.Invoke(trigger, "OnEnable");
+                var camera = WorldStreamer.ViewFor(root.scene);
+                var center = trigger.transform.TransformPoint(trigger.Center);
                 var route = WorldZipline.Find(camera, center);
                 Assert.IsNotNull(route, "The original volume admits a player at its local center.");
-                Assert.AreSame(owner, route.Owner);
+                Assert.AreSame(trigger, route.Owner);
                 Assert.That(Vector3.Distance(route.Start, route.End), Is.GreaterThan(.01f));
-                Assert.That(route.Speed, Is.EqualTo((float)trigger["velocity"]));
+                Assert.That(route.Speed, Is.EqualTo(6f));
                 Assert.IsNull(WorldZipline.Find(camera, center + Vector3.up * 100));
                 root.SetActive(false);
                 Assert.IsNull(WorldZipline.Find(camera, center), "An unloading cell must never admit a ride.");
+                LifecycleTest.Invoke(trigger, "OnDisable");
+                Assert.False(WorldZipline.Loaded.Contains(route));
+                root.SetActive(true);
+                LifecycleTest.Invoke(trigger, "OnEnable");
+                Assert.IsFalse(route.Active, "Re-enabling must not resume a stale ride.");
+                Assert.AreSame(trigger.Route, WorldZipline.Find(camera, center));
             }
-            finally { Object.DestroyImmediate(root); }
+            finally
+            {
+                if (trigger) LifecycleTest.Invoke(trigger, "OnDisable");
+                Object.DestroyImmediate(root);
+            }
         }
 
         [Test]
         public void JumpPadRequiresEntryAndContactWithItsOwnSurfaceWithinThreeSeconds()
         {
-            var asset = AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(
-                EnvironmentWorldWorkspace.DefinitionPath("map_11_01"));
-            var data = JObject.Parse(asset.Effects.Behaviour);
-            var trigger = data["triggers"].Single(t => (int?)t["objectId"] == 27000012);
-            var volume = data["triggerVolumes"].First(v => (string)v["node"] == (string)trigger["node"] && (bool)v["isTrigger"]);
-            var fixture = new JObject { ["triggers"] = new JArray(trigger), ["triggerVolumes"] = new JArray(volume) };
             var root = new GameObject("Jump pad test");
             var player = new GameObject("Jump pad probe");
-            var camera = player.AddComponent<Camera>();
+            WorldSceneJumpPad trigger = null;
             try
             {
                 var surface = root.AddComponent<BoxCollider>();
-                var owner = WorldBehaviour.Attach(root, fixture.ToString(), new(),
-                    new() { [(string)trigger["node"]] = new() { root.transform } }, camera);
+                trigger = EnvironmentCellBinding.Read("map_11_01", cell =>
+                {
+                    var source = cell.GetComponentsInChildren<WorldSceneJumpPad>().Single(t => t.ObjectId == 27000012);
+                    Assert.That(source.Models.Any(m => m.GetComponentInChildren<Collider>(true)), Is.True);
+                    var copy = CopySceneComponent(root.transform, source);
+                    copy.Models = new[] { surface.transform };
+                    return copy;
+                });
+                LifecycleTest.Invoke(trigger, "OnEnable");
                 var motor = player.AddComponent<CharacterController>();
-                var pad = owner.JumpPads.Single();
+                var pad = trigger.Pad;
+                Assert.That(WorldJumpPad.Loaded, Does.Contain(pad));
                 var center = new Vector3(5970, -55.57f, 861.98f);
                 Assert.That(pad.DistanceSquared(center, .5f, .3f), Is.LessThan(.01f));
                 Assert.IsTrue(float.IsPositiveInfinity(pad.DistanceSquared(center + 4 * Vector3.right, .5f, .3f)));
@@ -642,11 +762,19 @@ namespace FFOne.Tests
                 Assert.AreEqual(0, contact.Consume(surface));
                 contact.Update(null, 9);
                 contact.Update(pad, 10);
-                owner.enabled = false;
+                trigger.enabled = false;
+                LifecycleTest.Invoke(trigger, "OnDisable");
                 Assert.AreEqual(0, contact.Consume(surface));
+                Assert.False(WorldJumpPad.Loaded.Contains(pad));
+                trigger.enabled = true;
+                LifecycleTest.Invoke(trigger, "OnEnable");
+                Assert.AreEqual(0, contact.Consume(surface), "A stale contact must not launch after reactivation.");
+                contact.Update(trigger.Pad, 11);
+                Assert.AreEqual(10, contact.Consume(surface));
             }
             finally
             {
+                if (trigger) LifecycleTest.Invoke(trigger, "OnDisable");
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(player);
             }
@@ -664,7 +792,7 @@ namespace FFOne.Tests
             for (int frame = 1; frame < 360 && velocity > 0; frame++)
             {
                 float age = frame * delta;
-                velocity = NativePlayerMotor.AdvanceJump(velocity, held, age, delta, !WorldJumpPad.KeepImpulse(age, held));
+                velocity = WorldJumpPad.Advance(velocity, age, held, delta);
                 rise += velocity * delta;
             }
             Assert.That(rise, Is.EqualTo(height).Within(.5f));
@@ -674,19 +802,13 @@ namespace FFOne.Tests
         [TestCase(827, 7777.12f, 2.69f, 5017.47f)]
         public void LairZiplinesReachTheirPublishedLandings(int id, float x, float y, float z)
         {
-            var asset = AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(
-                EnvironmentWorldWorkspace.DefinitionPath("map_15_09"));
-            var data = JObject.Parse(asset.Effects.Behaviour);
-            var trigger = data["triggers"].Single(t => (int?)t["cneId"] == id && (string)t["kind"] == "zipline");
-            var volume = data["triggerVolumes"].First(v => (string)v["node"] == (string)trigger["node"] && (bool)v["isTrigger"]);
-            var root = new GameObject("Lair route");
-            try
+            EnvironmentCellBinding.Read("map_15_09", owner =>
             {
-                var owner = root.AddComponent<WorldBehaviour>();
-                var route = new WorldZipline(owner, null, trigger, volume);
+                var trigger = owner.GetComponentsInChildren<WorldSceneZipline>().Single(t => t.CneId == id);
+                var route = new WorldZipline(trigger, null);
                 Assert.That(Vector3.Distance(route.End, new Vector3(x, y, z)), Is.LessThan(.02f));
-            }
-            finally { Object.DestroyImmediate(root); }
+                return true;
+            });
         }
 
         [TestCase(5f, false, true)]
@@ -733,30 +855,74 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void AuthoredLauncherKeepsItsPlacementAndAllSixSceneModels()
+        {
+            EnvironmentCellBinding.Read("map_13_02", cell =>
+            {
+                var launcher = cell.GetComponentsInChildren<WorldSceneLauncher>().Single(p => p.ObjectId == 45000004);
+                var center = launcher.transform.TransformPoint(launcher.Center);
+                Assert.Less(Vector3.Distance(center, new Vector3(6781.84766f, -45.67168f, 1216.69980f)), .002f);
+                var offset = launcher.transform.position - center;
+                Assert.Less(Vector3.Distance(offset, new Vector3(-.02002328f, -2.673634f, -.05636738f)), .002f);
+                Assert.AreEqual(225.74537f, launcher.transform.eulerAngles.y, .001f);
+                Assert.AreEqual(3.99f, launcher.Radius, .001f);
+                Assert.AreEqual((10f, 20f), (launcher.MinimumPower, launcher.MaximumPower));
+                Assert.AreEqual(new Vector2(50, 40), launcher.AimLimits);
+                Assert.That(launcher.Models, Has.Length.EqualTo(6));
+                var parts = new[] { "Part03", "Part11", "Part02", "Part16", "Part07", "Part14" };
+                var upper = new Vector3(6781.895f, -45.31368f, 1216.751f);
+                var lower = new Vector3(6781.795f, -48.019993f, 1216.6161f);
+                var orientation = new Quaternion(.69098073f, -.25336683f, -.29557195f, -.60908794f);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    var target = launcher.Models[i];
+                    Assert.True(target && target.gameObject.scene == cell, parts[i]);
+                    string path = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(target.gameObject);
+                    Assert.That(path, Does.EndWith("/LaunchersA_Suburbs_01_" + parts[i] + ".prefab"));
+                    Assert.IsNotNull(target.GetComponentInChildren<MeshRenderer>(true), parts[i]);
+                    Assert.Less(Vector3.Distance(target.position, i < 2 ? upper : lower), .002f, parts[i]);
+                    Assert.Less(Quaternion.Angle(target.rotation, orientation), .05f, parts[i]);
+                    Assert.Less(Vector3.Distance(target.lossyScale, Vector3.one * 2.14f), .001f, parts[i]);
+                }
+                return true;
+            });
+        }
+
+        [Test]
         public void LauncherUsesThePlayerCapsuleAndAimsFromTheModelPivot()
         {
-            var cell = AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(
-                EnvironmentWorldWorkspace.DefinitionPath("map_02_12"));
-            var source = JObject.Parse(cell.Effects.Behaviour);
-            var trigger = source["triggers"].Single(t => (int?)t["objectId"] == 194000126);
-            var sign = source["effectEmitters"].Single(e => (string)e["node"] == (string)trigger["node"]);
-            var fixture = new JObject { ["triggers"] = new JArray(trigger), ["effectEmitters"] = new JArray(sign) };
             var root = new GameObject("Launcher test");
             var player = new GameObject("Launcher probe");
+            WorldSceneLauncher launcher = null;
+            WorldSceneEffect symbol = null;
             try
             {
-                var view = player.AddComponent<Camera>();
+                var view = WorldStreamer.ViewFor(root.scene);
                 var model = new GameObject("Barrel").AddComponent<MeshRenderer>();
                 model.transform.SetParent(root.transform, false);
-                var owner = WorldBehaviour.Attach(root, fixture.ToString(), new(),
-                    new() { [(string)trigger["node"]] = new() { model.transform } }, view, effects: cell.Effects);
+                EnvironmentCellBinding.Read("map_02_12", cell =>
+                {
+                    var source = cell.GetComponentsInChildren<WorldSceneLauncher>().Single(t => t.ObjectId == 194000126);
+                    var sign = source.Models.Last().GetComponent<WorldSceneEffect>();
+                    Assert.True(sign);
+                    Assert.AreEqual(461, sign.Elements.Single().Definition.Id);
+                    symbol = CopySceneComponent(root.transform, sign);
+                    launcher = CopySceneComponent(root.transform, source);
+                    launcher.Models = new[] { model.transform, symbol.transform };
+                    return true;
+                });
+                LifecycleTest.Invoke(symbol, "Awake");
+                LifecycleTest.Invoke(symbol, "OnEnable");
+                LifecycleTest.Invoke(symbol.GetComponentInChildren<FFOne.Tutorial.TutorialEffectPlayback>(), "Start");
+                LifecycleTest.Invoke(launcher, "OnEnable");
                 var origin = new Vector3(1305.14465f, -62.25094f, 6340.82373f);
                 player.transform.position = origin;
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);
                 var cannon = WorldLauncher.Find(view, motor);
                 Assert.IsNotNull(cannon);
-                Assert.AreEqual(1, owner.ElementEffectBindings, string.Join(", ", owner.Errors));
+                Assert.True(symbol.Ready);
+                Assert.AreEqual(1, symbol.ElementEffectBindings);
                 Assert.That(cannon.Models, Does.Contain(model));
                 Assert.That(cannon.Models.Length, Is.GreaterThan(1), "The ES461 marker must hide with the barrel.");
                 CollectionAssert.AreEquivalent(root.GetComponentsInChildren<Renderer>(true), cannon.Models);
@@ -766,29 +932,56 @@ namespace FFOne.Tests
                 Assert.That(Vector2.Distance(cannon.Aim(Vector2.zero, 1, 1, .0334f), new Vector2(-1.6f, 1.6f)), Is.LessThan(.0001f));
                 Assert.AreEqual(new Vector2(-45, 50), cannon.Aim(Vector2.zero, 1, 1, 3));
                 Assert.AreEqual(new Vector2(0, -50), cannon.Aim(Vector2.zero, -1, -1, 3));
-                owner.enabled = false;
+                launcher.enabled = false;
+                LifecycleTest.Invoke(launcher, "OnDisable");
                 Assert.IsNull(WorldLauncher.Find(view, motor));
-                owner.enabled = true;
+                Assert.False(WorldLauncher.Loaded.Contains(cannon));
+                LifecycleTest.Invoke(symbol, "OnDisable");
+                LifecycleTest.Invoke(symbol, "OnEnable");
+                launcher.enabled = true;
+                LifecycleTest.Invoke(launcher, "OnEnable");
+                Assert.IsFalse(cannon.Active);
+                CollectionAssert.AreEquivalent(cannon.Models, WorldLauncher.Find(view, motor).Models);
                 player.transform.position = origin + 4 * Vector3.right;
                 Assert.IsNull(WorldLauncher.Find(view, motor));
             }
             finally
             {
+                if (launcher) LifecycleTest.Invoke(launcher, "OnDisable");
+                if (symbol)
+                {
+                    LifecycleTest.Invoke(symbol, "OnDisable");
+                    foreach (var playback in symbol.GetComponentsInChildren<FFOne.Tutorial.TutorialEffectPlayback>(true))
+                        LifecycleTest.Invoke(playback, "OnDestroy");
+                    LifecycleTest.Invoke(symbol, "OnDestroy");
+                }
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(player);
             }
         }
 
-        [TestCase(-1f)]
+        [TestCase(-7f)]
         [TestCase(0f)]
-        [TestCase(1f)]
-        public void LauncherSteeringChangesOnlyTheLateralComponent(float side)
+        [TestCase(12f)]
+        public void LauncherFlightOnlyChangesVerticalSpeed(float vertical)
         {
-            var velocity = new Vector3(20, -7, 0);
-            var result = NetworkWorldController.SteerLauncher(velocity, 90, side);
-            Assert.AreEqual(velocity.x, result.x, .0001f);
-            Assert.AreEqual(velocity.y, result.y);
-            Assert.AreEqual(-NativePlayerMotor.RunSpeed * side, result.z, .0001f);
+            var velocity = new Vector3(20, vertical, -13);
+            var result = NetworkWorldController.AdvanceLauncherFlight(velocity, .1f);
+            Assert.AreEqual(velocity.x, result.x);
+            Assert.AreEqual(NativePlayerMotor.AdvanceJump(vertical, .1f), result.y);
+            Assert.AreEqual(velocity.z, result.z);
+        }
+
+        [Test]
+        public void SkywayTurnsWithTheRouteAndKeepsFacingOnVerticalSegments()
+        {
+            var right = new Vector3(12, 4, 0);
+            var turn = NetworkWorldController.SkywayRotation(Quaternion.identity, right, .1f);
+            Assert.AreEqual(36, turn.eulerAngles.y, .01f);
+            turn = NetworkWorldController.SkywayRotation(turn, right, .3f);
+            Assert.Less(Vector3.Angle(Vector3.right, turn * Vector3.forward), .1f);
+            Assert.AreEqual(turn, NetworkWorldController.SkywayRotation(turn, Vector3.up, .1f));
+            Assert.AreEqual(turn, NetworkWorldController.SkywayRotation(turn, Vector3.zero, .1f));
         }
 
         [TestCase(3f, 4f, 12f, 1300)]
@@ -861,26 +1054,24 @@ namespace FFOne.Tests
         [Test]
         public void CoverageRequiresOverworldAndActualImportedTileInterior()
         {
-            var catalog = ScriptableObject.CreateInstance<WorldCatalog>();
-            try
-            {
-                Assert.IsFalse(NetworkWorldController.HasCoverage(null, 0, Vector3.zero));
-                Assert.IsFalse(NetworkWorldController.HasCoverage(catalog, 0, Vector3.zero));
-                catalog.Tiles = new[]
-                {
-                    new WorldTileReference { Id = "a", Minimum = new Vector3(-100, -10, -200), Maximum = new Vector3(0, 10, -100),
-                        OverflowCenters = new[] { new Vector2(500, 500) } },
-                    new WorldTileReference { Id = "b", Minimum = new Vector3(0, -10, -200), Maximum = new Vector3(100, 10, -100) }
-                };
-                Assert.IsTrue(NetworkWorldController.HasCoverage(catalog, 0, new Vector3(-100, 9000, -200)), "Minimum edges included; elevation does not select the tile.");
-                Assert.IsTrue(NetworkWorldController.HasCoverage(catalog, 0, new Vector3(0, 0, -150)), "Shared boundary belongs to the next tile.");
-                Assert.IsFalse(NetworkWorldController.HasCoverage(catalog, 0, new Vector3(100, 0, -150)), "Maximum X is excluded.");
-                Assert.IsFalse(NetworkWorldController.HasCoverage(catalog, 0, new Vector3(-50, 0, -100)), "Maximum Z is excluded.");
-                Assert.IsFalse(NetworkWorldController.HasCoverage(catalog, 0, new Vector3(-100.01f, 0, -150)), "Nearby is not covered.");
-                Assert.IsFalse(NetworkWorldController.HasCoverage(catalog, 0, new Vector3(500, 0, 500)), "Distant visual overflow does not establish playable map coverage.");
-                Assert.IsFalse(NetworkWorldController.HasCoverage(catalog, 1, new Vector3(-50, 0, -150)), "Overworld geometry cannot stand in for an instance.");
-            }
-            finally { Object.DestroyImmediate(catalog); }
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, new Vector3(float.NaN, 0, 0)));
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, new Vector3(0, 0, float.PositiveInfinity)));
+            // map_00_09 has no direct neighbor to its east or north.
+            var minimum = new Vector3(0, 9000, 4608);
+            Assert.IsTrue(NetworkWorldController.HasCoverage(0, minimum), "Minimum edges included; elevation does not select the tile.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, new Vector3(512, 0, 4700)), "Maximum X is excluded.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, new Vector3(100, 0, 5120)), "Maximum Z is excluded.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, minimum - Vector3.right * .01f), "Nearby is not covered.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, minimum - Vector3.forward * .01f));
+            Assert.IsFalse(NetworkWorldController.HasCoverage(0, new Vector3(2044.5577f, 0, 3709.442f)),
+                "Visual overflow from map_04_07 does not establish playable map coverage.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(1, minimum), "Overworld geometry cannot stand in for an instance.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(int.MaxValue, Vector3.zero), "Unknown instances cannot use the default tile coordinates.");
+
+            var boundary = new Vector3(1024, 0, 2200);
+            Assert.IsTrue(NetworkWorldController.HasCoverage(75, boundary), "The shared edge belongs to map_02_04.");
+            Assert.IsFalse(NetworkWorldController.HasCoverage(75, boundary - Vector3.right * .01f));
+            Assert.IsTrue(NetworkWorldController.HasCoverage(0, boundary - Vector3.right * .01f));
         }
     }
 }

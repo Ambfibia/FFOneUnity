@@ -103,10 +103,12 @@ namespace FFOne.Content
                     part.SetActive(false);
                     pendingParts.Add(part);
                     var textureName = emptyApparel ? EmptyApparelTexture(gender) : (string)(visual["primaryTexture"] as JObject)?["trueName"];
+                    Texture2D whiteIris = null;
                     if (category == "face")
                     {
-                        if (style.EyeColor < 1 || style.EyeColor > ((JArray)customization["eye"]!).Count) throw new InvalidDataException("Invalid eye color code.");
-                        textureName += "_" + (char)('a' + style.EyeColor - 1);
+                        if (UI.ColorPalette.IsCustom(style.EyeColor))
+                            whiteIris = Load<Texture2D>(BodyTexturePath(category, visual, textureName + "_j"));
+                        textureName += EyeTextureSuffix(style.EyeColor);
                     }
                     if (category == "hair") textureName += "_a";
                     string texturePath = BodyTexturePath(category, emptyApparel ? null : visual, textureName);
@@ -139,6 +141,11 @@ namespace FFOne.Content
                             var material = new Material(source);
                             pendingMaterials.Add(material);
                             NativeAvatarMaterials.Bind(material, category, primary, null, skin, skinColor, hairColor);
+                            if (whiteIris && material.GetTexture("_MainTex") == primary && material.HasProperty("_IrisTint"))
+                            {
+                                material.SetTexture("_IrisWhite", whiteIris);
+                                material.SetVector("_IrisTint", UI.ColorPalette.Shade(style.EyeColor - UI.ColorPalette.FirstCustom));
+                            }
                             return material;
                         }).ToArray();
                         renderer.sharedMaterials = replacements;
@@ -190,7 +197,7 @@ namespace FFOne.Content
                 ready = actor.GetComponentsInChildren<Renderer>(true).Length > 0;
                 LastError = null;
                 RestorePersonalVehicle();
-                if (ziplinePresentation || launcherPresentation || ComputerId != 0) SetWeaponVisible(false);
+                if (WeaponHolstered || ziplinePresentation || launcherPresentation || ComputerId != 0) SetWeaponVisible(false);
                 if (!reuse && ComputerId != 0) PlayLocomotion("inven", true);
                 if (!reuse && launcherPresentation) PlayLocomotion("luncher", true);
             }
@@ -233,14 +240,19 @@ namespace FFOne.Content
             int id = AppearanceItem(character, 4);
             int type = id == 0 ? 0 : (int)items["items"]
                 .Single(i => (string)i["category"] == "hat" && (int)i["itemNumber"] == id)["equipType"];
+            return HatPolicy(type, type == 2 && WearingFaceMask(character));
+        }
+
+        internal static (int face, int hair, bool glasses) HatPolicy(int type, bool mask)
+        {
             return type switch {
                 0 => (1, 1, true),
                 1 => (1, 2, true),
-                2 => (2, 0, !WearingFaceMask(character)),
+                2 => (2, 0, !mask),
                 3 => (2, 0, false),
                 4 => (1, 1, false),
                 5 => (1, 2, false),
-                _ => throw new InvalidDataException($"Unknown hat equipType {type} for item {id}.")
+                _ => throw new InvalidDataException($"Unknown hat equipType {type}.")
             };
         }
 
@@ -277,8 +289,17 @@ namespace FFOne.Content
             int appearance = item.Option >> 16;
             return item.ItemId > 0 && item.ItemType is >= 0 and <= 6 && appearance > 0 ? appearance : item.ItemId;
         }
+        static string EyeTextureSuffix(int code)
+        {
+            if (UI.ColorPalette.IsCustom(code)) return "_e";
+            if (code < 1 || code > ((JArray)customization["eye"]!).Count) throw new InvalidDataException("Invalid eye color code.");
+            return "_" + (char)('a' + code - 1);
+        }
+
         static Color ColorAt(string field, int code)
         {
+            if (field == "hair" && UI.ColorPalette.IsCustom(code))
+                return UI.ColorPalette.Shade(code - UI.ColorPalette.FirstCustom);
             var rows = customization[field] as JArray ?? throw new InvalidDataException("Missing color table " + field);
             if (code < 1 || code > rows.Count) throw new InvalidDataException($"Invalid {field} code {code}.");
             var row = rows[code - 1];

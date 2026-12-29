@@ -10,6 +10,7 @@ namespace FFOne.World
         public int PersonalVehicleId => avatar ? avatar.PersonalVehicleId : 0;
         public float PersonalVehicleSpeed { get; private set; }
         readonly PersonalVehicleMotion vehicleMotion = new();
+        Vector3 vehicleFloor = Vector3.up;
         AudioSource vehicleEngine;
         float engineGain;
         bool fixedEnginePitch;
@@ -29,11 +30,20 @@ namespace FFOne.World
                     PlayMotionCue(avatar, mounted > 0 ? "vehicles/vehicle_geton" : "vehicles/vehicle_getoff", 1);
             }
         }
-        float GroundSpeed(float forward) => BuffGroundSpeed(NativePlayerMotor.GroundSpeed(forward) * runSpeed / NativePlayerMotor.RunSpeed);
-        Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true)
+        float GroundSpeed(float forward, bool walking = false) =>
+            BuffGroundSpeed((walking ? NativePlayerMotor.WalkSpeed : NativePlayerMotor.GroundSpeed(forward)) *
+                runSpeed / NativePlayerMotor.RunSpeed);
+
+        Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true, bool walking = false, bool faceMovement = false)
         {
-            if (!PersonalVehicleMounted) return Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized * GroundSpeed(forward);
-            var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, grounded, delta);
+            if (!PersonalVehicleMounted)
+            {
+                return Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized *
+                    GroundSpeed(faceMovement ? 1 : forward, walking);
+            }
+            vehicleFloor = grounded && !Jumping ? Stream.VehicleGroundNormal(Player.position) : Vector3.up;
+            var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, grounded, delta,
+                vehicleFloor, Jumping, Buffs.FromEgg(1));
             if ((side != 0 || forward != 0) && movement.sqrMagnitude > .001f)
                 foreach (var hit in worldHits.Ray(new Ray(Player.position + Vector3.up, movement.normalized), .5f, QueryTriggerInteraction.Ignore))
                 {
@@ -65,7 +75,7 @@ namespace FFOne.World
             if (string.IsNullOrWhiteSpace(cue)) return;
             var clip = ContentAssets.Load<AudioClip>("audio/sfx/vehicles/" + System.IO.Path.GetFileNameWithoutExtension(cue).ToLowerInvariant());
             if (!clip) { Debug.LogWarning("Missing accepted personal vehicle engine audio: " + cue); return; }
-            vehicleEngine = Player.gameObject.AddComponent<AudioSource>(); vehicleEngine.playOnAwake = false;
+            vehicleEngine = GameAudio.AddSource(Player.gameObject);
             vehicleEngine.clip = clip; vehicleEngine.loop = true; vehicleEngine.spatialBlend = 0;
             vehicleEngine.volume = VehicleEngineGain(); vehicleEngine.Play();
         }
@@ -83,10 +93,13 @@ namespace FFOne.World
             if (path != null) PlayMotionCue(rider, path, 1);
         }
 
-        void PlayMotionCue(NativeAvatarPreview rider, string path, float pitch)
+        internal void PlayRemoteRespawn(NativeAvatarPreview actor, Vector3 destination) =>
+            PlayMotionCue(actor, "world_events/resurrectm_warp", 1, destination);
+
+        void PlayMotionCue(NativeAvatarPreview rider, string path, float pitch, Vector3? origin = null)
         {
             if (!ownedRoot || !Player || !rider) return;
-            var position = rider.transform.position;
+            var position = origin ?? rider.transform.position;
             bool local = rider == avatar;
             if (!local && !NativeCombatEffect.InAvatarSoundRange(Player, position)) return;
             float gain = FrontendController.AudioGain(Preferences, "effects");

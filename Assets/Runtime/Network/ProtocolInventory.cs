@@ -3,7 +3,7 @@ using System;
 namespace FFOne.Network
 {
     // Quest counters are not movable slots. Bank access has a separate NPC/session contract.
-    public enum ItemContainer { Equipment = 0, Inventory = 1, Bank = 3 }
+    public enum ItemContainer { Equipment = 0, Inventory = 1, Quest = 2, Bank = 3 }
     public enum InventoryUpdateKind { Move, EquipmentChanged, Delete }
 
     public sealed class InventoryUpdate
@@ -46,9 +46,10 @@ namespace FFOne.Network
             {
                 Protocol0104.RequireSize(frame.Payload, 8);
                 int slot = Protocol0104.Read32(frame.Payload, 4);
-                if (Protocol0104.Read32(frame.Payload, 0) != (int)ItemContainer.Inventory || slot < 0 || slot >= 50)
+                var source = (ItemContainer)Protocol0104.Read32(frame.Payload, 0);
+                if (source is not (ItemContainer.Inventory or ItemContainer.Quest) || slot < 0 || slot >= 50)
                     throw new ProtocolException("Invalid inventory item deletion reply.");
-                update = new InventoryUpdate { Kind = InventoryUpdateKind.Delete, FromContainer = ItemContainer.Inventory, FromSlot = slot };
+                update = new InventoryUpdate { Kind = InventoryUpdateKind.Delete, FromContainer = source, FromSlot = slot };
                 return true;
             }
             if (frame == null || (frame.PacketType != MoveSuccess && frame.PacketType != EquipmentChanged)) return false;

@@ -1,3 +1,4 @@
+using FFOne.World;
 using UnityEngine;
 
 namespace FFOne
@@ -13,11 +14,26 @@ namespace FFOne
         const float GroundProbeLift = .1f;
         const float ContactTolerance = .005f;
         public static float GroundSpeed(float forward) => forward < 0 ? RunSpeed * .5f : RunSpeed;
-        public const float JumpMultiplier = 1.45f;
+        internal const float WalkSpeed = 3;
+
+        internal static bool Walking(float side, float forward, bool alt)
+        {
+            float strength = side * side + forward * forward;
+            return strength > 0 && (alt || strength < .6f * .6f);
+        }
+
+        // Network direction and the animator use avatar-local axes. Once the
+        // avatar faces the input, even a camera-relative strafe is a forward run.
+        internal static float FaceMovement(float yaw, ref float side, ref float forward)
+        {
+            if (side == 0 && forward == 0) return yaw;
+            yaw += Mathf.Atan2(side, forward) * Mathf.Rad2Deg;
+            side = 0;
+            forward = 1;
+            return yaw;
+        }
         internal const float JumpCooldown = .5f;
         const float FallThreshold = -Gravity * .5f;
-        const float ApexSpeed = .75f;
-        const float ApexGravityScale = .3f;
 
         internal struct JumpInput
         {
@@ -49,31 +65,30 @@ namespace FFOne
 
         // Water is an authored walkable mesh. Only the supporting surface counts,
         // so a platform or bridge above it cannot put the player in the water.
-        internal enum Surface { Other, Terrain, Water }
+        internal enum Surface { Other, Terrain, Water, FusionMatter }
+
+        internal static bool IsWater(Surface surface) => surface is Surface.Water or Surface.FusionMatter;
 
         internal static Surface Contact(CharacterController motor, World.WorldStreamer stream)
         {
             // Use the same footprint as grounding. At a bank or a bridge edge
             // the capsule can stand on a different surface than its centre ray.
-            if (!stream || !ProbeGround(motor, .5f, out var support) ||
-                support.collider is not MeshCollider mesh || !stream.Owns(mesh))
+            if (!stream || !ProbeGround(motor, .5f, out var support) || !stream.Owns(support.collider))
                 return Surface.Other;
-            string name = mesh.name;
-            if (name.StartsWith("ffWater ", System.StringComparison.Ordinal) ||
-                name.StartsWith("ffPoison ", System.StringComparison.Ordinal))
-                return Surface.Water;
-            return mesh.sharedMesh && mesh.sharedMesh.name.EndsWith("WorldSurface", System.StringComparison.Ordinal)
-                ? Surface.Terrain : Surface.Other;
+            if (support.collider is TerrainCollider) return Surface.Terrain;
+            if (support.collider is not MeshCollider mesh) return Surface.Other;
+            return mesh.gameObject.layer switch
+            {
+                SurfaceInfection.WaterLayer => Surface.Water,
+                SurfaceInfection.FusionMatterLayer => Surface.FusionMatter,
+                _ => Surface.Other
+            };
         }
 
-        internal static bool IsPoisoned(Surface surface, byte[] attributes, Vector3 point, Vector2Int tile)
+        internal static bool IsPoisoned(Surface surface, Vector3 point, WorldStreamer stream)
         {
-            if (surface == Surface.Other || attributes?.Length != 129 * 129) return false;
-            int x = Mathf.FloorToInt((point.x - tile.x * 512) / 4);
-            int z = Mathf.FloorToInt((point.z - tile.y * 512) / 4);
-            if (x < 0 || z < 0 || x >= 128 || z >= 128) return false;
-            byte flags = attributes[z * 129 + x];
-            return flags < 64 && (flags & 8) != 0;
+            if (IsWater(surface)) return surface == Surface.FusionMatter;
+            return stream && stream.SurfaceAt(point)?.TouchesInfectedGround(point) == true;
         }
 
         public static void Teleport(CharacterController motor, Vector3 position)
@@ -85,23 +100,8 @@ namespace FFOne
             if (enabled) motor.Move(Vector3.zero);
         }
 
-        public static float AdvanceJump(float velocity, bool held, float age, float delta, bool variable = true)
-        {
-            if (!variable) return Mathf.Max(-Gravity, velocity - Gravity * delta);
-            // Spread the release cut over time. At 60 Hz the initial upward
-            // speed drops to one quarter over two sweeps instead of one.
-            if (!held && velocity > 0) velocity *= Mathf.Pow(.5f, 60 * delta);
-            // Keep the full jump's launch curve. A released jump descends at
-            // normal gravity until it gains the speed of a long fall.
-            float extraTime = held ? Mathf.Clamp(JumpCooldown - age, 0, delta)
-                : velocity > 0 ? delta : delta * Mathf.InverseLerp(FallThreshold, -Gravity, velocity);
-            float change = Gravity * (delta + extraTime);
-            // ApplyMovementPhysics samples the speed before the sweep and
-            // caps the fall at the active gravity, independent of apex easing.
-            if (Mathf.Abs(velocity) < ApexSpeed) change *= ApexGravityScale;
-            float limit = held && age + delta >= JumpCooldown ? Gravity : Gravity * 2;
-            return Mathf.Max(-limit, velocity - change);
-        }
+        // Retro ForceUpdate applies the same gravity through the apex and caps the fall at -g.
+        public static float AdvanceJump(float velocity, float delta) => Mathf.Max(-Gravity, velocity - Gravity * delta);
 
         public static bool IsGrounded(CharacterController motor, float vertical)
         {
@@ -123,7 +123,7 @@ namespace FFOne
         }
 
         public static CollisionFlags Step(CharacterController motor, Vector3 horizontal, ref float vertical,
-            ref float jumpAge, float delta, bool jumpHeld, bool launched, bool variable = true, bool jumping = true)
+            ref float jumpAge, float delta, bool jumpHeld, bool launched, bool jumpPadFlight = false)
         {
             var flags = CollisionFlags.None;
             int count = Mathf.Max(1, Mathf.CeilToInt(delta / (1f / 60)));
@@ -136,8 +136,9 @@ namespace FFOne
                 else
                 {
                     if (!launchSweep)
-                        vertical = AdvanceJump(vertical, jumpHeld, jumpAge, dt,
-                            variable && (jumping || vertical < FallThreshold));
+                        vertical = jumpPadFlight
+                            ? World.WorldJumpPad.Advance(vertical, jumpAge, jumpHeld, dt)
+                            : AdvanceJump(vertical, dt);
                     jumpAge += dt;
                 }
                 flags = (flags & ~CollisionFlags.Below) | Move(motor, horizontal, ref vertical, dt, grounded);

@@ -143,13 +143,12 @@ namespace FFOne.UI
             string value = LocalizationCatalog.Lookup(key, language);
             return (value == key ? text : value).ToUpperInvariant();
         }
-        public static string Describe(CharacterInfo character, string language, bool selected)
+        public static string Describe(CharacterInfo character, string language)
         {
             if (!character.Style.AppearanceComplete) return LocalizationCatalog.Lookup("ui.character_select.location.character_creation", language);
             var location = RosterLocation(character);
             if (location == null) return LocalizationCatalog.Lookup("ui.character_select.location.unknown", language);
-            string key = selected ? "ui.character_select.location.spaced" : "ui.character_select.location.hyphen";
-            return LocalizationCatalog.Lookup(key, language).Replace("{district}", Localize(location.District, language)).Replace("{zone}", Localize(location.Zone, language));
+            return JournalLocation(location, language);
         }
     }
 }

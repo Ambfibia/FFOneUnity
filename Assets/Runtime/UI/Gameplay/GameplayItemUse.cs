@@ -12,6 +12,36 @@ namespace FFOne.UI
         bool itemUsePending;
         float itemUseDeadline;
         public void SetItemUser(Func<int, int, Task> use) => useInventoryItem = use;
+
+        internal void QuickUsePadItem(VisualElement slot)
+        {
+            if (!PersonalInventoryOpen || !CanEditInventory || ActiveInventoryDetail != null || prompt != null ||
+                gameGuide != null || dragOwner != null || slot == null || !slot.enabledInHierarchy ||
+                !itemSlots.TryGetValue(slot, out var source) || !Windows.View.Contains(slot) ||
+                slot.panel?.GetCapturingElement(PointerId.mousePointerId) != null) return;
+            var item = ItemAt(source.container, source.slot);
+            if (item.IsEmpty || QuickEquip(source.container, source.slot, item)) return;
+            if (item.ItemType == 9 && serviceClient != null)
+            {
+                _ = OpenInventoryChest(source.slot);
+                return;
+            }
+            // Let the same contextual menu choose consumable targets. A simulated
+            // mouse press would release gamepad focus and close the free cursor.
+            using var menu = KeyUpEvent.GetPooled(new Event { type = EventType.KeyUp, keyCode = KeyCode.Menu });
+            menu.target = slot;
+            slot.SendEvent(menu);
+        }
+
+        bool QuickEquip(ItemContainer container, int index, GameplayItemState item)
+        {
+            if (item.IsEmpty || item.ItemType > 6 && item.ItemType != 10) return false;
+            var target = container == ItemContainer.Inventory ? ItemContainer.Equipment : ItemContainer.Inventory;
+            int position = target == ItemContainer.Inventory ? FreeSlot() : item.ItemType == 10 ? 8 : item.ItemType;
+            if (position >= 0) _ = RequestItemMove(container, index, target, position);
+            return true;
+        }
+
         void BindItemUse(Button slot, ItemContainer container, int index)
         {
             GameplayItemState? pendingSale = null;
@@ -39,11 +69,7 @@ namespace FFOne.UI
                         evt.StopImmediatePropagation();
                         return;
                     }
-                    if (item.IsEmpty || item.ItemType > 6 && item.ItemType != 10) return;
-                    var target = container == ItemContainer.Inventory ? ItemContainer.Equipment : ItemContainer.Inventory;
-                    int position = target == ItemContainer.Inventory ? FreeSlot() : item.ItemType == 10 ? 8 : item.ItemType;
-                    if (position >= 0) _ = RequestItemMove(container, index, target, position);
-                    evt.StopImmediatePropagation();
+                    if (QuickEquip(container, index, item)) evt.StopImmediatePropagation();
                 }, TrickleDown.TrickleDown);
             if (container != ItemContainer.Inventory) return;
             slot.RegisterCallback<PointerCaptureOutEvent>(_ => pendingSale = null);
@@ -141,7 +167,7 @@ namespace FFOne.UI
                 openingChest = -1; chestDetail = null; inventoryPending = false;
                 if (success)
                 {
-                    if (sameDetail) CloseInventoryDetail();
+                    if (sameDetail) CloseInventoryDetail(cancelled: false);
                     playSound?.Invoke("treasure_chest_open");
                 }
                 else Error?.Invoke(T("Unable to open this crate.", "Не удалось открыть ящик."));

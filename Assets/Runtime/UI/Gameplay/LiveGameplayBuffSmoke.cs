@@ -41,9 +41,35 @@ namespace FFOne.UI
     [DefaultExecutionOrder(1000)]
     public sealed class LiveGameplayBuffSmoke : MonoBehaviour
     {
-        sealed class Plan { public Case[] passives, active; public Item[] items; public int[] effects, unresolvedSkills, unresolvedConsumers, unsupportedConsumers; }
-        sealed class Case { public int nano, skill, buff, value, boostedValue; public bool group; }
-        sealed class Item { public int slot, item, skill; public bool supported; }
+        sealed class Plan
+        {
+            [JsonProperty("passives")] public Case[] Passives { get; private set; }
+            [JsonProperty("active")] public Case[] Active { get; private set; }
+            [JsonProperty("items")] public Item[] Items { get; private set; }
+            [JsonProperty("effects")] public int[] Effects { get; private set; }
+            [JsonProperty("unresolvedSkills")] public int[] UnresolvedSkills { get; private set; }
+            [JsonProperty("unresolvedConsumers")] public int[] UnresolvedConsumers { get; private set; }
+            [JsonProperty("unsupportedConsumers")] public int[] UnsupportedConsumers { get; private set; }
+        }
+
+        sealed class Case
+        {
+            [JsonProperty("nano")] public int Nano { get; private set; }
+            [JsonProperty("skill")] public int Skill { get; private set; }
+            [JsonProperty("buff")] public int Buff { get; private set; }
+            [JsonProperty("value")] public int Value { get; private set; }
+            [JsonProperty("boostedValue")] public int BoostedValue { get; private set; }
+            [JsonProperty("group")] public bool Group { get; private set; }
+        }
+
+        sealed class Item
+        {
+            [JsonProperty("slot")] public int Slot { get; private set; }
+            [JsonProperty("item")] public int ItemId { get; private set; }
+            [JsonProperty("skill")] public int Skill { get; private set; }
+            [JsonProperty("supported")] public bool Supported { get; private set; }
+        }
+
         FrontendController frontend;
         FusionClient observer;
         WorldEntry peerEntry;
@@ -105,11 +131,11 @@ namespace FFOne.UI
                     await observer.LeaveWorldAsync(); await frontend.LiveExit(); Write(true, null); Application.Quit(0); return;
                 }
                 await RenderClosures();
-                foreach (var item in plan.passives) await Passive(item);
+                foreach (var item in plan.Passives) await Passive(item);
                 await GroupLifecycle();
-                foreach (var item in plan.active) await Active(item);
+                foreach (var item in plan.Active) await Active(item);
                 await frontend.LiveMoveTo(632032, 187177, -5500); await Nano(1); await frontend.Session.ActivateNanoAsync(-1);
-                foreach (var item in plan.items.Where(i => i.item != 126).OrderBy(i => i.item == 122 ? 1 : 0)) await UseItem(item);
+                foreach (var item in plan.Items.Where(i => i.ItemId != 126).OrderBy(i => i.ItemId == 122 ? 1 : 0)) await UseItem(item);
                 await Nano(33);
                 await Wait(() => frontend.LiveWorld.Buffs.Value(15) == 500, "real stronger CashItem RewardBlob500 wins over weaker active Nano33 source");
                 Check(!string.IsNullOrEmpty(frontend.Root.Q<VisualElement>("buff-15")?.Q<Label>(className: "gameplay-buff-timer")?.text),
@@ -117,8 +143,8 @@ namespace FFOne.UI
                 await CheckVisibleIcon(15, "reward-strong-cash-item-hud");
                 Capture("reward-strong-cash-item-stack");
                 await Wait(() => !frontend.LiveWorld.Buffs.Has(20), "native timed Invulnerable expires only on real server removal", 110);
-                var reward = plan.passives.Single(c => c.nano == 33);
-                await Wait(() => frontend.LiveWorld.Buffs.Has(15) && frontend.LiveWorld.Buffs.Value(15) == (frontend.LiveWorld.Buffs.Has(21) ? reward.boostedValue : reward.value),
+                var reward = plan.Passives.Single(c => c.Nano == 33);
+                await Wait(() => frontend.LiveWorld.Buffs.Has(15) && frontend.LiveWorld.Buffs.Value(15) == (frontend.LiveWorld.Buffs.Has(21) ? reward.BoostedValue : reward.Value),
                     "real stronger item expiry applies Change to surviving authored Nano value", 20);
                 Check(BuffIcon(15)?.image != null,
                     "stronger source expiry retains the weaker source buff HUD icon");
@@ -127,9 +153,9 @@ namespace FFOne.UI
                 await frontend.Session.ActivateNanoAsync(-1);
                 await Wait(() => !frontend.LiveWorld.Buffs.Has(15) && frontend.Root.Q<VisualElement>("buff-15") == null,
                     "last weaker source removal clears real RewardBlob flag and icon");
-                await UseItem(plan.items.Single(i => i.item == 126));
+                await UseItem(plan.Items.Single(i => i.ItemId == 126));
                 await Phoenix(endpoint.Port);
-                Check(rendered.SetEquals(plan.effects), "all15 original buff effect closures have emitted supported rendered geometry");
+                Check(rendered.SetEquals(plan.Effects), "all15 original buff effect closures have emitted supported rendered geometry");
                 Check(!frontend.LiveWorld.Player.GetComponent<NativeBuffPresentation>().MissingEffectIds.Any(), "real condition presentation reports no missing original effect IDs");
                 foreach (var actor in frontend.LiveWorld.Replicas.Actors)
                     Check(!(actor.GetComponent<NativeBuffPresentation>()?.MissingEffectIds.Any() ?? false), "replica " + actor.Entity.Id + " reports no missing buff closure");
@@ -159,13 +185,13 @@ namespace FFOne.UI
         {
             var active = FFView.RequireClass<VisualElement>(frontend.LiveUi.Hud.View, "ff-active-nano-info");
             // Finish on Numbuh Two so the eggs exercise both a different and an identical effect.
-            foreach (var item in plan.passives.OrderBy(p => p.nano == 2))
+            foreach (var item in plan.Passives.OrderBy(p => p.Nano == 2))
             {
-                await Nano(item.nano);
-                await Wait(() => BuffIcon(item.buff)?.image, $"Nano {item.nano} activates buff {item.buff}", 15);
-                await CheckVisibleIcon(item.buff, "nano-buff-" + item.buff);
-                Check(active.worldBound.height > 0 && BuffIcon(item.buff).worldBound.yMin >= active.worldBound.yMax,
-                    $"Nano {item.nano} leaves its status icon below the stamina bar");
+                await Nano(item.Nano);
+                await Wait(() => BuffIcon(item.Buff)?.image, $"Nano {item.Nano} activates buff {item.Buff}", 15);
+                await CheckVisibleIcon(item.Buff, "nano-buff-" + item.Buff);
+                Check(active.worldBound.height > 0 && BuffIcon(item.Buff).worldBound.yMax <= active.worldBound.yMin,
+                    $"Nano {item.Nano} leaves its status icon above the stamina bar");
             }
             var egg = FFView.RequireClass<VisualElement>(frontend.Root, "reward-drop--egg");
             var icon = FFView.RequireClass<Image>(egg, "reward-egg-icon");
@@ -182,8 +208,8 @@ namespace FFOne.UI
                 await Pause(1.5f);
                 var timer = FFView.RequireClass<Label>(BuffIcon(3).parent.parent, "gameplay-buff-timer");
                 var party = FFView.RequireClass<VisualElement>(frontend.LiveUi.Hud.View, "party-member-frame");
-                Check(timer.worldBound.height > 0 && !string.IsNullOrEmpty(timer.text) && timer.worldBound.yMax < party.worldBound.yMin,
-                    "Jump countdown is fully visible above the first group member");
+                Check(timer.resolvedStyle.display == DisplayStyle.None && BuffIcon(3).worldBound.yMax < party.worldBound.yMin,
+                    "Jump icon replaces the numeric timer above the first group member");
                 Check(!BuffIcon(1).worldBound.Overlaps(BuffIcon(3).worldBound) &&
                     !BuffIcon(1).worldBound.Overlaps(active.worldBound),
                     "the two buffs and the active Nano occupy separate HUD areas");
@@ -254,21 +280,21 @@ namespace FFOne.UI
         async Task ExerciseNanoTargets()
         {
             int enemyIcon = WorldNpcCatalog.Load().Find(59).MapIcon;
-            foreach (var item in plan.passives.Where(p => p.buff == 13 || p.buff == 14))
+            foreach (var item in plan.Passives.Where(p => p.Buff == 13 || p.Buff == 14))
             {
-                await Nano(item.nano);
-                await Wait(() => frontend.LiveUi.LiveDetectorVisible(item.buff, enemyIcon),
-                    "detector " + item.buff + " displays a live minimap interest");
-                int effect = GameplayUiCatalog.Load().BuffEffect(item.buff, true);
-                await Effect(frontend.LiveWorld.Player, effect, "detector-" + item.buff + "-pulse");
-                await CaptureHud("detector-" + item.buff + "-active");
+                await Nano(item.Nano);
+                await Wait(() => frontend.LiveUi.LiveDetectorVisible(item.Buff, enemyIcon),
+                    "detector " + item.Buff + " displays a live minimap interest");
+                int effect = GameplayUiCatalog.Load().BuffEffect(item.Buff, true);
+                await Effect(frontend.LiveWorld.Player, effect, "detector-" + item.Buff + "-pulse");
+                await CaptureHud("detector-" + item.Buff + "-active");
                 await Wait(() => !frontend.LiveWorld.Player.GetComponentsInChildren<NativeCombatEffect>(true).Any(e => e.name == "Native combat ES" + effect),
                     "one-shot detector effect ES" + effect + " expires while the detector remains active", 10);
                 await frontend.Session.ActivateNanoAsync(-1);
-                await Wait(() => !frontend.LiveWorld.Buffs.Has(item.buff) && !frontend.LiveUi.LiveDetectorVisible(item.buff, enemyIcon) &&
+                await Wait(() => !frontend.LiveWorld.Buffs.Has(item.Buff) && !frontend.LiveUi.LiveDetectorVisible(item.Buff, enemyIcon) &&
                     !frontend.LiveWorld.Player.GetComponentsInChildren<NativeCombatEffect>(true).Any(e => e.name == "Native combat ES" + effect),
-                    "detector " + item.buff + " hides its markers and clears its flag and effect ES" + effect + " after withdrawal");
-                await CaptureHud("detector-" + item.buff + "-withdrawn");
+                    "detector " + item.Buff + " hides its markers and clears its flag and effect ES" + effect + " after withdrawal");
+                await CaptureHud("detector-" + item.Buff + "-withdrawn");
             }
             await Nano(16);
             var world = frontend.LiveWorld;
@@ -411,6 +437,7 @@ namespace FFOne.UI
             var audio = FindAnyObjectByType<RetrobutionAudioController>();
             var tap = audio.UiEffects.gameObject.AddComponent<NanoAudioSourceTap>();
             var cues = new Dictionary<string, NanoAudioRecording>();
+            var revivals = new List<NanoAudioRecording>();
             var voices = new List<(string address, NanoAudioRecording recording)>();
             NativeAvatarPreview actor = null;
             NanoAudioSourceTap voiceTap = null;
@@ -419,6 +446,8 @@ namespace FFOne.UI
                 if (address is not ("audio/sfx/ui/action_failure01" or "audio/sfx/ui/open_screen" or "audio/sfx/world_events/resurrectm_warp")) return;
                 var recording = new NanoAudioRecording(AudioSettings.outputSampleRate);
                 cues[address] = recording;
+                // World entry plays the same cue before the Phoenix avatar is bound.
+                if (actor && address == "audio/sfx/world_events/resurrectm_warp") revivals.Add(recording);
                 tap.Recording = recording;
             }
             audio.UiCuePlayed += Record;
@@ -432,6 +461,8 @@ namespace FFOne.UI
                 Check(voices.Count(v => v.address.Contains("defeatlng")) == 2, "each of two deaths produced exactly one defeat voice");
                 await Recorded("audio/sfx/ui/open_screen");
                 await Recorded("audio/sfx/world_events/resurrectm_warp");
+                Check(revivals.Count == 2 && revivals.All(r => r.Peak > .00001f),
+                    "self and group Phoenix each produce one audible revival after world entry");
                 foreach (string family in new[] { "damage", "defeat" })
                 {
                     var played = voices.FirstOrDefault(v => (family == "defeat" ? v.address.Contains("defeatlng") :
@@ -471,42 +502,42 @@ namespace FFOne.UI
 
         async Task Passive(Case item)
         {
-            await Nano(item.nano);
-            await Wait(() => frontend.LiveWorld.Buffs.Has(item.buff) && frontend.LiveWorld.Buffs.Value(item.buff) == item.value, "native passive skill" + item.skill + " condition and exact source value");
-            await Wait(() => BuffIcon(item.buff)?.image != null, "native passive skill" + item.skill + " resolves real XDT buff icon");
+            await Nano(item.Nano);
+            await Wait(() => frontend.LiveWorld.Buffs.Has(item.Buff) && frontend.LiveWorld.Buffs.Value(item.Buff) == item.Value, "native passive skill" + item.Skill + " condition and exact source value");
+            await Wait(() => BuffIcon(item.Buff)?.image != null, "native passive skill" + item.Skill + " resolves real XDT buff icon");
             // Authored instants can last just one second (ES429 maxTimer1,
             // longestLifeTime0). Observe their real activation before waiting
             // for grounded physics, jumping, teleporting or HUD pixel frames.
-            int instant = GameplayUiCatalog.Load().BuffEffect(item.buff, true);
-            if (instant > 0) await Effect(frontend.LiveWorld.Player, instant, "server-passive-instant-" + item.buff);
-            if (item.buff == 1)
+            int instant = GameplayUiCatalog.Load().BuffEffect(item.Buff, true);
+            if (instant > 0) await Effect(frontend.LiveWorld.Player, instant, "server-passive-instant-" + item.Buff);
+            if (item.Buff == 1)
             {
                 var world = frontend.LiveWorld; var before = world.Player.position; Vector3 movement = Vector3.zero;
                 for (int i = 0; i < 6; i++) movement = world.AcceptBuffMotorStep(1, .1f);
-                Check(Math.Abs(movement.magnitude - (NativePlayerMotor.RunSpeed + item.value / 100f)) < .0001f && Vector3.Distance(before, world.Player.position) > .2f,
+                Check(Math.Abs(movement.magnitude - (NativePlayerMotor.RunSpeed + item.Value / 100f)) < .0001f && Vector3.Distance(before, world.Player.position) > .2f,
                     "real run source increases production CharacterController movement by exact centiunit value");
                 await frontend.LiveMoveTo(631632, 187177, -5500);
             }
-            if (item.buff == 3)
+            if (item.Buff == 3)
             {
                 var world = frontend.LiveWorld;
                 await Wait(() => world.IsReady && world.Player.GetComponent<CharacterController>().isGrounded,
                     "native jump waits for actual world collision grounding before production launch", 15);
                 var displacement = world.AcceptBuffJumpStep(.05f);
-                float launch = (NativePlayerMotor.JumpSpeed + item.value / 100f) * NativePlayerMotor.JumpMultiplier;
+                float launch = NativePlayerMotor.JumpSpeed + item.Value / 100f;
                 Check(Math.Abs(world.JumpLaunchVelocity - launch) < .0001f && displacement.y > .05f && world.Jumping,
                     "real jump source launches actual CharacterController with exact source velocity");
                 await frontend.LiveMoveTo(631632, 187177, -5500);
             }
-            if (item.group) await Wait(() => peerBuffs.Has(item.buff), "native group passive reaches real recipient");
-            else { await Pause(.15f); Check(!peerBuffs.Has(item.buff), "native self passive skill" + item.skill + " preserves group target boundary"); }
-            int loop = GameplayUiCatalog.Load().BuffEffect(item.buff);
-            if (loop > 0) await Effect(frontend.LiveWorld.Player, loop, "server-passive-loop-" + item.buff);
-            Capture("buff-" + item.buff + "-icon-and-effect");
-            await CheckVisibleIcon(item.buff, "buff-" + item.buff + "-hud");
+            if (item.Group) await Wait(() => peerBuffs.Has(item.Buff), "native group passive reaches real recipient");
+            else { await Pause(.15f); Check(!peerBuffs.Has(item.Buff), "native self passive skill" + item.Skill + " preserves group target boundary"); }
+            int loop = GameplayUiCatalog.Load().BuffEffect(item.Buff);
+            if (loop > 0) await Effect(frontend.LiveWorld.Player, loop, "server-passive-loop-" + item.Buff);
+            Capture("buff-" + item.Buff + "-icon-and-effect");
+            await CheckVisibleIcon(item.Buff, "buff-" + item.Buff + "-hud");
             await frontend.Session.ActivateNanoAsync(-1);
-            await Wait(() => !frontend.LiveWorld.Buffs.Has(item.buff) && frontend.Root.Q<VisualElement>("buff-" + item.buff) == null && !peerBuffs.Has(item.buff), "native passive source removal clears server flag and HUD icon");
-            transactions.Add(new { kind = "passive", item.nano, item.skill, item.buff, item.value, item.group });
+            await Wait(() => !frontend.LiveWorld.Buffs.Has(item.Buff) && frontend.Root.Q<VisualElement>("buff-" + item.Buff) == null && !peerBuffs.Has(item.Buff), "native passive source removal clears server flag and HUD icon");
+            transactions.Add(new { kind = "passive", nano = item.Nano, skill = item.Skill, buff = item.Buff, value = item.Value, group = item.Group });
         }
         async Task GroupLifecycle()
         {
@@ -525,51 +556,51 @@ namespace FFOne.UI
         }
         async Task Active(Case item)
         {
-            await Nano(item.nano);
+            await Nano(item.Nano);
             NetworkEntityView target = frontend.LiveWorld.Replicas.Actors.Where(a => a.Entity.Kind == WorldEntityKind.Npc && a.Entity.NpcType == 59 && a.Entity.Hp > 0).OrderBy(a => a.Entity.X).First();
             await frontend.LiveMoveTo(target.Entity.X - 650, target.Entity.Y, target.Entity.Z);
             int start = frames.Count, peerStart = peerFrames.Count;
             await frontend.Session.UseNanoSkillAsync(new[] { target.Entity.Id }, target.Entity.Id);
-            await Wait(() => frames.Skip(start).Any(f => f.PacketType == ProtocolNanoSkill.Success) && peerFrames.Skip(peerStart).Any(f => f.PacketType == ProtocolNanoSkill.Broadcast), "native active skill" + item.skill + " owner and observer receipt");
+            await Wait(() => frames.Skip(start).Any(f => f.PacketType == ProtocolNanoSkill.Success) && peerFrames.Skip(peerStart).Any(f => f.PacketType == ProtocolNanoSkill.Broadcast), "native active skill" + item.Skill + " owner and observer receipt");
             ProtocolNanoSkill.TryDecode(frames.Last(f => f.PacketType == ProtocolNanoSkill.Success), out var result);
-            Check(result.SkillId == item.skill && result.Stamina < 150, "native active skill" + item.skill + " authoritative identity and stamina cost");
-            if (item.buff > 0)
+            Check(result.SkillId == item.Skill && result.Stamina < 150, "native active skill" + item.Skill + " authoritative identity and stamina cost");
+            if (item.Buff > 0)
             {
-                int bit = 1 << (item.buff - 1);
-                await Wait(() => target && (target.Entity.ConditionFlags & bit) != 0, "native target receives server condition" + item.buff);
-                int effect = GameplayUiCatalog.Load().BuffEffect(item.buff);
-                if (effect == 0) effect = GameplayUiCatalog.Load().BuffEffect(item.buff, true);
-                if (effect > 0) await Effect(target.transform, effect, "server-hostile-" + item.buff);
-                await Wait(() => target && (target.Entity.ConditionFlags & bit) == 0, "native target condition" + item.buff + " expires through actual server timeout", 20);
+                int bit = 1 << (item.Buff - 1);
+                await Wait(() => target && (target.Entity.ConditionFlags & bit) != 0, "native target receives server condition" + item.Buff);
+                int effect = GameplayUiCatalog.Load().BuffEffect(item.Buff);
+                if (effect == 0) effect = GameplayUiCatalog.Load().BuffEffect(item.Buff, true);
+                if (effect > 0) await Effect(target.transform, effect, "server-hostile-" + item.Buff);
+                await Wait(() => target && (target.Entity.ConditionFlags & bit) == 0, "native target condition" + item.Buff + " expires through actual server timeout", 20);
                 await Pause(.1f);
-                Check(!(target.GetComponent<NativeBuffPresentation>()?.ActiveLoops.ContainsKey(item.buff) ?? false), "native target loop" + item.buff + " releases its source on timeout");
+                Check(!(target.GetComponent<NativeBuffPresentation>()?.ActiveLoops.ContainsKey(item.Buff) ?? false), "native target loop" + item.Buff + " releases its source on timeout");
             }
             else Check(result.Effects.Count == 2 && result.Effects[0].Id == frontend.Session.World.PlayerId && result.Effects[1].Id == target.Entity.Id && result.Effects[1].Hp.HasValue,
                 "native Leech renders distinct caster Heal16 and hostile Damage20 post-states");
-            transactions.Add(new { kind = "active", item.nano, item.skill, item.buff, target = target.Entity.Id });
+            transactions.Add(new { kind = "active", nano = item.Nano, skill = item.Skill, buff = item.Buff, target = target.Entity.Id });
         }
         async Task UseItem(Item item)
         {
             int start = frames.Count, peerStart = peerFrames.Count;
-            int remaining = frontend.LiveState.Snapshot.Inventory[item.slot].Option;
-            if (item.supported) await frontend.LiveUi.LiveUseBuffItem(item.slot, 0);
-            else await frontend.Session.UseItemAsync(item.slot, 0);
-            await Wait(() => frames.Skip(start).Any(f => f.PacketType == (item.supported ? ProtocolItemUse.Success : ProtocolItemUse.Fail)), "native item" + item.item + " supported/rejected authoritative response");
-            if (item.supported)
+            int remaining = frontend.LiveState.Snapshot.Inventory[item.Slot].Option;
+            if (item.Supported) await frontend.LiveUi.LiveUseBuffItem(item.Slot, 0);
+            else await frontend.Session.UseItemAsync(item.Slot, 0);
+            await Wait(() => frames.Skip(start).Any(f => f.PacketType == (item.Supported ? ProtocolItemUse.Success : ProtocolItemUse.Fail)), "native item" + item.ItemId + " supported/rejected authoritative response");
+            if (item.Supported)
             {
                 ProtocolItemUse.TryDecode(frames.Last(f => f.PacketType == ProtocolItemUse.Success), out var result);
-                Check(result.SkillId == item.skill && result.Slot == item.slot && result.Remaining.Option == remaining - 1 && result.Effects.Count == 1,
-                    "native item" + item.item + " uses exact linked skill, typed effect and one-item consumption");
-                Check(frontend.LiveState.Snapshot.Inventory[item.slot].Option == remaining - 1, "native inventory applies real item" + item.item + " post-state");
-                Check(!frontend.LiveUi.LiveBuffItemPending, "native inventory item" + item.item + " action releases its pending state on real ACK");
-                await Wait(() => peerFrames.Skip(peerStart).Any(f => f.PacketType == ProtocolItemUse.Broadcast), "native item" + item.item + " observer receives complete result");
-                start = frames.Count; await frontend.LiveUi.LiveUseBuffItem(item.slot, 0);
-                await Wait(() => frames.Skip(start).Any(f => f.PacketType == ProtocolItemUse.Fail), "native item" + item.item + " cooldown replay rejected");
-                Check(frontend.LiveState.Snapshot.Inventory[item.slot].Option == remaining - 1, "native cooldown failure preserves item" + item.item + " remaining stack");
+                Check(result.SkillId == item.Skill && result.Slot == item.Slot && result.Remaining.Option == remaining - 1 && result.Effects.Count == 1,
+                    "native item" + item.ItemId + " uses exact linked skill, typed effect and one-item consumption");
+                Check(frontend.LiveState.Snapshot.Inventory[item.Slot].Option == remaining - 1, "native inventory applies real item" + item.ItemId + " post-state");
+                Check(!frontend.LiveUi.LiveBuffItemPending, "native inventory item" + item.ItemId + " action releases its pending state on real ACK");
+                await Wait(() => peerFrames.Skip(peerStart).Any(f => f.PacketType == ProtocolItemUse.Broadcast), "native item" + item.ItemId + " observer receives complete result");
+                start = frames.Count; await frontend.LiveUi.LiveUseBuffItem(item.Slot, 0);
+                await Wait(() => frames.Skip(start).Any(f => f.PacketType == ProtocolItemUse.Fail), "native item" + item.ItemId + " cooldown replay rejected");
+                Check(frontend.LiveState.Snapshot.Inventory[item.Slot].Option == remaining - 1, "native cooldown failure preserves item" + item.ItemId + " remaining stack");
                 await Pause(1.1f);
             }
-            else Check(frontend.LiveState.Snapshot.Inventory[item.slot].Option == remaining, "native unsupported item" + item.item + " rejection preserves inventory");
-            transactions.Add(new { kind = "item", item.item, item.skill, item.supported });
+            else Check(frontend.LiveState.Snapshot.Inventory[item.Slot].Option == remaining, "native unsupported item" + item.ItemId + " rejection preserves inventory");
+            transactions.Add(new { kind = "item", item = item.ItemId, skill = item.Skill, supported = item.Supported });
         }
         async Task Phoenix(int port, Action<NativeAvatarPreview> observeAvatar = null)
         {
@@ -673,7 +704,7 @@ namespace FFOne.UI
             lamp.type = LightType.Directional; lamp.intensity = 1; lamp.cullingMask = 1 << 30; lamp.transform.rotation = Quaternion.Euler(35, -30, 0);
             try
             {
-                foreach (int id in plan.effects)
+                foreach (int id in plan.Effects)
                 {
                     var rotation = Quaternion.Euler(20, 35, 0);
                     view.transform.SetPositionAndRotation(rotation * Vector3.back * 5, rotation);
@@ -697,7 +728,7 @@ namespace FFOne.UI
                     }
                     finally { if (root) { root.SetActive(false); Destroy(root); } }
                 }
-                Check(closureVisuals.Count == plan.effects.Length, "all15 original buff closures independently contribute measured URP pixels");
+                Check(closureVisuals.Count == plan.Effects.Length, "all15 original buff closures independently contribute measured URP pixels");
             }
             finally { Destroy(stage); Destroy(cameraObject); Destroy(lampObject); }
         }
@@ -859,7 +890,7 @@ namespace FFOne.UI
             if (frontend?.LiveWorld) failures.AddRange(frontend.LiveWorld.Replicas.ContentFailures);
             if (directory != null) File.WriteAllText(Path.Combine(directory, "buffs-result.json"), JsonConvert.SerializeObject(new { passed = passed && failures.Count == 0, checks, transactions, iconVisuals, closureVisuals, observerDeathReceipts,
                 renderedClosureEffects = rendered.OrderBy(i => i).ToArray(), closureRenderingIsIndependentOfServerCoverage = true, observerHadAura,
-                unresolvedSkills = plan?.unresolvedSkills, unresolvedConsumers = plan?.unresolvedConsumers, unsupportedConsumers = plan?.unsupportedConsumers,
+                unresolvedSkills = plan?.UnresolvedSkills, unresolvedConsumers = plan?.UnresolvedConsumers, unsupportedConsumers = plan?.UnsupportedConsumers,
                 contentComplete = failures.Count == 0, contentErrors = failures.Distinct().ToArray(), error }, Formatting.Indented));
         }
         void OnDestroy()

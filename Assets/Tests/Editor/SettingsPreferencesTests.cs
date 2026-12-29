@@ -182,6 +182,80 @@ namespace FFOne.Tests
             Assert.That(prefs.Get<string>("input.bindings.Up.primary"), Is.EqualTo("T"));
         }
 
+        [TestCase("", "leftShoulder", "leftStick/up", "<Gamepad>/dpad/up", "<Gamepad>/leftShoulder")]
+        [TestCase("leftShoulder", "", "leftStick/up", "<Gamepad>/dpad/up", "<Gamepad>/leftShoulder")]
+        [TestCase("leftShoulder", "leftShoulder", "leftStick/up", "<Gamepad>/dpad/up", "<Gamepad>/leftShoulder")]
+        [TestCase("buttonNorth", "leftShoulder", "leftStick/up", "<Gamepad>/buttonNorth", "<Gamepad>/leftShoulder")]
+        [TestCase("", "leftShoulder", "leftShoulder", "", "<Gamepad>/leftShoulder")]
+        [TestCase("", "", "leftStick/up", "", "")]
+        public void OldMapDefaultsMoveToDpadWithoutOverwritingCustomBindings(string map, string camera,
+            string forward, string expectedMap, string expectedCamera)
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var saved = SettingsPreferences.Defaults();
+                var bindings = saved["input"]["bindings"];
+                Assert.That((string)bindings["WorldMap"]["pad"], Is.EqualTo("<Gamepad>/dpad/up"));
+                Assert.That((string)bindings["FreeCamera"]["pad"], Is.EqualTo("<Gamepad>/leftShoulder"));
+                ((JObject)bindings).Remove("CameraFocus");
+                bindings["AutoRun"]["pad"] = "rightStickPress";
+                bindings["Email"]["pad"] = "";
+                bindings["WorldMap"]["pad"] = map;
+                bindings["FreeCamera"]["pad"] = camera;
+                bindings["Up"]["pad"] = forward;
+                File.WriteAllText(file, saved.ToString());
+                var preferences = new SettingsPreferences(file);
+                Assert.That(preferences.LoadError, Is.Null);
+                Assert.That(preferences.Get<string>("input.bindings.WorldMap.pad"), Is.EqualTo(expectedMap));
+                Assert.That(preferences.Get<string>("input.bindings.FreeCamera.pad"), Is.EqualTo(expectedCamera));
+                Assert.That(preferences.Get<string>("input.bindings.Email.pad"), Is.EqualTo("<Gamepad>/dpad/down"));
+                Assert.That(preferences.Get<string>("input.bindings.AutoRun.pad"), Is.EqualTo("<Gamepad>/leftStickPress"));
+                Assert.That(preferences.Get<string>("input.bindings.CameraFocus.pad"), Is.EqualTo("<Gamepad>/rightStickPress"));
+                Assert.That(preferences.Get<string>("input.bindings.CameraFocus.primary"), Is.EqualTo("<Mouse>/middleButton"));
+                Assert.That(preferences.Get<string>("input.bindings.Up.pad"), Is.EqualTo("<Gamepad>/" + forward));
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
+        [Test]
+        public void DeviceResetsKeepOtherBindingsAndCameraOptions()
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("camera.fov", 60);
+            prefs.Set("input.bindings.WorldMap.primary", "<Keyboard>/t");
+            prefs.Set("input.bindings.WorldMap.pad", "<Gamepad>/buttonNorth");
+            prefs.ResetBindings(false);
+            Assert.That(prefs.Get<string>("input.bindings.WorldMap.primary"), Is.EqualTo("<Keyboard>/m"));
+            Assert.That(prefs.Get<string>("input.bindings.WorldMap.pad"), Is.EqualTo("<Gamepad>/buttonNorth"));
+            prefs.Set("input.bindings.WorldMap.primary", "<Keyboard>/t");
+            prefs.ResetBindings(true);
+            Assert.That(prefs.Get<string>("input.bindings.WorldMap.pad"), Is.EqualTo("<Gamepad>/dpad/up"));
+            Assert.That(prefs.Get<string>("input.bindings.WorldMap.primary"), Is.EqualTo("<Keyboard>/t"));
+            Assert.That(prefs.Get<int>("camera.fov"), Is.EqualTo(60));
+        }
+
+        [Test]
+        public void IndependentZoomSurvivesCancelAndReopeningWithoutCommittingTheDraft()
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var prefs = new SettingsPreferences(file);
+                prefs.Set("camera.fov", 60);
+                prefs.RememberCameraDistance(false, 2.5f);
+                prefs.RememberCameraDistance(true, 10.25f);
+                prefs.FlushCameraDistance();
+                prefs.Cancel();
+                var reopened = new SettingsPreferences(file);
+                Assert.That(reopened.LoadError, Is.Null);
+                Assert.That(reopened.Get<float>("camera.foot.distance"), Is.EqualTo(2.5f));
+                Assert.That(reopened.Get<float>("camera.vehicle.distance"), Is.EqualTo(10.25f));
+                Assert.That(reopened.Get<int>("camera.fov"), Is.EqualTo(45));
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
         [Test] public void ExistingBindingsAndEmptySlotsMigrateToNativePaths()
         {
             string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");

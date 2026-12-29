@@ -38,6 +38,51 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void TallNanoIdlesStayInsideTheSquarePortrait()
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var baked = new Mesh();
+            try
+            {
+                foreach (int id in new[] { 6, 55, 60, 67, 68 })
+                {
+                    string resource = catalog.Nano(id).NanoModelResource;
+                    var model = Object.Instantiate(NativeModelAssets.Load(resource));
+                    try
+                    {
+                        var animation = model.GetComponentInChildren<Animation>();
+                        var position = GameplayNanoRenderStage.FitPortrait(model, animation, model.GetComponentsInChildren<Renderer>(true));
+                        var toCamera = Matrix4x4.TRS(model.transform.position + position,
+                            Quaternion.LookRotation(Quaternion.Euler(-10, 0, 0) * Vector3.back), Vector3.one).inverse;
+                        var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>();
+                        float maxSlope = 0;
+                        foreach (AnimationState idle in animation)
+                        {
+                            if (!idle.name.StartsWith("stand", System.StringComparison.OrdinalIgnoreCase)) continue;
+                            for (int i = 0; i < 16; i++)
+                            {
+                                idle.clip.SampleAnimation(model, idle.length * i / 16);
+                                foreach (var skin in skins)
+                                {
+                                    skin.BakeMesh(baked);
+                                    var matrix = toCamera * skin.localToWorldMatrix;
+                                    foreach (var vertex in baked.vertices)
+                                    {
+                                        var point = matrix.MultiplyPoint3x4(vertex);
+                                        maxSlope = Mathf.Max(maxSlope, Mathf.Max(Mathf.Abs(point.x), Mathf.Abs(point.y)) / point.z);
+                                    }
+                                }
+                            }
+                        }
+                        Assert.That(maxSlope, Is.InRange(.01f, Mathf.Tan(22.5f * Mathf.Deg2Rad)), resource);
+                    }
+                    finally { Object.DestroyImmediate(model); }
+                }
+            }
+            finally { Object.DestroyImmediate(baked); }
+        }
+
+        [Test]
         public void HudCanDisposeNanoStageAfterUnityHasDestroyedIt()
         {
             var owner = new GameObject("Destroyed Nano HUD stage regression");

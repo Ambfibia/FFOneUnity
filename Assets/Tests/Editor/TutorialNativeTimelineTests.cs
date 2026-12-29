@@ -1,12 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using FFOne.Content;
 using FFOne.Tutorial;
-using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.Playables;
 using UnityEngine.Timeline;
 using Object = UnityEngine.Object;
 
@@ -14,198 +11,101 @@ namespace FFOne.Tests
 {
     public sealed class TutorialNativeTimelineTests
     {
-        const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-        readonly List<Object> assets = new();
-        GameObject host, camera;
-        TutorialController owner;
-        TutorialTimelineScene scene;
-        TutorialCinematics runtime;
-        T Own<T>(T value) where T : Object { assets.Add(value); return value; }
-        NativeDataDocument Data(string json)
-        {
-            var data = Own(ScriptableObject.CreateInstance<NativeDataDocument>()); data.Import(json); return data;
-        }
-        [SetUp] public void SetUp()
-        {
-            host = new GameObject("Timeline test owner"); owner = host.AddComponent<TutorialController>();
-            camera = new GameObject("Timeline test camera");
-            typeof(TutorialController).GetProperty(nameof(TutorialController.ViewCamera)).SetValue(owner, camera.AddComponent<Camera>());
-            scene = Own(ScriptableObject.CreateInstance<TutorialTimelineScene>()); scene.Scene = TutorialScene.BasicMove;
-            scene.Timeline = Own(ScriptableObject.CreateInstance<TimelineAsset>());
-            scene.Timeline.durationMode = TimelineAsset.DurationMode.FixedLength; scene.Timeline.fixedDuration = 2;
-            scene.Skip = Data("{\"scene_specific\":[],\"common_cleanup\":[],\"final_fade\":{\"type\":\"TransparentOverlay\"}}");
-            scene.Loops = Data("[]");
-            runtime = new TutorialCinematics(owner, new[] { scene });
-        }
-        [TearDown] public void TearDown()
-        {
-            runtime.Dispose(); Object.DestroyImmediate(host); Object.DestroyImmediate(camera);
-            foreach (var asset in assets.AsEnumerable().Reverse()) if (asset) Object.DestroyImmediate(asset);
-            assets.Clear();
-        }
-        TimelineClip Clip(string json, double start, double duration, int order, TrackAsset parent = null, bool muted = false)
-        {
-            var track = Own(scene.Timeline.CreateTrack<TutorialActionTrack>(parent, "action " + order)); track.muted = muted;
-            var clip = track.CreateClip<TutorialActionClip>(); clip.start = start; clip.duration = duration;
-            var action = Own((TutorialActionClip)clip.asset); action.Action = Data(json); action.Order = order; return clip;
-        }
-        static string Camera(string type, string argument) => "{\"type\":\"Camera\",\"args\":[{\"type\":\"" + type + "\",\"args\":[" + argument + "]}]}";
-        static string Position(int x) => "{\"type\":\"Client\",\"args\":[[" + x + ",0,0]]}";
-        float Fade => (float)typeof(TutorialController).GetField("fade", Private).GetValue(owner);
+        static IEnumerable<TutorialScene> Scenes => TutorialStages.All
+            .Select(step => step.Scene).Where(scene => scene != TutorialScene.None).Distinct();
 
-        [Test] public void DirectorGraphOwnsTimeAndRealPlayableClipsSampleResizedSequences()
+        [TestCaseSource(nameof(Scenes))]
+        public void DirectorHasBoundNativeTracksAndSupportsReverseScrubbing(TutorialScene scene)
         {
-            Clip("{\"type\":\"Sequence\",\"args\":[{\"type\":\"Fade\",\"args\":[{\"channel\":{\"type\":\"Overlay\"},\"from\":0,\"to\":1,\"steps\":4,\"seconds_per_step\":0.25,\"divisor\":3}]}]}", 0, 2, 0);
-            Clip("{\"type\":\"Sequence\",\"args\":[{\"type\":\"Fade\",\"args\":[{\"channel\":{\"type\":\"CinematicBars\"},\"from\":0,\"to\":1,\"steps\":4,\"seconds_per_step\":0.25,\"divisor\":3}]}]}", 0, 2, 1);
-            runtime.Begin(scene.Scene); Assert.That(Fade, Is.Zero);
-            Assert.That(runtime.Director.playableAsset, Is.SameAs(scene.Timeline));
-            runtime.Tick(1);
-            Assert.That(runtime.Elapsed, Is.EqualTo(1).Within(.00001));
-            Assert.That(runtime.Director.time, Is.EqualTo(runtime.Elapsed).Within(.00001));
-            Assert.That(Fade, Is.EqualTo(2f / 3).Within(.00001));
-            runtime.Director.Pause(); runtime.Tick(.5f);
-            Assert.That(runtime.Elapsed, Is.EqualTo(1).Within(.00001));
-            runtime.Director.Resume();
-            var graph = runtime.Director.playableGraph;
-            Assert.That(graph.GetRootPlayable(0).GetPlayableType(), Is.EqualTo(typeof(TutorialSceneBehaviour)));
-            var behaviours = new List<TutorialActionBehaviour>();
-            var visited = new HashSet<Playable>();
-            void Visit(Playable node)
+            var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
+            var stage = Object.Instantiate(content.Cinematics.Single(s => s.Scene == scene));
+            var director = stage.Director;
+            try
             {
-                if (!visited.Add(node)) return;
-                if (node.GetPlayableType() == typeof(TutorialActionBehaviour)) behaviours.Add(((ScriptPlayable<TutorialActionBehaviour>)node).GetBehaviour());
-                for (int i = 0; i < node.GetInputCount(); i++) if (node.GetInput(i).IsValid()) Visit(node.GetInput(i));
+                Assert.That(director.playOnAwake, Is.False);
+                var tracks = stage.Timeline.GetOutputTracks().ToArray();
+                Assert.That(tracks.OfType<AnimationTrack>(), Is.Not.Empty);
+                foreach (var track in tracks)
+                {
+                    Assert.That(track, Is.InstanceOf<AnimationTrack>().Or.InstanceOf<AudioTrack>()
+                        .Or.InstanceOf<ActivationTrack>().Or.InstanceOf<ControlTrack>().Or.InstanceOf<SignalTrack>());
+                    if (track is ControlTrack) continue;
+                    Assert.That(director.GetGenericBinding(track), Is.Not.Null, track.name);
+                    if (track is AudioTrack) director.ClearGenericBinding(track);
+                    if (track is AnimationTrack)
+                        foreach (var clip in track.GetClips()) Assert.That(clip.animationClip, Is.Not.Null, clip.displayName);
+                }
+
+                foreach (var animator in stage.GetComponentsInChildren<Animator>(true)) animator.fireEvents = false;
+                void Sample(double time)
+                {
+                    director.time = time;
+                    director.Evaluate();
+                    Assert.That(float.IsFinite(stage.Shot.transform.position.sqrMagnitude), Is.True);
+                    Assert.That(stage.Bars, Is.InRange(0f, 1f));
+                    Assert.That(stage.Fade, Is.InRange(0f, 1f));
+                }
+                Sample(director.duration * .61);
+                var camera = stage.Shot.transform;
+                var position = camera.position;
+                var rotation = camera.rotation;
+                var roster = stage.Cast.Select(m => (m.Mark.gameObject.activeSelf, m.Mark.position)).ToArray();
+                Sample(0);
+                Sample(director.duration * .96);
+                Sample(director.duration * .61);
+                Assert.That(Vector3.Distance(camera.position, position), Is.LessThan(.001f));
+                Assert.That(Quaternion.Angle(camera.rotation, rotation), Is.LessThan(.1f));
+                for (int i = 0; i < roster.Length; i++)
+                {
+                    var mark = stage.Cast[i].Mark;
+                    Assert.That(mark.gameObject.activeSelf, Is.EqualTo(roster[i].activeSelf));
+                    if (mark.gameObject.activeSelf)
+                        Assert.That(Vector3.Distance(mark.position, roster[i].position), Is.LessThan(.001f));
+                }
+                Assert.That(stage.GetComponentsInChildren<TutorialActor>(true), Is.Empty);
             }
-            Visit(graph.GetRootPlayable(0));
-            Assert.That(behaviours.Count, Is.EqualTo(2)); Assert.That(behaviours.All(b => b.EvaluatedFrames > 0), Is.True);
-            runtime.Tick(1); Assert.That(runtime.Finished, Is.True); Assert.That(Fade, Is.EqualTo(1));
-        }
-        [TestCase(false)]
-        [TestCase(true)]
-        public void InfectionEndRestoresInputAndHudAcrossFloatRounding(bool skip)
-        {
-            scene.Timeline.fixedDuration = 47.9;
-            const string hide = @"{""type"":""Hud"",""args"":[{""type"":""PushHide""}]}";
-            const string show = @"{""type"":""Hud"",""args"":[{""type"":""PopShow""}]}";
-            const string block = @"{""type"":""EventScene"",""args"":[true]}";
-            const string resume = @"{""type"":""EventScene"",""args"":[false]}";
-            Clip(hide, 0, .01, 0);
-            Clip(block, 0, .01, 1);
-            Clip(show, 47.9f, .01, 2);
-            Clip(resume, 47.9f, .01, 3);
-            Clip(hide, 48, .01, 4);
-            scene.Skip.Import(@"{""scene_specific"":[],""common_cleanup"":[" + show + "," + resume +
-                @"],""final_fade"":{""type"":""TransparentOverlay""}}");
-            runtime.Begin(scene.Scene);
-            object Field(string member) => typeof(TutorialController).GetField(member, Private).GetValue(owner);
-            Assert.That(Field("hiddenHud"), Is.EqualTo(1));
-            Assert.That(Field("eventScene"), Is.True);
-            if (skip) runtime.Skip();
-            else runtime.Tick(48);
-            Assert.That(runtime.Finished, Is.True);
-            Assert.That(Field("hiddenHud"), Is.Zero);
-            Assert.That(Field("eventScene"), Is.False);
+            finally
+            {
+                director.Stop();
+                Object.DestroyImmediate(stage.gameObject);
+            }
         }
 
-        [Test] public void LongFramesPreserveCrossTrackOrderCapturesAndMutedGroups()
-        {
-            Clip(Camera("Mode", "{\"type\":\"FromToCamera\"}"), 0, .01, 0);
-            Clip(Camera("ForwardInterpolation", "false"), 0, .01, 1);
-            Clip(Camera("Start", Position(1)), .1, .01, 20);
-            Clip(Camera("Start", Position(2)), .1, .01, 10);
-            Clip(Camera("Start", Position(3)), .1, .01, 30, muted: true);
-            var group = Own(scene.Timeline.CreateTrack<GroupTrack>(null, "muted parent")); group.muted = true;
-            Clip(Camera("Start", Position(99)), .1, .01, 99, group);
-            Clip(Camera("CaptureTransform", "{\"type\":\"Before\"}"), .2, .01, 40);
-            Clip(Camera("Start", Position(4)), .3, .01, 50);
-            runtime.Begin(scene.Scene); runtime.Tick(.4f);
-            var captured = runtime.ResolvePosition(JObject.Parse("{\"type\":\"CapturedCamera\",\"args\":[{\"type\":\"Before\"}]}"));
-            Assert.That(captured, Is.EqualTo(Vector3.right));
-            Assert.That(camera.transform.position, Is.EqualTo(Vector3.right * 4));
-        }
-        [Test] public void SkipStopsTheGraphAndRestartHasFreshClipState()
-        {
-            Clip("{\"type\":\"Sequence\",\"args\":[{\"type\":\"Fade\",\"args\":[{\"channel\":{\"type\":\"Overlay\"},\"from\":0,\"to\":1,\"steps\":4,\"seconds_per_step\":0.25,\"divisor\":3}]}]}", 0, 2, 0);
-            runtime.Begin(scene.Scene); runtime.Tick(1); Assert.That(Fade, Is.GreaterThan(0));
-            runtime.Skip(); runtime.Tick(1); Assert.That(runtime.Finished, Is.True); Assert.That(Fade, Is.Zero);
-            Assert.That(runtime.Director.state, Is.EqualTo(PlayState.Paused));
-            runtime.Begin(scene.Scene); Assert.That(runtime.Elapsed, Is.Zero); Assert.That(Fade, Is.Zero);
-            runtime.Tick(.5f); Assert.That(Fade, Is.EqualTo(1f / 3).Within(.00001));
-        }
-        [Test] public void CinematicWarpSettlesWithoutChangingTheScriptedHorizontalPosition()
-        {
-            var player = Own(new GameObject("cinematic player"));
-            var motor = player.AddComponent<CharacterController>();
-            NativePlayerMotor.Configure(motor);
-            typeof(TutorialController).GetProperty(nameof(TutorialController.Player)).SetValue(owner, player.transform);
-            typeof(TutorialController).GetField("motor", Private).SetValue(owner, motor);
-            var floor = Own(new GameObject("cinematic floor"));
-            floor.transform.position = new Vector3(11, -.5f, 13);
-            floor.AddComponent<BoxCollider>().size = new Vector3(4, 1, 4);
-            Physics.SyncTransforms();
-            Clip("{\"type\":\"Player\",\"args\":[{\"type\":\"Warp\",\"args\":[{\"type\":\"Client\",\"args\":[[11,1,13]]}]}]}", 0, .01, 0);
-
-            runtime.Begin(scene.Scene);
-            Assert.That(player.transform.position, Is.EqualTo(new Vector3(11, 1, 13)));
-            runtime.Director.Pause();
-            runtime.Tick(.1f);
-            Assert.That(player.transform.position.y, Is.EqualTo(1));
-            runtime.Director.Resume();
-            for (int frame = 0; frame < 60; frame++) runtime.Tick(1f / 60);
-
-            Assert.That(player.transform.position.x, Is.EqualTo(11).Within(.001f));
-            Assert.That(player.transform.position.z, Is.EqualTo(13).Within(.001f));
-            Assert.That(player.transform.position.y, Is.EqualTo(0).Within(.08f));
-            Assert.That(NativePlayerMotor.IsGrounded(motor, 0), Is.True);
-        }
-        [Test] public void FractionalDurationFinishesAndExecutesTheTerminalAction()
-        {
-            scene.Timeline.fixedDuration = 47.9;
-            Clip(Camera("LookAt", Position(1)), scene.Timeline.duration, .01, 0);
-
-            runtime.Begin(scene.Scene);
-            runtime.Tick(47);
-            runtime.Tick(.9f);
-            runtime.Tick(.1f);
-
-            Assert.That(runtime.Finished, Is.True);
-            Assert.That(camera.transform.forward.x, Is.EqualTo(1).Within(.00001));
-        }
         [Test]
-        public void NewNanoArrivesAfterTheBurstAndBeforeTheCloseUp()
+        public void NanoAppearsAfterBurstAndLeavesBeforeCaveExit()
         {
-            var timeline = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics
-                .Single(c => c.Scene == TutorialScene.InfectionC).Timeline;
-            var commands = timeline.GetOutputTracks().SelectMany(t => t.GetClips())
-                .Select(c => (time: c.start, action: TutorialActionData.Read(((TutorialActionClip)c.asset).Action))).ToArray();
-            var burst = commands.Single(c => (string)c.action["type"] == "Effect" &&
-                (string)c.action["args"][0]["type"] == "Add" && (int)c.action["args"][0]["args"][0]["effect_id"] == 705);
-            var summon = commands.Single(c => (string)c.action["type"] == "Nano" &&
-                (string)c.action["args"][0]["type"] == "Emote" && (string)c.action["args"][0]["args"][0] == "call2");
-            // The spark rises to the Nano's height in 0.93s.
-            Assert.That(summon.time - burst.time, Is.InRange(.93, 1.4));
-            var poses = commands.Where(c => (string)c.action["type"] == "Npc" &&
-                (int?)c.action["args"][0]["id"] == -1 && c.time < 3.5).ToArray();
-            Assert.That(poses.Select(c => (string)c.action["args"][0]["type"]), Is.EquivalentTo(new[] { "SetPosition", "SetRotation" }));
-            foreach (var pose in poses) Assert.That(pose.time, Is.EqualTo(summon.time));
+            var scene = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics
+                .Single(c => c.Scene == TutorialScene.InfectionC);
+            var tracks = scene.Timeline.GetOutputTracks().ToArray();
+            var burst = tracks.OfType<ControlTrack>().SelectMany(t => t.GetClips())
+                .Single(c => ((ControlPlayableAsset)c.asset).prefabGameObject.GetComponent<TutorialEffectPlayback>().Id == 705);
+            var nano = scene.Cast.Single(c => c.ActorId == -1);
+            var arrival = tracks.OfType<ActivationTrack>().Single(t => scene.Director.GetGenericBinding(t) == nano.Mark.gameObject)
+                .GetClips().Single();
+            Assert.That(arrival.start - burst.start, Is.InRange(.93, 1.4));
+            Assert.That(arrival.end, Is.EqualTo(34.4).Within(.001));
+            var animation = tracks.OfType<AnimationTrack>().Single(t =>
+                scene.Director.GetGenericBinding(t) == nano.Model.GetComponentInChildren<Animator>(true));
+            Assert.That(animation.GetClips().First().animationClip.name, Is.EqualTo("call2"));
+            Assert.That(animation.GetClips().First().start, Is.EqualTo(arrival.start));
         }
 
-        [Test] public void ActionAdaptersReadEveryAuthoredNodeWithoutSerializingOrParsingJson()
+        [Test]
+        public void ComicPanHoldsOnThePlanetAndThenCutsBackToTheActors()
         {
-            foreach (var authored in ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics)
+            var stage = Object.Instantiate(ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics
+                .Single(c => c.Scene == TutorialScene.BasicCombatC));
+            try
             {
-                var documents = authored.Timeline.GetOutputTracks().SelectMany(t => t.GetClips())
-                    .Select(c => ((TutorialActionClip)c.asset).Action).Concat(new[] { authored.Skip, authored.Loops });
-                foreach (var data in documents) Assert.That(JToken.DeepEquals(TutorialActionData.Read(data), data.ToToken()), Is.True, data.name);
+                foreach (var animator in stage.GetComponentsInChildren<Animator>(true)) animator.fireEvents = false;
+                foreach (var time in new[] { 17.45, 17.5, 38.95, 39, 20 })
+                {
+                    stage.Director.time = time;
+                    stage.Director.Evaluate();
+                    Assert.That(stage.Pan, Is.EqualTo(time >= 17.5 && time < 39), time.ToString());
+                }
             }
-        }
-        [Test] public void PlayableCallbackFailuresReachTheControllersCleanupBoundary()
-        {
-            Clip("{\"type\":\"Npc\",\"args\":[{\"type\":\"SetPosition\",\"id\":999,\"target\":{\"type\":\"Client\",\"args\":[[0,0,0]]}}]}", .1, .01, 0);
-            runtime.Begin(scene.Scene);
-            var error = Assert.Throws<System.InvalidOperationException>(() => runtime.Tick(.2f));
-            Assert.That(error.Message, Does.Contain("999"));
-            runtime.Dispose(); Assert.DoesNotThrow(() => runtime.Tick(0));
+            finally { Object.DestroyImmediate(stage.gameObject); }
         }
     }
 }

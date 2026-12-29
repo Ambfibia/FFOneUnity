@@ -127,17 +127,21 @@ namespace FFOne.UI
             var weapon = WorldWeaponCatalog.Load().Find(item);
             bool projectile = weapon?.Projectile == true;
             bool character = focus && focus.Entity.Kind == WorldEntityKind.Player && characterAttackPermission;
-            if (!projectile && (focus ? !focus.Hostile && !character : weapon == null)) return false;
+            if (item > 0 && weapon == null) return false;
+            if (!projectile && focus && !focus.Hostile && !character) return false;
             if (!WeaponAttackReady) return true;
             var start = networkWorld.Player.position + Vector3.up * .8f;
             if (projectile)
             {
-                if (directProjectile) FireProjectile(weapon, ProjectileDirection(weapon, start, true));
+                if (directProjectile)
+                {
+                    FireProjectile(weapon, ProjectileDirection(weapon, start, true));
+                    networkWorld.FocusAttack(focus);
+                }
                 return true;
             }
             if (focus && !networkWorld.InWeaponReach(focus, weapon))
             {
-                if (weapon == null) return true;
                 focus = null;
                 contact = null;
             }
@@ -151,6 +155,7 @@ namespace FFOne.UI
                 targets = selection.Primary == focus ? selection.Ids() : new[] { focus.Entity.Id };
                 StartWeaponAttack(weapon, () => Session.AttackNpcsAsync(targets, worldLifetime.Token));
             }
+            networkWorld.FocusAttack(focus);
             networkWorld.PresentWeaponAttack(weapon, snapshot.WeaponBattery, focus, contact, targets);
             return true;
         }
@@ -203,6 +208,7 @@ namespace FFOne.UI
             {
                 queuedProjectileDirection = null;
                 FireProjectile(weapon, directionToFire);
+                networkWorld.FocusAttack(direct);
             }
             return true;
         }

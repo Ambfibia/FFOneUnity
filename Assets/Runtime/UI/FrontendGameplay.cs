@@ -105,7 +105,7 @@ namespace FFOne.UI
             void PlayNpcVoice(int type, string cue, Transform speaker)
             {
                 if (!audio || !CurrentWorldOperation(operation)) return;
-                _ = audio.PlayServiceVoice(WorldNpcCatalog.Load().Find(type)?.VoiceOwner, cue,
+                _ = audio.PlayNpcVoice(WorldNpcCatalog.Load().Find(type), cue,
                     VoiceLanguage, AudioGain(preferences.Committed, "voice"), operation.Token, speaker);
             }
             gameplayUi.ServiceVoice = (npc, cue) =>
@@ -151,9 +151,8 @@ namespace FFOne.UI
 
             var preview = rosterPreview;
 
-            networkWorld.CanInteractWithMissionMarker = type => gameplayState != null && gameplayState.Snapshot.RunningQuests.Any(
-
-                q => GameplayMissionProgression.CanInteractWithMarker(WorldMissionCatalog.Load().Find(q.TaskId), type));
+            networkWorld.CanInteractWithMissionMarker = type => gameplayState != null &&
+                GameplayUiController.CanInteractWithMissionMarker(type, WorldMissionCatalog.Load(), gameplayState.Snapshot);
 
             gameplayUi.ConfigureAppearancePreview(character, preview, () => {
 
@@ -262,7 +261,7 @@ namespace FFOne.UI
 
             networkWorld.LocalNano.SetWeapon(state.Equipment[0].ItemId);
 
-            int id = !networkWorld.Riding && !networkWorld.Ziplining && slot >= 0 && slot < state.NanoSlots.Count
+            int id = !state.VehicleMounted && !networkWorld.Riding && !networkWorld.Ziplining && slot >= 0 && slot < state.NanoSlots.Count
                 ? state.NanoSlots[slot] : 0;
             int stamina = -1;
             int statusId = id > 0 ? id : networkWorld.LocalNano.NanoId;
@@ -381,14 +380,19 @@ namespace FFOne.UI
                 entry.FullUi != (networkWorld.FullUiRequested && networkWorld.CanUseComputer))
                 _ = SendFullUiSwitch(entry);
             // Turning in place does not send a movement event. Free look rotates only the camera.
-            if (networkWorld && networkWorld.Player) gameplayUi.SetMapHeading(networkWorld.Player.eulerAngles.y);
+            if (networkWorld && networkWorld.Player)
+            {
+                // Skyway follows server waypoints without sending player movement packets.
+                if (networkWorld.Riding && gameplayState.Snapshot.IsActive)
+                    gameplayState.SetLocalPosition(networkWorld.Player.position);
+                gameplayUi.SetMapHeading(networkWorld.Player.eulerAngles.y);
+            }
             gameplayUi.PresentMap(networkWorld && networkWorld.View ? networkWorld.View.transform.eulerAngles.y : 0);
             gameplayUi.ShowLauncher(networkWorld && networkWorld.AimingLauncher, networkWorld ? networkWorld.LauncherGauge : 0);
 
-            bool annotationsBlocked = !networkWorld || !networkWorld.IsReady || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || networkWorld.UsingLauncher || worldTransition ||
-
-                worldMenu != null || settings?.Visible == true || busy || gameplayUi.InputBlocked;
-            bool targetBlocked = annotationsBlocked || !Application.isFocused;
+            bool worldBlocked = !networkWorld || !networkWorld.IsReady || networkWorld.Riding || networkWorld.Ziplining ||
+                networkWorld.Sliding || networkWorld.UsingLauncher || worldTransition || worldMenu != null || settings?.Visible == true || busy;
+            bool targetBlocked = worldBlocked || gameplayUi.InputBlocked || !Application.isFocused;
 
             Vector3? contact = null;
             NetworkEntityView direct = null;
@@ -400,7 +404,7 @@ namespace FFOne.UI
             gameplayUi.UpdateTarget(aimTarget, networkWorld?.Player, networkWorld?.View, targetBlocked,
                 !targetBlocked && (networkWorld.HasZiplineTarget || networkWorld.HasLauncherTarget), nanoTarget, selection);
 
-            gameplayUi.UpdateWorldAnnotations(networkWorld, annotationsBlocked, detectorShinies.Values);
+            gameplayUi.UpdateWorldAnnotations(networkWorld, worldBlocked, detectorShinies.Values);
 
             if (!targetBlocked) gameplayUi.TickAmbientBarks(networkWorld);
 
@@ -412,6 +416,8 @@ namespace FFOne.UI
 
             bool projectileBlocked = targetBlocked || gameplayUi.WeaponChangePending || networkWorld.SliderId != 0;
             if (projectileBlocked) CancelProjectileInput();
+            else if (GameplayInput.Pressed(GameplayAction.CameraFocus))
+                networkWorld.ToggleCameraFocus(ValidEnemy(direct) ? direct : aimTarget);
 
             if (GameplayInput.Pressed(GameplayAction.VehicleToggle) && !gameplayCommandSending)
 
@@ -443,19 +449,11 @@ namespace FFOne.UI
             }
 
             if (gameplayState.Snapshot.VehicleMounted)
-
             {
-
                 CancelProjectileInput();
-
-                if (!gameplayCommandSending && (GameplayInput.Pressed(GameplayAction.Fire1) || GameplayInput.Pressed(GameplayAction.Fire2) ||
-
-                    GameplayInput.Pressed(GameplayAction.NanoCharge) || NanoActions.Any(GameplayInput.Pressed)))
-
+                if (!gameplayCommandSending && GameplayInput.Pressed(GameplayAction.Fire1))
                     _ = gameplayUi.ToggleVehicle();
-
                 return;
-
             }
 
             if (gameplayCommandSending)
@@ -583,11 +581,11 @@ namespace FFOne.UI
             if (!CanTalkToNpc(target)) return false;
             var npc = target.Entity;
 
-            if (gameplayUi.OpenNpcTravel(npc, target.Definition)) return true;
+            bool technicalOnly = gameplayUi.ActivateTechnicalMissions(npc);
+            if (gameplayUi.OpenNpcTravel(npc, target.Definition) || technicalOnly) return true;
 
-            if (target.Definition.IsVendor) return false;
-            if (target.Definition.IsBank) gameplayUi.OpenNpcService(npc, target.Definition);
-            else gameplayUi.OpenNpcConversation(npc);
+            if (target.Definition.IsVendor || target.Definition.IsBank) return false;
+            gameplayUi.OpenNpcConversation(npc);
 
             return true;
 
@@ -950,6 +948,11 @@ namespace FFOne.UI
 
                 var after = gameplayState.Snapshot;
 
+                // Include revives in place and preserve the living player's Warp Away cue.
+                if (before.PlayerId == after.PlayerId && after.Hp > 0 &&
+                    (before.Hp <= 0 || value.Frame.PacketType == ProtocolGameplay.RegenSuccess))
+                    PlayUiSound("resurrectm_warp");
+
                 if (value.Frame.PacketType == ProtocolGameplay.Reward && after.FusionMatter > before.FusionMatter)
                     networkWorld?.Replicas?.ReceiveFusionMatter(ProtocolGameplay.I(value.Frame.Payload, 28));
 
@@ -1019,7 +1022,7 @@ namespace FFOne.UI
 
                         {
 
-                            ApplyServerRelocation(effect.Map.Value, effect.X, effect.Y, effect.Z);
+                            TeleportTo(effect.Map.Value, effect.X, effect.Y, effect.Z);
 
                         }
 
@@ -1080,8 +1083,6 @@ namespace FFOne.UI
                     var state = gameplayState.Snapshot;
 
                     var p = value.Frame.Payload;
-
-                    PlayUiSound("resurrectm_warp");
 
                     ApplyServerRelocation(state.MapNumber, ProtocolGameplay.I(p, 8), ProtocolGameplay.I(p, 12), ProtocolGameplay.I(p, 16));
 

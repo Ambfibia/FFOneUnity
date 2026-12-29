@@ -1,0 +1,23 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="NpcPreview.uss" />
+    <ui:VisualElement class="npc-stage">
+        <ui:Image class="npc-model" tooltip="Левая кнопка — вращение, правая — сдвиг. Колесо приближает деталь под курсором." />
+        <ui:Label class="npc-message" text="Загрузка модели…" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement class="author-row npc-actions">
+        <ui:Button class="ff-button ff-button--primary npc-reset" text="Сбросить вид" />
+        <ui:Button class="ff-button ff-button--primary npc-source" text="Префаб" tooltip="Показать исходный префаб в Project" />
+        <ui:Button class="ff-button ff-button--primary npc-icon" text="Иконка" tooltip="Создать иконку из этой модели" />
+    </ui:VisualElement>
+    <ui:VisualElement class="npc-playback">
+        <ui:VisualElement class="ff-admin-line">
+            <ui:DropdownField class="npc-motion" tooltip="Клип префаба" />
+            <ui:DropdownField class="npc-speed" tooltip="Скорость воспроизведения" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line">
+            <ui:Button class="ff-button ff-button--primary npc-play" text="Пауза" />
+            <ui:Slider class="npc-time" low-value="0" high-value="1" />
+            <ui:Label class="npc-seconds" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

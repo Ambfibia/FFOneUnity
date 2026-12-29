@@ -14,20 +14,28 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         CharacterInfo barberDraft;
+        int barberSavedCustomEyeColor;
         WorldEntity barberNpc;
         Action barberCommitted;
         CreationCatalog barberCatalog;
         int[] barberPrices;
         BarberView barberView;
+        internal VisualElement ActiveBarberPalette => barberView?.Colors.ActiveView;
         uint barberPending;
         float barberDeadline;
         string barberStatus;
+
+        void ResetBarberDraft()
+        {
+            barberDraft = NativeAvatarPreview.Snapshot(previewCharacter);
+            barberSavedCustomEyeColor = 0;
+        }
 
         void OpenBarber(WorldEntity npc)
         {
             if (previewCharacter == null || barberPending != 0) return;
             barberNpc = npc;
-            barberDraft = NativeAvatarPreview.Snapshot(previewCharacter);
+            ResetBarberDraft();
             barberPrices = null;
             barberStatus = BarberText("waiting");
             barberCatalog ??= new CreationCatalog();
@@ -155,6 +163,7 @@ namespace FFOne.UI
             readonly Label height, body, hair, face, eyeHeading, eyeCharge, status, totalPrice;
             readonly Dictionary<string, (VisualElement row, Label price)> costs = new();
             readonly Palette skinColors, hairColors, eyeColors;
+            internal ColorPalette Colors { get; }
             long total;
             CharacterStyle Style => owner.barberDraft.Style;
             CreationCatalog Catalog => owner.barberCatalog;
@@ -170,6 +179,7 @@ namespace FFOne.UI
                     panel.style.scale = new Scale(new Vector3(scale, scale, 1));
                 });
 
+                Colors = new ColorPalette(panel);
                 options = FFView.RequireClass<VisualElement>(root, "barber-options");
                 shape = FFView.RequireClass<VisualElement>(root, "barber-shape");
                 mirror = FFView.RequireClass<VisualElement>(root, "barber-mirror");
@@ -216,7 +226,7 @@ namespace FFOne.UI
                 FFWidgets.AutoFit(reset);
                 reset.clicked += () =>
                 {
-                    owner.barberDraft = NativeAvatarPreview.Snapshot(owner.previewCharacter);
+                    owner.ResetBarberDraft();
                     Present("button", true);
                 };
                 pay = FFView.RequireClass<Button>(root, "barber-continue");
@@ -302,6 +312,7 @@ namespace FFOne.UI
                 body.text = FFStyle.Caption(CreationCatalog.SizeLabel(Style.Body, false, Text));
                 hair.text = FFStyle.Caption(Catalog.ChoiceLabel("hair", Style.Gender, Index("hair", Style.HairStyle), Text));
                 face.text = FFStyle.Caption(Catalog.ChoiceLabel("face", Style.Gender, Index("face", Style.FaceStyle), Text));
+                Style.EyeColor = ColorPalette.EyeColorForFace(Style.FaceStyle, Style.EyeColor, ref owner.barberSavedCustomEyeColor);
                 eyeHeading.text = FFStyle.Caption(CreationCatalog.UsesEyeVariants(Style.FaceStyle)
                     ? Text("ui.character_create.eye_variant", "EYE VARIANT") : owner.BarberText("eye"));
                 eyeCharge.text = eyeHeading.text;
@@ -366,6 +377,7 @@ namespace FFOne.UI
                 readonly Color[] colors;
                 readonly List<TemplateContainer> cells;
                 readonly Button[] swatches;
+                readonly Button picker;
                 readonly int pages;
                 int page;
 
@@ -374,6 +386,15 @@ namespace FFOne.UI
                     this.view = view;
                     this.selected = selected;
                     colors = view.Catalog.Palette(palette);
+                    if (palette != "skin")
+                    {
+                        picker = FFView.RequireClass<Button>(view.options, "ff-picker-" + palette);
+                        picker.clicked += () => view.Colors.Open(picker, picker.text, selected(), value =>
+                        {
+                            select(value);
+                            view.Present("select_color");
+                        });
+                    }
                     var root = FFView.RequireClass<VisualElement>(view.options, "barber-" + field);
                     cells = root.Query<TemplateContainer>(className: "barber-cell").ToList();
                     swatches = new Button[cells.Count];
@@ -409,6 +430,12 @@ namespace FFOne.UI
                 {
                     int current = selected() - 1;
                     bool numbered = this == view.eyeColors && CreationCatalog.UsesEyeVariants(view.Style.FaceStyle);
+                    if (picker != null)
+                    {
+                        picker.SetEnabled(!numbered);
+                        var color = ColorPalette.IsCustom(current + 1) ? ColorPalette.Shade(current + 1 - ColorPalette.FirstCustom) : colors[current];
+                        ColorPalette.Preview(picker, view.Text("ui.common.palette", "PALETTE"), color);
+                    }
                     if (revealSelection) page = Mathf.Clamp(current / cells.Count, 0, pages - 1);
                     for (int i = 0; i < cells.Count; i++)
                     {

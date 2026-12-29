@@ -128,6 +128,31 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void AcademySummonsAndPowersPlayEffectsAlongsideTheirVoiceTakes()
+        {
+            var catalog = GameplayUiCatalog.Load();
+            // These are current gameplay IDs. Academy bundle numbers belong to a different roster.
+            foreach (int id in new[] { 41, 42, 67, 68 }.Concat(Enumerable.Range(45, 18)))
+            {
+                string resource = catalog.Nano(id).NanoModelResource;
+                var model = NanoPresentationCatalog.Find(resource);
+                bool incubator = id is 67 or 68;
+                foreach (string action in incubator ? new[] { "call" } : new[] { "call", "skill1", "skill2", "skill3" })
+                {
+                    string context = resource + " " + action;
+                    var sounds = model.FindCues(NanoClipNames.Resolve(resource, action)).Where(cue => cue.function == "sound").ToArray();
+                    var effects = sounds.SelectMany(cue => cue.sfx).ToArray();
+                    Assert.That(effects, Has.Length.EqualTo(1), context);
+                    if (action == "call") Assert.AreEqual("audio/sfx/nano/nano_ability_06", effects[0], context);
+                    Assert.NotNull(ContentAssets.Load<AudioClip>(effects[0]), context);
+                    // The incubator display models and Titan's rocket attack have no published take.
+                    if (!incubator && !(id == 53 && action == "skill3"))
+                        Assert.That(sounds.Any(cue => cue.voices.Length > 0), Is.True, context);
+                }
+            }
+        }
+
+        [Test]
         public void NearbyHealingIncludesOnlyLivingPlayersWithinTheAreaAndFitsTheRequest()
         {
             var root = new GameObject("Healing targets");

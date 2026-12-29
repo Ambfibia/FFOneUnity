@@ -49,7 +49,6 @@ namespace FFOne.World
         int launcherEntryFrame;
         float nextLaunchUpdate;
         bool launcherFlight;
-        Vector3 launcherVelocity;
         readonly List<Renderer> hiddenForLauncher = new();
         readonly List<Renderer> hiddenLauncherModels = new();
         internal bool AimingLauncher => launcher != null;
@@ -70,7 +69,7 @@ namespace FFOne.World
             StopSlope();
             ResetJumpPad();
             LeaveSlider();
-            autoRun = freeCamera = nanoJump = nanoJumpFresh = false;
+            autoRun = freeCamera = nanoJumpFresh = false;
             nanoDashTime = playerAttackUntil = 0;
             MoveDirection = 0;
             Velocity = Vector3.zero;
@@ -117,17 +116,17 @@ namespace FFOne.World
             launcherFlight = false;
         }
 
-        internal static Vector3 SteerLauncher(Vector3 ballisticVelocity, float heading, float side)
+        internal static Vector3 AdvanceLauncherFlight(Vector3 velocity, float delta)
         {
-            var right = Quaternion.Euler(0, heading, 0) * Vector3.right;
-            return ballisticVelocity + right * (side * NativePlayerMotor.RunSpeed);
+            velocity.y = NativePlayerMotor.AdvanceJump(velocity.y, delta);
+            return velocity;
         }
 
         bool TickLauncher()
         {
             if (!UsingLauncher) return false;
             if (playerDead || !MovementEnabled || Riding || PersonalVehicleMounted ||
-                AimingLauncher && (!launcher.Owner || !launcher.Owner.isActiveAndEnabled))
+                AimingLauncher && !launcher.Active)
             {
                 StopLauncher();
                 return false;
@@ -135,6 +134,7 @@ namespace FFOne.World
             if (launcherFlight)
             {
                 if (IsReady) TickLauncherFlight();
+                else cameraPending = true;
                 return true;
             }
             if (!InputBlocked && Application.isFocused && (Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
@@ -178,17 +178,17 @@ namespace FFOne.World
             yaw = launcher.InitialRotation.y + launcherAim.y + 180;
             var forward = View.transform.forward;
             var start = launcher.CameraPosition + forward * 5;
-            launcherVelocity = forward * Mathf.Lerp(launcher.MinPower, launcher.MaxPower, LauncherGauge);
+            var launchVelocity = forward * Mathf.Lerp(launcher.MinPower, launcher.MaxPower, LauncherGauge);
             StopLauncher();
             launcherFlight = true;
             NativePlayerMotor.Teleport(motor, start);
             Player.rotation = Quaternion.Euler(0, yaw, 0);
             avatar.SetLauncherPresentation(true);
-            Velocity = launcherVelocity;
+            Velocity = launchVelocity;
             Jumping = true;
             jumpAge = vertical = 0;
             Stream.Anchor = start;
-            LauncherMoved?.Invoke(start, launcherVelocity, yaw);
+            LauncherMoved?.Invoke(start, Velocity, Player.eulerAngles.y);
             nextLaunchUpdate = Time.unscaledTime + .1f;
             LauncherSound?.Invoke("launcher_firing");
             UpdateCamera();
@@ -197,12 +197,7 @@ namespace FFOne.World
         void TickLauncherFlight()
         {
             float dt = Mathf.Min(.1f, Time.deltaTime);
-            launcherVelocity.y = NativePlayerMotor.AdvanceJump(launcherVelocity.y, false, 0, dt, variable: false);
-            float side = !InputBlocked && !BuffMovementBlocked && Application.isFocused
-                ? (GameplayInput.Held(GameplayAction.Right) ? 1 : 0) - (GameplayInput.Held(GameplayAction.Left) ? 1 : 0)
-                : 0;
-            // Lateral input offsets this frame's movement without accumulating sideways acceleration.
-            Velocity = SteerLauncher(launcherVelocity, yaw, side);
+            Velocity = AdvanceLauncherFlight(Velocity, dt);
             var flags = motor.Move(Velocity * dt);
             if ((flags & (CollisionFlags.Sides | CollisionFlags.Below)) != 0)
             {
@@ -213,11 +208,11 @@ namespace FFOne.World
                 if (Jumping) JumpKey = JumpKey == uint.MaxValue ? 1073741823 : JumpKey + 1;
                 avatar.PlayerAnimation?.UpdateLocomotion(0, 0, !Jumping, Jumping,
                     WorldWeaponCatalog.AnimationPrefix(weaponEquipType), false, dt, vertical);
-                LauncherMoved?.Invoke(Player.position, Vector3.zero, yaw);
+                LauncherMoved?.Invoke(Player.position, Vector3.zero, Player.eulerAngles.y);
             }
             else if (Time.unscaledTime >= nextLaunchUpdate)
             {
-                LauncherMoved?.Invoke(Player.position, Velocity, yaw);
+                LauncherMoved?.Invoke(Player.position, Velocity, Player.eulerAngles.y);
                 nextLaunchUpdate = Time.unscaledTime + .1f;
             }
             Stream.Anchor = Player.position;

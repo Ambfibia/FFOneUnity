@@ -14,7 +14,7 @@ namespace FFOne.Content
     public static class ContentAssets
     {
         static AsyncOperationHandle<IResourceLocator> initialization;
-        static AsyncOperationHandle<TextAsset> animationIndex;
+        static AsyncOperationHandle<EmbeddedAnimationCatalog> animationIndex;
         static EmbeddedAnimationLocator animations;
         static Task catalogLoading;
         static CancellationTokenSource catalogLifetime = new();
@@ -65,13 +65,13 @@ namespace FFOne.Content
             if (version != catalogVersion) throw new OperationCanceledException("Content catalog lifetime ended.");
             FinishInitialization(index);
         }
-        static AsyncOperationHandle<TextAsset> BeginAnimationIndex()
+        static AsyncOperationHandle<EmbeddedAnimationCatalog> BeginAnimationIndex()
         {
             if (!animationIndex.IsValid())
-                animationIndex = Addressables.LoadAssetAsync<TextAsset>(EmbeddedAnimationLocator.Catalog);
+                animationIndex = Addressables.LoadAssetAsync<EmbeddedAnimationCatalog>(EmbeddedAnimationCatalog.Catalog);
             return animationIndex;
         }
-        static void FinishInitialization(AsyncOperationHandle<TextAsset> index)
+        static void FinishInitialization(AsyncOperationHandle<EmbeddedAnimationCatalog> index)
         {
             if (initialized) return;
             if (index.Status != AsyncOperationStatus.Succeeded)

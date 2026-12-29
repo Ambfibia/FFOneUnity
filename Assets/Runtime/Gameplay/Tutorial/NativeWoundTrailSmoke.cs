@@ -134,7 +134,7 @@ namespace FFOne.Tutorial
                 using(var shader=ContentAssets.LoadAsync<Shader>("World/Particle"))await shader.WaitAsync();
                 foreach(int id in EffectIds)
                 {
-                    await ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(id,true));
+                    await EffectPrefabs.GetAsync(EffectPrefabs.Resource(id,true));
                     foreach(bool world in new[]{false,true})
                     {
                         using var assets=TutorialEffectAssets.Load(id,null,true,world);

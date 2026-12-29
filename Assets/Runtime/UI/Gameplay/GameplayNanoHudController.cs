@@ -16,7 +16,7 @@ namespace FFOne.UI
         readonly GameplayUiCatalog catalog;
         readonly Slot[] slots = new Slot[3];
         readonly GameplayNanoRenderStage renderStage;
-        bool disposed, animated = true;
+        bool disposed, animated = true, visible = true;
         GameplayUiState lastState;
         sealed class Slot
         {
@@ -66,7 +66,7 @@ namespace FFOne.UI
         {
             if (disposed) return;
             lastState = state;
-            View.style.display = state.IsActive ? DisplayStyle.Flex : DisplayStyle.None;
+            View.style.display = state.IsActive && visible ? DisplayStyle.Flex : DisplayStyle.None;
             for (int i = 0; i < slots.Length; i++)
             {
                 var slot = slots[i];
@@ -82,7 +82,7 @@ namespace FFOne.UI
                 for (int style = 0; style < 3; style++)
                     slot.Back[style].style.display = slot.Front[style].style.display = slot.Style[style].style.display
                         = content?.NanoStyle == style ? DisplayStyle.Flex : DisplayStyle.None;
-                renderStage.Bind(i, slot.Portrait, animated ? content?.NanoModelResource : null, GameplayNanoRenderStage.StaminaCameraOffset(remaining, active));
+                renderStage.Bind(i, slot.Portrait, animated && visible ? content?.NanoModelResource : null, GameplayNanoRenderStage.StaminaCameraOffset(remaining, active));
                 if (!animated) slot.Portrait.image = Load(content?.IconAddress);
                 bool bar = remaining.HasValue && !active && remaining.Value < .99f;
                 slot.StaminaBack.style.display = slot.Stamina.style.display = bar ? DisplayStyle.Flex : DisplayStyle.None;
@@ -96,6 +96,13 @@ namespace FFOne.UI
         }
 
         internal void ShowCooldown(int slot, float fraction) => slots[slot].Cooldown.Set(fraction);
+
+        internal void SetVisible(bool value)
+        {
+            if (visible == value) return;
+            visible = value;
+            if (lastState != null) Bind(lastState);
+        }
 
         internal void SetAnimated(bool value)
         {

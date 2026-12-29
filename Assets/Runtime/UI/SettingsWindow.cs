@@ -55,7 +55,7 @@ namespace FFOne.UI
             B("settings-close").clicked += Close;
             B("settings-apply").clicked += () => Execute(() => { Preferences.Apply(); Refresh(); });
             B("settings-save").clicked += () => Execute(() => { Preferences.Apply(); Hide(); });
-            foreach (string group in new[] { "graphics", "sound", "display", "colors", "social", "input" })
+            foreach (string group in new[] { "graphics", "sound", "display", "colors", "social", "input", "camera" })
             { string captured = group; B("default-" + group).clicked += () => Execute(() => { Preferences.Reset(captured); Refresh(); }); }
             window.Query<Button>(className: "option-radio").ForEach(BindRadio);
             window.Query<Slider>(className: "option-slider").ForEach(BindSlider);
@@ -240,6 +240,7 @@ namespace FFOne.UI
         }
         void DismissPopup()
         {
+            colorPalette?.Close();
             dropdown?.RemoveFromHierarchy();
             dropdown = null;
             if (message.ClassListContains("option-popup-message--open"))

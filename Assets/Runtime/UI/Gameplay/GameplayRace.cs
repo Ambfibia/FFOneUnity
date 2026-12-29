@@ -75,7 +75,8 @@ namespace FFOne.UI
             // The warp itself retires the race. A separate cancellation would move the player
             // away from the portal and lose the run even if the warp failed.
             ShowPrompt(T("LEAVE INSTANCE", "ВЫХОД ИЗ ИНСТАНСА"), question, null,
-                _ => raceRunning && racePending == 0 ? exit() : Task.CompletedTask, null);
+                _ => raceRunning && racePending == 0 && !RaceExitPending ? exit() : Task.CompletedTask,
+                null, confirmOnSubmit: true);
             racePrompt = prompt;
         }
 
@@ -184,15 +185,16 @@ namespace FFOne.UI
                     ShowRaceTimeout();
                 return;
             }
-            foreach (var ring in WorldBehaviour.RaceRings)
+            foreach (var ring in WorldRaceRing.Loaded)
             {
-                if(!raceRingIds.TryGetValue(ring.Key,out int id)) raceRingIds.Add(ring.Key,id=raceRingIds.Count+1);
+                if (!raceRingIds.TryGetValue(ring.UniqueKey, out int id))
+                    raceRingIds.Add(ring.UniqueKey, id = raceRingIds.Count + 1);
                 bool available=!raceTaken.Contains(id) && !raceInFlight.Contains(id);
                 ring.Show(available);
                 if (!available || racePending != 0 || RaceExitPending) continue;
                 var pos=state.WorldPosition;
-                pos.y=Mathf.Clamp(ring.Center.y,pos.y+.35f,pos.y+1.45f);
-                if ((pos-ring.Center).sqrMagnitude <= Mathf.Pow(ring.Radius+.35f,2)) _=CollectRing(id);
+                pos.y = Mathf.Clamp(ring.WorldCenter.y, pos.y + .35f, pos.y + 1.45f);
+                if ((pos - ring.WorldCenter).sqrMagnitude <= Mathf.Pow(ring.Radius + .35f, 2)) _ = CollectRing(id);
             }
         }
 
@@ -213,7 +215,7 @@ namespace FFOne.UI
             racePrompt = null;
             ClearRaceHud();
             raceRingIds.Clear(); raceTaken.Clear(); raceInFlight.Clear();
-            foreach(var ring in WorldBehaviour.RaceRings) ring.Show(false);
+            foreach (var ring in WorldRaceRing.Loaded) ring.Show(false);
         }
 
         void ReleaseRace() {StopRace();CancelRankRequest();}

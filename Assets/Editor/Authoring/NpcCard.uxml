@@ -1,0 +1,15 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="author-row npc-shortcuts" />
+    <ui:VisualElement class="npc-viewer" />
+    <ui:Foldout class="npc-text" text="Имя и приветствие" value="true">
+        <ui:VisualElement class="npc-strings" />
+        <ui:Label class="author-note" text="В игре перевод имеет приоритет над текстом XDT." />
+        <ui:VisualElement class="author-row npc-translations">
+            <ui:Label class="author-choice-label" text="Перевод EN / RU" />
+        </ui:VisualElement>
+    </ui:Foldout>
+    <ui:Foldout class="npc-model-settings" text="Модель и облик" value="false" />
+    <ui:Foldout class="npc-stats" text="Тип, команда и характеристики" value="false" />
+    <ui:Foldout class="npc-media" text="Портрет, озвучка и реплики" value="false" />
+    <ui:Foldout class="npc-movement" text="Размеры и движение" value="false" />
+</ui:UXML>

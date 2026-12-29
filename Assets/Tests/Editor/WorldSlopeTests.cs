@@ -3,9 +3,7 @@ using System.Linq;
 using FFOne.Editor;
 using FFOne.Network;
 using FFOne.World;
-using Newtonsoft.Json.Linq;
 using NUnit.Framework;
-using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -20,35 +18,55 @@ namespace FFOne.Tests
         public void PublishedSlopeFollowsItsOwnColliderAndWaypointChain(string tile, int id, int count,
             float x, float y, float z, float endX, float endY, float endZ)
         {
-            var root = new GameObject("Published slope");
-            try
+            EnvironmentCellBinding.Read(tile, owner =>
             {
-                var route = Bind(root, tile, id);
-                Assert.AreEqual(id, route.ObjectId);
-                Assert.AreEqual(count, route.Points.Length);
-                Assert.Less(Vector3.Distance(route.Points[0], new Vector3(x, y, z)), .02f);
-                Assert.Less(Vector3.Distance(route.Points[count - 1], new Vector3(endX, endY, endZ)), .02f);
-                var midpoint = Vector3.Lerp(route.Points[count - 2], route.Points[count - 1], .5f);
-                Assert.AreEqual(count - 2, route.NearestSegment(midpoint));
-            }
-            finally { Object.DestroyImmediate(root); }
+                var trigger = owner.GetComponentsInChildren<WorldSceneSlope>(true).Single(s => s.ObjectId == id);
+                var surface = trigger.Models.SelectMany(t => t.GetComponentsInChildren<Collider>(true))
+                    .First(c => !c.isTrigger);
+                try
+                {
+                    LifecycleTest.Invoke(trigger, "OnEnable");
+                    var route = WorldSlope.Find(surface);
+                    Assert.IsNotNull(route);
+                    Assert.AreEqual(id, route.ObjectId);
+                    Assert.AreEqual(count, route.Points.Length);
+                    Assert.Less(Vector3.Distance(route.Points[0], new Vector3(x, y, z)), .02f);
+                    Assert.Less(Vector3.Distance(route.Points[count - 1], new Vector3(endX, endY, endZ)), .02f);
+                    var midpoint = Vector3.Lerp(route.Points[count - 2], route.Points[count - 1], .5f);
+                    Assert.AreEqual(count - 2, route.NearestSegment(midpoint));
+                }
+                finally { LifecycleTest.Invoke(trigger, "OnDisable"); }
+                Assert.IsNull(WorldSlope.Find(surface));
+                return true;
+            });
         }
 
         static WorldSlope Bind(GameObject root, string tile, int id)
         {
-            var asset = AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(
-                EnvironmentWorldWorkspace.DefinitionPath(tile));
-            var data = JObject.Parse(asset.Effects.Behaviour);
-            var record = data["triggers"].Single(t => (string)t["kind"] == "slope" && (int)t["objectId"] == id);
-            var fixture = new JObject { ["triggers"] = new JArray(record), ["waypoints"] = data["waypoints"] };
+            // Copy coordinates while the preview is open. Physics fixtures own their own colliders.
+            var data = EnvironmentCellBinding.Read(tile, cell =>
+            {
+                var slide = cell.GetComponentsInChildren<WorldSceneSlope>(true).Single(s => s.ObjectId == id);
+                return (slide.Speed, Points: slide.Waypoints.Select(point => point.position).ToArray());
+            });
             var surface = root.AddComponent<BoxCollider>();
             var other = root.AddComponent<SphereCollider>();
             other.isTrigger = true;
-            var owner = WorldBehaviour.Attach(root, fixture.ToString(), new(),
-                new() { [(string)record["node"]] = new() { root.transform } }, null);
-            Assert.IsEmpty(owner.Errors);
-            Assert.IsFalse(owner.Slopes.ContainsKey(other));
-            return owner.Slopes[surface];
+            var trigger = root.AddComponent<WorldSceneSlope>();
+            trigger.ObjectId = id;
+            trigger.Speed = data.Speed;
+            trigger.Models = new[] { surface.transform };
+            trigger.Waypoints = data.Points.Select(position =>
+            {
+                var point = new GameObject("Waypoint").transform;
+                point.SetParent(root.transform, false);
+                point.position = position;
+                return point;
+            }).ToArray();
+            var route = new WorldSlope(trigger);
+            Assert.IsFalse(route.Surfaces.Contains(other));
+            Assert.IsTrue(route.Surfaces.Contains(surface));
+            return route;
         }
 
         [Test]
@@ -115,7 +133,7 @@ namespace FFOne.Tests
                 bevel.triangles = new[] { 0, 1, 2, 0, 2, 3 };
                 var face = root.AddComponent<MeshCollider>();
                 face.sharedMesh = bevel;
-                route.Owner.Slopes.Add(face, route);
+                route.Surfaces.Add(face);
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);
                 NativePlayerMotor.Teleport(motor, root.transform.position + Vector3.up * .2f);
@@ -127,7 +145,7 @@ namespace FFOne.Tests
                 Assert.IsFalse(route.Supports(motor, out _, Vector3.right));
                 Assert.IsFalse(route.Supports(motor, out _, Vector3.back));
                 Assert.IsTrue(route.Supports(motor, out _, Vector3.forward));
-                route.Owner.Slopes.Remove(bed);
+                route.Surfaces.Remove(bed);
                 Assert.IsFalse(route.Supports(motor, out _, Vector3.forward));
             }
             finally
@@ -155,7 +173,7 @@ namespace FFOne.Tests
                 var rim = root.AddComponent<BoxCollider>();
                 rim.center = new Vector3(1.8f, .1f, 0);
                 rim.size = new Vector3(.6f, 1, 20);
-                route.Owner.Slopes.Add(rim, route);
+                route.Surfaces.Add(rim);
                 var ground = root.AddComponent<BoxCollider>();
                 ground.center = new Vector3(2.6f, -.5f, 0);
                 ground.size = new Vector3(1, 1, 20);

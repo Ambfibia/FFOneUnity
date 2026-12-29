@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FFOne.Content;
 using FFOne.World;
 using UnityEngine;
@@ -76,41 +77,51 @@ namespace FFOne.UI
 
         internal sealed class MissionList
         {
-            readonly Category nano, guide, world;
+            readonly Dictionary<int, Category> categories = new();
             readonly ScrollView scroll;
 
-            internal MissionList(VisualElement root, string language, Action<string> playSound)
+            internal MissionList(VisualElement root, string language, Action<string> playSound,
+                bool includeTechnical = false, bool tutorial = false)
             {
                 scroll = FFView.RequireClass<ScrollView>(root, "ff-journal-list");
-                scroll.AddToClassList("ff-journal-list--grouped");
-                nano = new Category(scroll, "nano", 1, language, playSound);
-                guide = new Category(scroll, "guide", 1, language, playSound);
-                world = new Category(scroll, "world", 4, language, playSound);
+                if (!tutorial) scroll.AddToClassList("ff-journal-list--grouped");
+                var groups = FFView.RequireClass<VisualElement>(scroll, "ff-tutorial-mission-groups");
+                bool ru = language == "ru";
+                Add(WorldMissionDefinition.Nano, "nano");
+                Add(WorldMissionDefinition.Guide, "guide");
+                Add(WorldMissionDefinition.World, "world");
+                if (tutorial) return;
+                Add(WorldMissionDefinition.WorldEvent, "event", ru ? "Мировые события" : "World Events");
+                Add(WorldMissionDefinition.Temporary, "temporary", ru ? "Временные миссии" : "Temporary Missions");
+                Add(WorldMissionDefinition.Secret, "secret", ru ? "Секретные миссии" : "Secret Missions");
+                if (includeTechnical)
+                    Add(WorldMissionDefinition.Technical, "technical", ru ? "Технические миссии" : "Technical Missions");
+
+                void Add(int type, string role, string title = null)
+                {
+                    title ??= LocalizationCatalog.Lookup("ui.mission.journal.category." + role, language);
+                    categories.Add(type, new Category(groups, role, title, WorldMissionDefinition.Capacity(type), playSound));
+                }
             }
 
-            internal VisualElement Rows(WorldMissionDefinition rule) =>
-                (rule.MissionType == 2 ? nano : rule.MissionType == 1 ? guide : world).Rows;
+            internal bool Includes(WorldMissionDefinition rule) => rule != null && categories.ContainsKey(rule.MissionType);
+
+            internal VisualElement Rows(WorldMissionDefinition rule) => categories[rule.MissionType].Rows;
 
             internal void Clear()
             {
-                nano.Rows.Clear();
-                guide.Rows.Clear();
-                world.Rows.Clear();
+                foreach (var category in categories.Values) category.Rows.Clear();
             }
 
             internal void ChangeTab()
             {
                 scroll.scrollOffset = Vector2.zero;
-                nano.SetExpanded(true);
-                guide.SetExpanded(true);
-                world.SetExpanded(true);
+                foreach (var category in categories.Values) category.SetExpanded(true);
             }
 
             internal void ShowCounts(bool archive)
             {
-                nano.ShowCount(archive);
-                guide.ShowCount(archive);
-                world.ShowCount(archive);
+                foreach (var category in categories.Values) category.ShowCount(archive);
             }
 
             sealed class Category
@@ -118,14 +129,16 @@ namespace FFOne.UI
                 internal readonly VisualElement Rows;
                 readonly Button toggle;
                 readonly Label count;
-                readonly int capacity;
+                readonly int? capacity;
 
-                internal Category(VisualElement list, string role, int capacity, string language, Action<string> playSound)
+                internal Category(VisualElement list, string role, string caption, int? capacity, Action<string> playSound)
                 {
                     this.capacity = capacity;
-                    var group = FFView.RequireClass<VisualElement>(list, "ff-tutorial-mission-category--" + role);
+                    var group = FFView.InstantiateClass("ui/views/Retrobution/MissionRow", "ff-tutorial-mission-category");
+                    group.AddToClassList("ff-tutorial-mission-category--" + role);
+                    list.Add(group);
                     var title = FFView.RequireClass<Label>(group, "ff-tutorial-mission-category-title");
-                    title.text = LocalizationCatalog.Lookup("ui.mission.journal.category." + role, language);
+                    title.text = caption;
                     FFWidgets.AutoFit(title);
                     Rows = FFView.RequireClass<VisualElement>(group, "ff-tutorial-mission-category-rows");
                     count = FFView.RequireClass<Label>(group, "ff-tutorial-mission-category-count");
@@ -146,10 +159,8 @@ namespace FFOne.UI
                 internal void ShowCount(bool archive)
                 {
                     int used = Rows.childCount;
-                    count.text = archive ? used.ToString() : $"{used}/{capacity}";
-                    if (archive) return;
-                    // Retrobution reserves empty places without limiting the tasks a server can send.
-                    for (int i = used; i < capacity; i++)
+                    count.text = archive || !capacity.HasValue ? used.ToString() : $"{used}/{capacity}";
+                    if (!archive && used == 0)
                         Rows.Add(FFView.InstantiateClass("ui/views/Retrobution/MissionRow", "ff-journal-empty-slot"));
                 }
             }
@@ -172,7 +183,7 @@ namespace FFOne.UI
             // expanded task needs its contact portrait.
             var icon = FFView.RequireClass<Image>(row, "ff-mission-row-icon");
             icon.image = MissionIcon(rule);
-            row.userData = (icon, rule?.JournalNpc ?? 0);
+            row.userData = (icon, rule?.JournalNpc ?? 0, language);
             var selection = FFView.RequireClass<Button>(row, "ff-select-mission");
             selection.SetEnabled(select != null);
             if (select != null) selection.clicked += select;
@@ -188,7 +199,11 @@ namespace FFOne.UI
                 row.AddToClassList("ff-mission-row--russian");
                 FFView.RequireClass<Label>(row, "ff-mission-row-current-caption").text = "ТЕКУЩАЯ МИССИЯ";
             }
-            if (track != null) tracking.clicked += track;
+            if (track != null)
+            {
+                tracking.clicked += track;
+                if (!tracked) selection.userData = tracking;
+            }
             (destination ?? FFView.RequireClass<ScrollView>(root, "ff-journal-list")).Add(row);
             return row;
         }
@@ -197,10 +212,10 @@ namespace FFOne.UI
         {
             root.Q(className: "ff-mission-row--selected")?.RemoveFromClassList("ff-mission-row--selected");
             row.AddToClassList("ff-mission-row--selected");
-            if (row.userData is ValueTuple<Image, int> contact)
+            if (row.userData is ValueTuple<Image, int, string> contact)
             {
-                var (icon, npc) = contact;
-                icon.image = ContactPortrait(npc) ?? icon.image;
+                var (icon, npc, language) = contact;
+                icon.image = ContactPortrait(npc, language) ?? icon.image;
                 row.EnableInClassList("ff-mission-row--no-icon", icon.image == null);
                 row.userData = null;
             }
@@ -388,7 +403,7 @@ namespace FFOne.UI
             }
         }
 
-        static Texture2D ContactPortrait(int npc) => npc > 0 ? FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(npc)) : null;
+        static Texture2D ContactPortrait(int npc, string language) => npc > 0 ? FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(npc, language)) : null;
 
         internal static void BindContact(VisualElement root, int npc, string location, string language)
         {
@@ -405,7 +420,7 @@ namespace FFOne.UI
             locationLabel.text = location;
             FFWidgets.AutoFit(nameLabel);
             FFWidgets.AutoFit(locationLabel);
-            var portrait = ContactPortrait(npc);
+            var portrait = ContactPortrait(npc, language);
             contact.EnableInClassList("mission-journal-contact--no-portrait", portrait == null);
             FFView.RequireClass<Image>(contact, "mission-contact-portrait").image = portrait;
         }

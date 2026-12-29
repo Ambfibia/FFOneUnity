@@ -228,6 +228,7 @@ GameObject:
   - component: {fileID: 1919507611}
   - component: {fileID: 1919507610}
   - component: {fileID: 1919507609}
+  - component: {fileID: 1919507613}
   m_Layer: 0
   m_Name: Native World
   m_TagString: Untagged
@@ -289,6 +290,19 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1919507613
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1919507608}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d6e8c813afb7b734292896b0f413521d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldNeighborWater
+  Stream: {fileID: 1919507611}
 --- !u!1 &1940237939
 GameObject:
   m_ObjectHideFlags: 0
@@ -300,6 +314,8 @@ GameObject:
   - component: {fileID: 1940237942}
   - component: {fileID: 1940237940}
   - component: {fileID: 1940237941}
+  - component: {fileID: 1940237943}
+  - component: {fileID: 1940237944}
   m_Layer: 0
   m_Name: World Camera
   m_TagString: MainCamera
@@ -366,6 +382,28 @@ AudioListener:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1940237939}
   m_Enabled: 1
+--- !u!45 &1940237943
+Skybox:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1940237939}
+  m_Enabled: 1
+  m_CustomSkybox: {fileID: 0}
+--- !u!114 &1940237944
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1940237939}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 81009a89a6062e343ba60787876e824f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldCameraProjection
+  stream: {fileID: 1919507611}
 --- !u!4 &1940237942
 Transform:
   m_ObjectHideFlags: 0

@@ -52,7 +52,8 @@ namespace FFOne.Tutorial
                 .Concat(affinity.Select(value => GameplayTargetHud.AffinityArt + value))
                 .Concat(instructions.Select(value => "ui/en/gameplay/tutorial/" + value))
                 .Concat(new[] { "ui/en/gameplay/group/hp_bar", "ui/en/gameplay/player/DiskFront", "ui/en/gameplay/nano/active/nano_info", "ui/en/gameplay/nano/stamina/nano_st_bar", "ui/en/gameplay/shared/combat-frame", "ui/en/gameplay/shared/danger", "ui/ru/gameplay/shared/danger", catalog.SkillIcon(1) })
-                .Concat((content?.Actors ?? Array.Empty<TutorialActorDefinition>()).Select(actor => catalog.NpcPortrait(actor.NpcType)))
+                .Concat((content?.Actors ?? Array.Empty<TutorialActorDefinition>()).SelectMany(actor =>
+                    new[] { catalog.NpcPortrait(actor.NpcType), catalog.NpcPortrait(actor.NpcType, "ru") }))
                 .Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal);
             await Task.WhenAll(addresses.Select(value => (Task)ContentAssets.GetAsync<Texture2D>(value, cancellation))
                 .Append(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/ChatRow", cancellation))
@@ -147,8 +148,8 @@ namespace FFOne.Tutorial
 
         void RequestTutorialVoice(int npc, string cue, Transform speaker)
         {
-            string owner = WorldNpcCatalog.Load().Find(npc)?.VoiceOwner;
-            if (!string.IsNullOrWhiteSpace(owner)) ServiceVoiceRequested?.Invoke(owner, cue, speaker);
+            var definition = WorldNpcCatalog.Load().Find(npc);
+            if (definition != null) ServiceVoiceRequested?.Invoke(definition, cue, speaker);
         }
 
         void ShowTutorialBubble(TutorialActor speaker, string line)

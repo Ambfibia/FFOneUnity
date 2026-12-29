@@ -20,6 +20,32 @@ namespace FFOne.UI
         public VisualElement View { get; }
         public VisualElement Overlay { get; }
         public Label PlaceName { get; }
+        internal string District { get; private set; }
+        readonly VisualElement mapFace;
+        bool faceVisible = true;
+
+        internal static string WrapDistrict(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            int split = name.IndexOf(' ');
+            return split > 0 && split < name.Length - 1 && split == name.LastIndexOf(' ')
+                ? name.Replace(' ', '\n') : name;
+        }
+
+        internal void SetDistrict(string name)
+        {
+            District = name ?? "";
+            PlaceName.text = WrapDistrict(District);
+        }
+
+        internal void SetFaceVisible(bool visible)
+        {
+            if (visible == faceVisible) return;
+            faceVisible = visible;
+            mapFace.EnableInClassList("ui-suppressed", !visible);
+            View.EnableInClassList("ff-map-collapsed", !visible);
+            View.style.height = visible ? 183 : 0;
+        }
         internal VisualElement ObjectiveHint => objectiveBody;
         internal float Bottom => objective.style.display.value == DisplayStyle.Flex
             ? Mathf.Max(View.worldBound.yMax, objective.worldBound.yMax) : View.worldBound.yMax;
@@ -46,12 +72,13 @@ namespace FFOne.UI
             showPing = false;
             clockPanel.style.display = enabled ? DisplayStyle.Flex : DisplayStyle.None;
             displayedValue = int.MinValue;
+            if (!faceVisible) return;
             RefreshClock();
         }
 
         internal bool UpdateClockInput()
         {
-            if (!clockEnabled || lastClockInput == Time.frameCount ||
+            if (!faceVisible || !clockEnabled || lastClockInput == Time.frameCount ||
                 UnityEngine.InputSystem.Keyboard.current?.periodKey.wasPressedThisFrame != true) return false;
             lastClockInput = Time.frameCount;
             showPing = !showPing;
@@ -89,19 +116,21 @@ namespace FFOne.UI
         {
             View = FFWidgets.Group(parent, prefix + "-minimap");
             FFWidgets.Rect(View, 0, -4, 187, 183);
+            mapFace = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-face");
+            View.Add(mapFace);
             clockPanel = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-clock");
             clock = FFView.RequireClass<Label>(clockPanel, "ff-clock-time");
             signal = FFView.RequireClass<VisualElement>(clockPanel, "ff-clock-signal");
             signal.AddToClassList("ff-clock-empty");
-            View.Add(clockPanel);
+            mapFace.Add(clockPanel);
             meter = new TutorialFusionMeter(FFWidgets.Texture(Art + "fusionmeter/regular"), FFWidgets.Texture(Art + "fusionmeter/regular_right"));
             meter.name = prefix + "-fusion-matter-meter";
             var track = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-fusion-meter-track");
             meter.AddToClassList("ff-fusion-meter-fill");
             track.Add(meter);
-            View.Add(track);
-            FFWidgets.Image(View, prefix + "-minimap-frame", Art + "fusionmatter_us", 7, -4, 187, 183);
-            viewport = FFWidgets.Group(View, prefix + "-minimap-viewport");
+            mapFace.Add(track);
+            FFWidgets.Image(mapFace, prefix + "-minimap-frame", Art + "fusionmatter_us", 7, -4, 187, 183);
+            viewport = FFWidgets.Group(mapFace, prefix + "-minimap-viewport");
             FFWidgets.Rect(viewport, 26, 17, 148, 148); viewport.style.overflow = Overflow.Hidden;
             viewport.style.borderTopLeftRadius = viewport.style.borderTopRightRadius = viewport.style.borderBottomLeftRadius = viewport.style.borderBottomRightRadius = 74;
             for (int i = 0; i < tiles.Length; i++)
@@ -110,12 +139,14 @@ namespace FFOne.UI
                 tile.style.transformOrigin = new TransformOrigin(0, 0);
                 tiles[i] = tile;
             }
-            Overlay = FFWidgets.Group(View, prefix + "-minimap-markers");
+            Overlay = FFWidgets.Group(mapFace, prefix + "-minimap-markers");
             FFWidgets.Rect(Overlay, 0, 0, 187, 183);
-            camera = FFWidgets.Image(View, prefix + "-minimap-camera", Art + "camera", 26, 17, 148, 148);
-            player = FFWidgets.Image(View, prefix + "-minimap-player", Art + "map_icon_00", 91, 82, 18, 18);
-            FFWidgets.Image(View, prefix + "-minimap-line", Art + "line_minimap", 26, 17, 148, 148);
-            PlaceName = FFWidgets.Label(View, prefix + "-minimap-name", title, 44, 119, 112, 26, true, 12);
+            camera = FFWidgets.Image(mapFace, prefix + "-minimap-camera", Art + "camera", 26, 17, 148, 148);
+            player = FFWidgets.Image(mapFace, prefix + "-minimap-player", Art + "map_icon_00", 91, 82, 18, 18);
+            FFWidgets.Image(mapFace, prefix + "-minimap-line", Art + "line_minimap", 26, 17, 148, 148);
+            PlaceName = FFWidgets.Label(mapFace, prefix + "-minimap-name", title, 44, 119, 112, 26, true, 12);
+            SetDistrict(title);
+            PlaceName.AddToClassList("ff-minimap-district");
             PlaceName.style.color = Color.yellow;
 
             objective = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-current-objective");
@@ -264,6 +295,7 @@ namespace FFOne.UI
 
         public void Update(Vector3 position, float ratio, float fusion, float heading, float cameraHeading, float alpha = 1, bool inside = false)
         {
+            if (!faceVisible) return;
             RefreshClock();
             meter.SetFraction(fusion);
             player.style.rotate = new Rotate(new Angle(heading));

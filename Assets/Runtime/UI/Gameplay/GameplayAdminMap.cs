@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using FFOne.Content;
 using FFOne.World;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -19,7 +18,6 @@ namespace FFOne.UI
         readonly Button go;
         readonly Label point;
         readonly ListView places;
-        readonly WorldCatalog world;
         readonly List<Place> destinations;
         readonly bool ru;
         Rect uv = RetrobutionMapLayout.Bounds(Overview);
@@ -40,7 +38,6 @@ namespace FFOne.UI
         {
             T Find<T>(string role) where T : VisualElement => FFView.RequireClass<T>(root, Prefix + role);
             ru = language == "ru";
-            world = ContentAssets.Load<WorldCatalog>("World/Catalog");
             map = Find<Image>("image");
             future = Find<Image>("future");
             dark = Find<Image>("dark");
@@ -80,7 +77,12 @@ namespace FFOne.UI
                 uv = RetrobutionMapLayout.Clamp(Overview, new Rect(center - uv.size / 2, uv.size));
                 Select(p, selected.Name);
             };
-            search.RegisterValueChangedCallback(e => Filter(e.newValue));
+            search.SetValueWithoutNotify(PlayerPrefs.GetString("FFOne.Admin.Map.Search", ""));
+            search.RegisterValueChangedCallback(e =>
+            {
+                PlayerPrefs.SetString("FFOne.Admin.Map.Search", e.newValue);
+                Filter(e.newValue);
+            });
             go.clicked += () =>
             {
                 // RustyFusion's GM GOTO always enters the overworld and takes server centimetres.
@@ -109,7 +111,7 @@ namespace FFOne.UI
             var result = new Dictionary<string, Place>(StringComparer.OrdinalIgnoreCase);
             void Add(string name, string original, int x, int y, int z)
             {
-                if (string.IsNullOrWhiteSpace(name) || !HasDestination(world, x, y)) return;
+                if (string.IsNullOrWhiteSpace(name) || !HasDestination(x, y)) return;
                 bool inFuture = RetrobutionMapLayout.Zone(0, WorldCoordinates.FromServer(x, y, z)) == RetrobutionMapLayout.Future;
                 string title = name.Trim() + (inFuture ? (ru ? " · Будущее" : " · Future") : "");
                 result.TryAdd(title, new Place
@@ -140,13 +142,12 @@ namespace FFOne.UI
                 "Pick a point or a location\nScroll to zoom");
         }
 
-        internal static bool HasDestination(WorldCatalog catalog, int x, int y)
+        internal static bool HasDestination(int x, int y)
         {
             var location = WorldCoordinates.FromServer(x, y, 0);
-            if (!catalog || RetrobutionMapLayout.Zone(0, location) == RetrobutionMapLayout.Tutorial) return false;
-            return catalog.Tiles.Any(tile => tile.Colliders > 0 &&
-                location.x >= tile.Minimum.x && location.x < tile.Maximum.x &&
-                location.z >= tile.Minimum.z && location.z < tile.Maximum.z);
+            if (RetrobutionMapLayout.Zone(0, location) == RetrobutionMapLayout.Tutorial) return false;
+            var grid = WorldTileReference.Grid(location);
+            return WorldTileReference.HasCollision(grid.x, grid.y);
         }
 
         void Select(Vector3Int? coordinates, string caption)
@@ -163,7 +164,7 @@ namespace FFOne.UI
             var normalized = WorldPoint(uv, map.contentRect, local);
             int x = Mathf.RoundToInt(normalized.x * WorldSize * 100);
             int y = Mathf.RoundToInt(normalized.y * WorldSize * 100);
-            if (!HasDestination(world, x, y))
+            if (!HasDestination(x, y))
             {
                 Select(null, ru ? "Участок недоступен" : "Area unavailable");
                 return;

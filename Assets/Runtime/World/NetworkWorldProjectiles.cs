@@ -557,7 +557,7 @@ namespace FFOne.World
             var root = new GameObject(name);
             root.transform.SetParent(parent, false);
             root.transform.position = position;
-            var source = root.AddComponent<AudioSource>();
+            var source = GameAudio.AddSource(root);
             source.clip = clip;
             // The listener rides the third-person camera. Zoom must not attenuate the player's own shot.
             source.spatialBlend = local ? 0 : 1;
@@ -580,18 +580,20 @@ namespace FFOne.World
             var assets = TutorialEffectAssets.Load(id, null, projectile, true, defaultModel:true);
             return Spawn(parent, assets, id, scale, view, lifetime, position);
         }
-        internal static GameObject Spawn(Transform parent, NativeEffectDefinition definition, Camera view, Vector3? position, float scale = 1)
+        internal static GameObject Spawn(Transform parent, TutorialEffectPlayback definition, Camera view, Vector3? position, float scale = 1)
         {
             var assets = TutorialEffectAssets.FromDefinition(definition, worldShader: true, defaultModel: true);
             return Spawn(parent, assets, definition.Id, scale, view, -1, position);
         }
         static GameObject Spawn(Transform parent, TutorialEffectAssets assets, int id, float scale, Camera view, float lifetime, Vector3? position)
         {
-            var root = new GameObject("Native combat ES" + id); root.transform.SetParent(parent, false);
+            var playback = assets.Instantiate(parent);
+            var root = playback.gameObject;
+            root.name = "Native combat ES" + id;
             if (position.HasValue) root.transform.position = position.Value;
             root.AddComponent<NativeCombatEffect>().assets = assets;
             // Particle and trail dimensions already use effectScale.
-            try { root.AddComponent<TutorialEffectPlayback>().Initialize(assets, scale, view, true, pickup: id is 15 or 391); }
+            try { playback.Initialize(assets, scale, view, true, pickup: id is 15 or 391); }
             catch { if (Application.isPlaying) Destroy(root); else DestroyImmediate(root); throw; }
             if (lifetime > 0) Destroy(root, lifetime);
             return root;

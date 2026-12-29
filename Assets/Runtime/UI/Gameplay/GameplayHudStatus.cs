@@ -107,6 +107,14 @@ namespace FFOne.UI
             combatDanger.image = FFWidgets.Texture("ui/" + language + "/gameplay/shared/danger");
         }
 
+        bool stacked;
+        internal void AttachToStatus(VisualElement stack, bool showStatus)
+        {
+            stacked = true;
+            var target = showStatus ? FFView.RequireClass<VisualElement>(stack, "ff-status-card") : stack;
+            if (activeNanoInfo.parent != target) target.Add(activeNanoInfo);
+        }
+
         internal void Layout(float width, float height)
         {
             if (!float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0) return;
@@ -114,6 +122,7 @@ namespace FFOne.UI
             if (combatDanger.image)
                 FFWidgets.Rect(combatDanger, (width - combatDanger.image.width * scale) / 2, 0,
                     combatDanger.image.width * scale, combatDanger.image.height * scale);
+            if (stacked) return;
             activeNanoInfo.style.left = 101 * scale; activeNanoInfo.style.top = 42 * scale;
             activeNanoInfo.style.scale = new Scale(new Vector3(scale, scale, 1));
         }

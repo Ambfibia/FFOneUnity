@@ -2,6 +2,8 @@ Shader "FFOne/NativeToon"
 {
     Properties
     {
+        [HideInInspector] _IrisWhite("White iris variant", 2D) = "white" {}
+        [HideInInspector] _IrisTint("Custom iris color", Vector) = (0,0,0,0)
         _MainTex("Texture", 2D) = "white" {}
         [HideInInspector] _MainTexRotation("Texture rotation degrees", Float) = 0
         [HideInInspector] _MainTexPivot("Texture rotation pivot", Vector) = (0,0,0,0)
@@ -49,6 +51,7 @@ Shader "FFOne/NativeToon"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        TEXTURE2D(_IrisWhite);
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
         TEXTURE2D(_ShaderMap); SAMPLER(sampler_ShaderMap);
@@ -61,7 +64,7 @@ Shader "FFOne/NativeToon"
         half4 _Color, _Emission, _AmbColor, _OutlineColor;
         half4 _RimColor, _FusionTint, _BubblesTint, _ElectricityTint;
         float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
-        float4 _ParticleTint;
+        float4 _ParticleTint, _IrisTint;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode, _DstBlend, _FFLateGlow;
         CBUFFER_END
         float4 _FFWorldFog;
@@ -166,6 +169,13 @@ Shader "FFOne/NativeToon"
             half4 ramp = SAMPLE_TEXTURE2D(_ShaderMap, sampler_ShaderMap, float2(input.primary.w, 0.5));
             // FFOneClient legacy_model_base.wgsl: calculate cel bands in the encoded art palette.
             float3 encoded = LinearToSRGB(baseColor.rgb);
+            // The authored black and white variants differ only in the iris.
+            // Interpolate in the same color space as the cel combiner.
+            if (_IrisTint.a > .5)
+            {
+                float3 white = LinearToSRGB(SAMPLE_TEXTURE2D(_IrisWhite, sampler_MainTex, input.uv).rgb);
+                encoded = lerp(encoded, white, _IrisTint.rgb);
+            }
             float3 color;
             if (_ParticleCard > .5)
                 color = encoded * _ParticleTint.rgb * 2;
@@ -223,6 +233,23 @@ Shader "FFOne/NativeToon"
                 color += _RimColor.rgb * pow(1 - saturate(facing), _RimPower) * _RimIntensity;
             }
             else color = encoded * input.primary.rgb * 2;
+            #if defined(_ADDITIONAL_LIGHTS)
+            // A short impact light lifts the existing cel colours without moving
+            // the main light's shade bands, brightening ink or relighting cards.
+            if (_ParticleCard < .5 && _DstBlend == 0)
+            {
+                InputData inputData = (InputData)0;
+                inputData.positionWS = input.positionWS;
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                half3 reflected = 0;
+                uint lightCount = GetAdditionalLightsCount();
+                LIGHT_LOOP_BEGIN(lightCount)
+                    Light localLight = GetAdditionalLight(lightIndex, input.positionWS);
+                    reflected += localLight.color * localLight.distanceAttenuation * saturate(dot(normal, localLight.direction));
+                LIGHT_LOOP_END
+                color += color * saturate(reflected) * .35;
+            }
+            #endif
             float alpha = _Toon > .5 ? saturate(baseColor.a * _Color.a * ramp.a * 2) : baseColor.a;
             alpha = saturate(alpha * _AnimatedAlpha * (_ParticleCard > .5 ? 2 : 1));
             if (alpha <= _Cutoff) discard;
@@ -256,6 +283,8 @@ Shader "FFOne/NativeToon"
             HLSLPROGRAM
             #pragma vertex Vertex
             #pragma fragment Fragment
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _CLUSTER_LIGHT_LOOP
             ENDHLSL
         }
         Pass

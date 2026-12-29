@@ -7,7 +7,7 @@ namespace FFOne.Content
 {
     public sealed class NativeContentCatalog : ScriptableObject
     {
-        public enum AssetKind { Model, Data, Texture, Audio, Font, Binary, ShaderSource }
+        public enum AssetKind { Model, Data, Texture, Audio, Font }
         [Serializable] public sealed class Entry
         {
             public string Identity, Resource;
@@ -35,7 +35,7 @@ namespace FFOne.Content
                 AssetKind.Texture => FFOne.Content.ContentAssets.Load<Texture2D>(entry.Resource),
                 AssetKind.Audio => FFOne.Content.ContentAssets.Load<AudioClip>(entry.Resource),
                 AssetKind.Font => FFOne.Content.ContentAssets.Load<Font>(entry.Resource),
-                _ => FFOne.Content.ContentAssets.Load<TextAsset>(entry.Resource)
+                _ => throw new InvalidDataException($"Unsupported asset kind {entry.Kind} for {entry.Identity}")
             };
         }
         public Entry Resolve(string owner, string relative)

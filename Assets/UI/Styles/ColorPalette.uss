@@ -1,0 +1,45 @@
+.ff-color-button {
+    width:99px; height:21px; padding-left:22px; padding-right:4px;
+    background-image:url("../Artwork/en/option/button.png");
+    -unity-slice-left:8; -unity-slice-right:8; -unity-slice-top:5; -unity-slice-bottom:5;
+    color:white; font-size:10px; -unity-text-align:middle-center;
+}
+.ff-color-sample {
+    position:absolute; left:6px; top:3px; width:14px; height:14px;
+    border-width:1px; border-color:white; border-radius:2px;
+}
+.ff-color-button:hover, .ff-color-button:focus { color:yellow; -unity-background-image-tint-color:rgb(120,240,255); }
+.creation-appearance .ff-color-button, .barber-panel .ff-color-button { position:absolute; width:132px; font-size:12px; padding-left:25px; }
+.creation-appearance .ff-picker-hair { left:554px; top:315px; }
+.creation-appearance .ff-picker-eye { left:768px; top:315px; }
+.barber-panel .ff-picker-hair { left:59px; top:135px; }
+.barber-panel .ff-picker-eye { left:275px; top:135px; }
+.ff-palette-host { position:absolute; left:0; top:0; right:0; bottom:0; display:none; }
+.ff-palette-host.ff-palette-open { display:flex; }
+.ff-palette-shield { flex-grow:1; align-items:center; justify-content:center; background-color:rgba(0,14,39,.63); }
+.ff-palette-panel {
+    width:362px; padding:38px 13px 10px 13px;
+    background-image:url("../Artwork/en/option/outer-frame.png"); background-color:rgb(5,55,110);
+    -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
+}
+.ff-palette-caption {
+    position:absolute; left:14px; top:7px; width:290px; height:24px;
+    font-size:14px; color:rgb(181,247,255); -unity-text-align:middle-left;
+}
+.ff-palette-close {
+    position:absolute; right:5px; top:5px; width:26px; height:26px;
+    background-image:url("../Artwork/en/option/close.png"); -unity-background-scale-mode:scale-to-fit;
+}
+.ff-palette-close:hover, .ff-palette-close:focus { -unity-background-image-tint-color:yellow; }
+.ff-palette-defaults, .ff-palette-grid { flex-direction:row; flex-wrap:wrap; width:336px; }
+.ff-palette-defaults { margin-bottom:6px; padding-bottom:6px; border-bottom-width:1px; border-bottom-color:rgb(93,220,249); }
+.ff-palette-defaults .ff-swatch-slot { width:37px; }
+.ff-swatch-slot { width:28px; height:28px; align-items:center; justify-content:center; flex-shrink:0; }
+.ff-palette-panel .option-swatch { width:20px; height:20px; font-size:0; padding:0; margin:0; }
+.ff-palette-panel .option-swatch-marker {
+    display:none; position:absolute; left:-2px; top:-2px; width:24px; height:24px;
+    background-image:url("../Artwork/en/option/color-selected.png"); -unity-background-scale-mode:stretch-to-fill;
+}
+.ff-palette-panel .option-swatch:hover > .option-swatch-marker,
+.ff-palette-panel .option-swatch:focus > .option-swatch-marker,
+.ff-palette-panel .option-swatch.selected > .option-swatch-marker { display:flex; }

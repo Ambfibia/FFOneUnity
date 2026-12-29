@@ -26,6 +26,7 @@
 /* NpcIconMode shows four 32px rows plus 25px per section. Extra entries scroll. */
 .npc-mission-body { max-height:153px; }
 .npc-mission-body--both { max-height:178px; }
+.npc-mission-body .unity-scroller--vertical { margin-right:10px; }
 .npc-mission-section {
     margin:0 4px 0 0; height:20px; padding:4px 6px 6px 10px;
     background-image:url('../Artwork/en/gameplay/journal/sel_bar.png'); color:rgb(0,102,153);
@@ -37,7 +38,7 @@
 }
 .npc-mission-option-icon { position:absolute; left:10px; top:50%; translate:0 -50%; }
 .npc-mission-option-icon--world { width:17px; height:17px; }
-.npc-mission-option-title { align-self:stretch; white-space:normal; margin:0; padding:0; color:yellow; -unity-text-align:middle-center; }
+.npc-mission-option-title { align-self:stretch; white-space:normal; margin:0; padding:0; color:yellow; -unity-text-align:middle-left; }
 .npc-mission-option:hover > .npc-mission-option-title,
 .npc-mission-option:focus > .npc-mission-option-title { color:rgb(47,57,88); }
 .npc-mission-bottom { height:76px; flex-shrink:0; align-items:center; padding-top:12px; }

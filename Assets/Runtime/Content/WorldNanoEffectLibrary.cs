@@ -1,13 +1,14 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using FFOne.Tutorial;
 using UnityEngine;
 
 namespace FFOne.Content
 {
     public sealed class WorldNanoEffectLibrary : ScriptableObject
     {
-        public NativeEffectDefinition[] Effects = Array.Empty<NativeEffectDefinition>();
+        public TutorialEffectPlayback[] Effects = Array.Empty<TutorialEffectPlayback>();
         static WorldNanoEffectLibrary loaded;
         static ResourceRequest pending;
 
@@ -26,7 +27,7 @@ namespace FFOne.Content
             pending = null;
         }
 
-        internal static NativeEffectDefinition Find(int id)
+        internal static TutorialEffectPlayback Find(int id)
         {
             if (loaded)
                 foreach (var effect in loaded.Effects)

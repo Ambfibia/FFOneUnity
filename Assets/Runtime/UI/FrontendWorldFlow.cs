@@ -14,6 +14,8 @@ namespace FFOne.UI
 {
     public sealed partial class FrontendController
     {
+        [SerializeField] WorldStreamer worldStreamer;
+        internal NetworkWorldController LiveWorld => networkWorld;
         TutorialController tutorial;
         NetworkWorldController networkWorld;
         CancellationTokenSource worldLifetime;
@@ -68,13 +70,13 @@ namespace FFOne.UI
                 tutorial.enabled = false;
                 tutorial.Moved += QueueTutorialMovement;
                 tutorial.MenuRequested += ToggleWorldMenu;
-                tutorial.ServiceVoiceRequested += (owner, cue, speaker) =>
+                tutorial.ServiceVoiceRequested += (npc, cue, speaker) =>
                 {
                     if (audio && CurrentWorldOperation(operation))
-                        _ = audio.PlayServiceVoice(owner, cue, VoiceLanguage, AudioGain(preferences.Committed, "voice"),
+                        _ = audio.PlayNpcVoice(npc, cue, VoiceLanguage, AudioGain(preferences.Committed, "voice"),
                             operation.Token, speaker);
                 };
-                await tutorial.BeginAsync(character, language == "ru", FinishTutorial, CancelTutorial,
+                await tutorial.BeginAsync(worldStreamer, character, language == "ru", FinishTutorial, CancelTutorial,
                     (string)preferences.Committed["voice_locale"] == "ru", operation.Token);
                 ApplyOptions();
                 float started = Time.realtimeSinceStartup;
@@ -135,7 +137,8 @@ namespace FFOne.UI
             networkWorld.JumpPadLaunched += QueueJumpPadMovement;
             networkWorld.MenuRequested += ToggleWorldMenu;
             networkWorld.SettingsRequested += OpenSettings;
-            networkWorld.Begin(character, entry);
+            networkWorld.ConfigureCamera(preferences);
+            networkWorld.Begin(character, entry, worldStreamer);
             ApplyOptions();
             SetWorldPresentation(true);
             float started = Time.realtimeSinceStartup;
@@ -172,6 +175,7 @@ namespace FFOne.UI
             audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
             audio?.SetMode(RetrobutionAudioController.Mode.World);
             HideLoading();
+            if (gameplayState.Snapshot.Hp > 0) PlayUiSound("resurrectm_warp");
             gameplayUi.WelcomeToWorld(fromTutorial);
         }
 
@@ -325,7 +329,7 @@ namespace FFOne.UI
             if (networkEvent.PlayerPosition != null && networkWorld)
             {
                 var position = networkEvent.PlayerPosition;
-                try { ApplyServerRelocation(gameplayState?.Snapshot.MapNumber ?? 0, position.X, position.Y, position.Z); }
+                try { TeleportTo(gameplayState?.Snapshot.MapNumber ?? 0, position.X, position.Y, position.Z); }
                 catch (ProtocolException failure) { ShowError(failure.Message); }
             }
             HandleWorldDisconnect(networkEvent);
@@ -353,7 +357,8 @@ namespace FFOne.UI
             // after its final event so the server does not retain the last running state.
             if (!movementPending && lastMovementWasMoving && Time.unscaledTime - lastMovementEventAt >= .15f)
             { movementPosition = lastMovementPosition; movementPending = true; }
-            if (worldTransition || networkWorld && (networkWorld.Riding || networkWorld.Ziplining) ||
+            // Do not send a queued STOP from the origin after the shard has committed a trip.
+            if (worldTransition || gameplayUi?.AwaitingTransport == true || networkWorld && (networkWorld.Riding || networkWorld.Ziplining) ||
                 movementSending || !movementTask.IsCompleted || !movementPending || worldLifetime == null ||
                 !Session.IsWorldLoaded || Time.unscaledTime < nextMovementAt) return;
             movementTask = SendTutorialMovementAsync(worldLifetime, Session);

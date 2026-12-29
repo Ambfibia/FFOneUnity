@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace FFOne.World
 {
@@ -118,18 +119,22 @@ namespace FFOne.World
             // Some friendly characters hover even with the same XDT leg style as
             // pedestrians. Check the authored support point before idle animation.
             if (map != 0 || npc is not { Team: 1, Category: 1 or 2 or 3, FixedConversationHeading: false }) return false;
-            var feet = Array.Find(bones, bone => bone.name == "Bip01 Footsteps");
-            return feet && Mathf.Abs(root.InverseTransformPoint(feet.position).y) <= .05f;
+            bool AtBase(Transform bone) => bone && Mathf.Abs(root.InverseTransformPoint(bone.position).y) <= .05f;
+            var feet = Array.Find(bones, bone => bone.name is "Bip01 Footsteps" or "Bip01_Footsteps");
+            if (feet) return AtBase(feet);
+            // Some rigs (including Wilt) have no Footsteps helper. Require both
+            // toes at the base so a raised or airborne pose keeps its authored height.
+            return AtBase(Array.Find(bones, bone => bone.name is "Bip01_L_Toe0" or "Bip01 L Toe0")) &&
+                AtBase(Array.Find(bones, bone => bone.name is "Bip01_R_Toe0" or "Bip01 R Toe0"));
         }
 
         internal float FloorHeight(WorldStreamer stream, Vector3 position)
         {
             position.y = Destination.y;
-            if (!standingSpeaker) return stream.NpcFloor(position, Definition.Height) ?? position.y;
-            // Only close a small gap below the feet. A roof over a speaker or
-            // a floor on the level below is not a replacement for the spawn.
-            float? floor = stream.NpcFloor(position, 0);
-            return floor.HasValue && position.y - floor.Value <= Definition.Height * .5f ? floor.Value : position.y;
+            float? floor = standingSpeaker
+                ? stream.StandingNpcFloor(position, Definition.Height)
+                : stream.NpcFloor(position, Definition.Height);
+            return floor ?? position.y;
         }
 
         internal Vector3 PathTarget(float currentY)
@@ -247,11 +252,22 @@ namespace FFOne.World
             overheadEffect = id;
             overheadSymbol = null;
             if (id == 0) return;
-            float iconScale = id == serviceEffect ? 1.5f : 1;
+            float iconScale = id == serviceEffect ? 1.05f : 1;
             overheadIcon = NativeCombatEffect.Spawn(iconAnchor, id, iconScale, false, camera, -1);
             overheadIcon.name = id == serviceEffect ? "NPC service icon ES" + id : "NPC mission icon ES" + id;
             PlaceNpcIcon();
             overheadSymbol = overheadIcon.GetComponentInChildren<Renderer>();
+            if (id == serviceEffect && overheadSymbol && !string.IsNullOrEmpty(Definition.OverheadIconAddress))
+            {
+                var texture = ContentAssets.Load<Texture2D>(Definition.OverheadIconAddress);
+                if (texture)
+                {
+                    var overrides = new MaterialPropertyBlock();
+                    overheadSymbol.GetPropertyBlock(overrides);
+                    overrides.SetTexture("_MainTex", texture);
+                    overheadSymbol.SetPropertyBlock(overrides);
+                }
+            }
             float scale = Mathf.Abs(iconAnchor.lossyScale.y);
             if (scale > .0001f) overheadIcon.transform.localScale = Vector3.one / scale;
         }
@@ -657,6 +673,26 @@ namespace FFOne.World
         public WorldEntitySession Session { get; private set; }
         public int VisibleCount => views.Count;
         public IEnumerable<NetworkEntityView> Actors => views.Values;
+
+        internal float MobFootstepGain(NetworkEntityView source)
+        {
+            if (!source || !source.Hostile) return 1;
+            // 0104 sends no pack ID. Roaming trios span up to 8 m and can play
+            // identical samples in sync. Share one step's gain across the formation.
+            const float radius = 9;
+            Vector3 position = source.transform.position;
+            int walkers = 1;
+            foreach (var actor in views.Values)
+            {
+                if (!actor.Hostile || actor == source || actor.Entity is not { Hidden: false, Hp: > 0 }) continue;
+                var rig = actor.NpcAnimator;
+                if (!rig || !rig.isActiveAndEnabled || rig.CurrentClip is not ("walk" or "run")) continue;
+                if ((actor.transform.position - position).sqrMagnitude > radius * radius) continue;
+                if (++walkers == 3) break;
+            }
+            return 1f / walkers;
+        }
+
         internal WeaponSelection SelectEnemies(WeaponTargetCone cone, int limit)
         {
             var selection = new WeaponSelection();
@@ -915,7 +951,11 @@ namespace FFOne.World
                 old.Nano?.Clear();
                 old.FadeAvatar(false);
             }
-            else { old.gameObject.SetActive(false); WorldBehaviour.Release(old.gameObject); }
+            else
+            {
+                old.gameObject.SetActive(false);
+                CoreUtils.Destroy(old.gameObject);
+            }
         }
 
         void Changed(WorldUpdate update)
@@ -1031,7 +1071,11 @@ namespace FFOne.World
             {
                 if (entity.Kind == WorldEntityKind.Npc && previousHp > 0 && entity.Hp <= 0 && !entity.Hidden)
                     MatchDrop(entity.NpcType, current.transform.position);
-                if (entity.Kind == WorldEntityKind.Player) current.PresentPlayerHealth(previousHp);
+                if (entity.Kind == WorldEntityKind.Player)
+                {
+                    current.PresentPlayerHealth(previousHp);
+                    if (world && update.Respawned && !entity.Hidden) world.PlayRemoteRespawn(current.Avatar, current.Destination);
+                }
                 else if (entity.Hp > 0 && entity.Hp < previousHp) current.PlayNpcAction(false, Time.time);
             }
             if (update.Kind == WorldUpdateKind.Move)
@@ -1095,7 +1139,11 @@ namespace FFOne.World
                 var model = Instantiate(prefab, view.transform, false); model.transform.localScale = Vector3.one * view.Definition.Scale;
                 WorldNpcSkins.Apply(model, view.Definition.Type);
                 var animators = model.GetComponentsInChildren<NativeNpcAnimator>(true);
-                foreach (var animator in animators) animator.EventWorld = world;
+                foreach (var animator in animators)
+                {
+                    animator.EventWorld = world;
+                    animator.EventActor = view;
+                }
                 if (animators.Length > 0)
                     view.NpcAnimator = Array.Find(animators, NetworkEntityView.CanAnimate) ?? animators[0];
                 view.BindNpcRig(world);
@@ -1154,6 +1202,8 @@ namespace FFOne.World
                     delta.y = 0; if (delta.sqrMagnitude > .001f) root.rotation = Quaternion.LookRotation(delta);
                     view.RefreshNpcAnimation(now);
                 }
+                else if (view.Entity.RideState != 0)
+                    root.rotation = NetworkWorldController.SkywayRotation(root.rotation, delta, deltaTime);
             }
             // Interest packets can add a passenger before its platform. Resolve
             // attachments after movement so both use the current frame's pose.

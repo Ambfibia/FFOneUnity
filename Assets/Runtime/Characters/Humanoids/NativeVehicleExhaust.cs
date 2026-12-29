@@ -18,16 +18,17 @@ namespace FFOne.Content
         {
             Style = modelPath.Split('/').Contains("vehicle_hoverboard") ? "board" :
                 modelPath.Split('/').Any(p => p is "vehicle_cloud" or "vehicle_hoverboard2") ? "cloud" : "standard";
-            var published=ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.VehicleResource(Style));
+            var published = EffectPrefabs.Load(EffectPrefabs.VehicleResource(Style));
             if(!published)throw new InvalidOperationException("Publish native vehicle exhaust "+Style);
             foreach (var socket in GetComponentsInChildren<Transform>(true).Where(t => t.name is "tag01" or "tag02" or "tag03" or "tag04").ToArray())
             {
                 var definition=TutorialEffectAssets.FromDefinition(published,defaultModel:true);
                 definitions.Add(definition);
-                var effect = new GameObject("Vehicle exhaust " + Style + " " + socket.name);
+                var effect = definition.Instantiate(null);
+                effect.name = "Vehicle exhaust " + Style + " " + socket.name;
                 effect.transform.SetPositionAndRotation(socket.position, socket.rotation);
                 effect.transform.SetParent(socket, true);
-                effect.AddComponent<TutorialEffectPlayback>().Initialize(definition, 1, Camera.main);
+                effect.Initialize(definition, 1, Camera.main);
                 foreach (var node in effect.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
                 TrailCount++;
             }

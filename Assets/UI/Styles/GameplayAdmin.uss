@@ -1,6 +1,6 @@
 .ff-admin-root { justify-content:center; align-items:center; background-color:rgba(0,12,24,.34); }
 .ff-admin-window {
-    width:716px; height:486px; padding:0 16px; flex-shrink:0;
+    width:824px; height:558px; padding:0 16px; flex-shrink:0;
     background-image:url("../Artwork/en/gameplay/mission/journal/window.png");
     -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
     -unity-background-scale-mode:stretch-to-fill;
@@ -27,7 +27,7 @@
     background-image:url("../Artwork/en/user-equip/nano-tab-hover.png");
 }
 .ff-admin-tab-icon { width:32px; height:28px; -unity-background-scale-mode:scale-to-fit; }
-.ff-admin-tab-label { font-size:11px; height:21px; -unity-text-align:middle-center; }
+.ff-admin-tab-label { font-size:10px; height:21px; -unity-text-align:middle-center; }
 .ff-admin-items .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/journal/npcicon_bank.png"); }
 .ff-admin-nanos .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/journal/npcicon_nanotune.png"); }
 .ff-admin-character .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/journal/npcicon_10.png"); }
@@ -35,7 +35,7 @@
 .ff-admin-teleport .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/mission/npc/npcicon_warp.png"); }
 .ff-admin-labels .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/journal/npcicon_08.png"); }
 .ff-admin-body {
-    flex-shrink:0; height:330px; padding:14px; background-color:rgb(0,27,51); border-width:1px;
+    flex-shrink:0; height:402px; padding:14px; background-color:rgb(0,27,51); border-width:1px;
     border-color:cyan; border-bottom-left-radius:7px; border-bottom-right-radius:7px;
 }
 .ff-admin-status { height:44px; -unity-text-align:middle-center; white-space:normal; color:yellow; font-size:14px; }
@@ -44,8 +44,8 @@
 .ff-admin-window .ff-button--primary { height:32px; font-size:13px; }
 .ff-admin-window .ff-button--primary:hover, .ff-admin-window .ff-button--primary:focus { color:rgb(0,36,65); }
 .ff-admin-window .ff-button--primary:active { color:white; }
-.ff-admin-catalog, .ff-admin-map { height:300px; justify-content:space-between; }
-.ff-admin-browser { width:374px; height:300px; }
+.ff-admin-catalog, .ff-admin-map { height:372px; justify-content:space-between; }
+.ff-admin-browser { width:418px; height:372px; }
 .ff-admin-filters { height:28px; margin-bottom:8px; }
 .ff-admin-search { flex-grow:1; min-width:0; flex-basis:0; }
 .ff-admin-category { margin-left:6px; width:154px; justify-content:space-between; }
@@ -56,7 +56,7 @@
 .ff-admin-next:hover, .ff-admin-next:focus { background-image:url("../Artwork/en/world-map/controls/rt_o.png"); }
 .ff-admin-type { color:cyan; -unity-text-align:middle-center; font-size:13px; white-space:normal; width:109px; }
 .ff-admin-empty { flex-grow:1; color:rgb(179,219,232); -unity-text-align:middle-center; }
-.ff-admin-list { height:264px; }
+.ff-admin-list { height:336px; }
 .ff-admin-window .unity-collection-view { background-color:rgb(0,10,20); border-width:0; padding:0; }
 .ff-admin-window .unity-collection-view__item { background-color:transparent; color:white; }
 .ff-admin-window .unity-collection-view__item:hover { background-color:rgb(3,63,94); }
@@ -79,7 +79,7 @@
 .ff-admin-window .unity-collection-view__item--selected .ff-admin-row-type,
 .ff-admin-window .ff-admin-map-place.unity-collection-view__item--selected,
 .ff-admin-window .unity-collection-view__item--selected .ff-admin-map-place { color:rgb(0,41,75); }
-.ff-admin-detail { width:264px; height:300px; align-items:center; }
+.ff-admin-detail { width:322px; height:372px; align-items:center; }
 .ff-admin-preview { width:70px; height:70px; padding:5px; }
 .ff-admin-name { color:yellow; height:44px; font-size:16px; -unity-text-align:middle-center; width:100%; overflow:hidden; }
 .ff-admin-meta { color:cyan; font-size:14px; height:20px; }
@@ -91,17 +91,17 @@
 .ff-admin-amount { width:54px; }
 .ff-admin-amount .unity-text-field__input { -unity-text-align:middle-center; }
 .ff-admin-grant { width:210px; margin-top:10px; }
-.ff-admin-map-image { width:290px; height:290px; overflow:hidden; background-color:black; }
+.ff-admin-map-image { width:362px; height:362px; overflow:hidden; background-color:black; }
 .ff-admin-map-future, .ff-admin-map-dark { position:absolute; }
 .ff-admin-map-player, .ff-admin-map-pin { position:absolute; translate:-50% -50%; border-width:2px; border-radius:12px; border-color:black; }
 .ff-admin-map-player { width:12px; height:12px; background-color:cyan; }
 .ff-admin-map-pin { width:16px; height:16px; background-color:yellow; background-image:url("../Artwork/en/gameplay/journal/point.png"); }
-.ff-admin-destinations { width:344px; height:300px; justify-content:space-between; }
+.ff-admin-destinations { width:384px; height:372px; justify-content:space-between; }
 .ff-admin-map-title { height:26px; color:cyan; -unity-text-align:middle-center; }
-.ff-admin-map-places { height:150px; }
+.ff-admin-map-places { height:220px; }
 .ff-admin-window .ff-admin-map-place { padding-left:8px; height:25px; }
 .ff-admin-map-point { height:43px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; -unity-text-align:middle-center; font-size:14px; color:yellow; }
-.ff-admin-switches { align-items:center; justify-content:space-around; height:300px; }
+.ff-admin-switches { align-items:center; justify-content:space-around; height:372px; }
 .ff-admin-coordinates, .ff-admin-debug { color:cyan; }
 .ff-admin-grid { flex-direction:row; flex-wrap:wrap; width:572px; }
 .ff-admin-switch {
@@ -113,10 +113,10 @@
 }
 .ff-admin-switch.ff-admin-current { color:yellow; -unity-background-image-tint-color:cyan; }
 .ff-admin-switch:hover, .ff-admin-switch:focus { color:cyan; }
-.ff-admin-stats { height:300px; justify-content:space-between; }
-.ff-admin-parameter { height:48px; }
+.ff-admin-stats { height:372px; justify-content:space-between; }
+.ff-admin-parameter { height:44px; }
 .ff-admin-stat {
-    height:48px; padding:0 10px; background-color:rgb(0,16,34);
+    height:44px; padding:0 10px; background-color:rgb(0,16,34);
     border-bottom-width:1px; border-bottom-color:rgb(9,74,112);
 }
 .ff-admin-stat:hover { background-color:rgb(3,47,78); }
@@ -127,11 +127,11 @@
 .ff-admin-stat-fly .ff-admin-stat-icon { background-image:url("../Artwork/en/gameplay/nano/icons/skill/skillicon_30.png"); }
 .ff-admin-stat-taro .ff-admin-stat-icon { background-image:url("../Artwork/en/gameplay/nano/icons/skill/skillicon_27.png"); }
 .ff-admin-stat-fm .ff-admin-stat-icon { background-image:url("../Artwork/en/gameplay/nano/icons/skill/skillicon_26.png"); }
-.ff-admin-stat-info { width:189px; padding-left:11px; }
+.ff-admin-stat-info { width:236px; padding-left:11px; }
 .ff-admin-stat-name { color:white; font-size:16px; }
 .ff-admin-stat-hint { color:rgb(118,210,239); font-size:13px; }
 .ff-admin-stat-hint.ff-admin-invalid { color:rgb(255,154,119); }
-.ff-admin-stat-current { width:99px; -unity-text-align:middle-center; color:yellow; font-size:16px; }
+.ff-admin-stat-current { width:142px; -unity-text-align:middle-center; color:yellow; font-size:16px; }
 .ff-admin-stat-fly .ff-admin-stepper { visibility:hidden; }
 .ff-admin-stepper { width:169px; justify-content:space-between; }
 .ff-admin-stepper .ff-button { width:30px; padding:0; height:30px; }
@@ -141,4 +141,30 @@
 .ff-admin-stat-fly .ff-admin-stat-apply.ff-admin-current { background-image:url("../Artwork/en/character/selection/controls/CancelNormal.png"); color:white; }
 .ff-admin-detail.ff-admin-npc-detail .ff-admin-preview { width:112px; height:112px; }
 .ff-admin-detail.ff-admin-npc-detail .ff-admin-copy { font-size:16px; }
+.ff-admin-nearby .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/journal/point.png"); }
+.ff-admin-quests .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/journal/npcicon_guide.png"); }
+.ff-admin-stat-batteryW .ff-admin-stat-icon { background-image:url("../Artwork/en/gameplay/nano/icons/skill/skillicon_12.png"); }
+.ff-admin-stat-batteryN .ff-admin-stat-icon { background-image:url("../Artwork/en/gameplay/journal/npcicon_nanotune.png"); }
+.ff-admin-window .ff-admin-persist { width:100%; margin-top:8px; font-size:10px; padding:0 6px; }
+.ff-admin-editor-list { flex-grow:1; flex-basis:0; min-width:0; height:372px; }
+.ff-admin-records { height:336px; }
+.ff-admin-window .ff-admin-refresh, .ff-admin-window .ff-admin-scope { width:114px; margin-left:6px; font-size:11px; }
+.ff-admin-near-editor, .ff-admin-quest-editor { width:372px; margin-left:14px; height:372px; justify-content:space-between; }
+.ff-admin-quest-editor { width:480px; }
+.ff-admin-actions { justify-content:space-between; }
+.ff-admin-actions .ff-button--primary { flex-grow:1; flex-basis:0; padding:0 3px; margin:0 2px; }
+.ff-admin-actions .ff-input { width:135px; }
+.ff-admin-actions Label { color:cyan; -unity-text-align:middle-center; min-width:34px; }
+.ff-admin-window .ff-admin-near-editor .ff-button--primary,
+.ff-admin-window .ff-admin-quest-editor .ff-admin-actions .ff-button--primary { font-size:11px; }
+.ff-admin-actions .ff-admin-current, .ff-admin-actions .ff-admin-confirm-delete { color:yellow; -unity-background-image-tint-color:rgb(120,196,255); }
+.ff-admin-task, .ff-admin-near-actor, .ff-admin-language Label, .ff-admin-waypoint-name, .ff-admin-waypoint-label {
+    -unity-text-align:middle-center; color:cyan; white-space:normal;
+}
+.ff-admin-near-actor { height:42px; overflow:hidden; }
+.ff-admin-waypoints, .ff-admin-texts { height:215px; justify-content:space-around; }
+.ff-admin-language { width:49%; height:100%; }
+.ff-admin-language .ff-input { height:190px; }
+.ff-admin-language .unity-text-field__input { white-space:normal; -unity-text-align:upper-left; }
+.ff-admin-quest-field:disabled { opacity:1; }
 .ff-admin-hidden, .ff-admin-map-hidden { display:none; }

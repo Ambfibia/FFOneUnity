@@ -171,7 +171,7 @@ namespace FFOne.World
                 NativeCombatEffect.Spawn(transform, definition, world.View, at);
                 return;
             }
-            if (ContentAssets.Known(NativeEffectDefinition.Resource(egg.Definition.PickupEffect)))
+            if (ContentAssets.Known(EffectPrefabs.Resource(egg.Definition.PickupEffect)))
             {
                 NativeCombatEffect.Spawn(transform, egg.Definition.PickupEffect, 1, false, world.View, -1, at);
                 return;

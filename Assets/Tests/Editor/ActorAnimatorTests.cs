@@ -62,6 +62,50 @@ namespace FFOne.Tests
             return actor;
         }
 
+        [TestCase(2880, "npc_arturo")]
+        [TestCase(2881, "npc_big_billy")]
+        [TestCase(2882, "npc_grubber")]
+        [TestCase(2883, "npc_snake")]
+        public void AceCompanionsStandAtTheirAssignedSpawn(int type, string name)
+        {
+            var definition = World.WorldNpcCatalog.Load().Find(type);
+            Assert.That(definition.HiddenMarker, Is.False);
+            var prefab = NativeModelAssets.Load(definition.Model);
+            Assert.That(AssetDatabase.GetAssetPath(prefab), Is.EqualTo($"Assets/Characters/NPCs/{name}/Prefabs/{name}.prefab"));
+            var actor = Load("NPCs", name);
+            var mesh = new Mesh();
+            try
+            {
+                Assert.That(actor.PlayWorldIdle(0, false), Is.True);
+                actor.Animator.Update(0);
+                // The old imported staging offsets sit above the skeleton. Mesh-local
+                // bounds alone miss them, even if the entire pose is below ground.
+                var root = actor.transform.root;
+                var min = Vector3.one * float.PositiveInfinity;
+                var max = Vector3.one * float.NegativeInfinity;
+                foreach (var renderer in actor.GetComponentsInChildren<SkinnedMeshRenderer>())
+                {
+                    renderer.BakeMesh(mesh);
+                    var toActor = root.worldToLocalMatrix * renderer.localToWorldMatrix;
+                    foreach (var v in mesh.vertices)
+                    {
+                        var point = toActor.MultiplyPoint3x4(v);
+                        min = Vector3.Min(min, point);
+                        max = Vector3.Max(max, point);
+                    }
+                }
+                Assert.That(min.y, Is.InRange(-.05f, .05f));
+                Assert.That(max.y, Is.GreaterThan(.7f));
+                Assert.That(Mathf.Abs((min.x + max.x) * .5f), Is.LessThan(.25f));
+                Assert.That(Mathf.Abs((min.z + max.z) * .5f), Is.LessThan(.25f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(actor.transform.root.gameObject);
+            }
+        }
+
         [TestCase("Fusions", "fusion_ace", "stand1")]
         [TestCase("Fusions", "fusion_finn", "stand1")]
         [TestCase("Fusions", "fusion_rex", "stand1")]

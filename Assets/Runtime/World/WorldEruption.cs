@@ -1,12 +1,13 @@
 using System.Collections.Generic;
 using FFOne.Network;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace FFOne.World
 {
     public sealed partial class NetworkWorldController
     {
-        readonly Dictionary<int, WorldEruption> eruptions = new();
+        readonly Dictionary<int, DecalProjector> eruptions = new();
 
         readonly Dictionary<int, GameObject> corruptionWarnings = new();
         static readonly string[] CorruptionSounds = { "CorruptionAtypeCasting", "CorruptionBtypeCasting", "CorruptionCtypeCasting" };
@@ -54,10 +55,10 @@ namespace FFOne.World
             {
                 float diameter = (WorldSkillCatalog.Load().Find(skill)?.Area ?? 0) * 2f * 1.414f * 1.3f;
                 if (diameter <= 0) return;
-                var mark = new GameObject("Eruption warning " + npc).AddComponent<WorldEruption>();
-                mark.transform.SetParent(ownedRoot.transform, false);
+                var mark = ProjectEruption(ownedRoot.transform, point, diameter);
+                mark.name = "Eruption warning " + npc;
                 eruptions[npc] = mark;
-                mark.Show(point, diameter);
+                Destroy(mark.gameObject, 3);
                 PlaySkillSound(caster.transform, "MegaAttackSpell", caster.transform.position);
             }
             else
@@ -80,54 +81,21 @@ namespace FFOne.World
             foreach (var mark in eruptions.Values) if (mark) Destroy(mark.gameObject);
             eruptions.Clear();
         }
-    }
 
-    // Sample across the original warning artwork so ridges and ramps cannot cover a flat quad.
-    internal sealed class WorldEruption : MonoBehaviour
-    {
-        readonly RaycastHit[] hits = new RaycastHit[16];
-        Mesh surface;
-        internal void Show(Vector3 center, float diameter)
+        internal static DecalProjector ProjectEruption(Transform parent, Vector3 point, float diameter)
         {
-            transform.position = center;
-            int sections = Mathf.Clamp(Mathf.CeilToInt(diameter / .35f), 4, 64), width = sections + 1;
-            var points = new Vector3[width * width]; var uv = new Vector2[points.Length];
-            var colors = new Color32[points.Length]; var onGround = new bool[points.Length];
+            var prefab = Resources.Load<GameObject>("EruptionWarning");
+            var projector = Instantiate(prefab, point, prefab.transform.rotation, parent).GetComponent<DecalProjector>();
+
+            // Keep the original bounds above and below the server's target. The
+            // projector's local Z axis points down, through the visible terrain.
+            // URP 17.7 maps slope to 180 * ((1 - normal.y) / 2)^2. The prefab's
+            // 40.5 cutoff retains the old ground threshold of normal.y > .05.
             float above = Mathf.Max(1, diameter * .5f);
-            for (int z = 0; z < width; z++)
-                for (int x = 0; x < width; x++)
-                {
-                    int i = z * width + x;
-                    uv[i] = new Vector2((float)x / sections, (float)z / sections);
-                    var at = center + new Vector3((uv[i].x - .5f) * diameter, above, (uv[i].y - .5f) * diameter);
-                    int count = Physics.RaycastNonAlloc(at, Vector3.down, hits, above + 8, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-                    float nearest = float.PositiveInfinity;
-                    for (int j = 0; j < count; j++)
-                    {
-                        var hit = hits[j];
-                        if (hit.collider is not (MeshCollider or TerrainCollider) || hit.normal.y < .05f) continue;
-                        float distance = Mathf.Abs(hit.point.y - center.y);
-                        if (distance >= nearest) continue;
-                        nearest = distance;
-                        points[i] = hit.point - center + hit.normal * .035f;
-                        colors[i] = new Color32(255, 255, 255, 255);
-                        onGround[i] = true;
-                    }
-                }
-            var faces = new List<int>(sections * sections * 6);
-            void Face(int a, int b, int c) { if (onGround[a] && onGround[b] && onGround[c]) { faces.Add(a); faces.Add(b); faces.Add(c); } }
-            for (int z = 0; z < sections; z++)
-                for (int x = 0; x < sections; x++)
-                {
-                    int i = width * z + x;
-                    Face(i, i + width, i + 1); Face(i + 1, i + width, i + width + 1);
-                }
-            surface = new Mesh { name = "Surface of eruption warning", vertices = points, uv = uv, colors32 = colors };
-            surface.SetTriangles(faces, 0); surface.RecalculateBounds();
-            gameObject.AddComponent<MeshFilter>().sharedMesh = surface;
-            gameObject.AddComponent<MeshRenderer>().sharedMaterial = Resources.Load<Material>("EruptionGround");
-            Destroy(gameObject, 3);
+            const float below = 8;
+            projector.size = new Vector3(diameter, diameter, above + below);
+            projector.pivot = Vector3.forward * ((below - above) * .5f);
+            return projector;
         }
-        void OnDestroy() { if (surface) Destroy(surface); }
     }
 }

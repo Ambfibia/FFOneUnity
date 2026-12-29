@@ -25,7 +25,7 @@ namespace FFOne.World
             // Resolve the floor after the whole sweep. The last callback may
             // belong to a seam or a wall instead of the surface under the feet.
             if (!WorldSlope.Floor(motor, Sliding, out var floor, slopeMotion.Drift) ||
-                Stream.FindSlope(floor.collider) is not WorldSlope route || !route.Owner.Ready ||
+                WorldSlope.Find(floor.collider) is not WorldSlope route || !Stream.Owns(floor.collider) ||
                 (!grounded && slopeMotion.Route != route) || !route.OnTrack(floor, motor))
             {
                 if (Sliding) LeaveSlope(side, forward, delta);
@@ -35,7 +35,7 @@ namespace FFOne.World
             {
                 LeaveSlider();
                 ResetJumpPad();
-                nanoJump = nanoJumpFresh = false;
+                nanoJumpFresh = false;
                 nanoDashTime = vertical = 0;
                 Jumping = autoRun = freeCamera = false;
                 slopeMotion.Begin(route, Player.position, Player.eulerAngles.y);
@@ -76,9 +76,6 @@ namespace FFOne.World
             LaunchJump();
             vertical = JumpLaunchVelocity = speed;
             Velocity = Vector3.up * speed;
-            // EpUpdate calls Jump directly, bypassing the half-second period
-            // of extra gravity that ExecuteJump starts on a normal jump.
-            jumpAge = NativePlayerMotor.JumpCooldown;
         }
 
         void LeaveSlope(float side, float forward, float delta, bool jumpPressed = false)

@@ -517,6 +517,25 @@ namespace FFOne.Tests
             finally { UnityEngine.Object.DestroyImmediate(owner); }
         }
 
+        [Test]
+        public void VehicleGradeFollowsTravelAndJumpPenaltyDoesNotStack()
+        {
+            var normal = (Vector3.up + Vector3.forward).normalized;
+            Assert.That(PersonalVehicleMotion.SpeedMultiplier(normal, Vector3.forward, false, false), Is.EqualTo(1.2f).Within(.0001f));
+            Assert.That(PersonalVehicleMotion.SpeedMultiplier(normal, Vector3.back, false, false), Is.EqualTo(.8f).Within(.0001f));
+            Assert.That(PersonalVehicleMotion.SpeedMultiplier(normal, Vector3.right, false, true), Is.EqualTo(1.1f).Within(.0001f));
+            var motion = new PersonalVehicleMotion();
+            motion.Reset(Vector3.forward * 10);
+            for (int i = 0; i < 12; i++)
+                motion.Step(0, 0, 0, 10, false, 1f / 60, Vector3.up, jumping: true);
+            Assert.That(motion.Momentum.z, Is.EqualTo(9 * Mathf.Pow(.997f, 12)).Within(.0001f));
+            var buff = new BuffState();
+            buff.Apply(new BuffUpdate { Id = 1, Source = 3, Operation = 1, Condition = 1 }, 0);
+            Assert.IsTrue(buff.FromEgg(1));
+            buff.Apply(new BuffUpdate { Id = 1, Source = 1, Operation = 3, Condition = 1 }, 1);
+            Assert.IsFalse(buff.FromEgg(1));
+        }
+
         [TestCase(30)] [TestCase(60)] [TestCase(120)] [TestCase(240)]
         public void MountInheritsHorizontalSpeedAndCoastsEquallyAcrossFrameRates(int fps)
         {

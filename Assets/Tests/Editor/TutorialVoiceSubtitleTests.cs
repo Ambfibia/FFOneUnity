@@ -3,10 +3,10 @@ using System.Reflection;
 using FFOne.Content;
 using FFOne.Tutorial;
 using FFOne.UI;
-using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.Timeline;
 using UnityEngine.UIElements;
 
 namespace FFOne.Tests
@@ -161,32 +161,76 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(host); }
         }
 
-        [Test]
-        public void AuthoredAudioDispatchShowsDialogueWithoutReplacingLocationTitleAndVoiceOffClearsIt()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TimelineDialogueRespectsVoiceLocaleAndKeepsLocationTitleUntilSkip(bool dubbed)
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var host = new GameObject("subtitle integration");
-            TutorialCinematics playback = null;
+            var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
+            var prefab = content.Cinematics.Single(stage => stage.Scene == TutorialScene.BasicMove);
+            var stage = Object.Instantiate(prefab);
+            var data = ScriptableObject.CreateInstance<TutorialContent>();
+            var recording = AudioClip.Create("Alternate voice", 144000, 1, 24000, false);
             try
             {
                 var owner = host.AddComponent<TutorialController>();
                 var type = typeof(TutorialController);
-                type.GetProperty(nameof(TutorialController.ViewCamera)).SetValue(owner, host.AddComponent<Camera>());
+                var original = content.Audio.Single(row => row.Cue == "Computress_Tut01");
+                data.Audio = new[] { new TutorialAudioDefinition { Cue = original.Cue, English = original.English, Russian = recording } };
+                var voice = host.AddComponent<AudioSource>();
                 type.GetProperty(nameof(TutorialController.Russian)).SetValue(owner, true);
-                type.GetField("content", flags).SetValue(owner, ContentAssets.Load<TutorialContent>("Tutorial/Content"));
-                type.GetField("voice", flags).SetValue(owner, host.AddComponent<AudioSource>());
-                playback = new TutorialCinematics(owner);
-                var dispatch = typeof(TutorialCinematics).GetMethod("Dispatch", flags);
+                type.GetProperty(nameof(TutorialController.VoiceRussian)).SetValue(owner, dubbed);
+                type.GetField("content", flags).SetValue(owner, data);
+                type.GetField("voice", flags).SetValue(owner, voice);
+                var timeline = (TimelineAsset)stage.Director.playableAsset;
+                var dialogue = timeline.GetOutputTracks().OfType<AudioTrack>()
+                    .Single(track => stage.Director.GetGenericBinding(track) == stage.Dialogue);
+                stage.PrepareAudio(owner);
+                Assert.That(stage.HasVoice, Is.True);
+                Assert.That(stage.Director.GetGenericBinding(dialogue), Is.Null);
+                Assert.That(prefab.Director.GetGenericBinding(dialogue), Is.SameAs(prefab.Dialogue));
+                Assert.That(stage.NextVoiceBoundary(timeline.duration), Is.EqualTo(1));
                 owner.Subtitle("tutorial.cinematic.tech_square_future");
                 string location = (string)type.GetField("subtitle", flags).GetValue(owner);
-                dispatch.Invoke(playback, new object[] { JObject.Parse("{\"type\":\"AudioCue\",\"cue\":\"Computress_tut01\",\"kind\":0}") });
+                stage.PresentAudio(.9);
+                Assert.That(voice.clip, Is.Null);
+                stage.PresentAudio(1);
+                Assert.That(voice.clip, Is.SameAs(dubbed ? recording : original.English));
+                Assert.That(stage.NextVoiceBoundary(timeline.duration), Is.EqualTo(8.15).Within(.0001));
                 Assert.That(owner.VoiceSubtitleText, Does.Contain(":"));
+                Assert.That(owner.VoiceSubtitleRemaining, Is.EqualTo(dubbed ? 6 : 5));
+                owner.TickVoiceSubtitles(1);
+                stage.PresentAudio(1);
+                Assert.That(owner.VoiceSubtitleRemaining, Is.EqualTo(dubbed ? 5 : 4), "A repeated sample must not restart dialogue.");
                 Assert.That(type.GetField("subtitle", flags).GetValue(owner), Is.EqualTo(location));
                 Assert.That((bool)type.GetField("locationCaption", flags).GetValue(owner), Is.True);
-                dispatch.Invoke(playback, new object[] { new JObject { ["type"] = "VoiceOff" } });
+                stage.ReleaseAudio(true);
                 Assert.That(owner.VoiceSubtitleText, Is.Empty);
             }
-            finally { playback?.Dispose(); Object.DestroyImmediate(host); }
+            finally
+            {
+                Object.DestroyImmediate(stage.gameObject);
+                Object.DestroyImmediate(host);
+                Object.DestroyImmediate(data);
+                Object.DestroyImmediate(recording);
+            }
+        }
+
+        [TestCase(TutorialScene.InfectionC, 33.4, 47.9, true)]
+        [TestCase(TutorialScene.NanoPowerA, 0, 13.5, false)]
+        [TestCase(TutorialScene.NanoPowerB, 16.65, 40.65, false)]
+        public void TimelineLoopExtentAndOwnershipMatchTheFollowingLesson(TutorialScene scene, double start, double end, bool persistent)
+        {
+            var stage = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics.Single(s => s.Scene == scene);
+            var timeline = (TimelineAsset)stage.Director.playableAsset;
+            var loop = timeline.GetOutputTracks().OfType<AudioTrack>().SelectMany(t => t.GetClips())
+                .Single(c => ((AudioPlayableAsset)c.asset).loop);
+            Assert.That(loop.start, Is.EqualTo(start).Within(.0001));
+            Assert.That(loop.end, Is.EqualTo(end).Within(.0001));
+            var source = stage.Director.GetGenericBinding(loop.GetParentTrack());
+            Assert.That(source, Is.InstanceOf<AudioSource>());
+            Assert.That(source == stage.PersistentLoop, Is.EqualTo(persistent));
         }
     }
 }

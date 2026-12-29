@@ -24,10 +24,31 @@ namespace FFOne.Tests
             {
                 rows += scroll.Advance((double)frame / fps, out float fraction);
                 Assert.That(fraction, Is.InRange(-1f, 0f));
-                if (frame == fps) Assert.That(rows, Is.EqualTo(5));
-                if (frame == 3 * fps) Assert.That(rows, Is.EqualTo(25));
+                if (frame == fps) Assert.That(rows, Is.EqualTo(7));
+                if (frame == 2 * fps) Assert.That(rows, Is.EqualTo(28));
+                if (frame == 3 * fps) Assert.That(rows, Is.EqualTo(89));
             }
-            Assert.That(rows, Is.EqualTo(40));
+            Assert.That(rows, Is.EqualTo(189));
+            Assert.That(scroll.Advance(6, out _), Is.EqualTo(200));
+        }
+
+        [Test]
+        public void HeldNameWheelCoversGeometricallyIncreasingDistancesUntilTheSpeedLimit()
+        {
+            var scroll = new CharacterCreationController.NameWheelScroll();
+            scroll.Start(-1, 0, true);
+            Assert.That(scroll.Advance(.2, out float fraction), Is.EqualTo(-1));
+            double previous = 0;
+            // Four equal intervals from the first step to maximum speed.
+            for (int i = 1; i <= 4; i++)
+            {
+                int rows = -scroll.Advance(.2 + .7 * i, out float next);
+                double distance = rows + next - fraction;
+                if (i > 1) Assert.That(distance / previous, Is.EqualTo(Math.Pow(100.0 / 5, .25)).Within(.0001));
+                previous = distance;
+                fraction = next;
+            }
+            Assert.That(scroll.Advance(3.1, out _), Is.EqualTo(-10));
         }
 
         [Test]
@@ -41,9 +62,9 @@ namespace FFOne.Tests
             Assert.That(fraction, Is.Zero);
             Assert.That(scroll.Active, Is.False);
             scroll.Start(1, 1, true);
-            Assert.That(scroll.Advance(4, out _), Is.EqualTo(25));
+            Assert.That(scroll.Advance(4, out _), Is.EqualTo(89));
             scroll.Release(4.14);
-            Assert.That(scroll.Advance(4.4, out fraction), Is.EqualTo(3));
+            Assert.That(scroll.Advance(4.4, out fraction), Is.EqualTo(15));
             Assert.That(fraction, Is.Zero);
             Assert.That(scroll.Active, Is.False);
         }

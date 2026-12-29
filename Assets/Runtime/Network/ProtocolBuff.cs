@@ -16,9 +16,19 @@ namespace FFOne.Network
         readonly Dictionary<int, BuffUpdate> values = new();
         readonly Dictionary<int, double> received = new();
         public bool Has(int id) => id >= 1 && id <= 25 && (Condition & (1 << (id - 1))) != 0;
+        internal bool FromEgg(int id) => Has(id) && values.TryGetValue(id, out var value) && value.Source == EggSource;
         public int Value(int id) => Has(id) && values.TryGetValue(id, out var value) ? value.Value : 0;
         public double? RemainingSeconds(int id, double now) => values.TryGetValue(id, out var value) && value.RemainingMilliseconds > 0
             ? Math.Max(0, value.RemainingMilliseconds / 1000.0 - (now - received[id])) : null;
+        internal const int EggSource = 3; // eTBT_Shiny
+        internal float? EggFraction(int id, double now)
+        {
+            if (!values.TryGetValue(id, out var value) || value.Source != EggSource ||
+                RemainingSeconds(id, now) is not double remaining) return null;
+            ulong duration = value.DurationMilliseconds == 0 ? value.RemainingMilliseconds : value.DurationMilliseconds;
+            return (float)Math.Min(1, remaining * 1000 / duration);
+        }
+
         public void SetCondition(int condition)
         {
             Condition = condition;

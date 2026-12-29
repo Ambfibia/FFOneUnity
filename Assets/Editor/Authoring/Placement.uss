@@ -1,0 +1,89 @@
+.placement-toolbar {
+    width: 100%;
+}
+.placement-hidden, .placement-toolbar .placement-hidden, .placement-line .placement-hidden, .placement-info .placement-hidden {
+    display: none;
+}
+.placement-line {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 3px;
+}
+.placement-line .placement-choice {
+    flex-grow: 1;
+    flex-basis: 210px;
+    min-width: 175px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    -unity-text-align: middle-left;
+}
+.placement-mode {
+    width: 94px;
+    min-width: 0;
+}
+.author-compact .placement-line .placement-choice { flex-basis: 92px; min-width: 85px; }
+.author-compact .placement-line { margin-bottom: 1px; }
+.placement-toolbar .placement-tabs {
+    flex-direction: row;
+    flex-wrap: wrap;
+    height: auto;
+    margin-bottom: 4px;
+}
+.placement-tabs .placement-tab, .placement-tabs .placement-tab:hover,
+.placement-tabs .placement-tab:focus, .placement-tabs .placement-tab.ff-admin-current {
+    flex-basis: 24%;
+    height: 27px;
+    padding: 2px 0;
+    margin-top: 1px;
+    -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset");
+    font-size: 13px;
+    -unity-slice-left: 12;
+    -unity-slice-right: 12;
+}
+.placement-toolbar .placement-category, .placement-object .placement-info {
+    flex-basis: 0;
+    flex-grow: 1;
+    min-width: 0;
+}
+.placement-toolbar .unity-base-popup-field__text, .placement-object .unity-base-popup-field__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.placement-object { flex-direction: row; align-items: center; }
+.placement-object .placement-preview { height: 118px; width: 118px; margin-right: 10px; }
+.placement-object .placement-preview:hover, .placement-row:hover .placement-thumb {
+    border-color: cyan; border-width: 1px;
+}
+.placement-row {
+    flex-direction: row; align-items: center; padding: 3px 6px; height: 62px;
+    border-bottom-width: 1px; border-bottom-color: rgb(0,64,92);
+}
+.placement-row .placement-thumb { height: 54px; width: 54px; margin-right: 9px; flex-shrink: 0; }
+.placement-row-text { min-width: 0; flex-grow: 1; flex-basis: 0; }
+.placement-row .placement-name { font-size: 15px; }
+.placement-row .placement-subtitle { font-size: 13px; color: rgb(108,210,239); }
+.unity-collection-view__item--selected .placement-subtitle { color: rgb(0,63,100); }
+.placement-actor-row .placement-row { height: 26px; padding: 0 7px; }
+.placement-actor-row .placement-thumb, .placement-actor-row .placement-subtitle { display: none; }
+.placement-object .placement-family { white-space: normal; margin-top: 0; }
+.placement-object .placement-variants { min-width: 0; margin-bottom: 5px; }
+.placement-toolbar .placement-tip { font-size: 13px; margin: 0; }
+.author-expanded .placement-preview-slot .npc-stage { height: 238px; }
+.placement-tip, .placement-links, .placement-coordinates {
+    white-space: normal;
+    margin-top: 3px;
+    margin-bottom: 4px;
+}
+.placement-tip.placement-active {
+    color: rgb(255, 202, 71);
+}
+.placement-point, .placement-angle {
+    margin-top: 5px;
+    margin-bottom: 3px;
+}
+.author-body .placement-point .unity-float-field .unity-base-field__label {
+    min-width: 12px;
+    width: 12px;
+}

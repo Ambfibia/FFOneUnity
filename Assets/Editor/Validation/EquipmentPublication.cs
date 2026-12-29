@@ -15,7 +15,6 @@ namespace FFOne.Editor
     {
         const string Root = "Assets/Characters/Player/Equipment/";
 
-        [MenuItem("FFOne/Content/Publish restored equipment")]
         public static void Publish()
         {
             var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);

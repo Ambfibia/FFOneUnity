@@ -34,7 +34,7 @@ namespace FFOne.World
             StopSlope();
             LeaveSlider();
             ResetJumpPad();
-            autoRun = Jumping = nanoJump = nanoJumpFresh = false;
+            autoRun = Jumping = nanoJumpFresh = false;
             nanoDashTime = vertical = jumpAge = JumpLaunchVelocity = 0;
             MoveDirection = 0;
             Velocity = Vector3.zero;

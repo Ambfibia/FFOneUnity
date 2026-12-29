@@ -15,6 +15,9 @@ namespace FFOne.UI
     /// <summary>Source NanoClothes/cnSimpleCharRenderCamera presentation, composited into UI Toolkit.</summary>
     public sealed class GameplayNanoRenderStage : MonoBehaviour
     {
+        const float PortraitFov = 45;
+        static readonly Quaternion PortraitTilt = Quaternion.Euler(-10, 0, 0);
+
         sealed class Slot
         {
             public string Resource;
@@ -25,6 +28,7 @@ namespace FFOne.UI
             public RenderTexture Texture;
             public Animation Animation;
             public float CameraOffset;
+            public Vector3 CameraPosition;
             public string Idle;
             public float LastIdleTime;
             public Vector2Int PendingSize;
@@ -100,7 +104,8 @@ namespace FFOne.UI
                     // NanoMoveControllerClone.SetMatterial only repairs zero emission on
                     // its UI clones. Keep the library materials untouched.
                     var copies = new Dictionary<Material, Material>();
-                    foreach (var renderer in slot.Model.GetComponentsInChildren<Renderer>(true))
+                    var renderers = slot.Model.GetComponentsInChildren<Renderer>(true);
+                    foreach (var renderer in renderers)
                     {
                         var materials = renderer.sharedMaterials;
                         for (int m = 0; m < materials.Length; m++)
@@ -120,25 +125,24 @@ namespace FFOne.UI
                         renderer.sharedMaterials = materials;
                     }
                     slot.Animation = slot.Model.GetComponentInChildren<Animation>();
+                    slot.CameraPosition = FitPortrait(slot.Model, slot.Animation, renderers);
                     if (slot.Animation)
                     {
                         foreach (AnimationState state in slot.Animation) state.wrapMode = WrapMode.Loop;
                         slot.Animation.cullingType = AnimationCullingType.AlwaysAnimate;
-                        if (editing)
-                        {
-                            var stand = slot.Animation[FFOne.World.NanoClipNames.Resolve(slot.Resource, "stand1")];
-                            (stand?.clip ?? slot.Animation.clip)?.SampleAnimation(slot.Model, 0);
-                        }
-                        else NextIdle(slot);
+                        var stand = slot.Animation[FFOne.World.NanoClipNames.Resolve(slot.Resource, "stand1")];
+                        (stand?.clip ?? slot.Animation.clip)?.SampleAnimation(slot.Model, 0);
+                        if (!editing) NextIdle(slot);
                     }
                     var cameraOwner = new GameObject("HUD Nano camera " + i);
                     cameraOwner.transform.SetParent(transform, false);
+                    cameraOwner.transform.rotation = Quaternion.LookRotation(PortraitTilt * Vector3.back);
                     slot.Camera = cameraOwner.AddComponent<Camera>();
 #if UNITY_EDITOR
                     if (editing) slot.Camera.scene = previewScene;
 #endif
                     slot.Camera.cullingMask = 1 << 30;
-                    slot.Camera.fieldOfView = 45; slot.Camera.nearClipPlane = .3f; slot.Camera.farClipPlane = 1000;
+                    slot.Camera.fieldOfView = PortraitFov; slot.Camera.nearClipPlane = .3f; slot.Camera.farClipPlane = 1000;
                     // Retrobution renders straight into the framebuffer with Depth clear.
                     // A transparent target is required for UI Toolkit composition instead.
                     slot.Camera.clearFlags = CameraClearFlags.SolidColor; slot.Camera.backgroundColor = Color.clear;
@@ -186,11 +190,7 @@ namespace FFOne.UI
                         ReleaseObject(previous);
                     }
                 }
-                Vector3 origin = slot.Model.transform.position;
-                var cameraTransform = slot.Camera.transform;
-                cameraTransform.position = origin + Quaternion.Euler(-10, 0, 0) * Vector3.forward * .8f;
-                cameraTransform.LookAt(origin);
-                cameraTransform.position += Vector3.up * (.3f + slot.CameraOffset);
+                slot.Camera.transform.position = slot.Model.transform.position + slot.CameraPosition + Vector3.up * slot.CameraOffset;
                 if (renderBeforePresent && target.image != slot.Texture)
                 {
                     var request = new UniversalRenderPipeline.SingleCameraRequest { destination = slot.Texture };
@@ -199,6 +199,64 @@ namespace FFOne.UI
                     else slot.Camera.Render();
                     target.image = slot.Texture;
                 }
+            }
+        }
+
+        // Fit the square HUD, inventory and journal cameras once, before the first
+        // frame. Imported renderer bounds also include attacks and withdrawal.
+        internal static Vector3 FitPortrait(GameObject model, Animation animation, Renderer[] renderers)
+        {
+            var focus = Vector3.up * .3f;
+            if (!animation) return focus + PortraitTilt * (Vector3.forward * .8f);
+            var local = Matrix4x4.TRS(model.transform.position + focus, PortraitTilt, Vector3.one).inverse;
+            float slope = Mathf.Tan(PortraitFov * .5f * Mathf.Deg2Rad) * .9f;
+            float upper = 0, lower = 0, distance = .8f;
+            var baked = new Mesh();
+            using var pooled = UnityEngine.Pool.ListPool<Vector3>.Get(out var vertices);
+            try
+            {
+                foreach (AnimationState state in animation)
+                {
+                    if (state.name is not ("stand1" or "Stand1" or "stand2" or "stand3")) continue;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        state.clip.SampleAnimation(model, state.length * i / 8);
+                        foreach (var renderer in renderers)
+                        {
+                            if (!renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                            var matrix = local * renderer.localToWorldMatrix;
+                            if (renderer is SkinnedMeshRenderer skin && skin.sharedMesh)
+                            {
+                                skin.BakeMesh(baked);
+                                baked.GetVertices(vertices);
+                                foreach (var vertex in vertices) Include(matrix.MultiplyPoint3x4(vertex));
+                            }
+                            else if (renderer is MeshRenderer)
+                            {
+                                var bounds = renderer.localBounds;
+                                for (int corner = 0; corner < 8; corner++)
+                                    Include(matrix.MultiplyPoint3x4(new Vector3(
+                                        (corner & 1) == 0 ? bounds.min.x : bounds.max.x,
+                                        (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
+                                        (corner & 4) == 0 ? bounds.min.z : bounds.max.z)));
+                            }
+                        }
+                    }
+                }
+            }
+            finally { ReleaseObject(baked); }
+
+            // Constrain the camera by the top and bottom frustum planes. Preserve
+            // the original height and distance wherever the idle poses already fit.
+            distance = Mathf.Max(distance, (upper + lower) * .5f);
+            float rise = Mathf.Clamp(0, upper - distance, distance - lower) * slope;
+            return focus + PortraitTilt * new Vector3(0, rise, distance);
+
+            void Include(Vector3 vertex)
+            {
+                upper = Mathf.Max(upper, vertex.z + vertex.y / slope);
+                lower = Mathf.Max(lower, vertex.z - vertex.y / slope);
+                distance = Mathf.Max(distance, vertex.z + Mathf.Abs(vertex.x) / slope);
             }
         }
 

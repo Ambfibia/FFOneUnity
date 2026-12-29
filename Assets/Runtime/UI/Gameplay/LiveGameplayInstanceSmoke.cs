@@ -22,6 +22,7 @@ namespace FFOne.UI
             await Session.LoginAsync("127.0.0.1", port, account, "test-only-password", lifetime.Token);
             await EnterLiveFixtureWorld();
         }
+        internal WorldStreamer LiveSceneStream => worldStreamer;
         internal void LiveResetInstance()
         {
             DisposeWorldFlow(); Session.Dispose(); Session = new FusionClient(); SetWorldPresentation(false); ShowLogin();
@@ -33,19 +34,44 @@ namespace FFOne.UI
     public sealed partial class LiveGameplayInstanceSmoke : MonoBehaviour
     {
         sealed class Point { public int x, y, z; }
+
         sealed class Edge
         {
-            public int fromMap, map, warp, npcType, npcX, npcY, npcZ, x, y, z;
-            public bool instance;
-            public MissionAction[] beforeMission, afterMission;
+            [JsonProperty("fromMap")] public int FromMap { get; private set; }
+            [JsonProperty("map")] public int Map { get; private set; }
+            [JsonProperty("warp")] public int WarpId { get; private set; }
+            [JsonProperty("npcType")] public int NpcType { get; private set; }
+            [JsonProperty("npcX")] public int NpcX { get; private set; }
+            [JsonProperty("npcY")] public int NpcY { get; private set; }
+            [JsonProperty("npcZ")] public int NpcZ { get; private set; }
+            [JsonProperty("x")] public int X { get; private set; }
+            [JsonProperty("y")] public int Y { get; private set; }
+            [JsonProperty("z")] public int Z { get; private set; }
+            [JsonProperty("beforeMission")] public MissionAction[] BeforeMission { get; private set; }
+            [JsonProperty("afterMission")] public MissionAction[] AfterMission { get; private set; }
         }
+
         sealed class Case
         {
-            public int map; public string cell, account, disposition, reason, exitMode;
-            public Edge[] entry, exit; public Point reconnectPosition, scenePoint;
-            public object[] invalidDestinationWarps;
+            [JsonProperty("map")] public int Map { get; private set; }
+            [JsonProperty("cell")] public string Cell { get; private set; }
+            [JsonProperty("account")] public string Account { get; private set; }
+            [JsonProperty("disposition")] public string Disposition { get; private set; }
+            [JsonProperty("reason")] public string Reason { get; private set; }
+            [JsonProperty("exitMode")] public string ExitMode { get; private set; }
+            [JsonProperty("entry")] public Edge[] Entry { get; private set; }
+            [JsonProperty("exit")] public Edge[] Exit { get; private set; }
+            [JsonProperty("reconnectPosition")] public Point ReconnectPosition { get; private set; }
+            [JsonProperty("scenePoint")] public Point ScenePoint { get; private set; }
+            [JsonProperty("invalidDestinationWarps")] public object[] InvalidDestinationWarps { get; private set; }
         }
-        sealed class Plan { public string source; public Case[] cases; }
+
+        sealed class Plan
+        {
+            [JsonProperty("source")] public string Source { get; private set; }
+            [JsonProperty("cases")] public Case[] Cases { get; private set; }
+        }
+
         readonly List<object> results = new();
         readonly List<string> checks = new();
         readonly HashSet<int> capturedWarps = new();
@@ -74,21 +100,21 @@ namespace FFOne.UI
                 port = endpoint.Port;
                 await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
                 image = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32); image.Create();
-                foreach (var item in plan.cases.Where(c => c.disposition == "eligible"))
+                foreach (var item in plan.Cases.Where(c => c.Disposition == "eligible"))
                 {
                     int firstCheck = checks.Count;
                     try
                     {
                         await Login(item);
-                        var preWarp = await Route(item, item.entry);
+                        var preWarp = await Route(item, item.Entry);
                         var evidence = SceneEvidence(frontend.LiveWorld.Stream, item);
-                        await Capture("instance-" + item.map);
+                        await Capture("instance-" + item.Map);
                         var contentErrors = frontend.LiveWorld.Replicas.ContentFailures.ToArray();
-                        Check(contentErrors.Length == 0, $"map {item.map}: admitted NPC content has no model or animation failures");
-                        var point = preWarp ?? item.reconnectPosition;
-                        if (item.exit.Length > 0)
+                        Check(contentErrors.Length == 0, $"map {item.Map}: admitted NPC content has no model or animation failures");
+                        var point = preWarp ?? item.ReconnectPosition;
+                        if (item.Exit.Length > 0)
                         {
-                            await Route(item, item.exit);
+                            await Route(item, item.Exit);
                             // The production motor may settle onto the floor after
                             // the exact authored warp position was acknowledged.
                             // Save a final real stop, then compare that saved pose.
@@ -101,39 +127,39 @@ namespace FFOne.UI
                         await Login(item);
                         var entry = frontend.Session.World;
                         Check(entry.MapNumber == 0 && entry.X == point.x && entry.Y == point.y && entry.Z == point.z,
-                            $"map {item.map}: saved reconnect restores the exact authoritative overworld return position");
-                        await Route(item, item.entry);
+                            $"map {item.Map}: saved reconnect restores the exact authoritative overworld return position");
+                        await Route(item, item.Entry);
                         var freshLoad = SceneEvidence(frontend.LiveWorld.Stream, item);
                         await frontend.LiveExit(); await WaitForSceneTeardown(item);
-                        results.Add(new { item.map, item.cell, status = "passed", acceptance = "native-portals-loading-scene-colliders-exit-reconnect",
-                            item.exitMode, evidence, freshLoad, contentErrors, checks = checks.Skip(firstCheck).ToArray() });
+                        results.Add(new { map = item.Map, cell = item.Cell, status = "passed", acceptance = "native-portals-loading-scene-colliders-exit-reconnect",
+                            exitMode = item.ExitMode, evidence, freshLoad, contentErrors, checks = checks.Skip(firstCheck).ToArray() });
                     }
                     catch (Exception error)
                     {
                         passed = false;
-                        results.Add(new { item.map, item.cell, status = "failed", acceptance = "native-portal-route", error = error.ToString(), checks = checks.Skip(firstCheck).ToArray() });
+                        results.Add(new { map = item.Map, cell = item.Cell, status = "failed", acceptance = "native-portal-route", error = error.ToString(), checks = checks.Skip(firstCheck).ToArray() });
                         frontend.LiveResetInstance(); await Frames(4);
-                        Debug.LogError($"INSTANCE ACCEPTANCE {item.map}: {error}");
+                        Debug.LogError($"INSTANCE ACCEPTANCE {item.Map}: {error}");
                     }
                     Write();
                 }
                 // The server does not persist map IDs. A missing source portal cannot
                 // honestly be tested by inventing a saved instance login. Exercise the
                 // original map-to-cell route twice and label its narrower evidence.
-                foreach (var item in plan.cases.Where(c => c.disposition != "eligible"))
+                foreach (var item in plan.Cases.Where(c => c.Disposition != "eligible"))
                 {
                     int firstCheck = checks.Count;
                     try
                     {
                         var first = await LoadSceneOnly(item, false);
                         var second = await LoadSceneOnly(item, true);
-                        results.Add(new { item.map, item.cell, status = "passed", acceptance = "scene-load-colliders-unload-fresh-reload",
-                            portalRoute = "unverified", item.reason, item.invalidDestinationWarps, first, second, checks = checks.Skip(firstCheck).ToArray() });
+                        results.Add(new { map = item.Map, cell = item.Cell, status = "passed", acceptance = "scene-load-colliders-unload-fresh-reload",
+                            portalRoute = "unverified", reason = item.Reason, invalidDestinationWarps = item.InvalidDestinationWarps, first, second, checks = checks.Skip(firstCheck).ToArray() });
                     }
                     catch (Exception error)
                     {
                         passed = false;
-                        results.Add(new { item.map, item.cell, status = "failed", acceptance = "scene-only", item.reason,
+                        results.Add(new { map = item.Map, cell = item.Cell, status = "failed", acceptance = "scene-only", reason = item.Reason,
                             error = error.ToString(), checks = checks.Skip(firstCheck).ToArray() });
                     }
                     Write();
@@ -148,9 +174,9 @@ namespace FFOne.UI
         }
         async Task Login(Case item)
         {
-            await frontend.LiveLoginInstance(port, item.account);
+            await frontend.LiveLoginInstance(port, item.Account);
             await Wait(() => frontend.LiveWorld && frontend.LiveWorld.IsReady && frontend.LiveWorld.MovementEnabled,
-                $"map {item.map}: normal account login finishes scene and loading handshake");
+                $"map {item.Map}: normal account login finishes scene and loading handshake");
             frontend.LiveWorld.View.targetTexture = image;
         }
         async Task<Point> Route(Case item, IEnumerable<Edge> route)
@@ -158,11 +184,11 @@ namespace FFOne.UI
             Point overworldPortal = null;
             foreach (var edge in route)
             {
-                Check(frontend.LiveWorld.MapNumber == edge.fromMap, $"map {item.map}: native warp {edge.warp} starts on authored source map {edge.fromMap}");
+                Check(frontend.LiveWorld.MapNumber == edge.FromMap, $"map {item.Map}: native warp {edge.WarpId} starts on authored source map {edge.FromMap}");
                 await BeforeMissionWarp(item, edge);
                 frontend.LiveWorld.MovementEnabled = false;
-                bool capturePortal = item.map == 12 && capturedWarps.Add(edge.warp);
-                var approach = new Vector3Int(edge.npcX, edge.npcY, edge.npcZ);
+                bool capturePortal = item.Map == 12 && capturedWarps.Add(edge.WarpId);
+                var approach = new Vector3Int(edge.NpcX, edge.NpcY, edge.NpcZ);
                 if (capturePortal)
                 {
                     // Stand beside the portal, not inside its mesh. Leave lateral space
@@ -171,38 +197,38 @@ namespace FFOne.UI
                     approach -= WorldCoordinates.ToServer(heading * new Vector3(1.65f, 0, 1.25f));
                 }
                 await frontend.LiveMoveTo(approach.x, approach.y, approach.z);
-                await Wait(() => frontend.LiveWorld.IsReady, $"map {item.map}: source portal scenery finishes admission");
+                await Wait(() => frontend.LiveWorld.IsReady, $"map {item.Map}: source portal scenery finishes admission");
                 NetworkEntityView npc = null;
                 await Wait(() => (npc = frontend.LiveWorld.Replicas.Actors.FirstOrDefault(a => a.Entity.Kind == WorldEntityKind.Npc &&
-                    a.Entity.NpcType == edge.npcType && a.Entity.X == edge.npcX && a.Entity.Y == edge.npcY && a.Entity.Z == edge.npcZ)),
-                    $"map {item.map}: original NPC {edge.npcType} enters native interest");
-                Check(frontend.LiveUi.OpenNpcTravel(npc.Entity, npc.Definition), $"map {item.map}: native portal window opens");
+                    a.Entity.NpcType == edge.NpcType && a.Entity.X == edge.NpcX && a.Entity.Y == edge.NpcY && a.Entity.Z == edge.NpcZ)),
+                    $"map {item.Map}: original NPC {edge.NpcType} enters native interest");
+                Check(frontend.LiveUi.OpenNpcTravel(npc.Entity, npc.Definition), $"map {item.Map}: native portal window opens");
                 // The KND route covers both sides of the outer door and the lair itself.
                 if (capturePortal) await CapturePortalConversation(edge, npc);
                 await Frames(2);
                 var sourceActors = capturePortal ? frontend.LiveWorld.Replicas.Actors.ToArray() : null;
-                Submit(frontend.LiveUi.Windows.View.Q<Button>("npc-warp-" + edge.warp));
-                if (edge.fromMap == 0)
+                Submit(frontend.LiveUi.Windows.View.Q<Button>("npc-warp-" + edge.WarpId));
+                if (edge.FromMap == 0)
                 {
                     var position = WorldCoordinates.ToServer(frontend.LiveWorld.Player.position);
                     overworldPortal = new Point { x = position.x, y = position.y, z = position.z };
                 }
-                var warp = WorldTravelCatalog.Load().Warps.Single(w => w.Id == edge.warp);
+                var warp = WorldTravelCatalog.Load().Warps.Single(w => w.Id == edge.WarpId);
                 var confirm = frontend.Root.Q<Button>("prompt-confirm");
                 if (warp.Cost > 0 || warp.ConsumedItem > 0) Submit(confirm);
-                else Check(confirm == null, $"map {item.map}: solo warp {edge.warp} needs no second click");
+                else Check(confirm == null, $"map {item.Map}: solo warp {edge.WarpId} needs no second click");
                 if (capturePortal) await CapturePortalDeparture(edge, npc);
-                await Wait(() => frontend.LiveWorld && frontend.LiveWorld.MapNumber == edge.map && frontend.LiveWorld.IsReady &&
+                await Wait(() => frontend.LiveWorld && frontend.LiveWorld.MapNumber == edge.Map && frontend.LiveWorld.IsReady &&
                     frontend.LiveWorld.MovementEnabled && !frontend.LiveUi.Windows.IsOpen && !frontend.LiveUi.TravelBusy,
-                    $"map {item.map}: native warp {edge.warp} completes authoritative map {edge.map}, scene and movement readiness",
+                    $"map {item.Map}: native warp {edge.WarpId} completes authoritative map {edge.Map}, scene and movement readiness",
                     () => frontend.LiveWorld?.LastError);
                 if (capturePortal)
                     Check(sourceActors.All(actor => !actor || !actor.gameObject.activeInHierarchy) &&
                         frontend.LiveWorld.Replicas.Actors.All(actor => frontend.LiveWorld.Replicas.Session.TryGet(
-                            actor.Entity.Kind, actor.Entity.Id, out _)), $"warp {edge.warp}: no source actors in the destination");
+                            actor.Entity.Kind, actor.Entity.Id, out _)), $"warp {edge.WarpId}: no source actors in the destination");
                 var entry = frontend.Session.World;
-                Check(entry.X == edge.x && entry.Y == edge.y && entry.Z == edge.z,
-                    $"map {item.map}: server preserves exact authored warp {edge.warp} destination");
+                Check(entry.X == edge.X && entry.Y == edge.Y && entry.Z == edge.Z,
+                    $"map {item.Map}: server preserves exact authored warp {edge.WarpId} destination");
                 await AfterMissionWarp(item, edge);
             }
             return overworldPortal;
@@ -215,12 +241,12 @@ namespace FFOne.UI
             world.MovementEnabled = true;
             await Wait(() => float.IsFinite(world.ConversationHeadTop) &&
                 frontend.Root.Q(className: "npc-conversation-entering") == null,
-                $"warp {edge.warp}: portal menu appeared");
+                $"warp {edge.WarpId}: portal menu appeared");
             var body = world.Player.GetComponentsInChildren<SkinnedMeshRenderer>().Where(r => r.enabled).ToArray();
             Check(world.ConversationNpcId == npc.Entity.Id && float.IsFinite(world.ConversationHeadTop) &&
                 body.Length > 0 && body.All(r => r.forceRenderingOff),
-                $"warp {edge.warp}: the original NPC close-up actually hid the player");
-            await Capture($"warp-{edge.warp}-npc");
+                $"warp {edge.WarpId}: the original NPC close-up actually hid the player");
+            await Capture($"warp-{edge.WarpId}-npc");
         }
 
         async Task CapturePortalDeparture(Edge edge, NetworkEntityView npc)
@@ -228,7 +254,7 @@ namespace FFOne.UI
             var world = frontend.LiveWorld;
             await Wait(() => frontend.Root.Q(className: "world-warp-bars") != null ||
                 frontend.LoadingPhase != FrontendLoadingPhase.Hidden || !frontend.LiveUi.TravelBusy,
-                $"warp {edge.warp}: the server answered the portal request");
+                $"warp {edge.WarpId}: the server answered the portal request");
             float start = Time.realtimeSinceStartup;
             foreach (float time in new[] { .12f, .55f })
             {
@@ -238,50 +264,64 @@ namespace FFOne.UI
                 Check(npc && npc.gameObject.activeInHierarchy && world.Replicas.FindNpc(npc.Entity.Id) == npc &&
                     !world.Replicas.Session.TryGet(WorldEntityKind.Npc, npc.Entity.Id, out _) &&
                     npc.GetComponentsInChildren<Renderer>().Any(r => r is SkinnedMeshRenderer or MeshRenderer &&
-                        r.enabled && !r.forceRenderingOff), $"warp {edge.warp}: portal remains rendered after NPC_EXIT");
+                        r.enabled && !r.forceRenderingOff), $"warp {edge.WarpId}: portal remains rendered after NPC_EXIT");
                 var portal = world.View.WorldToViewportPoint(npc.transform.position + Vector3.up);
                 Check(portal.z > 0 && portal.x > .04f && portal.x < .96f && portal.y > .1f && portal.y < .9f &&
-                    Mathf.Abs(portal.x - center.x) > .07f, $"warp {edge.warp}: portal and player are visible side by side");
-                Check(world.MapNumber == edge.fromMap && !world.MovementEnabled &&
+                    Mathf.Abs(portal.x - center.x) > .07f, $"warp {edge.WarpId}: portal and player are visible side by side");
+                Check(world.MapNumber == edge.FromMap && !world.MovementEnabled &&
                     frontend.LoadingPhase == FrontendLoadingPhase.Hidden && !world.ConversationNpcId.HasValue &&
                     center.z > 0 && center.x > .2f && center.x < .8f && center.y > .1f && center.y < .9f &&
                     player.GetComponentsInChildren<SkinnedMeshRenderer>().Any(r => r.enabled && !r.forceRenderingOff),
-                    $"warp {edge.warp}: player visible on the source map before loading");
+                    $"warp {edge.WarpId}: player visible on the source map before loading");
                 Check(player.GetComponentsInChildren<ParticleSystemRenderer>().Any(r => r.enabled && !r.forceRenderingOff &&
                     r.sharedMaterial && r.sharedMaterial.renderQueue == (int)RenderQueue.Overlay &&
-                    r.GetComponent<ParticleSystem>().particleCount > 0), $"warp {edge.warp}: departure flash is emitting");
-                await Capture($"warp-{edge.warp}-flash-{Mathf.RoundToInt(time * 1000)}", 0);
+                    r.GetComponent<ParticleSystem>().particleCount > 0), $"warp {edge.WarpId}: departure flash is emitting");
+                await Capture($"warp-{edge.WarpId}-flash-{Mathf.RoundToInt(time * 1000)}", 0);
             }
         }
 
         object SceneEvidence(WorldStreamer stream, Case item)
         {
-            Check(stream.MapNumber == item.map && stream.LoadedSceneTileIds.SequenceEqual(new[] { item.cell }),
-                $"map {item.map}: its own map identity resolves exactly the published scene {item.cell}");
+            Check(stream.MapNumber == item.Map && stream.LoadedSceneTileIds.SequenceEqual(new[] { item.Cell }),
+                $"map {item.Map}: its own map identity resolves exactly the published scene {item.Cell}");
             Check(stream.PendingTiles == 0 && stream.ResidentTiles == 1 && stream.ColliderCount > 0 && stream.VisualCount > 0,
-                $"map {item.map}: preceding cells retire and authored visuals and colliders finish admission");
+                $"map {item.Map}: preceding cells retire and authored visuals and colliders finish admission");
+            stream.PresentedScenes.Single().RequireTerrain(out var ground);
+            Check(stream.Owns(ground), $"map {item.Map}: the loaded scene owns its terrain collider");
             return new { stream.MapNumber, scenes = stream.LoadedSceneTileIds, stream.ColliderCount, stream.VisualCount,
                 stream.ResidentTiles, stream.PendingTiles, stream.LastError };
         }
         async Task<object> LoadSceneOnly(Case item, bool reload)
         {
-            var owner = new GameObject("Scene-only acceptance map " + item.map);
+            var owner = new GameObject("Scene-only acceptance map " + item.Map);
             var cameraOwner = new GameObject("Instance evidence camera", typeof(Camera)); cameraOwner.transform.SetParent(owner.transform);
             var camera = cameraOwner.GetComponent<Camera>(); camera.targetTexture = image; camera.fieldOfView = 45; camera.farClipPlane = 340;
-            var position = WorldCoordinates.FromServer(item.scenePoint.x, item.scenePoint.y, item.scenePoint.z);
+            var position = WorldCoordinates.FromServer(item.ScenePoint.x, item.ScenePoint.y, item.ScenePoint.z);
             camera.transform.position = position + new Vector3(0, 4, -10); camera.transform.LookAt(position + Vector3.up);
-            var stream = owner.AddComponent<WorldStreamer>(); stream.View = camera; stream.MapNumber = item.map; stream.Anchor = position;
+            var stream = frontend.LiveSceneStream;
             try
             {
-                await Wait(() => stream.IsReady, $"map {item.map}: isolated authored scene {(reload ? "fresh reload" : "load")} finishes", () => stream.LastError);
+                stream.View = camera;
+                stream.MapNumber = item.Map;
+                stream.Anchor = position;
+                stream.Tutorial = false;
+                cameraOwner.AddComponent<WorldCameraProjection>().Configure(stream, false);
+                stream.gameObject.SetActive(true);
+                await Wait(() => stream.IsReady, $"map {item.Map}: isolated authored scene {(reload ? "fresh reload" : "load")} finishes", () => stream.LastError);
                 var evidence = SceneEvidence(stream, item);
-                if (!reload) await Capture("instance-" + item.map + "-scene-only");
+                if (!reload) await Capture("instance-" + item.Map + "-scene-only");
                 return evidence;
             }
-            finally { Destroy(owner); await WaitForSceneTeardown(item); }
+            finally
+            {
+                stream.gameObject.SetActive(false);
+                stream.View = null;
+                Destroy(owner);
+                await WaitForSceneTeardown(item);
+            }
         }
-        Task WaitForSceneTeardown(Case item) => Wait(() => !FindObjectsByType<EnvironmentCellBehaviour>().Any(),
-            $"map {item.map}: all preceding Addressable cell roots unload before a fresh world is admitted");
+        Task WaitForSceneTeardown(Case item) => Wait(() => !WorldDistrictSmoke.LoadedCells().Any(),
+            $"map {item.Map}: all preceding Addressable cell scenes unload before a fresh world is admitted");
         async Task Wait(Func<bool> condition, string description, Func<string> error = null)
         {
             float deadline = Time.realtimeSinceStartup + 120;
@@ -320,9 +360,9 @@ namespace FFOne.UI
         {
             if (string.IsNullOrEmpty(directory)) return;
             File.WriteAllText(Path.Combine(directory, "instances-result.json"), JsonConvert.SerializeObject(new {
-                passed, maps = plan?.cases.Length ?? 0, mapsReported = results.Count,
-                routeCoverageComplete = passed && results.Count == plan?.cases.Length && plan.cases.All(c => c.disposition == "eligible"),
-                source = plan?.source, results
+                passed, maps = plan?.Cases.Length ?? 0, mapsReported = results.Count,
+                routeCoverageComplete = passed && results.Count == plan?.Cases.Length && plan.Cases.All(c => c.Disposition == "eligible"),
+                source = plan?.Source, results
             }, Formatting.Indented));
         }
         void LateUpdate()

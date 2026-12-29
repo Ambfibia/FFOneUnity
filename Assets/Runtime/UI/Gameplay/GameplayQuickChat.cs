@@ -42,7 +42,7 @@ namespace FFOne.UI
             string key = emoteMenu ? $"ui.hud.chat.emote.{item.Id}" : $"ui.hud.chat.quick.{item.Parent}.{item.Id}";
             string text = LocalizationCatalog.Lookup(key, language);
             if (text == key) text = item.English;
-            if (text.Contains("{location}")) text = text.Replace("{location}", minimap.PlaceName.text);
+            if (text.Contains("{location}")) text = text.Replace("{location}", minimap.District);
             if (text.Contains("{mission}"))
             {
                 var state = session.Snapshot;

@@ -1,8 +1,11 @@
+using System.Collections;
 using System.Linq;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 
 namespace FFOne.Tests
 {
@@ -97,33 +100,95 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void MovingViewMatchesFullCatalogIncludingOverflowAndTeleports()
+        public void CoordinateLookupMatchesEveryPublishedCellAcrossEdgesAndTeleports()
         {
-            var tiles = Enumerable.Range(0, 36).Select(i => new WorldTileReference
+            var owner = new GameObject("Coordinate streaming");
+            try
             {
-                X = i % 6, Z = i / 6,
-                Minimum = new Vector3(i % 6 * 512, 0, i / 6 * 512),
-                Maximum = new Vector3(i % 6 * 512 + 512, 0, i / 6 * 512 + 512)
-            }).ToArray();
-            tiles[35].OverflowCenters = new[] { new Vector2(560, 0), new Vector2(1100, 1090) };
-            var plan = new WorldTilePlan();
-            foreach (float x in new[] { 0, 63.99f, 64, 64.01f, 127, 512, 1030, 1090, 3010, 0 })
-            {
-                var position = new Vector3(x, -70, x > 512 ? x : 0);
+                var stream = owner.AddComponent<WorldStreamer>();
+                var plan = new WorldTilePlan();
+                var cells = WorldTileReference.All();
+                Assert.AreEqual(170, cells.Length);
+                var probes = cells.SelectMany(tile => new[] { tile.Minimum, tile.Maximum,
+                    (tile.Minimum + tile.Maximum) * .5f, tile.Minimum - new Vector3(.01f, 0, .01f) })
+                    .Concat(new[] { new Vector3(179, 0, 4050), new Vector3(-100000, 0, -100000), Vector3.zero });
+                foreach (var position in probes)
                 foreach (float radius in new[] { 356, 496, 510, 356 })
                 {
-                    var expected = tiles.Select(t => (Tile: t, Distance: t.DistanceSquared(position)))
+                    stream.Anchor = position;
+                    plan.Refresh(stream, radius);
+                    var expected = cells.Select(t => (t.Id, Distance: t.DistanceSquared(position), t.X, t.Z))
                         .Where(t => t.Distance < radius * radius)
-                        .OrderBy(t => t.Distance).ThenBy(t => t.Tile.Z).ThenBy(t => t.Tile.X)
-                        .Where((t, index) => index < WorldStreamer.MaximumRoots ||
-                            t.Distance < WorldStreamer.LoadDistance * WorldStreamer.LoadDistance);
-                    plan.Refresh(tiles, position, 0, radius);
-                    CollectionAssert.AreEqual(expected.ToArray(), plan.Required, $"x={x}, radius={radius}");
+                        .OrderBy(t => t.Distance).ThenBy(t => t.Z).ThenBy(t => t.X)
+                        .Select(t => (t.Id, t.Distance));
+                    CollectionAssert.AreEqual(expected, plan.Required.Select(t => (t.Tile.Id, t.Distance)),
+                        $"position={position}, radius={radius}");
+                    Assert.LessOrEqual(plan.Required.Count, WorldStreamer.MaximumRoots);
                 }
+                stream.MapNumber = int.MaxValue;
+                plan.Refresh(stream, 356);
+                Assert.IsEmpty(plan.Required);
+                stream.MapNumber = 0;
+                plan.Refresh(stream, 356);
+                Assert.AreEqual("map_00_00", plan.Required.Single().Tile.Id);
             }
-            var replacement = new[] { tiles[35] };
-            plan.Refresh(replacement, Vector3.zero, 0);
-            Assert.IsEmpty(plan.Required);
+            finally { Object.DestroyImmediate(owner); }
+        }
+
+        [Test]
+        public void SparseGridSkipsHolesAndUsesFloorAtNegativeBoundaries()
+        {
+            Assert.AreEqual(new Vector2Int(-1, 1), WorldTileReference.Grid(new Vector3(-.01f, 0, 512)));
+            Assert.False(WorldTileReference.Published(-1, 1));
+            Assert.False(WorldTileReference.Published(16, 15));
+            Assert.False(WorldTileReference.Published(0, 8));
+            Assert.True(WorldTileReference.Published(0, 9));
+            Assert.AreEqual("map/tiles/map_12_01/unity", WorldTileReference.At(12, 1).SceneAddress);
+            Assert.False(WorldTileReference.TryParse("map_1_001", out _));
+            Assert.False(WorldTileReference.TryParse("map_12_01 (copy)", out _));
+        }
+
+        [TestCase("ep_dl_slide_01_01-etc_tree_04-ep_dl_slide_01_01", true)]
+        [TestCase("ep_downtown_slide_corner1-standard_7-dt_sdat_arboretum pavilion_03_03", true)]
+        [TestCase("dt_sdts_monorail_bend_01-dt_sdts_monorail_ag_01-dt_sdts_monorail_ag_01", true)]
+        [TestCase("dt_cpap_rail_08-standard_2-dt_cpap_rail_02", true)]
+        [TestCase("Slide_DL_01_01_Part01_Placeable", true)]
+        [TestCase("PartSlide_Event_02", true)]
+        [TestCase("Rail_CPAP_04_Part01", true)]
+        [TestCase("MonorailBend_SDTS_01_Assembly", true)]
+        [TestCase("MonorailCar_CPAP_01_Part01", false)]
+        [TestCase("RailCrane_SLSY_01", false)]
+        [TestCase("dt_cpap_monorail_car_01-monorail_plane-monorail_plane", false)]
+        [TestCase("expressway256-dt_sdts_monorail_ag_01-dt_highway_ag_02", false)]
+        [TestCase("etc_railings_01-1 - default-te_field_object_wood004", false)]
+        public void OnlyRailSegmentsRemainVisibleToTheCameraHorizon(string name, bool track)
+        {
+            var tile = new GameObject("Tile");
+            var material = new Material(Shader.Find("FFOne/NativeWorld"));
+            try
+            {
+                var model = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                model.name = name;
+                model.transform.SetParent(tile.transform);
+                model.transform.position = new Vector3(1000, 10, 1000);
+                var renderer = model.GetComponent<Renderer>();
+                renderer.sharedMaterial = material;
+                var driver = tile.AddComponent<WorldObjectRange>();
+                LifecycleTest.Invoke(driver, "Awake");
+                LifecycleTest.Invoke(driver, "Start");
+                driver.SetHorizon(WorldObjectRange.DefaultHorizon, 5);
+                driver.UpdateResidency(model.transform.position + Vector3.right * 250, true);
+                Assert.AreEqual(!track, renderer.forceRenderingOff);
+                var block = new MaterialPropertyBlock();
+                renderer.GetPropertyBlock(block);
+                Assert.AreEqual(track, block.GetVector("_FFObjectRange") == Vector4.zero);
+            }
+            finally
+            {
+                if (tile.TryGetComponent<WorldObjectRange>(out var range)) LifecycleTest.Invoke(range, "OnDestroy");
+                Object.DestroyImmediate(tile);
+                Object.DestroyImmediate(material);
+            }
         }
 
         [Test]
@@ -137,26 +202,32 @@ namespace FFOne.Tests
                 var other = new GameObject("Other tile");
                 tile.transform.SetParent(root.transform);
                 other.transform.SetParent(root.transform);
-                Renderer Part(GameObject parent, int index, float end)
+                Renderer Part(GameObject parent, int index, bool near)
                 {
                     var model = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    model.name = $"Part [prefab:shared:{index}]";
+                    model.name = $"Part {index}";
+                    if (near) model.tag = "NearScenery";
                     model.transform.SetParent(parent.transform);
                     model.transform.position = new Vector3(1000 + index, 10, 1000);
                     model.transform.localScale = Vector3.one * 14;
                     var renderer = model.GetComponent<Renderer>();
                     renderer.sharedMaterial = material;
-                    WorldObjectRange.Attach(model, end);
                     return renderer;
                 }
 
-                var first = Part(tile, 0, 0);
-                var second = Part(tile, 1, 120);
-                var separate = Part(other, 0, 0);
-                WorldObjectRange.FinalizeTile(tile);
-                WorldObjectRange.FinalizeTile(other);
-                var driver = tile.GetComponent<WorldObjectRange>();
-                var neighbor = other.GetComponent<WorldObjectRange>();
+                var first = Part(tile, 0, false);
+                var second = Part(tile, 1, true);
+                var separate = Part(other, 0, false);
+                var driver = tile.AddComponent<WorldObjectRange>();
+                var neighbor = other.AddComponent<WorldObjectRange>();
+                LifecycleTest.Invoke(driver, "Awake");
+                LifecycleTest.Invoke(neighbor, "Awake");
+                driver.ShareBounds(first.transform, second.transform);
+                LifecycleTest.Invoke(driver, "Start");
+                LifecycleTest.Invoke(neighbor, "Start");
+                // An open editor scene can have its own MainCamera and far clip.
+                driver.SetHorizon(WorldObjectRange.DefaultHorizon, 5);
+                neighbor.SetHorizon(WorldObjectRange.DefaultHorizon, 5);
                 var block = new MaterialPropertyBlock();
                 first.GetPropertyBlock(block);
                 Vector4 range = block.GetVector("_FFObjectRange");
@@ -164,7 +235,9 @@ namespace FFOne.Tests
                 second.GetPropertyBlock(block);
                 Assert.AreEqual(range, block.GetVector("_FFObjectRange"));
                 var center = new Vector3(range.x, range.y, range.z);
-                driver.UpdateResidency(center + Vector3.right * 120, true);
+                driver.UpdateResidency(center + Vector3.right * 129, true);
+                Assert.IsFalse(second.forceRenderingOff);
+                driver.UpdateResidency(center + Vector3.right * 130, true);
                 Assert.IsFalse(first.forceRenderingOff);
                 Assert.IsTrue(second.forceRenderingOff);
                 var far = center + Vector3.right * range.w;
@@ -187,9 +260,111 @@ namespace FFOne.Tests
             }
             finally
             {
+                foreach (var range in root.GetComponentsInChildren<WorldObjectRange>())
+                    LifecycleTest.Invoke(range, "OnDestroy");
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(material);
             }
+        }
+    }
+
+    public sealed class CoordinateStreamingPlayTests
+    {
+        GameObject owner;
+
+        [UnityTest]
+        public IEnumerator AddressablesLoadSparseGridAndReleaseWaterAfterAWarp()
+        {
+            yield return new EnterPlayMode();
+            var active = SceneManager.GetActiveScene();
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+
+            Assert.AreEqual(170, WorldTileReference.All().Length);
+            Assert.IsFalse(WorldTileReference.HasCollision(0, 0));
+            Assert.IsTrue(WorldTileReference.HasCollision(0, 1));
+
+            owner = new GameObject("Coordinate streaming check");
+            var camera = new GameObject("Streaming camera", typeof(Camera)).GetComponent<Camera>();
+            camera.transform.SetParent(owner.transform, false);
+            camera.fieldOfView = 30;
+            camera.aspect = 1;
+            camera.farClipPlane = 340;
+            camera.cullingMask = 0;
+            var sceneWorld = new GameObject("World");
+            sceneWorld.SetActive(false);
+            sceneWorld.transform.SetParent(owner.transform, false);
+            var stream = sceneWorld.AddComponent<WorldStreamer>();
+            stream.View = camera;
+            stream.Anchor = camera.transform.position = new Vector3(64, 10, 768);
+            camera.gameObject.AddComponent<WorldCameraProjection>().Configure(stream, false);
+            sceneWorld.SetActive(true);
+            yield return WaitForScene(stream, "map_00_01");
+            Assert.AreEqual(active, SceneManager.GetActiveScene());
+            CollectionAssert.AreEquivalent(new[] { "map_00_00", "map_00_01", "map_00_02" }, stream.LoadedSceneTileIds);
+            Assert.Greater(stream.NeighborWaterVisuals, 0);
+            Assert.Greater(stream.ColliderCount, 0);
+
+            stream.Anchor = camera.transform.position = new Vector3(64, 10, 4864);
+            yield return WaitForScene(stream, "map_00_09");
+            Assert.AreEqual(active, SceneManager.GetActiveScene());
+            CollectionAssert.AreEqual(new[] { "map_00_09" }, stream.LoadedSceneTileIds);
+            Assert.AreEqual(0, stream.NeighborWaterVisuals);
+            Assert.IsFalse(SceneManager.GetSceneByName("map_00_01").isLoaded);
+
+            sceneWorld.SetActive(false);
+            Assert.False(stream.IsReady);
+            Assert.Zero(stream.ResidentTiles);
+            Assert.Zero(stream.VisualCount);
+            Assert.Zero(stream.ColliderCount);
+            Assert.Zero(stream.NeighborWaterVisuals);
+            stream.Anchor = camera.transform.position = new Vector3(64, 10, 768);
+            sceneWorld.SetActive(true);
+            yield return WaitForScene(stream, "map_00_01");
+            Assert.Greater(stream.NeighborWaterVisuals, 0);
+            Assert.Greater(stream.ColliderCount, 0);
+            Assert.AreEqual(active, SceneManager.GetActiveScene());
+
+            // Leave during an Addressables request, then reuse the same scene object
+            // before the old request completes. Its scene must not survive the exit.
+            stream.Anchor = camera.transform.position = new Vector3(64, 10, 4864);
+            float deadline = Time.realtimeSinceStartup + 120;
+            while (stream.PendingSceneLoads == 0)
+            {
+                yield return null;
+                Assert.That(stream.LastError, Is.Null.Or.Empty);
+                Assert.Less(Time.realtimeSinceStartup, deadline);
+            }
+            sceneWorld.SetActive(false);
+            Assert.False(stream.CanMove);
+            stream.Anchor = camera.transform.position = new Vector3(64, 10, 768);
+            sceneWorld.SetActive(true);
+            yield return WaitForScene(stream, "map_00_01");
+            Assert.True(stream.CanMove);
+            CollectionAssert.AreEquivalent(new[] { "map_00_00", "map_00_01", "map_00_02" },
+                WorldDistrictSmoke.LoadedCells().Select(scene => scene.name));
+            Assert.AreEqual(active, SceneManager.GetActiveScene());
+        }
+
+        static IEnumerator WaitForScene(WorldStreamer stream, string id)
+        {
+            float deadline = Time.realtimeSinceStartup + 120;
+            do
+            {
+                yield return null;
+                Assert.That(stream.LastError, Is.Null.Or.Empty);
+                Assert.Less(Time.realtimeSinceStartup, deadline, id);
+            }
+            while (!stream.IsReady || stream.PendingTiles != 0 || !stream.TilePresented(id));
+        }
+
+        [UnityTearDown]
+        public IEnumerator Cleanup()
+        {
+            if (owner) Object.Destroy(owner);
+            yield return null;
+            if (Application.isPlaying) yield return new ExitPlayMode();
         }
     }
 }

@@ -1,6 +1,4 @@
-using FFOne.Content;
 using FFOne.UI;
-using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -33,13 +31,13 @@ namespace FFOne.Tests
         [Test]
         public void AdminMapRejectsPlaceholderTutorialAndMissingCells()
         {
-            var world = ContentAssets.Load<WorldCatalog>("World/Catalog");
-            Assert.True(GameplayAdminMap.HasDestination(world, 375409, 448396));
-            Assert.True(GameplayAdminMap.HasDestination(world, 631800, 192290));
-            Assert.False(GameplayAdminMap.HasDestination(world, 1, 1));
-            Assert.False(GameplayAdminMap.HasDestination(world, 68000, 64000));
-            Assert.False(GameplayAdminMap.HasDestination(world, 819200, 409600));
-            Assert.False(GameplayAdminMap.HasDestination(world, -100, 57200));
+            Assert.False(GameplayAdminMap.HasDestination(220000, 425000), "A published empty cell has no landing surface.");
+            Assert.True(GameplayAdminMap.HasDestination(375409, 448396));
+            Assert.True(GameplayAdminMap.HasDestination(631800, 192290));
+            Assert.False(GameplayAdminMap.HasDestination(1, 1));
+            Assert.False(GameplayAdminMap.HasDestination(68000, 64000));
+            Assert.False(GameplayAdminMap.HasDestination(819200, 409600));
+            Assert.False(GameplayAdminMap.HasDestination(-100, 57200));
         }
     }
 }

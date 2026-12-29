@@ -74,6 +74,42 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void PadQuickUseEquipsAndUnequipsWithoutOpeningCardsOrSendingTwice()
+        {
+            var session = GameplayUiValidationData.Session();
+            var sounds = new List<string>();
+            using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null, sounds.Add);
+            var moves = new List<(ItemContainer, int, ItemContainer, int)>();
+            ui.SetItemMover((from, slot, to, target) =>
+            {
+                moves.Add((from, slot, to, target));
+                return Task.CompletedTask;
+            });
+            Assert.That(ui.Windows.Open(GameplayWindow.Inventory), Is.True);
+            var bag = FFView.Require<Button>(ui.Windows.View, "inventory-slot-0");
+            var shirt = FFView.Require<Button>(ui.Windows.View, "equipment-type-1");
+            sounds.Clear();
+            ui.QuickUsePadItem(FFView.Require<Button>(ui.Windows.View, "inventory-slot-1"));
+            Assert.That(ui.ShowInventoryItem(bag, ItemContainer.Inventory, 0), Is.True);
+            ui.QuickUsePadItem(shirt);
+            Assert.That(moves, Is.Empty);
+            Assert.That(ui.CloseWindow(), Is.True);
+            CollectionAssert.AreEqual(new[] { "button", "button" }, sounds);
+            sounds.Clear();
+            ui.QuickUsePadItem(bag);
+            ui.QuickUsePadItem(bag);
+            Assert.That(ui.ActiveInventoryDetail, Is.Null);
+            CollectionAssert.AreEqual(new[] { (ItemContainer.Inventory, 0, ItemContainer.Equipment, 1) }, moves);
+            Assert.That(sounds, Is.Empty);
+            var reply = MoveReply();
+            Protocol0104.Write32(reply, 4, 0);
+            ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.MoveSuccess, reply));
+            ui.QuickUsePadItem(shirt);
+            Assert.That(moves.Count, Is.EqualTo(2));
+            Assert.That(moves[1], Is.EqualTo((ItemContainer.Equipment, 1, ItemContainer.Inventory, 1)));
+        }
+
+        [Test]
         public async Task EquipmentSoundsFollowServerMovesAndIgnoreBroadcasts()
         {
             var session = GameplayUiValidationData.Session();
@@ -222,9 +258,10 @@ namespace FFOne.Tests
             Assert.That(ui.Windows.Open(GameplayWindow.Inventory), Is.True);
             var root = ui.Windows.View;
             var slot = FFView.Require<Button>(root, "inventory-slot-0");
+            sounds.Clear();
             Assert.That(ui.ShowInventoryItem(slot, ItemContainer.Inventory, 0), Is.True);
             var detail = ui.ActiveInventoryDetail;
-            sounds.Clear();
+            Assert.That(sounds, Is.Empty);
             await ui.OpenInventoryChest(0, detail);
             Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 2).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
             ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestFailed, new byte[8]));
@@ -259,6 +296,13 @@ namespace FFOne.Tests
             Assert.That(ui.ActiveInventoryDetail, Is.SameAs(detail), "An earlier reply dismissed a different item on the reused card.");
             Assert.That(ui.CloseWindow(), Is.True);
             Assert.That(ui.TakeDetailFocus(root), Is.SameAs(slot));
+            sounds.Clear();
+            ui.QuickUsePadItem(other);
+            Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 5).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
+            Assert.That(ui.ActiveInventoryDetail, Is.Null);
+            Assert.That(sounds, Is.Empty);
+            ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
+            CollectionAssert.AreEqual(new[] { "treasure_chest_open" }, sounds);
         }
 
         [Test]

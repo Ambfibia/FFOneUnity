@@ -57,7 +57,9 @@ namespace FFOne.UI
         public event Action<Image> InventoryAvatarChanged;
         internal bool AllowsMenuAutoRun => Windows.Current == GameplayWindow.NanoCom && prompt == null &&
             gameGuide == null && !mentorDeparture && !expandedInvitation;
-        public bool InputBlocked => rewardPreview || Windows.IsOpen || prompt != null || gameGuide != null || mentorDeparture || expandedInvitation;
+        public bool InputBlocked => Windows.IsOpen || OverlayBlocksInput;
+        bool OverlayBlocksInput => rewardPreview || prompt != null || gameGuide != null || mentorDeparture ||
+            AwaitingTransport || arrivalCover != null || expandedInvitation;
         internal bool UsesComputer => IsComputerWindow(Windows.Current);
         internal bool UsesInventoryLoop => Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos
             or GameplayWindow.Service or GameplayWindow.Trade or GameplayWindow.Mail ||
@@ -82,6 +84,7 @@ namespace FFOne.UI
             rewardCounters = new GameplayRewardCounters(Hud.View, layers.Host(UiLayer.Notification), language, playSound);
             NanoHud = new GameplayNanoHudController(layers.Host(UiLayer.Hud));
             hudStatus = new GameplayHudStatus(Hud.View, layers.Host(UiLayer.CombatFrame), "hud", language);
+            hudStatus.AttachToStatus(Hud.StatusEffects, true);
             targetHud = new GameplayTargetHud(Hud.View, "hud");
             Hud.View.RegisterCallback<GeometryChangedEvent>(_ => {
                 targetHud.Layout();
@@ -292,7 +295,7 @@ namespace FFOne.UI
             TickRace();
             TickVehicle();
             // The motor owns aiming and cancellation. Keep timers running without opening a window.
-            if (launcherHud != null || CrocInProgress) return;
+            if (launcherHud != null || CrocInProgress || AwaitingTransport || arrivalCover != null) return;
             if (Windows.Current == GameplayWindow.Race && raceScreen == RaceScreen.Result) return;
             if (Windows.Current == GameplayWindow.Barber || rewardPreview || expandedInvitation || gameGuide != null || buddyEntry != null || Windows.Current == GameplayWindow.Mentor || externalModal || disposed || Time.frameCount == lastWindowChangeFrame || !session.Snapshot.IsActive || prompt != null || TradeWindowActive || ServiceActive) return;
             if (UnityEngine.InputSystem.Gamepad.current?.startButton.wasPressedThisFrame == true && GameplayInput.Pressed(GameplayAction.Menu))
@@ -304,11 +307,6 @@ namespace FFOne.UI
             for (var focus = parent.panel?.focusController.focusedElement as VisualElement; focus != null; focus = focus.parent)
                 if (focus is TextField) return;
             if (!InputBlocked && keyboard?.backquoteKey.wasPressedThisFrame == true && TrySkipFuture()) return;
-            if (!InputBlocked && !session.Snapshot.IsTutorial && session.Snapshot.Hp > 0 && keyboard?.f1Key.wasPressedThisFrame == true)
-            {
-                session.Combat.ToggleTargeting(Time.frameCount);
-                Hud.ShowCombatToggle(session.Combat.IgnorePlayers);
-            }
             if (!Windows.IsOpen && minimap.UpdateClockInput()) playSound?.Invoke("tab_click01");
             if (GameplayInput.Pressed(GameplayAction.Menu)) Windows.Toggle(GameplayWindow.NanoCom);
             else if (GameplayInput.Pressed(GameplayAction.Inventory)) Windows.Toggle(GameplayWindow.Inventory);
@@ -318,7 +316,11 @@ namespace FFOne.UI
                 if (Windows.Current == GameplayWindow.Mail) CloseWindow();
                 else OpenMail();
             }
-            else if (GameplayInput.Pressed(GameplayAction.WorldMap)) Windows.Toggle(GameplayWindow.Map);
+            // The shoulder buttons navigate tabs while another window owns the gamepad.
+            else if (GameplayInput.Pressed(GameplayAction.WorldMap) &&
+                (!Windows.IsOpen || Windows.Current == GameplayWindow.Map ||
+                    UnityEngine.InputSystem.Gamepad.current?.leftShoulder.wasPressedThisFrame != true))
+                Windows.Toggle(GameplayWindow.Map);
             else if (GameplayInput.Pressed(GameplayAction.NanoBook)) Windows.Toggle(GameplayWindow.Nanos);
         }
 
@@ -359,6 +361,7 @@ namespace FFOne.UI
             if (gameGuide != null) { CloseGuide(true); return true; }
             if (quickMenu != null) { CloseQuickChat(); return true; }
             if (commandHints?.Visible == true) { commandHints.Hide(); return true; }
+            if (barberView?.Colors.Close() == true) return true;
             if (CloseInventoryDetail()) return true;
             if (Windows.Current == GameplayWindow.Mentor && mentorPending != 0 && !travelFaulted) return true;
             if (ServiceActive) { _ = CloseService(); return true; }
@@ -378,7 +381,6 @@ namespace FFOne.UI
         void Bind(GameplayUiState state)
         {
             Hud.Bind(state);
-            Hud.ShowCombatToggle(session.Combat.IgnorePlayers);
             if (!state.IsActive || boundState.PlayerId != state.PlayerId || boundState.CharacterUid != state.CharacterUid)
             {
                 lastOverworldLocation = null;
@@ -534,6 +536,7 @@ namespace FFOne.UI
                 if (locationCaption == null) return;
                 FFWidgets.AutoFit(locationCaption);
                 locationCaption.RegisterValueChangedCallback(_ => FFWidgets.FitTree(locationCaption));
+                locationCaption.RegisterCallback<GeometryChangedEvent>(_ => TickLocationCaption(0));
                 Hud.View.Add(locationCaption);
             }
             locationCaption.text = CharacterLocations.District(location, language);
@@ -561,21 +564,25 @@ namespace FFOne.UI
             locationCaptionRemaining -= delta;
             float width = Hud.View.resolvedStyle.width, height = Hud.View.resolvedStyle.height;
             if (!(width > 0 && height > 0)) return;
-            float scale = RetrobutionLayout.HudScale(height);
-            if (locationCaption.layout.width > 0)
-                scale = Mathf.Min(scale, width / locationCaption.layout.width);
+            var rect = locationCaption.layout;
+            if (!(rect.width > 0)) return;
+            // cnDisplayMapName scales BigFont16 around the center of its 40 px label.
+            float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / rect.width);
             locationCaption.style.scale = new Scale(new Vector3(scale, scale, 1));
 
-            // cnDisplayMapName pauses near the middle of the flight. Its four
-            // curved paths bring the wave back as the title leaves the screen.
+            // cnDisplayMapName's curved paths slow down halfway through the
+            // flight and bring the wave back as the title leaves the screen.
             float t = 1 - locationCaptionRemaining / LocationCaptionDuration;
             t += .1f * Mathf.Sin(2 * Mathf.PI * t);
             float travel = t - .5f + .15f * Mathf.Sin(2 * Mathf.PI * t);
             float wave = .1f * Mathf.Sin(6 * Mathf.PI * t) * Mathf.Abs(Mathf.Cos(Mathf.PI * t));
             if ((locationCaptionPath & 1) != 0) travel = -travel;
+            // Keep the original upper pause for every direction. Vertical paths
+            // have different distances to cover on either side of that pause.
+            float verticalSpan = travel < 0 ? rect.y : height - rect.y;
             locationCaption.style.translate = locationCaptionPath < 2
-                ? new Translate(width * travel, height * (wave - .25f))
-                : new Translate(width * wave, height * travel);
+                ? new Translate(width * travel, height * wave)
+                : new Translate(width * wave, 2 * travel * verticalSpan);
             locationCaption.style.opacity = Mathf.Clamp01(2 * (1 - t));
         }
 
@@ -587,6 +594,8 @@ namespace FFOne.UI
             if (!visible || state.MapNumber != 0) HideLocationCaption();
             if (!visible) return;
             var position = state.WorldPosition;
+            bool showFace = showMinimap || Windows.Current == GameplayWindow.NanoCom;
+            minimap.SetFaceVisible(showFace);
             minimap.SetRoundTrip(mapRoundTrip ?? travelClient?.LastRoundTrip ?? -1);
             bool mapAvailable = CurrentMapZone() != RetrobutionMapLayout.Unavailable;
             if (menuMap != null && menuMap.enabledSelf != mapAvailable) menuMap.SetEnabled(mapAvailable);
@@ -606,7 +615,7 @@ namespace FFOne.UI
                     locationCaption.text = CharacterLocations.District(lastOverworldLocation, language);
                 minimapLocation = location;
                 minimapLanguage = language;
-                minimap.PlaceName.text = CharacterLocations.District(location, language);
+                minimap.SetDistrict(CharacterLocations.District(location, language));
             }
             bool objectiveChanged = objectiveMissionId != state.CurrentMissionId || !ReferenceEquals(objectiveQuests, state.RunningQuests) ||
                 !ReferenceEquals(objectiveInventory, state.QuestInventory) || objectiveLanguage != language;
@@ -622,8 +631,9 @@ namespace FFOne.UI
                     : null;
                 var rule = trackedQuest == null ? null : FFOne.World.WorldMissionCatalog.Load().Find(trackedQuest.TaskId);
                 CollectObjectiveEnemies(objectiveEnemies, rule, trackedQuest, state.QuestInventory);
-                objectiveWaypoint = rule?.WaypointNpc > 0;
-                objectiveNpcType = rule == null ? 0 : rule.WaypointNpc > 0 ? rule.WaypointNpc : rule.EndNpc;
+                liveEnemyGoal = null;
+                objectiveWaypoint = rule?.HasMapMarker == true && rule.WaypointNpc > 0;
+                objectiveNpcType = rule?.HasMapMarker != true ? 0 : rule.WaypointNpc > 0 ? rule.WaypointNpc : rule.EndNpc;
                 trackedObjective = trackedQuest == null ? null : GameplayUiCatalog.Load().Mission(trackedQuest.TaskId, language);
             }
             // PC_LOAD carries no remaining time. Only a live START grant can supply a deadline.
@@ -634,7 +644,7 @@ namespace FFOne.UI
                 trackedProgress = GameplayMissionProgression.TrackerText(trackedObjective, language, trackedQuest, state.QuestInventory, seconds);
             }
             minimap.SetObjective(trackedObjective, !Windows.IsOpen, trackedProgress);
-            mailAlarm.style.display = Time.unscaledTime < mailAlarmUntil && Windows.Current != GameplayWindow.NanoCom ? DisplayStyle.Flex : DisplayStyle.None;
+            mailAlarm.style.display = showFace && Time.unscaledTime < mailAlarmUntil && Windows.Current != GameplayWindow.NanoCom ? DisplayStyle.Flex : DisplayStyle.None;
             if (Time.unscaledTime < mailAlarmUntil) mailAlarm.tintColor = new Color(1, 1, 1, Mathf.Abs(Mathf.Cos(Time.time * Mathf.PI * 2)));
         }
 
@@ -730,7 +740,9 @@ namespace FFOne.UI
             DisposeVehicle();
             EndNanoReward();
             ClearWarpCountdown();
+            arrivalCover?.RemoveFromHierarchy();
             DisposeMissionDialogue();
+            ClearAdminMissionEdits();
             presenceTimer?.Pause();
             presenceTimer = null;
             if (worldWaypoint) UnityEngine.Object.Destroy(worldWaypoint);

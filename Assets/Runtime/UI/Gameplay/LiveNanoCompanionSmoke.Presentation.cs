@@ -26,7 +26,8 @@ namespace FFOne.UI
             public string Phase, Address, Clip;
             public AudioSource Source;
             public int InitialSample, MaxSample;
-            public float SourcePeak, ListenerPeak;
+            public int CameraTurns;
+            public float Doppler, SourcePeak, ListenerPeak;
             public NanoAudioRecording Recording;
         }
 
@@ -93,7 +94,7 @@ namespace FFOne.UI
             if (presentation == null || !source || !source.clip) return;
             var recording = new NanoAudioRecording(AudioSettings.outputSampleRate);
             var cue = new PlayedCue { Phase = presentation.Phase, Address = address, Clip = source.clip.name,
-                Source = source, InitialSample = source.timeSamples, Recording = recording };
+                Source = source, Doppler = source.dopplerLevel, InitialSample = source.timeSamples, Recording = recording };
             audioCues.Add(cue);
             Debug.Log("NANO COMPANION " + role + " " + presentation.Phase + " live audio " + address);
             // Each production Nano cue owns its own source and object. The filter only copies mixer data.
@@ -107,6 +108,14 @@ namespace FFOne.UI
             foreach (var cue in audioCues)
             {
                 if (!cue.Source || !cue.Source.isPlaying || cue.Source.mute) continue;
+                if (owner && presentation.Phase == "spawn" && cue.CameraTurns < 6 && VoiceMatches(cue, presentation))
+                {
+                    // Resolve the normal follow pose first so each alternating turn
+                    // moves the actual audio listener by 170 degrees in one frame.
+                    World.ResolveCameraFrame();
+                    World.View.transform.RotateAround(subject.position, Vector3.up, cue.CameraTurns % 2 == 0 ? 85 : -85);
+                    cue.CameraTurns++;
+                }
                 cue.MaxSample = Math.Max(cue.MaxSample, cue.Source.timeSamples);
                 cue.Source.GetOutputData(waveform, 0);
                 cue.SourcePeak = Mathf.Max(cue.SourcePeak, Peak(waveform));
@@ -148,6 +157,10 @@ namespace FFOne.UI
             await Until(() => phase.Pixels, phase.Phase + " ES" + phase.Effect + " contributes isolated visible pixels");
             await Until(() => audioCues.Any(c => c.Phase == phase.Phase && VoiceMatches(c, phase) && Audible(c)),
                 phase.Phase + " audible localized " + phase.VoiceCharacter + "/" + phase.VoiceCue);
+            var voice = audioCues.First(c => c.Phase == phase.Phase && VoiceMatches(c, phase) && Audible(c));
+            Check(voice.Doppler == 0, phase.Phase + " voice is independent of listener velocity");
+            if (owner && phase.Phase == "spawn")
+                await Until(() => voice.CameraTurns >= 2, "rapid camera reversal during audible summon speech");
             if (phase.Sfx != null)
                 await Until(() => audioCues.Any(c => c.Phase == phase.Phase && c.Address == phase.Sfx && Audible(c)),
                     phase.Phase + " audible " + phase.Sfx);
@@ -163,7 +176,7 @@ namespace FFOne.UI
                 var cue = audioCues[i];
                 string name = cue.Phase + "-" + i + "-" + Path.GetFileName(cue.Address) + ".wav";
                 int samples = cue.Recording.Write(Path.Combine(directory, name));
-                yield return new { cue.Phase, cue.Address, cue.Clip, cue.InitialSample, cue.MaxSample, cue.SourcePeak,
+                yield return new { cue.Phase, cue.Address, cue.Clip, cue.InitialSample, cue.MaxSample, cue.Doppler, cue.CameraTurns, cue.SourcePeak,
                     cue.ListenerPeak, dspPeak = cue.Recording.Peak, samples, wav = samples > 0 ? name : null };
             }
         }

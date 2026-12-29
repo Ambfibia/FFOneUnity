@@ -1,0 +1,28 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="../../UI/Styles/CharacterCreation.uss" />
+    <Style src="HnpcWindow.uss" />
+    <ui:VisualElement class="hnpc-builder">
+        <ui:VisualElement class="hnpc-line hnpc-tabs">
+            <ui:Button class="ff-button ff-admin-switch hnpc-tab hnpc-body" text="Внешность" />
+            <ui:Button class="ff-button ff-admin-switch hnpc-tab hnpc-outfit" text="Экипировка" />
+        </ui:VisualElement>
+        <ui:VisualElement class="hnpc-panel hnpc-features">
+            <ui:VisualElement class="hnpc-line">
+                <ui:Button class="ff-button creation-rect creation-gender hnpc-male" text="Мужской" />
+                <ui:Button class="ff-button creation-rect creation-gender hnpc-female" text="Женский" />
+            </ui:VisualElement>
+            <ui:VisualElement class="hnpc-size" />
+            <ui:Label class="hnpc-heading" text="Цвет кожи" />
+            <ui:VisualElement class="hnpc-line hnpc-colors hnpc-skin" />
+            <ui:VisualElement class="hnpc-head" />
+            <ui:Label class="hnpc-heading hnpc-eye-caption" text="Цвет глаз" />
+            <ui:VisualElement class="hnpc-line hnpc-colors hnpc-eye" />
+            <ui:Label class="hnpc-heading" text="Цвет волос" />
+            <ui:VisualElement class="hnpc-line hnpc-colors hnpc-hair" />
+        </ui:VisualElement>
+        <ui:VisualElement class="hnpc-panel hnpc-equipment">
+            <ui:Label class="author-note" text="Нажмите на предмет для поиска по ID или названию. Стрелки переключают варианты." />
+            <ui:VisualElement class="hnpc-slots" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

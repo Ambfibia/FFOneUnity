@@ -382,9 +382,8 @@ namespace FFOne.Tests
         [Test] public void AuthoredInstancesUsePublishedCellInsteadOfMapIdAsTileNumber()
         {
             var data = WorldTravelCatalog.Load(); Assert.AreEqual((2, 4), data.Maps[75]);
-            var world = ContentAssets.Load<WorldCatalog>("World/Catalog");
-            Assert.IsTrue(NetworkWorldController.HasCoverage(world, 75, WorldCoordinates.FromServer(128765, 217346, -15377)));
-            Assert.IsFalse(NetworkWorldController.HasCoverage(world, 1, WorldCoordinates.FromServer(128765, 217346, -15377)));
+            Assert.IsTrue(NetworkWorldController.HasCoverage(75, WorldCoordinates.FromServer(128765, 217346, -15377)));
+            Assert.IsFalse(NetworkWorldController.HasCoverage(1, WorldCoordinates.FromServer(128765, 217346, -15377)));
             Assert.IsTrue(data.Trips.Any(t => t.Type == 1 && t.Npc == 967)); Assert.IsTrue(data.Trips.Any(t => t.Type == 2));
             Assert.AreEqual(1, data.Croc[0].LooksCost); Assert.AreEqual(3, data.Croc[0].StatsCost); Assert.AreEqual(.95f, data.Croc[0].Rarity[0], .0001);
         }
@@ -436,12 +435,11 @@ namespace FFOne.Tests
             CollectionAssert.AreEqual(new[] { 5, 321 }, entrances.Select(w => w.Id));
             CollectionAssert.AreEqual(new[] { 3, 4 }, entrances.Select(w => w.Map));
             var names = GameplayUiController.NpcWarpNames(entrances, language, 0);
-            var world = ContentAssets.Load<WorldCatalog>("World/Catalog");
             foreach (var warp in entrances)
             {
                 Assert.AreEqual((7, 1), (warp.ConsumedType, warp.ConsumedItem));
                 StringAssert.Contains(area, names[warp]);
-                Assert.IsTrue(NetworkWorldController.HasCoverage(world, warp.Map, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)));
+                Assert.IsTrue(NetworkWorldController.HasCoverage(warp.Map, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)));
             }
             Assert.AreNotEqual(names[entrances[0]], names[entrances[1]]);
         }
@@ -452,8 +450,7 @@ namespace FFOne.Tests
         {
             var warp = WorldTravelCatalog.Load().Warps.Single(w => w.Id == route);
             Assert.AreEqual((npc, 0, 0), (warp.Npc, warp.Map, warp.Task));
-            var world = ContentAssets.Load<WorldCatalog>("World/Catalog");
-            Assert.IsTrue(NetworkWorldController.HasCoverage(world, 0, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)));
+            Assert.IsTrue(NetworkWorldController.HasCoverage(0, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)));
             Assert.AreEqual("Переместиться", GameplayUiController.NpcWarpNames(new[] { warp }, "ru", 0)[warp]);
             Assert.AreEqual("Warp", GameplayUiController.NpcWarpNames(new[] { warp }, "en", 0)[warp]);
         }

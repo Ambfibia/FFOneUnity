@@ -49,6 +49,8 @@ namespace FFOne.Content
             Add("stun", 3);
             Add("jumpstart", 9);
             Add(male ? "jumplnd" : "jmplnd", 3);
+            foreach (string motion in new[] { "swim", "swimback", "swimidle", "swimleft" })
+                clips.Add(ContentAssets.GetAsync<AudioClip>(SwimSoundAddress(motion, male), cancellation));
             return Task.WhenAll(clips);
         }
 
@@ -142,7 +144,12 @@ namespace FFOne.Content
                 if (path == null) throw new InvalidDataException($"No accepted {gender} {category} model for ID {id}.");
                 models.Add(path);
                 string texture = (string)(visual["primaryTexture"] as JObject)?["trueName"];
-                if (category == "face") texture += "_" + (char)('a' + style.EyeColor - 1);
+                if (category == "face")
+                {
+                    if (UI.ColorPalette.IsCustom(style.EyeColor))
+                        textures.Add(BodyTexturePath(category, visual, texture + "_j"));
+                    texture += EyeTextureSuffix(style.EyeColor);
+                }
                 if (category == "hair") texture += "_a";
                 string texturePath = BodyTexturePath(category, visual, texture);
                 if (texturePath != null) textures.Add(texturePath);

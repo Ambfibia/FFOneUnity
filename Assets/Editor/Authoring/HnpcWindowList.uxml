@@ -1,0 +1,12 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="HnpcWindow.uss" />
+    <ui:VisualElement class="hnpc-builder">
+        <ui:VisualElement class="hnpc-line">
+            <ui:Label class="hnpc-heading author-wide" />
+            <ui:Button class="ff-button ff-button--primary hnpc-close" text="К облику" />
+        </ui:VisualElement>
+        <ui:TextField class="ff-input hnpc-search" placeholder-text="Название или ID предмета" />
+        <ui:ListView class="retro-scrollbar hnpc-list" fixed-item-height="26" selection-type="Single" />
+        <ui:Label class="author-note hnpc-selected" enable-rich-text="false" />
+    </ui:VisualElement>
+</ui:UXML>

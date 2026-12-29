@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FFOne.Content;
+using FFOne.World;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
 using UnityEditor.AddressableAssets.Settings;
@@ -15,18 +16,31 @@ namespace FFOne.Editor
     {
         const string UiArtwork = "Assets/UI/Artwork/";
         const string UiIcons = "Assets/UI/Icons/";
+        const string SkyMaterials = "Assets/Environment/Sky/Materials";
+        const string WorldEffects = "Assets/Rendering/Effects";
 
         [InitializeOnLoadMethod]
         static void RegisterPublishedAssetLookup()
         {
+            // The editor can inspect scene labels before a player catalog exists.
+            WorldTileReference.EditorSceneMatches = (id, label) =>
+            {
+                string guid = AssetDatabase.AssetPathToGUID(EnvironmentWorldWorkspace.ScenePath(id));
+                if (string.IsNullOrEmpty(guid)) return false;
+                var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
+                var entry = settings ? settings.FindAssetEntry(guid) : null;
+                return entry != null && entry.labels.Contains(WorldTileReference.SceneKey(id)) &&
+                    (label == null || entry.labels.Contains(label));
+            };
             ContentPaths.PublishedAssetPath = key =>
             {
                 var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
                 if (!settings) return null;
                 bool sound = key.StartsWith("audio/", StringComparison.Ordinal);
+                string prefix = key.StartsWith("vfx/", StringComparison.Ordinal) ? "VFX-" : "Characters-Player-";
                 foreach (var group in settings.groups)
                 {
-                    if (!group || (sound ? group.Name != "Audio-SFX" : !group.Name.StartsWith("Characters-Player-", StringComparison.Ordinal))) continue;
+                    if (!group || (sound ? group.Name != "Audio-SFX" : !group.Name.StartsWith(prefix, StringComparison.Ordinal))) continue;
                     foreach (var entry in group.entries)
                         if (entry.address == key) return entry.AssetPath;
                 }
@@ -34,27 +48,102 @@ namespace FFOne.Editor
             };
         }
 
-        [MenuItem("FFOne/Content/Rebuild Addressable Catalog")]
+        static void PublishEmbeddedAnimations(string path, ContentPaths.Entry[] clips)
+        {
+            var bindings = clips.Select(e => new EmbeddedAnimationCatalog.Binding
+            {
+                Address = ContentPaths.Resource(e.old),
+                ModelGuid = e.guid,
+                ClipName = e.glbClip
+            }).OrderBy(binding => binding.Address, StringComparer.Ordinal).ToArray();
+            var catalog = AssetDatabase.LoadAssetAtPath<EmbeddedAnimationCatalog>(path);
+            if (!catalog)
+            {
+                catalog = ScriptableObject.CreateInstance<EmbeddedAnimationCatalog>();
+                catalog.Bindings = bindings;
+                AssetDatabase.CreateAsset(catalog, path);
+            }
+            else if (!catalog.Bindings.SequenceEqual(bindings))
+            {
+                catalog.Bindings = bindings;
+                EditorUtility.SetDirty(catalog);
+            }
+        }
+
+        // The tutorial and the tile scenes share the same skybox materials and shader.
+        static bool IsWorldSkyMaterial(string path) =>
+            path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase) &&
+            (path.StartsWith(SkyMaterials + "/", StringComparison.Ordinal) ||
+             path.StartsWith(EnvironmentWorldWorkspace.TilesRoot + "/", StringComparison.Ordinal) && path.Contains("/Skybox/"));
+
+        static bool IsWorldEffect(string path) =>
+            path.StartsWith(WorldEffects + "/", StringComparison.Ordinal) && path.EndsWith(".vfx", StringComparison.OrdinalIgnoreCase);
+
+        static string[] WaterSurfaces(string[] dependencies)
+        {
+            // Direct dependencies exclude the collider and placement helper prefabs.
+            return dependencies.Where(path =>
+                System.Text.RegularExpressions.Regex.IsMatch(path,
+                    @"^Assets/Environment/Water/Surfaces/(Water|FusionMatter)/Prefabs/\1_Part[0-9]+\.prefab$")).ToArray();
+        }
+
+        static void SetWorldLabels(AddressableAssetSettings settings, WorldTileReference tile,
+            AddressableAssetEntry scene, string[] surfaces)
+        {
+            scene.SetLabel(tile.SceneAddress, true, true, false);
+            scene.parentGroup.GetSchema<BundledAssetGroupSchema>().IncludeLabelsInCatalog = true;
+            string key = WorldNeighborWater.WaterAddress(tile.X, tile.Z);
+            var waterGroup = settings.FindGroup("Environment-Water");
+            if (waterGroup)
+            {
+                foreach (var entry in waterGroup.entries)
+                    if (entry.labels.Contains(key) && !surfaces.Contains(entry.AssetPath))
+                        entry.SetLabel(key, false, false, false);
+            }
+            foreach (string path in surfaces)
+            {
+                var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+                if (entry == null) throw new InvalidDataException("Unpublished water surface: " + path);
+                entry.SetLabel(key, true, true, false);
+                entry.parentGroup.GetSchema<BundledAssetGroupSchema>().IncludeLabelsInCatalog = true;
+            }
+        }
+
+        internal static void PublishWorldScene(WorldTileReference tile, bool noCollision)
+        {
+            var settings = AddressableAssetSettingsDefaultObject.GetSettings(true);
+            string path = EnvironmentWorldWorkspace.ScenePath(tile.Id);
+            string[] dependencies = AssetDatabase.GetDependencies(path, false);
+            string[] surfaces = WaterSurfaces(dependencies);
+            var shared = dependencies.Where(asset => IsWorldSkyMaterial(asset) || IsWorldEffect(asset));
+            ForgeAddressables.Register(surfaces.Concat(shared).Append(path), settings);
+            var scene = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+            scene.SetLabel(WorldTileReference.NoCollisionLabel, noCollision, true, false);
+            SetWorldLabels(settings, tile, scene, surfaces);
+            settings.SetDirty(AddressableAssetSettings.ModificationEvent.BatchModification, scene, true, true);
+            foreach (var group in new[] { scene.parentGroup, settings.FindGroup("Environment-Water") })
+            {
+                if (!group) continue;
+                AssetDatabase.SaveAssetIfDirty(group.GetSchema<BundledAssetGroupSchema>());
+                AssetDatabase.SaveAssetIfDirty(group);
+            }
+            AssetDatabase.SaveAssetIfDirty(settings);
+        }
+
         public static void Rebuild()
         {
             var settings=AddressableAssetSettingsDefaultObject.GetSettings(true);
-            const string clipCatalog = "Assets/Data/Catalogs/EmbeddedAnimations.txt";
+            string clipCatalog = ContentPaths.ResourcePath(EmbeddedAnimationCatalog.Catalog);
             var clips = ContentPaths.Entries.Where(e => !string.IsNullOrEmpty(e.glbClip)).ToArray();
-            var rows = clips.Select(e => $"{ContentPaths.Resource(e.old)}\t{e.guid}\t{e.glbClip}")
-                .OrderBy(row => row, StringComparer.Ordinal);
-            string index = string.Join("\n", rows) + "\n";
-            if (!File.Exists(clipCatalog) || File.ReadAllText(clipCatalog) != index)
-            {
-                File.WriteAllText(clipCatalog, index);
-                AssetDatabase.ImportAsset(clipCatalog, ImportAssetOptions.ForceSynchronousImport);
-            }
+            PublishEmbeddedAnimations(clipCatalog, clips);
             settings.BuildAddressablesWithPlayerBuild=AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer;
-            foreach(string original in new[]{"Assets/Resources/NativeEditable/Index.asset","Assets/Resources/World/Catalog.asset"})
+            string indexPath = ContentPaths.Resolve("Assets/Resources/NativeEditable/Index.asset");
+            var index = AssetDatabase.LoadMainAssetAtPath(indexPath);
+            string indexName = Path.GetFileNameWithoutExtension(indexPath);
+            if (index && index.name != indexName)
             {
-                string path=ContentPaths.Resolve(original);
-                var catalog=AssetDatabase.LoadMainAssetAtPath(path);
-                string name=Path.GetFileNameWithoutExtension(path);
-                if(catalog && catalog.name!=name){ catalog.name=name;EditorUtility.SetDirty(catalog); }
+                index.name = indexName;
+                EditorUtility.SetDirty(index);
             }
             var keys=new HashSet<string>(StringComparer.Ordinal);
             var groups=new Dictionary<string,AddressableAssetGroup>();
@@ -63,17 +152,35 @@ namespace FFOne.Editor
             // the importer with StartAssetEditing, otherwise Unity can wait forever.
             var sharedUiArtwork = AssetDatabase.GetDependencies(Directory.GetFiles("Assets/UI/Styles", "*.uss", SearchOption.AllDirectories)
                 .Select(path => path.Replace('\\', '/')).ToArray(), true);
+            // Only explicit scene publication opts a saved cell into streaming.
+            var worldScenes = EnvironmentWorldWorkspace.AuthoredTiles()
+                .Select(tile => (tile, path: EnvironmentWorldWorkspace.ScenePath(tile.Id)))
+                .Where(item => settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(item.path)) != null)
+                .ToDictionary(item => item.path, item => (item.tile, water: WaterSurfaces(AssetDatabase.GetDependencies(item.path, false))));
             var nativeDocuments = AssetDatabase.FindAssets("t:NativeDataDocument",new[]{"Assets/Data/Tables"});
+            var npcMedia = MediaAssets.BoundGuids(NativeData.Load("data/tables/xdt")).Distinct().ToArray();
             string[] roots =
             {
                 "Assets/Characters", "Assets/Environment", "Assets/VFX", EnvironmentWorldWorkspace.WorldRoot,
                 "Assets/Cinematics", "Assets/Data", "Assets/UI"
             };
             var authoredAssets = AssetDatabase.FindAssets("t:Prefab t:Scene t:ScriptableObject", roots)
+                .Concat(AssetDatabase.FindAssets("t:Material", new[] { SkyMaterials, EnvironmentWorldWorkspace.TilesRoot })
+                    .Where(guid => IsWorldSkyMaterial(AssetDatabase.GUIDToAssetPath(guid))))
+                .Concat(AssetDatabase.FindAssets("t:VisualEffectAsset", new[] { WorldEffects })
+                    .Where(guid => IsWorldEffect(AssetDatabase.GUIDToAssetPath(guid))))
+                .Concat(AssetDatabase.FindAssets("t:TerrainLayer", new[] { "Assets/Environment/Terrain/Layers" }))
                 .Concat(AssetDatabase.FindAssets("t:AnimationClip", new[] { "Assets/Environment", EnvironmentWorldWorkspace.WorldRoot, "Assets/Cinematics" })
                     .Where(guid => AssetDatabase.GUIDToAssetPath(guid).EndsWith(".anim", StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
-            var effects = AssetDatabase.FindAssets("t:NativeEffectDefinition t:Texture2D t:Material", new[] { "Assets/VFX" });
+            string[] vfx = { "Assets/VFX" };
+            var effectMaterials = AssetDatabase.FindAssets("t:Texture2D t:Material", vfx);
+            var effectAddresses = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string guid in AssetDatabase.FindAssets("t:Prefab", vfx))
+            {
+                var effect = ContentPaths.EffectPrefabAtPath(AssetDatabase.GUIDToAssetPath(guid));
+                if (effect) effectAddresses.Add(guid, effect.Address);
+            }
             AddressableAssetGroup GetGroup(string name)
             {
                 if(groups.TryGetValue(name,out var result))return result;
@@ -115,6 +222,8 @@ namespace FFOne.Editor
                 string key=originalResource ? ContentPaths.Resource(entry.old) : "ffone/"+guid;
                 Register(guid, Group(path), key);
             }
+            foreach (string guid in npcMedia)
+                Register(guid, Group(AssetDatabase.GUIDToAssetPath(guid)), "ffone/" + guid);
             // Publish the shared controllers once so the actor bundles do not each
             // include a private copy of the state machines and their placeholder clips.
             foreach (var graph in new[] { (NpcAnimatorPublication.GraphPath, "Characters-Animation"),
@@ -124,8 +233,8 @@ namespace FFOne.Editor
                 if (string.IsNullOrEmpty(guid)) throw new InvalidDataException("Missing animation graph: " + graph.Item1);
                 Register(guid, graph.Item2, "ffone/" + guid);
             }
-            Register(AssetDatabase.AssetPathToGUID(clipCatalog), "Data-Catalogs", EmbeddedAnimationLocator.Catalog);
-            Register(AssetDatabase.AssetPathToGUID("Assets/Data/Catalogs/NpcAnimationCues.txt"), "Data-Catalogs", NpcAnimationCues.Catalog);
+            Register(AssetDatabase.AssetPathToGUID(clipCatalog), "Data-Catalogs", EmbeddedAnimationCatalog.Catalog);
+            Register(AssetDatabase.AssetPathToGUID(ContentPaths.ResourcePath(NpcAnimationCues.Catalog)), "Data-Catalogs", NpcAnimationCues.Catalog);
             foreach (var model in clips.GroupBy(e => e.guid))
             {
                 string path = ContentPaths.CurrentPath(model.First());
@@ -198,13 +307,12 @@ namespace FFOne.Editor
                 string key=NativeData.Resource(document.Identity);
                 Register(guid, Group(path), key);
             }
-            foreach (string guid in effects)
+            foreach (string guid in effectMaterials)
             {
                 if (registered.Contains(guid)) continue;
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 if (path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) continue;
-                var effect = AssetDatabase.LoadAssetAtPath<NativeEffectDefinition>(path);
-                Register(guid, Group(path), effect ? effect.Address : "ffone/" + guid);
+                Register(guid, Group(path), "ffone/" + guid);
             }
             Debug.Log("CONTENT CATALOG: native documents complete; publishing authored assets.");
             foreach(string guid in authoredAssets)
@@ -213,20 +321,28 @@ namespace FFOne.Editor
                 string path=AssetDatabase.GUIDToAssetPath(guid);
                 if(IsPublishedVfxSource(path)) { settings.RemoveAssetEntry(guid,false); continue; }
                 if(path.Contains("/Resources/") || path.Contains("/Source/") || path.Contains("/Incoming/") || path.EndsWith(".glb",StringComparison.OrdinalIgnoreCase))continue;
-                Register(guid, Group(path), "ffone/" + guid);
+                if (path.StartsWith(EnvironmentWorldWorkspace.TilesRoot + "/", StringComparison.Ordinal) &&
+                    path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) && !worldScenes.ContainsKey(path)) continue;
+                Register(guid, Group(path), effectAddresses.TryGetValue(guid, out var address) ? address : "ffone/" + guid);
             }
-            // Terrain detail shaders otherwise become implicit copies in every cell
-            // containing Unity vegetation. Keep the original addresses and share
-            // the billboard shader referenced by newly built TerrainData too.
+            foreach (var pair in worldScenes)
+            {
+                var (tile, water) = pair.Value;
+                if (!keys.Add(tile.SceneAddress)) throw new InvalidDataException("Duplicate scene label: " + tile.SceneAddress);
+                var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(pair.Key));
+                SetWorldLabels(settings, tile, entry, water);
+            }
+            // Share the URP terrain material and detail shaders across all cell bundles.
             const string terrainShaders = "Packages/com.unity.render-pipelines.universal/Shaders/Terrain/";
             foreach (string path in new[]
             {
+                "Packages/com.unity.render-pipelines.universal/Runtime/Materials/TerrainLit.mat",
                 terrainShaders + "TerrainDetailLit.shader", terrainShaders + "WavingGrass.shader",
                 terrainShaders + "WavingGrassBillboard.shader", "Assets/Rendering/Shaders/WorldTerrainBillboard.shader"
             })
             {
                 string guid=AssetDatabase.AssetPathToGUID(path);
-                if(string.IsNullOrEmpty(guid))throw new InvalidDataException("Missing terrain shader: "+path);
+                if(string.IsNullOrEmpty(guid))throw new InvalidDataException("Missing terrain rendering asset: "+path);
                 Register(guid, "Rendering-TerrainShaders", "ffone/" + guid);
             }
             const string hologram = "Assets/Rendering/Shaders/DexterShipHologram.shader";
@@ -281,9 +397,7 @@ namespace FFOne.Editor
         {
             foreach (var entry in ContentPaths.Entries.Where(entry => entry.glbLocalId == 0 && (entry.addressAlias || entry.IsSourceData)))
             {
-                // Binary sources and effect authoring documents were never player addresses.
-                if (entry.old.EndsWith(".bin", StringComparison.Ordinal) || IsPublishedVfxSource(entry.path))
-                    continue;
+                if (IsPublishedVfxSource(entry.path)) continue;
                 // Animated GLBs are also addressed by GUID for their embedded clips.
                 // Static shared sources only publish their prefabs.
                 string key = entry.PreviousModelAddress;
@@ -308,12 +422,15 @@ namespace FFOne.Editor
         }
         static bool IsPublishedVfxSource(string path)
         {
-            return path.EndsWith(".closure.asset", StringComparison.OrdinalIgnoreCase)
+            return path.StartsWith("Assets/VFX/World/Cells/", StringComparison.Ordinal)
+                || path.EndsWith(".closure.asset", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("Assets/Data/Tables/map/tiles/", StringComparison.Ordinal)
                     && path.EndsWith("/behaviour.asset", StringComparison.Ordinal);
         }
         internal static string Group(string path)
         {
+            if (IsWorldSkyMaterial(path)) return "Environment-Sky";
+            if (IsWorldEffect(path)) return "VFX-Particles";
             string specialized = ContentBundleLayout.SpecializedGroup(path);
             if (specialized != null) return specialized;
             string relative = path.Substring("Assets/".Length);
@@ -326,7 +443,6 @@ namespace FFOne.Editor
             if(legacyPath.StartsWith("Assets/Generated/WorldTerrainShared/",StringComparison.Ordinal))
             {
                 string file=Path.GetFileNameWithoutExtension(legacyPath);
-                if(file.StartsWith("Mesh_",StringComparison.Ordinal))return "Terrain-Meshes-"+file.Substring(5,1);
                 if(file.StartsWith("TerrainMaterial_",StringComparison.Ordinal) || file.StartsWith("GrassMaterial_",StringComparison.Ordinal))return "Terrain-Materials";
                 return "Terrain-Textures";
             }
@@ -353,7 +469,6 @@ namespace FFOne.Editor
             if(parts[0]=="Data" && parts.Length>3) return string.Join("-",parts.Take(3));
             return string.Join("-",parts.Take(Math.Min(2,parts.Length-1)));
         }
-        [MenuItem("FFOne/Content/Validate Asset GUIDs")]
         public static void Validate()
         {
             var errors=new List<string>(); int checkedCount=0;
@@ -369,7 +484,6 @@ namespace FFOne.Editor
             if(errors.Count>0) throw new InvalidDataException(string.Join("\n",errors.Take(20)));
             Debug.Log("CONTENT LAYOUT VALID: "+checkedCount+" assets retain their GUIDs.");
         }
-        [MenuItem("FFOne/Content/Validate Source Models")]
         public static void ValidateSources()
         {
             var models = ContentPaths.Entries.Where(e => e.old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))

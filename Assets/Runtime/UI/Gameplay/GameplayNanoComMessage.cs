@@ -59,7 +59,7 @@ namespace FFOne.UI
             var catalog = GameplayUiCatalog.Load();
             Title = NanoMission ? LocalizationCatalog.Lookup("ui.nanocom.nano_mission.title", language)
                 : GameplayWorldAnnotations.NpcName(npc, language);
-            Icon = NanoMission ? catalog.Nano(nano.Value, language)?.IconAddress : catalog.NpcPortrait(npc);
+            Icon = NanoMission ? catalog.Nano(nano.Value, language)?.IconAddress : catalog.NpcPortrait(npc, language);
         }
 
         internal static MissionCall FromTask(WorldMissionDefinition task, GameplayMissionEdge edge, string language, bool tutorial = false)
@@ -67,7 +67,7 @@ namespace FFOne.UI
             var row = GameplayMissionProgression.Dialogue(task, edge);
             // cnMissionManager.SetMissionMessage checks the mission name ID, not the sender.
             if (row == null || task.MissionNameString <= 0 || row.MessageString <= 0 || (row.MessageType & 2) == 0) return null;
-            string message = GameplayUiCatalog.Load().MissionLine(row.MessageString, language);
+            string message = GameplayUiCatalog.Load().DialogueLine(task, edge, false, language);
             if (message.Length <= 1) return null;
             bool nano = edge == GameplayMissionEdge.Start && task.MissionType == 2 && task.IsFirst;
             return new MissionCall(row.MessageNpc, message, language, nano ? (tutorial ? 1 : task.GrantedNanoId) : null);

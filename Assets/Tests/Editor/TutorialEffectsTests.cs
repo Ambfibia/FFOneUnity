@@ -147,7 +147,7 @@ namespace FFOne.Tests
                 var camera = cameraObject.AddComponent<Camera>();
                 camera.transform.rotation = Quaternion.Euler(27, 65, 8);
                 var effects = owner.AddComponent<TutorialCinematicEffects>();
-                effects.Initialize(null, null, camera);
+                effects.Initialize(camera);
                 effects.ProjectilePair(Vector3.zero, () => Vector3.forward, false);
 
                 var projectiles = owner.GetComponentsInChildren<TutorialOniProjectile>();
@@ -182,7 +182,7 @@ namespace FFOne.Tests
             try
             {
                 var effects = owner.AddComponent<TutorialCinematicEffects>();
-                effects.Initialize(null, null, owner.AddComponent<Camera>());
+                effects.Initialize(owner.AddComponent<Camera>());
                 var target = Vector3.forward * 9;
                 int pickups = 0;
                 effects.ProjectilePair(Vector3.zero, () => target, false, () => pickups++);
@@ -246,11 +246,13 @@ namespace FFOne.Tests
                 var particles = new ParticleSystem.Particle[1];
                 Sample(playback);
                 Assert.That(system.GetParticles(particles), Is.EqualTo(1));
-                var initial = particles[0].position;
+                Assert.That(system.main.simulationSpace, Is.EqualTo(ParticleSystemSimulationSpace.Local));
+                var initial = system.transform.TransformPoint(particles[0].position);
                 owner.transform.position += Vector3.right;
                 Sample(playback);
                 Assert.That(system.GetParticles(particles), Is.EqualTo(1));
-                Assert.That(Vector3.Distance(particles[0].position, initial + Vector3.right), Is.LessThan(.001f));
+                var moved = system.transform.TransformPoint(particles[0].position);
+                Assert.That(Vector3.Distance(moved, initial + Vector3.right), Is.LessThan(.001f));
                 system.Simulate(1.1f, false, false, false);
                 Assert.That(system.particleCount, Is.Zero);
                 Sample(playback);
@@ -275,12 +277,14 @@ namespace FFOne.Tests
                     .Single(system => system.name == "Authored waypoint4");
                 var particles = new ParticleSystem.Particle[1];
                 Assert.That(beacon.GetParticles(particles), Is.EqualTo(1));
-                var initial = particles[0].position;
+                Assert.That(beacon.main.simulationSpace, Is.EqualTo(ParticleSystemSimulationSpace.Local));
+                var initial = beacon.transform.TransformPoint(particles[0].position);
 
                 actor.transform.position = new Vector3(4, 2, -3);
                 Sample(playback);
                 Assert.That(beacon.GetParticles(particles), Is.EqualTo(1));
-                Assert.That(Vector3.Distance(particles[0].position, initial + actor.transform.position), Is.LessThan(.001f));
+                var moved = beacon.transform.TransformPoint(particles[0].position);
+                Assert.That(Vector3.Distance(moved, initial + actor.transform.position), Is.LessThan(.001f));
             }
             finally
             {

@@ -228,6 +228,7 @@ GameObject:
   - component: {fileID: 778167510}
   - component: {fileID: 778167509}
   - component: {fileID: 778167508}
+  - component: {fileID: 778167512}
   m_Layer: 0
   m_Name: District Services
   m_TagString: Untagged
@@ -269,13 +270,13 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fc2fbd2e54382e848a574e5563ca8c79, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldStreamer
   View: {fileID: 1415355321}
   Anchor: {x: 6374.319, y: -56.4746, z: 668.2039}
   Optimized: 1
-  CatalogOverride: {fileID: 0}
-  CatalogAddress: ffone/63919d4329238114a93dada412fa113d
+  NeighborhoodOnly: 1
+  MapNumber: 0
 --- !u!4 &778167511
 Transform:
   m_ObjectHideFlags: 0
@@ -291,6 +292,19 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &778167512
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 778167507}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d6e8c813afb7b734292896b0f413521d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldNeighborWater
+  Stream: {fileID: 778167510}
 --- !u!1 &1415355320
 GameObject:
   m_ObjectHideFlags: 0
@@ -302,6 +316,8 @@ GameObject:
   - component: {fileID: 1415355323}
   - component: {fileID: 1415355321}
   - component: {fileID: 1415355322}
+  - component: {fileID: 1415355324}
+  - component: {fileID: 1415355325}
   m_Layer: 0
   m_Name: World Camera
   m_TagString: MainCamera
@@ -368,6 +384,28 @@ AudioListener:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1415355320}
   m_Enabled: 1
+--- !u!45 &1415355324
+Skybox:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1415355320}
+  m_Enabled: 1
+  m_CustomSkybox: {fileID: 0}
+--- !u!114 &1415355325
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1415355320}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 81009a89a6062e343ba60787876e824f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldCameraProjection
+  stream: {fileID: 778167510}
 --- !u!4 &1415355323
 Transform:
   m_ObjectHideFlags: 0

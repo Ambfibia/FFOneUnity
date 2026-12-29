@@ -241,7 +241,7 @@ namespace FFOne.Content
                 void Play(string sound)
                 {
                     if (sound == null || !nearby && !sound.StartsWith("sfx_dance", StringComparison.Ordinal)) return;
-                    PlayAvatarVoice(ResolveTake(sound), locale, volume, ref avatarVoice);
+                    PlayAvatarVoice(ResolveTake(sound), locale, volume, ref emoteVoice);
                 }
                 Play(cue.first);
                 Play(cue.second);
@@ -263,6 +263,16 @@ namespace FFOne.Content
 
         internal Func<(string locale, float voice, float effects)> MotionVoiceSettings;
 
+        // The gender-specific splashes are stored in the English avatar bank
+        // for both locales. Like jumps, all four sounds use the effects gain.
+        static string SwimSoundAddress(string motion, bool male) => motion switch
+        {
+            "swim" => "audio/voice/en" + AvatarVoiceRoute("swimforward", male),
+            "swimleft" or "swimright" => "audio/voice/en" + AvatarVoiceRoute("swimturn", male),
+            "swimback" or "swimidle" => "audio/sfx/movement/avatar_" + motion,
+            _ => null
+        };
+
         void PlayMotionVoice(string motion)
         {
             if (!IsReady || MotionVoiceSettings == null) return;
@@ -276,10 +286,18 @@ namespace FFOne.Content
                     "stun" => "stun{3}",
                     _ => "sliding"
                 };
-                PlayAvatarVoice(ResolveTake(cue), locale, voice, ref avatarVoice);
+                PlayAvatarVoice(ResolveTake(cue), locale, voice, ref avatarVoice, AudioBus.Voice);
                 return;
             }
             if (effects <= 0) return;
+            string splash = SwimSoundAddress(motion, actorGender == "male");
+            if (splash != null)
+            {
+                // The idle recording is 28 dB below forward strokes. Leave it about 10 dB quieter.
+                PlayAvatarClip(splash, ContentAssets.Load<AudioClip>(splash), effects, ref reactionVoice,
+                    scale: motion == "swimidle" ? 8f : 1f);
+                return;
+            }
             bool jumping = motion.EndsWith("jumpstart", StringComparison.Ordinal);
             string prefix = jumping ? "jumpstart" : actorGender == "female" ? "jmplnd" : "jumplnd";
             // The source draw includes silent jump takes. Russian take 07 is voiced.
@@ -300,22 +318,27 @@ namespace FFOne.Content
         static string AvatarVoiceRoute(string cue, bool male) =>
             (male ? "/m_avatar/" : "/f_avatar/") + "avatar_" + cue;
 
-        void PlayAvatarVoice(string cue, string locale, float volume, ref AudioSource source)
+        void PlayAvatarVoice(string cue, string locale, float volume, ref AudioSource source, AudioBus bus = AudioBus.SFX)
         {
             if (volume <= 0) return;
             string route = AvatarVoiceRoute(cue, actorGender == "male");
             string address = "audio/voice/" + (locale == "ru" ? "ru" : "en") + route;
             var clip = ContentAssets.Load<AudioClip>(address);
             if (!clip && locale == "ru") { address = "audio/voice/en" + route; clip = ContentAssets.Load<AudioClip>(address); }
+            PlayAvatarClip(address, clip, volume, ref source, bus);
+        }
+
+        void PlayAvatarClip(string address, AudioClip clip, float volume, ref AudioSource source,
+            AudioBus bus = AudioBus.SFX, float scale = 1)
+        {
             if (!clip) return;
             if (!source)
             {
-                source = gameObject.AddComponent<AudioSource>();
-                source.playOnAwake = false;
+                source = GameAudio.AddSource(gameObject, bus);
                 source.spatialBlend = 1;
             }
             source.volume = volume;
-            source.PlayOneShot(clip);
+            source.PlayOneShot(clip, scale);
 #if UNITY_EDITOR || DEBUG
             VoicePlayed?.Invoke(address, source);
 #endif
@@ -326,8 +349,8 @@ namespace FFOne.Content
             if (!clip) return;
             if (!danceMusic)
             {
-                danceMusic = gameObject.AddComponent<AudioSource>();
-                danceMusic.playOnAwake = false; danceMusic.loop = true;
+                danceMusic = GameAudio.AddSource(gameObject);
+                danceMusic.loop = true;
                 danceMusic.spatialBlend = 1; danceMusic.dopplerLevel = 0;
                 danceMusic.rolloffMode = AudioRolloffMode.Linear; danceMusic.maxDistance = 30;
             }

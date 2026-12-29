@@ -1,6 +1,8 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="ColorPalette" src="ColorPalette.uxml" />
   <ui:Template name="CreationSwatch" src="CreationSwatch.uxml" />
   <Style src="../Styles/FFTheme.uss" />
+  <Style src="../Styles/ColorPalette.uss" />
   <Style src="../Styles/CharacterCreation.uss" />
   <Style src="../Styles/Barber.uss" />
   <ui:VisualElement class="ff-screen ff-barber-screen">
@@ -99,6 +101,8 @@
                 <ui:Button class="ff-button creation-body-next barber-next" />
               </ui:VisualElement>
               <ui:Label class="ff-label creation-rect creation-label creation-cyan barber-caption barber-eye-heading" />
+              <ui:Button class="ff-button ff-color-button ff-picker-hair"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
+              <ui:Button class="ff-button ff-color-button ff-picker-eye"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
               <ui:VisualElement class="barber-palette barber-eye" picking-mode="Ignore">
                 <ui:VisualElement class="barber-well creation-slice-standard" picking-mode="Ignore" />
                 <ui:Button class="ff-button creation-rect creation-slice-standard barber-prev creation-body-previous" />
@@ -163,6 +167,7 @@
         <ui:Button class="ff-button creation-rect creation-slice-standard creation-blue-action barber-continue" />
       </ui:VisualElement>
       <ui:Button class="ff-button creation-rect barber-close" />
+    <ui:Instance template="ColorPalette" class="ff-palette-host" picking-mode="Ignore" />
     </ui:VisualElement>
   </ui:VisualElement>
 </ui:UXML>

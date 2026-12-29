@@ -1,4 +1,5 @@
 using System;
+using FFOne.Tutorial;
 using UnityEngine;
 namespace FFOne.Content
 {
@@ -7,6 +8,6 @@ namespace FFOne.Content
         public string SourceHash;
         [TextArea] public string Behaviour;
         public NativeWorldParticleDefinition[] Particles=Array.Empty<NativeWorldParticleDefinition>();
-        public NativeEffectDefinition[] Elements=Array.Empty<NativeEffectDefinition>();
+        public TutorialEffectPlayback[] Elements = Array.Empty<TutorialEffectPlayback>();
     }
 }

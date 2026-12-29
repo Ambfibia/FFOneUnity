@@ -3,8 +3,9 @@
   <Style src="/Assets/UI/Styles/FFTheme.uss" />
   <Style src="/Assets/UI/Styles/Settings.uss" />
   <Style src="/Assets/UI/Styles/RetrobutionScrollbars.uss" />
+  <Style src="../Styles/ColorPalette.uss" />
+  <ui:Template name="ColorPalette" src="ColorPalette.uxml" />
   <ui:Template name="MappingRow" src="SettingsBindingRow.uxml" />
-  <ui:Template name="ColorSwatch" src="SettingsSwatch.uxml" />
   <ui:VisualElement name="settings-overlay" class="option-overlay" focusable="true">
     <ui:VisualElement name="settings-window" class="option-window retro-scrollbar" picking-mode="Ignore">
       <ff:SettingsLocalizedButton name="tab-graphics" text="GRAPHICS &amp; SOUND" localization-key="ui.option.tab.graphics" class="ff-button option-tab tab-graphics" />
@@ -115,8 +116,8 @@
       </ui:VisualElement>
       <ui:VisualElement name="page-game-ui" style="position: absolute; left: 20px; top: 60px; width: 960px; height: 520px;" class="option-page option-page-game-ui" picking-mode="Ignore">
         <ui:VisualElement style="position: absolute; left: 10px; top: 20px; width: 935px; height: 45px;" class="option-sky" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 10px; top: 50px; width: 650px; height: 230px;" class="option-flat" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 560px; top: 64px; width: 385px; height: 216px;" class="option-flat" picking-mode="Ignore" />
+        <ui:VisualElement class="option-flat option-display-background" picking-mode="Ignore" />
+        <ui:VisualElement class="option-flat option-display-background option-display-background--right" picking-mode="Ignore" />
         <ui:VisualElement style="position: absolute; left: 660px; top: 47px; width: 26px; height: 27px;" class="option-notch" picking-mode="Ignore" />
         <ui:VisualElement style="position: absolute; left: 10px; top: 300px; width: 690px; height: 45px;" class="option-sky" picking-mode="Ignore" />
         <ui:VisualElement style="position: absolute; left: 10px; top: 330px; width: 405px; height: 180px;" class="option-flat" picking-mode="Ignore" />
@@ -125,7 +126,7 @@
         <ui:VisualElement class="option-connector option-floating-tab" picking-mode="Ignore" />
         <ui:VisualElement style="position: absolute; left: 70px; top: 81px; width: 370px; height: 179px;" class="option-side" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 28px; width: 250px; height: 24px;" text="DISPLAY ELEMENTS" localization-key="ui.option.game_ui.display_elements" class="option-title" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 308px; width: 200px; height: 24px;" text="CHAT TEXT COLORS" localization-key="ui.option.game_ui.chat_text_colors" class="option-title" picking-mode="Ignore" />
+        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 308px; width: 385px; height: 24px;" text="CHAT COLORS AND HUD" localization-key="ui.option.game_ui.chat_text_colors" class="option-title" picking-mode="Ignore" />
         <ff:SettingsLocalizedButton name="default-display" style="position: absolute; left: 690px; top: 30px; width: 250px; height: 25px;" text="DEFAULT DISPLAY ELEMENTS" localization-key="ui.option.game_ui.default_display_elements" class="option-role-default-display ff-button option-button" />
         <ff:SettingsLocalizedButton name="default-colors" style="position: absolute; left: 445px; top: 310px; width: 250px; height: 25px;" text="DEFAULT TEXT COLORS" localization-key="ui.option.game_ui.default_text_colors" class="option-role-default-colors ff-button option-button" />
         <ff:SettingsLocalizedLabel text="FLOATING DISPLAY" localization-key="ui.option.game_ui.floating_display" class="option-cyan option-floating-title" picking-mode="Ignore" />
@@ -194,88 +195,62 @@
         <ff:SettingsLocalizedLabel style="position: absolute; left: 782px; top: 241px; width: 38px; height: 21px;" text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
         <ui:Button name="display.chat_timestamp-off" style="position: absolute; left: 820px; top: 241px; width: 22px; height: 21px;" text="" class="ff-button option-radio" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 842px; top: 241px; width: 38px; height: 21px;" text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 35px; top: 360px; width: 194px; height: 120px;" class="option-side" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 45px; top: 365px; width: 150px; height: 25px;" text="GENERAL CHAT" localization-key="ui.option.game_ui.general_chat" class="option-cyan" picking-mode="Ignore" />
-        <ui:VisualElement class="option-role-palette-general" name="palette-general" style="position: absolute; left: 45px; top: 390px; width: 180px; height: 90px;" picking-mode="Ignore">
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+        <ui:VisualElement class="option-movement" picking-mode="Ignore">
+          <ff:SettingsLocalizedLabel text="FACE MOVEMENT OUT OF COMBAT" localization-key="ui.option.game_ui.face_movement" class="option-label" picking-mode="Ignore" />
+          <ui:Button name="display.face_movement-on" class="ff-button option-radio" />
+          <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+          <ui:Button name="display.face_movement-off" class="ff-button option-radio" />
+          <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement class="option-movement option-movement--weapon" picking-mode="Ignore">
+          <ff:SettingsLocalizedLabel text="HIDE WEAPON AFTER 5 S" localization-key="ui.option.game_ui.hide_idle_weapon" class="option-label" picking-mode="Ignore" />
+          <ui:Button name="display.hide_idle_weapon-on" class="ff-button option-radio" />
+          <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+          <ui:Button name="display.hide_idle_weapon-off" class="ff-button option-radio" />
+          <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement class="option-side option-colors-panel" picking-mode="Ignore">
+          <ui:VisualElement class="option-color-row" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="GENERAL CHAT" localization-key="ui.option.game_ui.general_chat" class="option-cyan" picking-mode="Ignore" />
+            <ui:Button class="ff-button option-button option-role-palette-general ff-color-button"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
           </ui:VisualElement>
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+          <ui:VisualElement class="option-color-row" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="FRIEND CHAT" localization-key="ui.option.game_ui.buddy_chat" class="option-cyan" picking-mode="Ignore" />
+            <ui:Button class="ff-button option-button option-role-palette-buddy ff-color-button"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
           </ui:VisualElement>
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+          <ui:VisualElement class="option-color-row" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="GROUP CHAT" localization-key="ui.option.game_ui.group_chat" class="option-cyan" picking-mode="Ignore" />
+            <ui:Button class="ff-button option-button option-role-palette-group ff-color-button"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
           </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement style="position: absolute; left: 255px; top: 360px; width: 194px; height: 120px;" class="option-side" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 265px; top: 365px; width: 150px; height: 25px;" text="BUDDY CHAT" localization-key="ui.option.game_ui.buddy_chat" class="option-cyan" picking-mode="Ignore" />
-        <ui:VisualElement class="option-role-palette-buddy" name="palette-buddy" style="position: absolute; left: 265px; top: 390px; width: 180px; height: 90px;" picking-mode="Ignore">
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+        <ui:VisualElement class="option-hud-panel" picking-mode="Ignore">
+          <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="MINIMAP" localization-key="ui.option.game_ui.minimap" class="option-label" picking-mode="Ignore" />
+            <ui:Button name="display.minimap-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.minimap-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+          <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="PLAYER STATUS" localization-key="ui.option.game_ui.player_status" class="option-label" picking-mode="Ignore" />
+            <ui:Button name="display.player_status-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.player_status-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+          <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="NANO DISPLAY" localization-key="ui.option.game_ui.nano_hud" class="option-label" picking-mode="Ignore" />
+            <ui:Button name="display.nano_hud-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.nano_hud-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
-        </ui:VisualElement>
-        <ui:VisualElement style="position: absolute; left: 475px; top: 360px; width: 194px; height: 120px;" class="option-side" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 485px; top: 365px; width: 150px; height: 25px;" text="GROUP CHAT" localization-key="ui.option.game_ui.group_chat" class="option-cyan" picking-mode="Ignore" />
-        <ui:VisualElement class="option-role-palette-group" name="palette-group" style="position: absolute; left: 485px; top: 390px; width: 180px; height: 90px;" picking-mode="Ignore">
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-          </ui:VisualElement>
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-          </ui:VisualElement>
-          <ui:VisualElement class="option-swatch-row" picking-mode="Ignore">
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
-            <ui:Instance template="ColorSwatch" class="option-swatch-slot" />
+          <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="COMPASS" localization-key="ui.option.game_ui.compass" class="option-label" picking-mode="Ignore" />
+            <ui:Button name="display.compass-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.compass-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement class="option-scaling" picking-mode="Ignore">
@@ -337,9 +312,11 @@
         <ui:VisualElement style="position: absolute; left: 10px; top: 190px; width: 650px; height: 320px;" class="option-flat" picking-mode="Ignore" />
         <ui:VisualElement style="position: absolute; left: 460px; top: 204px; width: 485px; height: 306px;" class="option-flat" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 28px; width: 200px; height: 24px;" text="INPUT CONTROLS" localization-key="ui.option.controls.input_controls" class="option-title" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 168px; width: 225px; height: 24px;" text="KEY MAPPING" localization-key="ui.option.controls.key_mapping" class="option-title" picking-mode="Ignore" />
+        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 168px; width: 225px; height: 24px;" text="KEY MAPPING" localization-key="ui.option.controls.key_mapping" class="option-title option-controls-mapping" picking-mode="Ignore" />
         <ff:SettingsLocalizedButton name="default-input" style="position: absolute; left: 690px; top: 30px; width: 250px; height: 25px;" text="DEFAULT INPUT CONTROLS" localization-key="ui.option.controls.default_input_controls" class="option-role-default-input ff-button option-button" />
-        <ff:SettingsLocalizedButton name="default-bindings" style="position: absolute; left: 690px; top: 170px; width: 250px; height: 25px;" text="DEFAULT KEY MAPPING" localization-key="ui.option.controls.default_key_mapping" class="option-role-default-bindings ff-button option-button" />
+        <ff:SettingsLocalizedButton text="CAMERA SETTINGS" localization-key="ui.option.controls.camera_settings" class="option-role-camera-settings ff-button option-button option-controls-switch" />
+        <ff:SettingsLocalizedButton text="RESET KEYBOARD AND MOUSE" localization-key="ui.option.controls.reset_keyboard" class="option-role-default-bindings ff-button option-button option-controls-mapping option-reset-keyboard" />
+        <ff:SettingsLocalizedButton text="RESET GAMEPAD" localization-key="ui.option.controls.reset_gamepad" class="option-role-default-gamepad ff-button option-button option-controls-mapping option-reset-gamepad" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 88px; width: 200px; height: 25px;" text="INVERT CAMERA Y-AXIS:" localization-key="ui.option.controls.invert_camera_y" class="option-label" picking-mode="Ignore" />
         <ui:Button name="input.invert_y-on" style="position: absolute; left: 250px; top: 88px; width: 22px; height: 21px;" text="" class="ff-button option-radio" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 272px; top: 88px; width: 38px; height: 21px;" text="Yes" localization-key="ui.option.common.yes" class="option-small" picking-mode="Ignore" />
@@ -358,10 +335,10 @@
         <ui:Slider low-value="1" high-value="10" name="input.pad_sensitivity" style="position: absolute; left: 702px; top: 125px; width: 148px; height: 27px;" class="option-slider" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 655px; top: 124px; width: 40px; height: 24px;" text="Low" localization-key="ui.option.common.low" class="option-small option-slider-range-start" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 855px; top: 124px; width: 40px; height: 24px;" text="High" localization-key="ui.option.common.high" class="option-small" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 188px; width: 210px; height: 25px;" text="Selected Gamepad :" localization-key="ui.option.controls.selected_gamepad" class="option-label" picking-mode="Ignore" />
-        <ui:Button name="pad-profile" style="position: absolute; left: 250px; top: 190px; width: 223px; height: 21px;" text="" class="option-role-pad-profile ff-button option-dropdown" />
-        <ui:Label name="capture-prompt" style="position: absolute; left: 30px; top: 210px; width: 800px; height: 20px;" text="" class="option-role-capture-prompt option-small" picking-mode="Ignore" />
-        <ui:ScrollView name="key-mappings" style="position: absolute; left: 25px; top: 230px; width: 900px; height: 260px;" class="option-role-key-mappings option-list">
+        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 188px; width: 210px; height: 25px;" text="Selected Gamepad :" localization-key="ui.option.controls.selected_gamepad" class="option-controls-mapping option-label" picking-mode="Ignore" />
+        <ui:Button name="pad-profile" style="position: absolute; left: 250px; top: 190px; width: 223px; height: 21px;" text="" class="option-controls-mapping option-role-pad-profile ff-button option-dropdown" />
+        <ui:Label name="capture-prompt" style="position: absolute; left: 30px; top: 210px; width: 800px; height: 20px;" text="" class="option-controls-mapping option-role-capture-prompt option-small" picking-mode="Ignore" />
+        <ui:ScrollView name="key-mappings" style="position: absolute; left: 25px; top: 230px; width: 900px; height: 260px;" class="option-controls-mapping option-role-key-mappings option-list">
           <ui:VisualElement class="option-mappings" picking-mode="Ignore">
             <ui:VisualElement class="option-mapping-group option-mapping-movement" style="position:absolute; left:0; top:0px; right:0; height:300px;">
               <ui:VisualElement class="option-side" style="position:absolute; left:10px; top:35px; width:900px; height:280px;" picking-mode="Ignore" />
@@ -396,8 +373,8 @@
                 <ui:Instance template="MappingRow" class="option-mapping-row-instance" />
               </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement class="option-mapping-group option-mapping-camera" style="position:absolute; left:0; top:565px; right:0; height:240px;">
-              <ui:VisualElement class="option-side" style="position:absolute; left:10px; top:30px; width:870px; height:220px;" picking-mode="Ignore" />
+            <ui:VisualElement class="option-mapping-group option-mapping-camera" style="position:absolute; left:0; top:565px; right:0; height:300px;">
+              <ui:VisualElement class="option-side" style="position:absolute; left:10px; top:30px; width:870px; height:280px;" picking-mode="Ignore" />
               <ui:VisualElement class="option-connector" style="position:absolute; left:10px; top:10px; width:139px; height:36px;" picking-mode="Ignore" />
               <ff:SettingsLocalizedLabel class="option-title" style="position:absolute; left:20px; top:19px; width:160px; height:24px;" text="CAMERA" localization-key="ui.option.controls.group.camera" picking-mode="Ignore" />
               <ff:SettingsLocalizedLabel class="option-small" style="position:absolute; left:180px; top:19px; width:180px; height:24px;" text="SETTING 1" localization-key="ui.option.controls.setting_1" picking-mode="Ignore" />
@@ -410,9 +387,11 @@
                 <ui:Instance template="MappingRow" class="option-mapping-row-instance" />
                 <ui:Instance template="MappingRow" class="option-mapping-row-instance" />
                 <ui:Instance template="MappingRow" class="option-mapping-row-instance" />
+                <ui:Instance template="MappingRow" class="option-mapping-row-instance" />
+                <ui:Instance template="MappingRow" class="option-mapping-row-instance" />
               </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement class="option-mapping-group option-mapping-combat" style="position:absolute; left:0; top:825px; right:0; height:300px;">
+            <ui:VisualElement class="option-mapping-group option-mapping-combat" style="position:absolute; left:0; top:885px; right:0; height:300px;">
               <ui:VisualElement class="option-side" style="position:absolute; left:10px; top:30px; width:870px; height:280px;" picking-mode="Ignore" />
               <ui:VisualElement class="option-connector" style="position:absolute; left:10px; top:10px; width:139px; height:36px;" picking-mode="Ignore" />
               <ff:SettingsLocalizedLabel class="option-title" style="position:absolute; left:20px; top:19px; width:160px; height:24px;" text="COMBAT" localization-key="ui.option.controls.group.combat" picking-mode="Ignore" />
@@ -432,10 +411,84 @@
             </ui:VisualElement>
           </ui:VisualElement>
         </ui:ScrollView>
+        <ui:VisualElement class="option-camera" picking-mode="Ignore">
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-title option-camera-heading" text="CAMERA SETTINGS" localization-key="ui.option.controls.camera_settings" />
+            <ff:SettingsLocalizedButton class="option-role-default-camera ff-button option-button" text="RESET CAMERA" localization-key="ui.option.controls.reset_camera" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="CAMERA FOLLOW" localization-key="ui.option.controls.follow" />
+            <ui:Button name="camera.follow-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />
+            <ui:Button name="camera.follow-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="No" localization-key="ui.option.common.no" />
+            <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="COMBAT FOCUS" localization-key="ui.option.controls.combat_focus" />
+            <ui:Button name="camera.combat_focus-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />
+            <ui:Button name="camera.combat_focus-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="No" localization-key="ui.option.common.no" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="FIELD OF VIEW" localization-key="ui.option.controls.fov" />
+            <ui:Slider class="option-slider option-camera-fov" name="camera.fov" low-value="30" high-value="90" />
+            <ui:Label class="option-small option-camera-value" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-label option-camera-distance" text="OFFSET (CM)" localization-key="ui.option.controls.offset" />
+            <ff:SettingsLocalizedLabel class="option-label option-camera-mode" text="ON FOOT" localization-key="ui.option.controls.foot" />
+            <ff:SettingsLocalizedLabel class="option-label option-camera-mode" text="ON VEHICLE" localization-key="ui.option.controls.vehicle" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-small option-camera-distance" text="NEAR" localization-key="ui.option.controls.near" />
+            <ui:Label class="option-small option-camera-axis" text="X" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.foot.near_x" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="Y" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.foot.near_y" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="X" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.vehicle.near_x" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="Y" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.vehicle.near_y" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-small option-camera-distance" text="MEDIUM" localization-key="ui.option.controls.mid" />
+            <ui:Label class="option-small option-camera-axis" text="X" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.foot.mid_x" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="Y" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.foot.mid_y" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="X" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.vehicle.mid_x" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="Y" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.vehicle.mid_y" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-small option-camera-distance" text="FAR" localization-key="ui.option.controls.far" />
+            <ui:Label class="option-small option-camera-axis" text="X" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.foot.far_x" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="Y" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.foot.far_y" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="X" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.vehicle.far_x" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+            <ui:Label class="option-small option-camera-axis" text="Y" />
+            <ui:Slider class="option-slider option-camera-shift" name="camera.vehicle.far_y" low-value="-150" high-value="150" />
+            <ui:Label class="option-small option-camera-value" />
+          </ui:VisualElement>
+        </ui:VisualElement>
       </ui:VisualElement>
       <ui:Button name="settings-close" style="position: absolute; left: 987px; top: 0px; width: 30px; height: 30px;" text="" class="option-role-settings-close ff-button option-close" />
       <ff:SettingsLocalizedButton name="settings-apply" style="position: absolute; left: 500px; top: 600px; width: 180px; height: 25px;" text="APPLY CHANGE" localization-key="ui.option.apply" class="option-role-settings-apply ff-button option-button" />
       <ff:SettingsLocalizedButton name="settings-save" style="position: absolute; left: 695px; top: 600px; width: 180px; height: 25px;" text="SAVE AND EXIT" localization-key="ui.option.save_exit" class="option-role-settings-save ff-button option-button" />
+      <ui:Instance template="ColorPalette" class="ff-palette-host" picking-mode="Ignore" />
       <ui:VisualElement name="settings-popup-layer" class="option-popup-layer" picking-mode="Ignore" />
     </ui:VisualElement>
     <ui:VisualElement class="option-popup-message option-modal-shield">

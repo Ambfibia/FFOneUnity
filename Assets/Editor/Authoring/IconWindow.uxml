@@ -1,0 +1,49 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements">
+    <Style src="../../UI/Styles/FFTheme.uss" />
+    <Style src="../../UI/Styles/RetrobutionScrollbars.uss" />
+    <Style src="../../UI/Styles/GameplayAdmin.uss" />
+    <Style src="AuthoringWindow.uss" />
+    <Style src="IconWindow.uss" />
+    <ui:VisualElement class="ff-admin-window author icon-window">
+        <ui:VisualElement class="ff-admin-line ff-admin-header author-head">
+            <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
+            <ui:Label class="ff-label ff-admin-title author-title" text="Генератор иконок" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-body author-workspace">
+            <ui:ScrollView class="author-scroll retro-scrollbar" mode="Vertical" horizontal-scroller-visibility="Hidden">
+                <ui:VisualElement class="author-body">
+                    <ui:VisualElement class="author-row">
+                        <uie:ObjectField class="icon-source" allow-scene-objects="false" tooltip="Префаб или модель из Project" />
+                        <ui:Button class="ff-button ff-button--primary icon-nanos" text="Выбрать Nano" />
+                    </ui:VisualElement>
+                    <ui:Label class="author-note icon-appearance ff-admin-hidden" />
+                    <ui:DropdownField label="Вариант" class="icon-variant ff-admin-hidden" tooltip="Текстуры предмета из таблицы экипировки" />
+                    <ui:Label class="author-note icon-unbound ff-admin-hidden" text="В таблице экипировки нет подтверждённого варианта для этой модели. Показаны материалы префаба. В игре текстуры могут отличаться." />
+                    <ui:VisualElement class="icon-stage">
+                        <ui:Image class="icon-result" scale-mode="ScaleToFit" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="author-row icon-controls">
+                        <ui:Label class="ff-admin-meta" text="PNG   ·   128 × 128   ·   RGBA" />
+                        <ui:Toggle class="icon-light" text="Светлый фон" tooltip="Только для просмотра. В PNG фон прозрачный." />
+                    </ui:VisualElement>
+                    <ui:Label class="author-section" text="Кадр" />
+                    <ui:Slider class="icon-yaw" label="Поворот, °" low-value="-180" high-value="180" show-input-field="true" />
+                    <ui:Slider class="icon-pitch" label="Наклон, °" low-value="-89" high-value="89" show-input-field="true" />
+                    <ui:Slider class="icon-zoom" label="Масштаб" low-value="0.5" high-value="5" show-input-field="true" />
+                    <ui:Slider class="icon-x" label="Сдвиг X, px" low-value="-240" high-value="240" show-input-field="true" />
+                    <ui:Slider class="icon-y" label="Сдвиг Y, px" low-value="-240" high-value="240" show-input-field="true" />
+                    <ui:Label class="author-section" text="Обводка" />
+                    <ui:SliderInt class="icon-outline" label="Толщина, px" low-value="0" high-value="6" show-input-field="true" tooltip="0 — отключить обводку" />
+                    <uie:ColorField class="icon-ink" label="Цвет" show-alpha="false" hdr="false" />
+                    <ui:VisualElement class="author-row icon-actions">
+                        <ui:Button class="ff-button ff-button--primary icon-reset" text="Сбросить" />
+                        <ui:Button class="ff-button ff-button--primary icon-save" text="Сохранить PNG" />
+                    </ui:VisualElement>
+                    <ui:Button class="ff-button ff-button--primary icon-batch" text="Сохранить все Nano…" />
+                    <ui:Label class="author-note" text="Файлы сохраняются в Assets/UI/Icons/generated. Для каждого PNG создаётся адрес Addressables. Исходные иконки остаются на месте." />
+                </ui:VisualElement>
+            </ui:ScrollView>
+        </ui:VisualElement>
+        <ui:Label class="ff-admin-status author-status" />
+    </ui:VisualElement>
+</ui:UXML>

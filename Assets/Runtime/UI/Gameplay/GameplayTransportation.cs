@@ -15,7 +15,7 @@ namespace FFOne.UI
         const string TransportArt = "ui/en/transportation/", MapArtRoot = "ui/en/world-map/";
         TravelLocation transportHub;
         TravelTrip selectedTrip;
-        bool transportDeparting, turboTravel;
+        bool turboTravel;
         Rect transportCamera, transportTarget;
         readonly List<(VisualElement image,Vector3 location,float offset)> transportPins=new();
         string TransportText(string key) => LocalizationCatalog.Lookup("ui.transportation." + key, language);
@@ -51,6 +51,7 @@ namespace FFOne.UI
 
         VisualElement BuildTransportView()
         {
+            transportCamera = default;
             var root = FFView.InstantiateClass(TransportViewAddress, "transport-root");
             var panel = TransportRole<VisualElement>(root, "transport-window");
             var map = TransportRole<Image>(panel, "transport-map");
@@ -63,7 +64,7 @@ namespace FFOne.UI
                 float age = Time.time - opened;
                 large.style.top = Mathf.Repeat(age * .15f, 1 + 64f / 630) * 630 - 64;
                 small.style.top = Mathf.Min(Mathf.Repeat(age * .5f, 1) * 630, 626);
-                transportCamera.position = Vector2.Lerp(transportCamera.position, transportTarget.position, .2f);
+                transportCamera = RetrobutionMapLayout.Advance(transportCamera, transportTarget, Time.unscaledDeltaTime);
                 PlaceTransportMap(map);
             }).Every(16);
             void SetLabel(string role, string caption)
@@ -105,7 +106,6 @@ namespace FFOne.UI
             }
             else
                 TransportRole<Button>(turbo, "transport-turbo").name = "";
-            transportCamera = default;
             FillTransport(root);
             return root;
         }
@@ -115,18 +115,18 @@ namespace FFOne.UI
             var hub=transportHub; var panel=TransportRole<VisualElement>(root, "transport-window"); var list=TransportRole<ScrollView>(panel, "transport-routes");
             var markers=TransportRole<VisualElement>(panel, "transport-markers"); markers.Clear(); transportPins.Clear();
             var start=WorldCoordinates.FromServer(hub.X,hub.Y,hub.Z);
-            var player=session.Snapshot.WorldPosition; var point=new Vector2(player.x,player.z);
-            bool future=new Rect(5632,512,2150.4f,2150.4f).Contains(point) || new Rect(0,0,1536,1536).Contains(point);
-            bool dark=!future && new Rect(1024,5120,2560,2048).Contains(point);
-            var selected=travelCatalog.Locations.FirstOrDefault(l=>selectedTrip!=null && l.Type==selectedTrip.Type && l.Id==selectedTrip.To);
-            var focus=selected==null?start:WorldCoordinates.FromServer(selected.X,selected.Y,selected.Z);
-            float w=future || hub.Type==2?.2880543f:.5761086f,h=future || hub.Type==2?.3075834f:.6151668f;
-            float x=focus.x/8192-w/2,y=focus.z/8192-h/2;
-            x=future?Mathf.Min(Mathf.Max(x,5632f/8192),7782.4f/8192-w):Mathf.Clamp(x,0,1-w);
-            y=future?Mathf.Min(Mathf.Max(y,512f/8192),2662.4f/8192-h):Mathf.Clamp(y,0,1-h);
-            transportTarget=new Rect(x,y,w,h); if(transportCamera.width==0)transportCamera=transportTarget;
-            var map=TransportRole<Image>(panel, "transport-map");
-            map.image=Texture(MapArtRoot+"maps/"+(future?"freezone_002":dark?"darkland_002":"payzone_004"));
+            var selected = travelCatalog.Locations.FirstOrDefault(l =>
+                selectedTrip != null && l.Type == selectedTrip.Type && l.Id == selectedTrip.To);
+            var focus = selected == null ? start : WorldCoordinates.FromServer(selected.X, selected.Y, selected.Z);
+            int zone = RetrobutionMapLayout.Zone(0, focus);
+            bool future = zone is RetrobutionMapLayout.Future or RetrobutionMapLayout.Tutorial;
+            bool dark = zone == RetrobutionMapLayout.Dark;
+            var map = TransportRole<Image>(panel, "transport-map");
+            var texture = Texture(MapArtRoot + "maps/" + (future ? "freezone_002" : dark ? "darkland_002" : "payzone_004"));
+            transportTarget = TransportViewport(zone, hub.Type, focus);
+            // Cross-zone trips switch atlases. Interpolating through the other atlas shows unrelated terrain.
+            if (transportCamera.width == 0 || map.image != texture) transportCamera = transportTarget;
+            map.image = texture;
             bool ready=!TravelBusy;
             bool registered=Unlocked(hub.Type,hub.Id);
             var subtitle=TransportRole<Label>(panel, "transport-subtitle");
@@ -145,11 +145,13 @@ namespace FFOne.UI
             TransportRole<Button>(panel, "transport-turbo").SetEnabled(ready && hub.Type == 2);
             void Mark(TravelLocation loc, string sprite, float offset = 0)
             {
+                var location = WorldCoordinates.FromServer(loc.X, loc.Y, loc.Z);
+                if (RetrobutionMapLayout.Zone(0, location) != zone) return;
                 var marker = (Image)FFView.InstantiateClass(TransportViewAddress, "transport-marker");
                 marker.name = "marker-" + loc.Id;
                 marker.image = Texture(TransportArt + "markers/" + sprite);
                 markers.Add(marker);
-                transportPins.Add((marker, WorldCoordinates.FromServer(loc.X, loc.Y, loc.Z), offset));
+                transportPins.Add((marker, location, offset));
             }
             string kind=hub.Type==1?"warp":"wyvern";
             // Trips are fixed for this hub. Keep the buttons attached while changing selection
@@ -184,7 +186,7 @@ namespace FFOne.UI
                 fare.text = Fare(trip).ToString();
                 fare.EnableInClassList("transport-fare--turbo", turboTravel);
                 fare.EnableInClassList("transport-fare--unavailable", Fare(trip) > session.Snapshot.Taros);
-                bool covered=NetworkWorldController.HasCoverage(ContentAssets.Load<WorldCatalog>("World/Catalog"),0,destination);
+                bool covered = NetworkWorldController.HasCoverage(0, destination);
                 row.SetEnabled(ready && registered && open && covered);
                 Mark(dest,(open?"registered":"unregistered")+"_"+kind);
                 if(isSelected && (hub.Type==2 || !future))Mark(dest,"selected_"+kind);
@@ -194,7 +196,7 @@ namespace FFOne.UI
 
         void PlaceTransportMap(Image map)
         {
-            map.uv=transportCamera;
+            RetrobutionMapLayout.SetUv(map, transportCamera);
             foreach(var pin in transportPins)
             {
                 float x=(pin.location.x/8192-transportCamera.x)/transportCamera.width*590-18+pin.offset;
@@ -204,31 +206,34 @@ namespace FFOne.UI
             }
         }
 
+        internal static Rect TransportViewport(int zone, int transportType, Vector3 focus)
+        {
+            // The original 2360 x 2520 m view exceeds the entire Future zone.
+            // Leave room to pan and keep the same aspect as the 590 x 630 panel.
+            var bounds = RetrobutionMapLayout.Bounds(zone);
+            float unitsPerPixel = transportType == 2 ? 4 : 8;
+            float scale = Mathf.Min(unitsPerPixel / 8192, Mathf.Min(bounds.width / 590, bounds.height / 630) * .65f);
+            var size = new Vector2(590, 630) * scale;
+            var center = new Vector2(focus.x, focus.z) / 8192;
+            return RetrobutionMapLayout.Clamp(zone, new Rect(center - size / 2, size));
+        }
+
         internal static int TransportFare(TravelTrip trip, bool turbo) => trip.Cost * (turbo && trip.Type == 2 ? 2 : 1);
         int Fare(TravelTrip trip) => TransportFare(trip, turboTravel);
         async Task DepartTransport(VisualElement root)
         {
             var trip=selectedTrip;
-            if(!TravelAvailable || trip==null || !Unlocked(trip.Type,trip.To) || session.Snapshot.Taros<Fare(trip)) return;
+            if (Windows.View != root || travelToken.IsCancellationRequested || !TravelAvailable || trip == null ||
+                !Unlocked(trip.Type, trip.To) || session.Snapshot.Taros < Fare(trip)) return;
             playSound?.Invoke("transportation_warp");
             ServiceVoice?.Invoke(travelNpc,"ClickMove");
-            playSound?.Invoke("transportation_warp");
-            transportDeparting=true; FillTransport(root);
-            try
-            {
-                float start=Time.time;
-                while (!disposed && Windows.View == root && !travelToken.IsCancellationRequested && Time.time - start <= 1.5f)
-                    await Task.Yield();
-            }
-            finally { transportDeparting=false; }
-            if (disposed || Windows.View != root) return;
-            if (travelToken.IsCancellationRequested || !TravelAvailable || !Unlocked(trip.Type, trip.To) ||
-                session.Snapshot.Taros < Fare(trip))
-            {
-                FillTransport(root);
-                return;
-            }
-            await BeginTravel(ProtocolTravel.TripOk, () => travelClient.TravelAsync(travelNpc.Id, trip.Id, turboTravel, travelToken));
+            // Capture the route before closing the operator. TripFail is reported outside the window.
+            int npc = travelNpc.Id;
+            bool turbo = turboTravel;
+            var request = BeginTravel(ProtocolTravel.TripOk, () => travelClient.TravelAsync(npc, trip.Id, turbo, travelToken));
+            ClearConversation();
+            Windows.Close();
+            await request;
         }
     }
 }

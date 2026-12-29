@@ -3,6 +3,7 @@ using System.IO;
 using FFOne.Creation;
 using FFOne.Integration;
 using FFOne.UI;
+using FFOne.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -16,7 +17,6 @@ namespace FFOne.Editor
         public const string ScenePath = "Assets/Scenes/Bootstrap/Main.unity";
         const string PanelPath = "Assets/UI/MainPanel.asset";
 
-        [MenuItem("FFOne/Open Client")]
         public static void OpenClient()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -27,7 +27,7 @@ namespace FFOne.Editor
         // Called explicitly after content import; never runs automatically over an edited scene.
         public static void CreateScene()
         {
-            if (File.Exists(ContentPaths.FilePath(ScenePath))) throw new IOException("Client scene already exists; use FFOne/Open Client.");
+            if (File.Exists(ContentPaths.FilePath(ScenePath))) throw new IOException("Client scene already exists; open " + ScenePath + " in Unity.");
             Directory.CreateDirectory(ContentPaths.FilePath("Assets/Scenes"));
             Directory.CreateDirectory(ContentPaths.FilePath("Assets/UI"));
             AssetDatabase.Refresh();
@@ -59,13 +59,32 @@ namespace FFOne.Editor
             var document = client.AddComponent<PanelRenderer>();
             document.panelSettings = panel;
             var frontend = client.AddComponent<FrontendController>();
+            var preview = client.AddComponent<PreviewStage>();
+            var creation = client.AddComponent<CharacterCreationController>();
+
+            var world = new GameObject("World");
+            world.SetActive(false);
+            var stream = world.AddComponent<WorldStreamer>();
+            world.GetComponent<WorldNeighborWater>().Stream = stream;
+
             using (var serialized = new SerializedObject(frontend))
             {
                 serialized.FindProperty("document").objectReferenceValue = document;
+                serialized.FindProperty("rosterPreview").objectReferenceValue = preview;
+                serialized.FindProperty("worldStreamer").objectReferenceValue = stream;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
-            client.AddComponent<PreviewStage>();
-            client.AddComponent<CharacterCreationController>();
+            using (var serialized = new SerializedObject(preview))
+            {
+                serialized.FindProperty("frontend").objectReferenceValue = frontend;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+            using (var serialized = new SerializedObject(creation))
+            {
+                serialized.FindProperty("frontend").objectReferenceValue = frontend;
+                serialized.FindProperty("preview").objectReferenceValue = preview;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
             EditorUtility.SetDirty(document);
             EditorSceneManager.SaveScene(scene, ContentPaths.Resolve(ScenePath));
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

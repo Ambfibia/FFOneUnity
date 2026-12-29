@@ -27,21 +27,13 @@ Shader "FFOne/TutorialParticle"
             CBUFFER_START(UnityPerMaterial)
             half4 _TintColor;
             float _LegacyAccumulationGain;
-            float _FFNativeParticles, _FFParticleColorMode;
-            float4 _FFParticleAtlas;
+            float _FFSteppedPalette;
             float4 _FFParticleColor0, _FFParticleColor1, _FFParticleColor2, _FFParticleColor3, _FFParticleColor4;
             CBUFFER_END
-            void SourceParticle(inout float4 uv, inout float4 color)
+            void ApplySteppedPalette(float fraction, inout float4 color)
             {
-                if (_FFNativeParticles < .5) return;
-                float age = saturate(uv.z);
-                float2 tiles = max(_FFParticleAtlas.xy, 1);
-                float frame = fmod(floor(age * _FFParticleAtlas.z * tiles.x * tiles.y), tiles.x * tiles.y);
-                float row = floor(frame / tiles.x);
-                if (_FFParticleAtlas.w > .5) row = tiles.y - 1 - row;
-                uv.xy = (uv.xy + float2(fmod(frame, tiles.x), row)) / tiles;
-                if (_FFParticleColorMode < .5) return;
-                if (_FFParticleColorMode > 1.5) age = floor(age * 15 + .5) / 15;
+                if (_FFSteppedPalette < .5) return;
+                float age = floor(saturate(fraction) * 15 + .5) / 15;
                 float key = age * 4;
                 color = key < 1 ? lerp(_FFParticleColor0, _FFParticleColor1, key)
                     : key < 2 ? lerp(_FFParticleColor1, _FFParticleColor2, key - 1)
@@ -55,7 +47,7 @@ Shader "FFOne/TutorialParticle"
                 #if defined(FFONE_NATIVE_WOUND_TRAIL)
                 float3 world = SourceWoundTrail(value.uv, value.color);
                 #else
-                SourceParticle(value.uv, value.color);
+                ApplySteppedPalette(value.uv.z, value.color);
                 float3 world = TransformObjectToWorld(value.position.xyz);
                 #endif
                 Output result;

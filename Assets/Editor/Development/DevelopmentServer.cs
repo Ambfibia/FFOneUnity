@@ -25,7 +25,7 @@ namespace FFOne.Editor.Integration
         {
             public long job;
             public int processId, loginPort, shardPort;
-            public string log, profiles, endpoint, error, pendingPlayer;
+            public string log, profiles, endpoint, error;
             public bool ready, pendingPlay, stopping;
             public double stopDeadline;
         }
@@ -34,14 +34,7 @@ namespace FFOne.Editor.Integration
         static double nextPoll;
         public static bool IsRunning => state.job != 0 && DevelopmentProcess.IsRunning(state.job);
         public static bool IsReady => state.ready && IsRunning && !state.stopping;
-        public static bool IsStopping => state.stopping;
-        public static string Endpoint => state.endpoint ?? DevelopmentSettings.Endpoint;
-        public static string ProfilesDirectory => state.profiles ?? DevelopmentSettings.ProfilesDirectory;
-        public static string LogPath => state.log ?? Path.Combine(DevelopmentSettings.CacheDirectory, "rustyfusion.log");
-        public static string Status => !string.IsNullOrEmpty(state.error) ? state.error : (state.stopping ? "Saving players and stopping RustyFusion..." :
-            IsReady ? "Ready — login " + state.endpoint + ", shard 127.0.0.1:" + state.shardPort :
-            IsRunning ? "Building / starting RustyFusion..." : "Stopped");
-
+        static string LogPath => state.log ?? Path.Combine(DevelopmentSettings.CacheDirectory, "rustyfusion.log");
         static DevelopmentServer()
         {
             var saved = SessionState.GetString(StateKey, "");
@@ -83,7 +76,7 @@ namespace FFOne.Editor.Integration
         [MenuItem("FFOne/Development/Stop RustyFusion", false, 21)]
         public static void Stop()
         {
-            state.pendingPlay = false; state.pendingPlayer = null;
+            state.pendingPlay = false;
             if (!IsRunning) { FinishStop(); return; }
             if (state.stopping) return;
             if (EditorApplication.isPlaying) EditorApplication.isPlaying = false;
@@ -105,14 +98,6 @@ namespace FFOne.Editor.Integration
             Start();
             if (!string.IsNullOrEmpty(state.error) || !IsRunning) return;
             state.pendingPlay = true; Save();
-        }
-
-        public static void RunClientWhenReady(string executable)
-        {
-            if (!File.Exists(ContentPaths.FilePath(executable))) throw new FileNotFoundException("Build the client first.", executable);
-            Start();
-            if (!string.IsNullOrEmpty(state.error) || !IsRunning) return;
-            state.pendingPlayer = executable; Save();
         }
 
         static void OnPlayMode(PlayModeStateChange change)
@@ -138,7 +123,7 @@ namespace FFOne.Editor.Integration
             {
                 bool expected = state.stopping;
                 FinishStop();
-                if (!expected) { state.error = "RustyFusion exited. See the server log for the build or startup error."; Save(); }
+                if (!expected) Debug.LogError("RustyFusion exited. See " + LogPath);
                 return;
             }
             if (state.stopping)
@@ -174,25 +159,9 @@ namespace FFOne.Editor.Integration
                 launchingPlay = true;
                 EditorApplication.EnterPlaymode();
             }
-            if (!string.IsNullOrEmpty(state.pendingPlayer) && IsReady)
-            {
-                string executable = state.pendingPlayer;
-                state.pendingPlayer = null; Save();
-                try
-                {
-                    var start = new ProcessStartInfo {
-                        FileName = executable, WorkingDirectory = Path.GetDirectoryName(executable), UseShellExecute = false,
-                        Arguments = "-logFile " + DevelopmentProcess.Quote(Path.Combine(DevelopmentSettings.CacheDirectory, "player.log"))
-                    };
-                    start.EnvironmentVariables[DevelopmentConnection.ServerVariable] = state.endpoint;
-                    start.EnvironmentVariables[DevelopmentConnection.ProfilesVariable] = state.profiles;
-                    Process.Start(start)?.Dispose();
-                }
-                catch (Exception error) { state.error = "Client launch failed: " + error.Message; Save(); Debug.LogError(state.error); }
-            }
         }
 
-        public static string ReadLogTail(int maximumBytes = 16000)
+        static string ReadLogTail(int maximumBytes)
         {
             if (!File.Exists(ContentPaths.FilePath(LogPath))) return "";
             try
@@ -229,7 +198,8 @@ namespace FFOne.Editor.Integration
         {
             DevelopmentProcess.Close(state.job);
             state.job = 0; state.ready = state.stopping = state.pendingPlay = false;
-            state.error = state.pendingPlayer = null; Save();
+            state.error = null;
+            Save();
         }
         static void Quit()
         {

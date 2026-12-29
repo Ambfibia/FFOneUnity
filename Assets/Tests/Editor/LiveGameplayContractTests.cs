@@ -107,6 +107,28 @@ namespace FFOne.Tests
             var s = new WorldEntitySession(1); s.Apply(new ProtocolFrame(ProtocolWorld.NpcEnter, Bytes(36, (0, 7), (4, 3))));
             s.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, Bytes(232, (0, 7)))); Assert.AreEqual(2, s.Count);
         }
+        [TestCase(0)]
+        [TestCase(100)]
+        public void PeerRespawnIsReportedOnceAtTheDestinationEvenAfterFreshEntry(int entryHp)
+        {
+            var session = new WorldEntitySession(1);
+            int respawns = 0;
+            session.Changed += update =>
+            {
+                if (!update.Respawned) return;
+                respawns++;
+                Assert.That(update.Entity.Id, Is.EqualTo(7));
+                Assert.That(update.Entity.Hp, Is.EqualTo(100));
+                Assert.That((update.Entity.X, update.Entity.Y, update.Entity.Z), Is.EqualTo((125, 250, 375)));
+            };
+            session.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, Bytes(232, (0, 7), (88, entryHp))));
+            Assert.Zero(respawns);
+            session.Apply(new ProtocolFrame(0x31000099, Bytes(36, (0, 7), (4, 100), (8, 125), (12, 250), (16, 375))));
+            Assert.That(respawns, Is.EqualTo(1));
+            session.SetHealth(WorldEntityKind.Player, 7, 101);
+            session.Apply(new ProtocolFrame(0x31000099, Bytes(36, (0, 1), (4, 100))));
+            Assert.That(respawns, Is.EqualTo(1));
+        }
         [Test] public void AppearanceNamesRespectUtf16AlignmentAfterTheNameCheckByte()
         {
             var p = Bytes(232, (0, 7)); Protocol0104.Write64(p, 4, 9876543210);

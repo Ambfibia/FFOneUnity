@@ -147,10 +147,12 @@ namespace FFOne.UI
         }
 
         void ShowPrompt(string title, string body, string value, Func<string, Task> yes, Func<Task> no,
-            string icon = "ui/en/gameplay/journal/messicon_warning", bool deleteMission = false, bool deleteItem = false, int quantity = 0, bool acknowledgementOnly = false)
+            string icon = "ui/en/gameplay/journal/messicon_warning", bool deleteMission = false, bool deleteItem = false, int quantity = 0,
+            bool acknowledgementOnly = false, bool confirmOnSubmit = false)
         {
             prompt?.Dispose();
-            var next = new GameplayPrompt(layers.Host(UiLayer.Dialog), title, body, language == "ru", value, yes, no, message => Error?.Invoke(message), playSound, icon, deleteMission, deleteItem, quantity, acknowledgementOnly);
+            var next = new GameplayPrompt(layers.Host(UiLayer.Dialog), title, body, language == "ru", value, yes, no,
+                message => Error?.Invoke(message), playSound, icon, deleteMission, deleteItem, quantity, acknowledgementOnly, confirmOnSubmit);
             TrackPrompt(next);
         }
 

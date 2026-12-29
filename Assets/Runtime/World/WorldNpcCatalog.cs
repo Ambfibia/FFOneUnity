@@ -15,7 +15,15 @@ namespace FFOne.World
         internal bool FixedConversationHeading;
         internal bool AmbientOnly;
         internal bool IsWarpAgent;
-        internal int ServiceIcon(bool? raceRunning) => Category switch
+        internal const int AlwaysInteractiveLocation = 112;
+        internal bool IsWarpContact;
+        internal bool HasLocationService => Category == AlwaysInteractiveLocation || IsVendor || IsBank || IsWarpContact;
+        internal string MapIconAddress, OverheadIconAddress;
+        internal int OverheadEffect;
+        // ES681 supplies a single camera-facing particle. A custom texture replaces
+        // its symbol on the instance, leaving the shared effect material intact.
+        internal int ServiceIcon(bool? raceRunning) => !string.IsNullOrEmpty(OverheadIconAddress) ? 681 :
+            OverheadEffect > 0 ? OverheadEffect : Category switch
         {
             // The infected-zone Dexbots have the warp map symbol, but no ES number.
             // Static Fusion gates also use type 5 and must not acquire a second sign.
@@ -41,6 +49,10 @@ namespace FFOne.World
         public float Scale, Height, Radius, AttackDelay;
         public float WalkAnimationSpeed = 1, RunAnimationSpeed = 1;
         public string Name, Model, VoiceOwner;
+        internal Dictionary<string, NpcMediaBinding> VoiceOverrides;
+        internal string VoiceAddress(string cue, string locale) =>
+            cue != null && VoiceOverrides != null && VoiceOverrides.TryGetValue(cue, out var media)
+                ? media.Address(locale) : null;
         public string[] IdleClips;
         public int GreetingId, BarkerType, ServiceNumber;
         public string Greeting;
@@ -72,44 +84,62 @@ namespace FFOne.World
             "npc_cocoeggmachine" or "npc_crocpot" or "npc_talkingtree" or
             "npc_timepod" or "npc_kevincar";
 
-        static WorldNpcCatalog ReadRows(NativeDataDocument.RowReader d)
+        static IEnumerable<(string, string, IEnumerable<string>)> ModelRows(NativeDataDocument.RowReader d)
         {
-            var result = new WorldNpcCatalog(); var routes = new Dictionary<string, string>(StringComparer.Ordinal);
-            var aliases = new Dictionary<string, string>(StringComparer.Ordinal); var ambiguousAliases = new HashSet<string>(StringComparer.Ordinal);
-            var vendors = new HashSet<int>();
-            foreach (int row in Children(d, Child(d, Child(d, 0, "m_pVendorTable"), "m_pItemData"))) vendors.Add(Number(d, row, "m_iNpcNumber"));
-            // Category 25 also covers ambient animals and scenery. Only explicit
-            // service, warp and mission bindings make these actors speakers.
-            var contacts = new HashSet<int>(vendors);
-            foreach (int row in Children(d, Child(d, Child(d, 0, "m_pInstanceTable"), "m_pWarpData")))
-                contacts.Add(Number(d, row, "m_iNpcNumber"));
-            foreach (int row in Children(d, Child(d, Child(d, 0, "m_pMissionTable"), "m_pMissionData")))
-            {
-                contacts.Add(Number(d, row, "m_iHNPCID"));
-                contacts.Add(Number(d, row, "m_iHTerminatorNPCID"));
-            }
             foreach (int table in Children(d, Child(d, Child(d, 0, "_ffone"), "tables")))
             {
                 if (Text(d, table, "name") != "native_asset_routes") continue;
                 int rows = Child(d, Child(d, table, "value"), "m_pCharacterModelData");
                 foreach (int row in Children(d, rows))
+                    yield return (Text(d, row, "logicalName"), Text(d, row, "glb"),
+                        Children(d, Child(d, row, "legacyAliases")).Select(alias => d.Nodes[alias].Value));
+            }
+        }
+
+        internal static Dictionary<string, string> ModelRoutes(IEnumerable<(string, string, IEnumerable<string>)> rows)
+        {
+            var routes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            var ambiguousAliases = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (name, path, keys) in rows)
+            {
+                if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(path)) continue;
+                routes[name] = path;
+                foreach (string key in keys)
                 {
-                    string name = Text(d, row, "logicalName"), path = Text(d, row, "glb");
-                    if (name.Length == 0 || path.Length == 0) continue;
-                    routes[name] = path;
-                    foreach (int alias in Children(d, Child(d, row, "legacyAliases")))
-                    {
-                        string key = d.Nodes[alias].Value; if (string.IsNullOrEmpty(key)) continue;
-                        if (aliases.TryGetValue(key, out var previous) && previous != path) ambiguousAliases.Add(key);
-                        else aliases[key] = path;
-                    }
+                    if (string.IsNullOrEmpty(key)) continue;
+                    if (aliases.TryGetValue(key, out var previous) && previous != path) ambiguousAliases.Add(key);
+                    else aliases[key] = path;
                 }
             }
-            // Retain established canonical bindings; only explicit, unambiguous source aliases
-            // may fill an absent key. Never guess a prefab from a localized NPC name.
+            // Only unambiguous aliases may fill an absent canonical binding.
             foreach (var alias in aliases)
                 if (!routes.ContainsKey(alias.Key) && !ambiguousAliases.Contains(alias.Key)) routes.Add(alias.Key, alias.Value);
             if (!routes.ContainsKey("RXcom")) routes.Add("RXcom", RecallPointModel);
+            return routes;
+        }
+
+        static WorldNpcCatalog ReadRows(NativeDataDocument.RowReader d)
+        {
+            var result = new WorldNpcCatalog();
+            var vendors = new HashSet<int>();
+            foreach (int row in Children(d, Child(d, Child(d, 0, "m_pVendorTable"), "m_pItemData"))) vendors.Add(Number(d, row, "m_iNpcNumber"));
+            // Category 25 also covers ambient animals and scenery. Only explicit
+            // service, warp and mission bindings make these actors speakers.
+            var contacts = new HashSet<int>(vendors);
+            var transports = new HashSet<int>();
+            foreach (int row in Children(d, Child(d, Child(d, 0, "m_pInstanceTable"), "m_pWarpData")))
+                transports.Add(Number(d, row, "m_iNpcNumber"));
+            int travel = Child(d, 0, "m_pTransportationTable");
+            foreach (string key in new[] { "m_pTransportationWarpLocation", "m_pBroomstickLocation" })
+                foreach (int row in Children(d, Child(d, travel, key))) transports.Add(Number(d, row, "m_iNPCID"));
+            contacts.UnionWith(transports);
+            foreach (int row in Children(d, Child(d, Child(d, 0, "m_pMissionTable"), "m_pMissionData")))
+            {
+                contacts.Add(Number(d, row, "m_iHNPCID"));
+                contacts.Add(Number(d, row, "m_iHTerminatorNPCID"));
+            }
+            var routes = ModelRoutes(ModelRows(d));
             int npc = Child(d, 0, "m_pNpcTable");
             var meshes = new List<int>(Children(d, Child(d, npc, "m_pNpcMeshData")));
             var barks = new List<int>(Children(d, Child(d, npc, "m_pNpcBarkerData")));
@@ -150,6 +180,10 @@ namespace FFOne.World
                     Style = Child(d, row, "m_iNpcStyle") >= 0 ? Number(d, row, "m_iNpcStyle") : -1,
                     AiType = Number(d, row, "m_iAiType"), Category = category, SightRange = Number(d, row, "m_iSightRange"), Effect = Number(d, row, "m_iEffect"), EruptionSkill = Number(d, row, "m_iMegaType"),
                     IsVendor = vendors.Contains(type) || category == 2,
+                    IsWarpContact = transports.Contains(type),
+                    MapIconAddress = Text(d, row, "_ffoneMapIcon").Trim(),
+                    OverheadEffect = Number(d, row, "_ffoneOverheadEffect"),
+                    OverheadIconAddress = Text(d, row, "_ffoneOverheadIcon").Trim(),
                     FixedConversationHeading = !human && IsFixedInstallation(logical),
                     IsWarpAgent = category == 5 && logical == "npc_dexbot1" && Number(d, row, "m_iMapIcon") == 14,
                     AmbientOnly = category == 25 && Number(d, row, "m_iTeam") != 2 && !contacts.Contains(type),
@@ -167,6 +201,12 @@ namespace FFOne.World
                     AttackDelay = Number(d, row, "m_iDelayTime") * .1f,
                     WalkAnimationSpeed = AnimationSpeed(d, row, "m_fWalkAnimationSpeed"),
                     RunAnimationSpeed = AnimationSpeed(d, row, "m_fRunAnimationSpeed") };
+            }
+            foreach (var media in NpcMediaBinding.Read(d, npc))
+            {
+                if (media.Cue == NpcMediaBinding.Portrait || !result.definitions.TryGetValue(media.Npc, out var definition)) continue;
+                definition.VoiceOverrides ??= new Dictionary<string, NpcMediaBinding>(StringComparer.Ordinal);
+                definition.VoiceOverrides[media.Cue] = media;
             }
             // Some copies of the same vending machine omit their voice bank in XDT.
             // Only reuse a bank when all voiced copies of that service agree.

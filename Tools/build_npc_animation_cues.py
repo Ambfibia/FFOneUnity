@@ -7,7 +7,10 @@ from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[1] / "Assets"
 GROUPS = ASSETS / "AddressableAssetsData/AssetGroups"
-OUTPUT = ASSETS / "Data/Catalogs/NpcAnimationCues.txt"
+OUTPUT = ASSETS / "Data/Catalogs/NpcAnimationCues.asset"
+SCRIPT = ASSETS / "Runtime/Characters/NpcAnimationCues.cs.meta"
+# Serialized NpcAnimationCues.CueKind values.
+KINDS = {"sound": 0, "particle": 1, "tag_p": 2}
 
 
 def addresses(pattern):
@@ -87,17 +90,44 @@ def events():
                             raise ValueError((path, parameter))
                     else:
                         continue
-                    yield "\t".join((controller.stem, motion["name"], format(cue["time"], ".9g"), kind, parameter))
+                    yield controller.stem, motion["name"], cue["time"], KINDS[kind], parameter
+
+
+def catalog(cues):
+    guid = re.search(r"^guid: (\w+)", SCRIPT.read_text(encoding="utf-8"), re.M)[1]
+    yield f"""%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {{fileID: 0}}
+  m_PrefabInstance: {{fileID: 0}}
+  m_PrefabAsset: {{fileID: 0}}
+  m_GameObject: {{fileID: 0}}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {{fileID: 11500000, guid: {guid}, type: 3}}
+  m_Name: NpcAnimationCues
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.Content.NpcAnimationCues
+  Cues:
+"""
+    for controller, motion, time, kind, parameter in cues:
+        yield (f"  - Controller: {json.dumps(controller)}\n"
+               f"    Motion: {json.dumps(motion)}\n"
+               f"    Time: {time:.9g}\n"
+               f"    Kind: {kind}\n"
+               f"    Parameter: {json.dumps(parameter)}\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    text = "".join(row + "\n" for row in events())
+    cues = list(events())
+    text = "".join(catalog(cues))
     if args.check:
         if OUTPUT.read_text(encoding="utf-8") != text:
             raise SystemExit("Stale NPC animation cues. Run python Tools/build_npc_animation_cues.py")
     else:
         OUTPUT.write_bytes(text.encode("utf-8"))
-    print(f"{len(text.splitlines())} NPC animation cues")
+    print(f"{len(cues)} NPC animation cues")

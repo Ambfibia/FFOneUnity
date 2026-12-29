@@ -25,8 +25,15 @@ def main():
     log = ROOT / 'Logs' / f'WholeWorld-{args.stage}.log'
     command = [str(UNITY), '-batchmode', '-projectPath', str(ROOT), '-logFile', str(log)]
     if args.stage in ('tests', 'boundary-tests'):
+        fixtures = [
+            'WorldCellAuthoringTests', 'WorldSourceBindingsTests', 'WorldContentTests',
+            'WorldMotionLifecycleTests', 'WorldStreamingTests', 'NativeEnvironmentEffectsTests',
+            'WorldJumpPadTests', 'WorldZiplineTests', 'WorldSlopeTests', 'NetworkWorldContractTests',
+        ]
+        if args.stage == 'boundary-tests':
+            fixtures.append('WorldBoundaryRepairTests')
         command += ['-runTests', '-testPlatform', 'EditMode', '-testFilter',
-                    'FFOne.Tests.WorldCellAuthoringTests;FFOne.Tests.WorldSourceBindingsTests;FFOne.Tests.WorldContentTests;FFOne.Tests.NetworkWorldContractTests' + (';FFOne.Tests.WorldBoundaryRepairTests' if args.stage=='boundary-tests' else ''),
+                    ';'.join(f'FFOne.Tests.{fixture}' for fixture in fixtures),
                     '-testResults', str(ROOT / ('Logs/WorldBoundaryEditorTests.xml' if args.stage=='boundary-tests' else 'Logs/WholeWorldEditorTests.xml'))]
     else:
         command += ['-executeMethod', 'FFOne.Editor.' + methods[args.stage], '-quit']

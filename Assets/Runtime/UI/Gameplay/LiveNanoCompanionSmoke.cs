@@ -19,7 +19,16 @@ namespace FFOne.UI
 {
     internal sealed partial class LiveNanoCompanionSmoke : MonoBehaviour
     {
-        sealed class Warp { public int npcType, npcX, npcY, npcZ, warp, map; }
+        sealed class Warp
+        {
+            [JsonProperty("npcType")] public int NpcType { get; private set; }
+            [JsonProperty("npcX")] public int NpcX { get; private set; }
+            [JsonProperty("npcY")] public int NpcY { get; private set; }
+            [JsonProperty("npcZ")] public int NpcZ { get; private set; }
+            [JsonProperty("warp")] public int WarpId { get; private set; }
+            [JsonProperty("map")] public int Map { get; private set; }
+        }
+
         FrontendController frontend;
         Keyboard keyboard;
         Transform subject;
@@ -192,19 +201,19 @@ namespace FFOne.UI
         async Task UseWarp(Warp warp)
         {
             World.MovementEnabled = false;
-            await frontend.LiveMoveTo(warp.npcX, warp.npcY, warp.npcZ);
+            await frontend.LiveMoveTo(warp.NpcX, warp.NpcY, warp.NpcZ);
             NetworkEntityView npc = null;
             await Until(() => World.IsReady && (npc = World.Replicas.Actors.FirstOrDefault(a => a.Entity.Kind == WorldEntityKind.Npc &&
-                a.Entity.NpcType == warp.npcType && Math.Abs(a.Entity.X - warp.npcX) < 500 && Math.Abs(a.Entity.Y - warp.npcY) < 500)), "portal NPC in interest");
+                a.Entity.NpcType == warp.NpcType && Math.Abs(a.Entity.X - warp.NpcX) < 500 && Math.Abs(a.Entity.Y - warp.NpcY) < 500)), "portal NPC in interest");
             Check(frontend.LiveUi.OpenNpcTravel(npc.Entity, npc.Definition), "opened portal service");
             await Task.Yield();
-            Submit(frontend.LiveUi.Windows.View.Q<Button>("npc-warp-" + warp.warp));
-            var route = WorldTravelCatalog.Load().Warps.Single(w => w.Id == warp.warp);
+            Submit(frontend.LiveUi.Windows.View.Q<Button>("npc-warp-" + warp.WarpId));
+            var route = WorldTravelCatalog.Load().Warps.Single(w => w.Id == warp.WarpId);
             var confirm = frontend.Root.Q<Button>("prompt-confirm");
             if (route.Cost > 0 || route.ConsumedItem > 0) Submit(confirm);
             else Check(confirm == null, "solo portal goes directly to the requested map");
-            await Until(() => World && World.MapNumber == warp.map && World.IsReady && World.MovementEnabled &&
-                !frontend.LiveUi.TravelBusy, "entered destination map " + warp.map);
+            await Until(() => World && World.MapNumber == warp.Map && World.IsReady && World.MovementEnabled &&
+                !frontend.LiveUi.TravelBusy, "entered destination map " + warp.Map);
         }
 
         static void Submit(Button button)

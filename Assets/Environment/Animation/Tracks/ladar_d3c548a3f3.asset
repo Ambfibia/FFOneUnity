@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce06c4532922447096abc6ecbeef4acd, type: 3}
+  m_Name: ladar_d3c548a3f3
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldAnimationClip
+  SourceId: CustomAssetBundle-e3f4358d0046e4460aa5bfcb5b532b80#310
+  ClipName: nif-default
+  Duration: 3.33
+  Looped: 0
+  ClosedMotion: 1
+  TargetPaths:
+  - .
+  - ladar
+  - ladar2
+  Channels:
+  - Target: 1
+    Property: rotation
+    Clip: {fileID: 7400000, guid: 9e357a62c65c3d84db9ce87f1199e661, type: 2}
+    First: 0
+    Last: 3.33
+    Pre: 1
+    Post: 1
+  - Target: 2
+    Property: rotation
+    Clip: {fileID: 7400000, guid: 3c902b38974551a46b86f8642e84dcf7, type: 2}
+    First: 0
+    Last: 3.33
+    Pre: 1
+    Post: 1
+  Materials: []

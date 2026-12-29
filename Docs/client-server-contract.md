@@ -136,6 +136,42 @@ rejected skip returns `WarpFail` without these changes. The client offers
 free first tuning after loading the lab. Choosing a guide and taking route
 76 sets the Past flag through the ordinary time machine flow.
 
+## Extended mission journal
+
+The existing XDT field `m_iHMissionType` selects the category. A mission uses the
+same category throughout its task chain. The authoring dropdown updates all stages.
+
+| ID | Category | Active limit | Mission waypoint | Contact icon |
+| --- | --- | --- | --- | --- |
+| 1 | Guide | 1 | yes | yes |
+| 2 | Nano | 1 | yes | yes |
+| 3 | World | 4 | yes | yes |
+| 4 | World event | 12 | no | yes |
+| 5 | Temporary | 4 | yes | yes |
+| 6 | Secret | 4 | no | no |
+| 7 | Technical | no category cap | no | no |
+
+The journal groups Nano first, then Guide, World and types 4–7 in order.
+Only administrators see technical entries. Technical tasks use the same
+validated requests, skip mission confirmations, sound and calls, and cannot
+be selected as the tracked mission. An NPC interaction can silently start or
+finish them alongside its ordinary services. The existing 2048 mission flags
+and separate 50-slot quest inventory still apply.
+
+The 2700-byte world entry keeps its nine 52-byte `sRunningQuest` rows.
+Slots 0–5 retain their former meanings and slots 6–8 carry the first three
+new entries. More entries follow immediately in `0x31000148` pages before
+pending completion branch replies. Each page contains two little-endian i32
+words (absolute slot offset starting at 9, count 1–64), then that many
+`sRunningQuest` rows with task ID and three kill IDs, kill counts, quest
+item IDs and required counts. Page restoration emits no live task starts.
+SQLite and PostgreSQL save the full journal and write kill counts in XDT
+enemy order. A successful new start for a completed mission clears its
+client completion flag to reflect an administrative restart.
+
+On abandonment, `0x31000039` with location 2 clears one quest inventory
+counter. It leaves pending location 1 item deletion requests untouched.
+
 ## Monkey Skyway and Slider
 
 The 0104 transportation request `0x13000069` has four signed little-endian words.
@@ -158,3 +194,43 @@ The shared XDT maps trips 107–114 to routes 69–76. Their flight paths in
 boarding and landing positions. Each return trip reverses the same path.
 Slider runs at 2000 server units per second and slows to 450 near stops.
 Its cyclic path lists each of the 18 stops once, including the closing seam.
+
+## NPC interaction and artwork
+
+Keep the existing NPC number. For a location without a model, set
+`m_iHNpc` below zero. Category `m_iNpcType = 112` allows interaction
+without a mission, shop or transport link. Other invisible locations
+require an available interaction. The shard's visibility and interaction
+flags still apply.
+
+NPC rows accept these optional FFOne fields.
+
+| Field | Value |
+| --- | --- |
+| `_ffoneMapIcon` | Address of a Texture2D used on the world map, minimap and compass. Keep `m_iMapIcon` for the map filter and fallback. |
+| `_ffoneOverheadIcon` | Address of a transparent Texture2D applied to a single instance of the ES681 billboard. |
+| `_ffoneOverheadEffect` | Numeric ES prefab ID used when no custom overhead texture is assigned. |
+
+For a quick check, `ui/en/world-map/markers/map_icon_27` is an existing
+texture address. Publish new textures with the client. A visible mission
+indicator takes priority over an NPC's service artwork.
+
+## Appearance colors
+
+Existing color numbers are unchanged. Creation and barber requests use
+positive codes 55–126 in the existing hair and eye fields. Subtract 55
+for the zero-based palette index. Each row has twelve columns. The
+first five rows vary hue, the last spans white to black. Faces 13 and 14
+use numbered artwork and retain their original eye variants.
+
+## Live world edits
+
+The client sends UTF-8 JSON in `0x130000b0`. The shard validates access,
+identities, bounds and revisions and replies with `0x31000150`. Persistent
+placements and mission edits live in the shard's `*.world-edits.json`
+beside its configured database path. Back up this file with the world.
+The shard replays overrides on startup. Clients refresh placements on map
+invalidation and receive mission overrides in `0x31000151` on entry and
+during play. A waypoint references an NPC type, so moving a placement
+also moves its map destination. Clients discard these changes on logout.
+The source XDT and Unity assets remain the base data.

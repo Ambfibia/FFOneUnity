@@ -6,17 +6,25 @@ namespace FFOne.World
     {
         internal System.Func<bool, System.Threading.Tasks.Task> ReportPoisonContact;
         System.Threading.Tasks.Task pendingPoison;
-        bool? sentPoison;
+        bool sentPoison;
         bool pendingPoisonValue;
-        internal bool PoisonContact => pendingPoison != null ? pendingPoisonValue : sentPoison == true;
+        internal bool PoisonContact { get; private set; }
         float nextPoisonSample;
-        Vector2Int attributeTile = new(-1, -1);
-        byte[] terrainAttributes;
+        float nextPoisonReport;
         NativePlayerMotor.Surface surface;
 
         void UpdatePoisonContact()
         {
-            if (!Player || !Stream || !IsReady || ReportPoisonContact == null) return;
+            if (!Player || !Stream || ReportPoisonContact == null) return;
+            if (Time.unscaledTime >= nextPoisonSample)
+            {
+                nextPoisonSample = Time.unscaledTime + .1f;
+                // Only local collision needs to be ready. Waiting for scenery
+                // at the far end of the camera view can miss an entire strip.
+                PoisonContact = MovementEnabled && !playerDead && !PersonalVehicleMounted && !Riding &&
+                    !Ziplining && !UsingLauncher && !slider && Stream.CanMove &&
+                    NativePlayerMotor.IsPoisoned(surface, Player.position, Stream);
+            }
             if (pendingPoison != null)
             {
                 if (!pendingPoison.IsCompleted) return;
@@ -24,30 +32,10 @@ namespace FFOne.World
                 else if (pendingPoison.IsFaulted) Debug.LogWarning(pendingPoison.Exception.GetBaseException().Message);
                 pendingPoison = null;
             }
-            if (Time.unscaledTime < nextPoisonSample) return;
-            nextPoisonSample = Time.unscaledTime + .1f;
-            bool poisoned = !PersonalVehicleMounted && !Riding && PoisonAt(Player.position);
-            if (sentPoison == poisoned) return;
-            pendingPoisonValue = poisoned;
-            pendingPoison = ReportPoisonContact(poisoned);
-            nextPoisonSample = Time.unscaledTime + 1;
-        }
-
-        bool PoisonAt(Vector3 point)
-        {
-            var tile = new Vector2Int(Mathf.FloorToInt(point.x / 512), Mathf.FloorToInt(point.z / 512));
-            if (attributeTile != tile)
-            {
-                attributeTile = tile;
-                terrainAttributes = null;
-                if (tile.x >= 0 && tile.x < 16 && tile.y >= 0 && tile.y < 16)
-                {
-                    var data = FFOne.Content.ContentAssets.Load<TextAsset>(
-                        $"NativeBinary/map/tiles/map_{tile.x:00}_{tile.y:00}/terrain/gameplay/attributes.bin");
-                    if (data) terrainAttributes = data.bytes;
-                }
-            }
-            return NativePlayerMotor.IsPoisoned(surface, terrainAttributes, point, tile);
+            if (sentPoison == PoisonContact || Time.unscaledTime < nextPoisonReport) return;
+            pendingPoisonValue = PoisonContact;
+            pendingPoison = ReportPoisonContact(PoisonContact);
+            nextPoisonReport = Time.unscaledTime + 1;
         }
 
         public BuffState Buffs { get; private set; } = new();
@@ -68,7 +56,9 @@ namespace FFOne.World
         {
             if (BuffMovementBlocked) return 0;
             int slow = Buffs.Value(8);
-            float speed = ResolveBuffSpeed(baseSpeed, Buffs.Value(1), slow, vehicleSpeed);
+            // The egg gives a percentage on a vehicle instead of adding walking speed.
+            int bonus = vehicleSpeed > 0 && Buffs.FromEgg(1) ? 0 : Buffs.Value(1);
+            float speed = ResolveBuffSpeed(baseSpeed, bonus, slow, vehicleSpeed);
             return slow == 0 && Buffs.Has(8) ? speed * .5f : speed;
         }
 #if UNITY_EDITOR || DEBUG

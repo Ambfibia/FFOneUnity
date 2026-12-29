@@ -260,6 +260,7 @@ namespace FFOne.UI
                 slotButtons[slot].focusable = occupied;
                 slotNames[slot].text = occupied ? character.DisplayName : "";
                 slotLevels[slot].text = occupied ? T("ui.character_select.level", "LEVEL {level}").Replace("{level}", character.Level.ToString()) : "";
+                slotLocations[slot].text = occupied ? CharacterLocations.Describe(character, language) : "";
                 RefreshSlotHighlight(slot);
             }
             avatarName.text = SelectedCharacter?.DisplayName ?? "";
@@ -281,7 +282,6 @@ namespace FFOne.UI
             if (character == null) slotHovered[slot] = slotFocused[slot] = false;
             bool highlighted = character != null && (character == SelectedCharacter || slotHovered[slot] || slotFocused[slot]);
             slotRows[slot].EnableInClassList("selection-slot-highlight", highlighted);
-            slotLocations[slot].text = character != null ? CharacterLocations.Describe(character, language, highlighted) : "";
         }
 
         void SelectSlot(int slot)

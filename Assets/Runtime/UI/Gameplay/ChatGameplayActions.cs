@@ -43,7 +43,12 @@ namespace FFOne.UI
         }
 
         internal bool IsChatGrowthNano(int id) => id > 0 && growthNano == id;
-        internal void ReceiveChatGameplay(ProtocolFrame frame) => pendingChatReply?.Invoke(frame);
+        internal void ReceiveChatGameplay(ProtocolFrame frame)
+        {
+            if (frame.PacketType == ProtocolAdministration.MissionEdit)
+                ApplyAdminMissionEdit(frame.Payload);
+            pendingChatReply?.Invoke(frame);
+        }
 
         // The normal shard pump applies the post-state. Only advance a batch after the matching response.
         async Task AwaitChatReply(Func<Task> send, uint success, Func<byte[], bool> matches, uint failure = 0)

@@ -141,6 +141,8 @@ namespace FFOne.Network
             }
             entities[key] = next;
             Changed?.Invoke(new WorldUpdate { Kind = update.Kind, Entity = next, HasHeading = update.HasHeading,
+                Respawned = update.Kind == WorldUpdateKind.Health && next.Kind == WorldEntityKind.Player &&
+                    next.Hp > 0 && (update.Respawned || old.Hp <= 0),
                 NanoExhausted = update.NanoExhausted || (update.Kind == WorldUpdateKind.Nano &&
                     old.NanoId > 0 && old.NanoStamina == 0 && next.NanoId == 0),
                 EquipmentSlot = update.EquipmentSlot, EquipmentItem = update.EquipmentItem });

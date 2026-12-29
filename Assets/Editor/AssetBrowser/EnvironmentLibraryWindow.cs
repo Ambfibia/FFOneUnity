@@ -14,7 +14,6 @@ namespace FFOne.Editor
         Vector2 scroll;
         EnvironmentLibrary.Entry selected;
         const int PageSize = 36;
-        [MenuItem("FFOne/Environment/Environment Library")]
         public static void Open() { var window = GetWindow<EnvironmentLibraryWindow>("Окружение"); window.minSize = new Vector2(740, 500); }
         void OnEnable() { library = EnvironmentLibraryBuilder.Load(); }
         void OnGUI()
@@ -102,9 +101,23 @@ namespace FFOne.Editor
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (GUILayout.Button("Открыть prefab")) AssetDatabase.OpenAsset(prefab);
             if (GUILayout.Button("Показать в Project")) { Selection.activeObject = prefab; EditorGUIUtility.PingObject(prefab); }
-            EditorGUILayout.HelpBox(string.IsNullOrEmpty(selected.AssemblyStatus) ? "Визуальная модель. Сборка для расстановки ещё не создана." : selected.AssemblyStatus, MessageType.Info);
+            bool ready = prefab && path.StartsWith(EnvironmentAssetRules.CompleteTrees, StringComparison.Ordinal) &&
+                prefab.TryGetComponent<MeshFilter>(out var trunk) && trunk.sharedMesh &&
+                prefab.TryGetComponent<MeshCollider>(out var collider) && collider.enabled &&
+                collider.sharedMesh == trunk.sharedMesh && trunk.sharedMesh.HasPreBakeCollisionMesh(false);
+            string status = selected.AssemblyStatus;
+            if (string.IsNullOrEmpty(status))
+                status = ready ? "В префабе уже есть коллайдер. Перетащите префаб из Project в сцену."
+                    : "Визуальная модель. Сборка для расстановки ещё не создана.";
+            EditorGUILayout.HelpBox(status, MessageType.Info);
             EditorGUILayout.HelpBox("Меши и материалы общие. Изменение общего ресурса применяется ко всем использующим его вариантам.", MessageType.Info);
-            if (!selected.Identity.StartsWith("assemblies/") && GUILayout.Button("Собрать prefab для расстановки")) { EnvironmentAssemblyBuilder.Build(selected); EnvironmentLibraryGrouping.Rebuild(library); EditorUtility.SetDirty(library); AssetDatabase.SaveAssetIfDirty(library); }
+            if (!ready && !selected.Identity.StartsWith("assemblies/") && GUILayout.Button("Собрать prefab для расстановки"))
+            {
+                EnvironmentAssemblyBuilder.Build(selected);
+                EnvironmentLibraryGrouping.Rebuild(library);
+                EditorUtility.SetDirty(library);
+                AssetDatabase.SaveAssetIfDirty(library);
+            }
             var environment = prefab ? prefab.GetComponent<FFOne.World.EnvironmentObject>() : null;
             if (environment && environment.OriginalStates.Length > 0) GUILayout.Label("Исходные состояния: " + string.Join(", ", environment.OriginalStates), EditorStyles.wordWrappedLabel);
             if (GUILayout.Button("Открыть общую библиотеку")) ContentLibraryWindow.Open();

@@ -20,6 +20,7 @@ namespace FFOne.Content
         {
             internal JToken Definition;
             internal string ModelPath, TextureName, SecondaryTextureName;
+            internal bool DirectTextures;
             internal GameObject Model;
             internal Texture2D Texture, SecondaryTexture;
         }
@@ -42,10 +43,14 @@ namespace FFOne.Content
             if (weapon == null) return null;
             // HNPCs reference models directly. Several item IDs can share a model,
             // and a rifle-named mesh can use the rocket launcher stance.
-            items ??= Read("data/character_creation/avatar_items");
-            var item = items["items"].FirstOrDefault(i => (string)i["category"] == "weapon" &&
-                (string)i[appearance.Gender]?["models"]?.First?["nativeAsset"]?["path"] == weapon.ModelPath);
-            int type = (int?)item?["equipType"] ?? 0;
+            int type = (int?)weapon.Definition["equipType"] ?? LegacyWeaponType();
+            int LegacyWeaponType()
+            {
+                items ??= Read("data/character_creation/avatar_items");
+                var item = items["items"].FirstOrDefault(i => (string)i["category"] == "weapon" &&
+                    (string)i[appearance.Gender]?["models"]?.First?["nativeAsset"]?["path"] == weapon.ModelPath);
+                return (int?)item?["equipType"] ?? 0;
+            }
             return type switch
             {
                 1 or 2 => "swordguard",
@@ -55,9 +60,9 @@ namespace FFOne.Content
             };
         }
 
-        static HnpcAppearance DescribeHnpc(int index)
+        static HnpcAppearance DescribeHnpc(int index, JToken draft = null)
         {
-            var appearance = hnpcCatalog["appearances"].SingleOrDefault(a => (int)a["index"] == index)
+            var appearance = draft ?? hnpcCatalog["appearances"].SingleOrDefault(a => (int)a["index"] == index)
                 ?? throw new InvalidDataException("Missing accepted HNPC appearance " + index);
             string gender = (string)appearance["gender"];
             var rig = rigCatalog["genders"].Single(g => (string)g["gender"] == gender);
@@ -66,12 +71,31 @@ namespace FFOne.Content
                 ActorRoot = (string)rig["nodes"].Single(n => (int)n["actorBoneIndex"] == 0)["fullPath"],
                 SkeletonPath = (string)rig["skeletonGlb"], SkinPath = TexturePath(gender == "male" ? "m_skin" : "f_skin"),
                 SkinTint = HnpcColor("skin", (int)appearance["skinColor"]), HairTint = HnpcColor("hair", (int)appearance["hairColor"]),
-                Parts = appearance["parts"].Select(p => new HnpcPart {
-                    Definition = p, ModelPath = (string)p["nativeAsset"]?["path"],
-                    TextureName = (string)p["textures"]?.FirstOrDefault(),
-                    SecondaryTextureName = (string)p["textures"]?.ElementAtOrDefault(1)
-                }).ToArray()
+                Parts = HnpcParts(appearance).ToArray()
             };
+        }
+
+        internal static IEnumerable<HnpcPart> HnpcParts(JToken appearance)
+        {
+            var parts = appearance["parts"];
+            var hat = parts.FirstOrDefault(p => (string)p["kind"] == "hat");
+            var glasses = parts.FirstOrDefault(p => (string)p["kind"] == "glasses");
+            var policy = HatPolicy((int?)hat?["equipType"] ?? 0, IsFaceMask((string)glasses?["trueName"]));
+            foreach (var part in parts)
+            {
+                string kind = (string)part["kind"];
+                if (kind == "hair" && policy.hair == 0 || kind == "glasses" && !policy.glasses) continue;
+                bool alternate = kind == "face" && policy.face == 2 || kind == "hair" && policy.hair == 2;
+                // Player equipment can share a texture name with unrelated NPC
+                // assets. Keep the exact published route, including an empty slot.
+                var textures = part["playerTextures"] ?? part["textures"];
+                yield return new HnpcPart {
+                    Definition = part, DirectTextures = part["playerTextures"] != null,
+                    ModelPath = (alternate ? (string)part["hatModel"] : null) ?? (string)part["nativeAsset"]?["path"],
+                    TextureName = (string)textures?.FirstOrDefault(),
+                    SecondaryTextureName = (string)textures?.ElementAtOrDefault(1)
+                };
+            }
         }
 
         static async Task PrepareHnpcCatalogsAsync(CancellationToken token)
@@ -103,30 +127,35 @@ namespace FFOne.Content
             async Task LoadPart(HnpcPart part)
             {
                 var model = NativeModelAssets.PreloadAsync(part.ModelPath, token);
-                var texture = LoadHnpcTextureAsync(part.TextureName, token);
-                var secondary = LoadHnpcTextureAsync(part.SecondaryTextureName, token);
+                var texture = LoadHnpcTextureAsync(part.TextureName, token, part.DirectTextures);
+                var secondary = LoadHnpcTextureAsync(part.SecondaryTextureName, token, part.DirectTextures);
                 await Task.WhenAll(model, texture, secondary);
                 part.Model = model.Result; part.Texture = texture.Result; part.SecondaryTexture = secondary.Result;
             }
         }
 
         /// <summary>Uses accepted HNPC parts/textures directly; NPC appearance indexes are not player item IDs.</summary>
-        public void ApplyHnpc(int appearanceIndex)
+        public void ApplyHnpc(int appearanceIndex) => ApplyHnpc(appearanceIndex, null);
+
+        // The editor previews a draft without replacing the shared appearance catalog.
+        internal void ApplyHnpc(int appearanceIndex, JToken draft)
         {
             try
             {
                 rigCatalog ??= Read("characters/player/shared/player_rig_contract");
                 textureCatalog ??= Read("data/character_creation/runtime_textures"); customization ??= Read("data/character_creation/customization");
                 hnpcCatalog ??= Read("data/hnpc/catalog");
-                var appearance = DescribeHnpc(appearanceIndex);
+                var appearance = DescribeHnpc(appearanceIndex, draft);
                 appearance.Skeleton = Load<GameObject>(appearance.SkeletonPath);
                 appearance.Skin = Load<Texture2D>(appearance.SkinPath);
                 appearance.Profile = ContentAssets.Load<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(appearance.Gender));
                 foreach (var part in appearance.Parts)
                 {
                     part.Model = Load<GameObject>(part.ModelPath);
-                    if (!string.IsNullOrEmpty(part.TextureName)) part.Texture = ResolveHnpcTexture(part.TextureName);
-                    if (!string.IsNullOrEmpty(part.SecondaryTextureName)) part.SecondaryTexture = ResolveHnpcTexture(part.SecondaryTextureName);
+                    Texture2D Texture(string name) => string.IsNullOrEmpty(name) ? null :
+                        part.DirectTextures ? Load<Texture2D>(name) : ResolveHnpcTexture(name);
+                    part.Texture = Texture(part.TextureName);
+                    part.SecondaryTexture = Texture(part.SecondaryTextureName);
                 }
                 ApplyHnpc(appearance);
             }
@@ -199,6 +228,11 @@ namespace FFOne.Content
         {
             hnpcPalette ??= Read("data/hnpc/palette");
             var colors = hnpcPalette[field] as JArray ?? throw new InvalidDataException("Missing HNPC palette " + field);
+            return HnpcColor(colors, selector);
+        }
+
+        internal static Color HnpcColor(JArray colors, int selector)
+        {
             // Authored HNPC selectors index the complete 20-color palette from zero;
             // the player creator's one-based subset is a different contract.
             if (selector < 0 || selector >= colors.Count) return Color.white;
@@ -227,9 +261,10 @@ namespace FFOne.Content
             return Load<Texture2D>(FallbackHnpcTexturePath(trueName));
         }
 
-        static async Task<Texture2D> LoadHnpcTextureAsync(string trueName, CancellationToken token)
+        static async Task<Texture2D> LoadHnpcTextureAsync(string trueName, CancellationToken token, bool direct)
         {
             if (string.IsNullOrEmpty(trueName)) return null;
+            if (direct) return await LoadTextureAsync(trueName, token);
             string path = DeclaredHnpcTexturePath(trueName);
             if (path == null)
             {
@@ -254,7 +289,7 @@ namespace FFOne.Content
             return texture ? texture : throw new FileNotFoundException("Missing HNPC texture", path);
         }
 
-        static string EquippedTexturePath(JToken visual, string field)
+        internal static string EquippedTexturePath(JToken visual, string field)
         {
             var texture = visual?[field] as JObject;
             var candidates = texture?["candidates"] as JArray;

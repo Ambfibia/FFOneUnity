@@ -34,9 +34,11 @@ namespace FFOne.Content
             try
             {
                 if (checkCatalog) ValidateCatalog();
-                var catalog = ContentAssets.Load<WorldCatalog>("World/Catalog");
-                Require(catalog, "world definition");
-                reference = catalog.Tiles.First(t => t.Visuals > 0 && t.Colliders > 0);
+                Require(gameObject.scene.GetComponentInChildren<WorldStreamer>(true), "world streamer in the startup scene");
+                // This small scene contains both visible geometry and scene-owned collision meshes.
+                reference = WorldTileReference.At(0, 1);
+                if (!WorldTileReference.HasCollision(reference.X, reference.Z))
+                    throw new InvalidOperationException("Missing published collision for " + reference.Id);
                 lease = Addressables.LoadSceneAsync(reference.SceneAddress, LoadSceneMode.Additive);
             }
             catch (Exception error)
@@ -59,25 +61,20 @@ namespace FFOne.Content
             Mesh[] embedded = Array.Empty<Mesh>();
             try
             {
-                var cell = lease.Result.Scene.GetRootGameObjects().Single().GetComponent<EnvironmentCellBehaviour>();
-                Require(cell, reference.Id);
-                Require(cell.Definition, "cell definition");
-                if (cell.TileId != reference.Id || cell.Definition.SceneAddress != reference.SceneAddress ||
-                    cell.Bindings.Count(b => b.Visual) != reference.Visuals ||
-                    cell.Bindings.Count(b => !b.Visual) != reference.Colliders)
-                    throw new InvalidOperationException("Cell does not match the catalog: " + reference.Id);
-                var terrain = cell.GetComponentInChildren<FFOne.Runtime.World.WorldTerrainParameters>(true);
-                Require(terrain, "terrain");
-                Require(terrain.GetComponent<MeshCollider>(), "terrain collider");
-                foreach (var binding in cell.Bindings)
-                {
-                    Require(binding.Target, binding.LegacyId);
-                    if (!binding.Visual) Require(binding.Target.GetComponent<Collider>(), binding.LegacyId);
-                }
+                var cell = lease.Result.Scene;
+                if (!cell.isLoaded || cell.name != reference.Id)
+                    throw new InvalidOperationException("Invalid cell scene: " + reference.Id);
+                cell.RequireTerrain(out _);
+                var geometry = cell.GeometryCounts();
+                if (cell.GetComponentsInChildren<WorldSceneAnimation>(true)
+                        .Any(player => !player.Clip || player.Clip.Channels.Any(channel => !channel.Clip)) ||
+                    cell.GetComponentsInChildren<MovingWorldPlatform>(true).Any(platform => !platform.Clip) ||
+                    geometry.visuals == 0 || geometry.colliders == 0)
+                    throw new InvalidOperationException("Incomplete scene geometry or animations in " + reference.Id);
                 var colliders = cell.GetComponentsInChildren<MeshCollider>(true);
                 foreach (var collider in colliders)
                     Require(collider.sharedMesh, collider.name);
-                // Terrain and prefab meshes can be shared. Only scene-embedded
+                // Prefab meshes can be shared. Only scene-embedded
                 // geometry must disappear without an unused-asset sweep.
                 embedded = colliders.Select(c => c.sharedMesh).Distinct()
                     .Where(mesh => mesh.name.StartsWith("Native collision ", StringComparison.Ordinal)).ToArray();

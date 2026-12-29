@@ -10,6 +10,7 @@ using FFOne.UI;
 using FFOne.Tutorial;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace FFOne.Creation
@@ -25,12 +26,15 @@ namespace FFOne.Creation
         CharacterCreation draft;
         VisualElement overlay, panelHost, body, background;
         VisualTreeAsset view;
+        ColorPalette colorPalette;
+        int savedCustomEyeColor;
         Label error;
         Button fullscreen;
         Label generatedName;
         readonly VisualElement[] nameWheels = new VisualElement[3];
         readonly Label[][] nameRows = new Label[3][];
         readonly NameWheelScroll[] nameScrolls = new NameWheelScroll[3];
+        int heldPadWheel = -1;
         readonly int[] nameIndices = { 1, 2, 2 };
         readonly Dictionary<string, int> choiceIndices = new Dictionary<string, int>();
         readonly Dictionary<string, int> colorPages = new Dictionary<string, int>();
@@ -38,8 +42,12 @@ namespace FFOne.Creation
         string customNameText = "";
         CancellationTokenSource lifetime, creationLifetime;
         public bool IsOpen => overlay != null;
-        internal VisualElement GamepadView => overlay;
-        internal bool EditingAppearance => IsOpen && appearanceOpen;
+        internal VisualElement GamepadView => colorPalette?.ActiveView ?? overlay;
+        internal void GoBack()
+        {
+            if (colorPalette?.Close() != true && !busy) Close();
+        }
+        internal bool EditingAppearance => IsOpen && appearanceOpen && colorPalette?.ActiveView == null;
 
         void Start()
         {
@@ -181,6 +189,7 @@ namespace FFOne.Creation
         {
             var focusedControl = frontend.Root.panel?.focusController.focusedElement as VisualElement;
             string focusedBinding = focusedControl?.GetClasses().FirstOrDefault(role => role.StartsWith(BindingPrefix, StringComparison.Ordinal));
+            heldPadWheel = -1;
             Array.Clear(nameScrolls, 0, nameScrolls.Length);
             body?.RemoveFromHierarchy();
             var tree = view.CloneTree();
@@ -199,7 +208,7 @@ namespace FFOne.Creation
         }
         void OnKey(KeyDownEvent evt)
         {
-            if (evt.keyCode == KeyCode.Escape) { if (!busy) Close(); evt.StopImmediatePropagation(); }
+            if (evt.keyCode == KeyCode.Escape) { GoBack(); evt.StopImmediatePropagation(); }
             else if (!appearanceOpen && (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter) &&
                 (evt.target is not VisualElement target || target.GetFirstAncestorOfType<Button>() == null && target is not Button))
             { if (!busy) ContinueName(); evt.StopImmediatePropagation(); }
@@ -308,6 +317,7 @@ namespace FFOne.Creation
 
                 Action("random-name", T("ui.character_create.random", "RANDOM"), () => {
                     PlaySound("randomize"); RandomName();
+                    heldPadWheel = -1;
                     for (int part = 0; part < 3; part++)
                     {
                         nameScrolls[part] = default;
@@ -337,14 +347,31 @@ namespace FFOne.Creation
                 button.ReleasePointer(evt.pointerId);
             }, TrickleDown.TrickleDown);
             button.RegisterCallback<PointerCaptureOutEvent>(_ => nameScrolls[part].Release(Time.unscaledTimeAsDouble));
-            button.AddToClassList("ff-pad-repeat");
             button.RegisterCallback<NavigationSubmitEvent>(_ => {
-                if (!busy) nameScrolls[part].Start(direction, Time.unscaledTimeAsDouble, false);
+                if (busy) return;
+                bool held = Gamepad.current?.buttonSouth.wasPressedThisFrame == true;
+                if (!nameScrolls[part].Start(direction, Time.unscaledTimeAsDouble, held)) return;
+                if (held) heldPadWheel = part;
             }, TrickleDown.TrickleDown);
+            button.RegisterCallback<BlurEvent>(_ => {
+                if (heldPadWheel == part) ReleasePadWheel();
+            });
+        }
+
+        void ReleasePadWheel()
+        {
+            nameScrolls[heldPadWheel].Release(Time.unscaledTimeAsDouble);
+            heldPadWheel = -1;
         }
 
         internal struct NameWheelScroll
         {
+            const double InitialSpeed = 5;
+            const double MaximumSpeed = 100;
+            const double FirstStep = 1 / InitialSpeed;
+            const double FullSpeedTime = 3;
+            static readonly double Growth = Math.Log(MaximumSpeed / InitialSpeed) / (FullSpeedTime - FirstStep);
+
             double started;
             int direction, completed, stopAt;
             public bool Active => direction != 0;
@@ -362,13 +389,15 @@ namespace FFOne.Creation
                 return true;
             }
 
-            // Integrate the original 5 rows/s, accelerating from 1x to 3x between
-            // seconds one and three. UI Toolkit can skip frames between callbacks.
+            // Keep the first tap predictable. Integrate the exponential speed curve
+            // so that even a frame spanning several rows lands on the right name.
             double Rows(double now)
             {
                 double elapsed = now - started;
-                double ramp = Math.Clamp(elapsed - 1, 0, 2);
-                return 5 * (elapsed + .5 * ramp * ramp + 2 * Math.Max(0, elapsed - 3));
+                if (elapsed <= FirstStep) return InitialSpeed * elapsed;
+                double ramp = Math.Min(elapsed, FullSpeedTime) - FirstStep;
+                return 1 + InitialSpeed * (Math.Exp(Growth * ramp) - 1) / Growth
+                    + MaximumSpeed * Math.Max(0, elapsed - FullSpeedTime);
             }
 
             public void Release(double now)
@@ -402,6 +431,7 @@ namespace FFOne.Creation
         void TickNameWheels()
         {
             if (busy || appearanceOpen || custom || !IsOpen) return;
+            if (heldPadWheel >= 0 && Gamepad.current?.buttonSouth.isPressed != true) ReleasePadWheel();
             for (int part = 0; part < 3; part++)
             {
                 if (!nameScrolls[part].Active) continue;
@@ -485,6 +515,8 @@ namespace FFOne.Creation
             Label("face-label", T("ui.character_create.face_label", "FACE"));
             Stepper("face", ChoiceLabel("face"), delta => Step("face", delta));
 
+            colorPalette = new ColorPalette(body);
+            draft.Style.EyeColor = ColorPalette.EyeColorForFace(draft.Style.FaceStyle, draft.Style.EyeColor, ref savedCustomEyeColor);
             Palette("hair", 18);
             Label("eye-label", CreationCatalog.UsesEyeVariants(draft.Style.FaceStyle)
                 ? T("ui.character_create.eye_variant", "EYE VARIANT")
@@ -565,6 +597,22 @@ namespace FFOne.Creation
                     Appearance();
                 };
             }
+            if (category != "skin")
+            {
+                bool hair = category == "hair";
+                var picker = FFView.RequireClass<Button>(body, "ff-picker-" + category);
+                int code = hair ? draft.Style.HairColor : draft.Style.EyeColor;
+                picker.SetEnabled(hair || !CreationCatalog.UsesEyeVariants(draft.Style.FaceStyle));
+                ColorPalette.Preview(picker, T("ui.common.palette", "PALETTE"),
+                    ColorPalette.IsCustom(code) ? ColorPalette.Shade(code - ColorPalette.FirstCustom) : colors[code - 1]);
+                picker.clicked += () => colorPalette.Open(picker, picker.text, code, value =>
+                {
+                    if (hair) draft.Style.HairColor = value;
+                    else draft.Style.EyeColor = value;
+                    PlaySound("select_color");
+                    Appearance();
+                });
+            }
             int pages = (colors.Length + count - 1) / count;
             var left = Required<Button>(body, category + "-page-left");
             var right = Required<Button>(body, category + "-page-right");
@@ -603,6 +651,7 @@ namespace FFOne.Creation
         }
         void RollAppearance(bool initial)
         {
+            savedCustomEyeColor = 0;
             foreach (string category in new[] { "face", "hair", "shirt", "pants", "shoes" })
                 choiceIndices[category] = UnityEngine.Random.Range(0, catalog.Choices(category, draft.Style.Gender).Count);
             draft.Style.SkinColor = UnityEngine.Random.Range(1, (initial ? Mathf.Min(12, catalog.Palette("skin").Length) : catalog.Palette("skin").Length) + 1);
@@ -701,7 +750,7 @@ namespace FFOne.Creation
             if (busy) return;
             creationLifetime?.Cancel(); creationLifetime?.Dispose(); creationLifetime = null;
             frontend?.StopCreationMusic();
-            overlay?.RemoveFromHierarchy(); overlay = null; panelHost = null; body = null;
+            overlay?.RemoveFromHierarchy(); overlay = null; panelHost = null; body = null; colorPalette = null;
             if (frontend != null)
             {
                 frontend.HideLoading();

@@ -4,10 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using FFOne.Content;
+using FFOne.Tutorial;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace FFOne.Editor
@@ -16,15 +18,14 @@ namespace FFOne.Editor
     // authoring inputs only. The player receives a prefab and typed dependencies.
     public static class EffectModelRecovery
     {
-        [MenuItem("FFOne/Content/Recover missing effect models")]
         public static void Publish()
         {
             int count = 0;
             string[] roots = { "Assets/VFX/Effects", "Assets/VFX/Projectiles" };
-            foreach (var guid in AssetDatabase.FindAssets("t:NativeEffectDefinition", roots))
+            foreach (var guid in AssetDatabase.FindAssets("t:Prefab", roots))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                var effect = AssetDatabase.LoadAssetAtPath<NativeEffectDefinition>(path);
+                var effect = ContentPaths.EffectPrefabAtPath(path);
                 if (!effect || effect.Model || effect.Identity != $"map/shared/effects/es{effect.Id}.closure" &&
                     effect.Identity != $"map/shared/projectiles/effects/es{effect.Id}.closure") continue;
                 var source = AssetDatabase.LoadAssetAtPath<NativeDataDocument>($"Assets/Data/Tables/{effect.Identity}.asset");
@@ -34,7 +35,7 @@ namespace FFOne.Editor
                 if ((int)table["effectId"] != effect.Id) throw new InvalidDataException(path);
                 var model = new EffectModel(table);
                 if (!model.HasModel) continue;
-                model.Publish(effect, path.Substring(0, path.LastIndexOf('/')));
+                model.Publish(path);
                 count++;
             }
             Debug.Log($"Recovered {count} effect models.");
@@ -73,18 +74,33 @@ namespace FFOne.Editor
             static JToken Component(JToken go, int type) =>
                 go["m_Component"].FirstOrDefault(pair => (int)pair[0] == type)?[1];
 
-            public void Publish(NativeEffectDefinition effect, string folder)
+            public void Publish(string effectPath)
             {
-                string modelPath = $"{folder}/Models/ES{effect.Id}.asset";
-                string prefabPath = $"{folder}/Prefabs/ES{effect.Id}.prefab";
+                var contents = PrefabUtility.LoadPrefabContents(effectPath);
+                try
+                {
+                    var effect = contents.GetComponent<TutorialEffectPlayback>();
+                    string folder = effectPath.Substring(0, effectPath.LastIndexOf('/'));
+                    var prefab = PublishModel(effect.Id, folder, contents.scene);
+                    effect.Model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, contents.transform);
+                    if (!effect.Model || !PrefabUtility.SaveAsPrefabAsset(contents, effectPath))
+                        throw new IOException("Could not bind the recovered model to " + effectPath);
+                }
+                finally { PrefabUtility.UnloadPrefabContents(contents); }
+            }
+
+            GameObject PublishModel(int id, string folder, Scene scene)
+            {
+                string modelPath = $"{folder}/Models/ES{id}.asset";
+                string prefabPath = $"{folder}/Prefabs/ES{id}.prefab";
                 if (File.Exists(modelPath) || File.Exists(prefabPath))
-                    throw new IOException($"Review the existing unbound model for ES{effect.Id} before publishing.");
-                var model = new GameObject((string)root["m_Name"]);
+                    throw new IOException($"Review the existing unbound model for ES{id} before publishing.");
+                var model = ObjectFactory.CreateGameObject(scene, HideFlags.None, (string)root["m_Name"]);
                 try
                 {
                     Populate(root, model);
                     if (meshes.Count == 0 || !model.GetComponentInChildren<MeshRenderer>())
-                        throw new InvalidDataException($"ES{effect.Id} has no drawable mesh.");
+                        throw new InvalidDataException($"ES{id} has no drawable mesh.");
 
                     foreach (string subfolder in new[] { "Models", "Prefabs" })
                         if (!AssetDatabase.IsValidFolder(folder + "/" + subfolder))
@@ -109,9 +125,7 @@ namespace FFOne.Editor
                     foreach (var renderer in prefab.GetComponentsInChildren<MeshRenderer>(true))
                         if (!renderer.GetComponent<MeshFilter>().sharedMesh || !renderer.sharedMaterial ||
                             !renderer.sharedMaterial.mainTexture) throw new InvalidDataException(prefabPath);
-                    effect.Model = prefab;
-                    EditorUtility.SetDirty(effect);
-                    AssetDatabase.SaveAssetIfDirty(effect);
+                    return prefab;
                 }
                 finally
                 {
@@ -159,7 +173,7 @@ namespace FFOne.Editor
                 foreach (var child in tr["m_Children"])
                 {
                     var node = Resolve(Resolve(child)["m_GameObject"]);
-                    var item = new GameObject((string)node["m_Name"]);
+                    var item = ObjectFactory.CreateGameObject(instance.scene, HideFlags.None, (string)node["m_Name"]);
                     item.transform.SetParent(instance.transform, false);
                     Populate(node, item);
                 }

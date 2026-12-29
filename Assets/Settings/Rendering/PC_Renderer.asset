@@ -28,7 +28,9 @@ MonoBehaviour:
   - {fileID: 7833122117494664109}
   - {fileID: 4018071986318592954}
   - {fileID: 810945397461483501}
-  m_RendererFeatureMap: ad6b866f10d7b46c
+  - {fileID: 5277348260735692034}
+  - {fileID: 6115199359836592268}
+  m_RendererFeatureMap: ad6b866f10d7b46cbacb77d22e0fc337edffeddb8a0e410b022d2d5548e83c498c98c1056b8ddd54
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -159,13 +161,54 @@ MonoBehaviour:
   m_Settings:
     AOMethod: 0
     Downsample: 0
-    AfterOpaque: 0
-    Source: 1
+    AfterOpaque: 1
+    Source: 0
     NormalSamples: 1
-    Intensity: 0.4
+    Intensity: 0.6
     DirectLightingStrength: 0.25
-    Radius: 0.3
+    Radius: 0.4
     Samples: 1
     BlurQuality: 0
     Falloff: 100
     SampleCount: -1
+--- !u!114 &5277348260735692034
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1614fc811f8f184697d9bee70ab9fe5, type: 3}
+  m_Name: Eruption decals
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.DecalRendererFeature
+  m_Active: 1
+  m_Settings:
+    technique: 2
+    maxDrawDistance: 400
+    decalLayers: 0
+    dBufferSettings:
+      surfaceData: 0
+    screenSpaceSettings:
+      normalBlend: 1
+--- !u!114 &6115199359836592268
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1501865092b14e53b4b22f5012119a09, type: 3}
+  m_Name: Damage overlay
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.DamageOverlayFeature
+  m_Active: 1
+  injectionPoint: 600
+  fetchColorBuffer: 0
+  requirements: 0
+  passMaterial: {fileID: 2100000, guid: f1f30048712c4127888b3bf4dce1936a, type: 2}
+  passIndex: 0
+  bindDepthStencilAttachment: 0
+  m_Version: 1

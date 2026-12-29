@@ -26,7 +26,6 @@ namespace FFOne.Editor
             "Characters/Player/Vehicles", "Characters/Player/Traversal", "VFX"
         };
         const int PageSize=48;
-        [MenuItem("FFOne/Content/Asset Browser",priority=0)]
         public static void Open() => GetWindow<ContentLibraryWindow>("Asset Browser");
         void OnEnable()
         {

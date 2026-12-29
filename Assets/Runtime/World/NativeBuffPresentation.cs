@@ -81,9 +81,9 @@ namespace FFOne.World
         }
         GameObject Spawn(int buffId, int effect, bool instant, float lifetime)
         {
-            if (!ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(effect)))
+            if (!EffectPrefabs.Load(EffectPrefabs.Resource(effect)))
             {
-                if (attemptedMissing.Add(effect)) Debug.LogWarning("Accepted buff effect closure is not published: ES" + effect);
+                if (attemptedMissing.Add(effect)) Debug.LogWarning("Missing buff effect prefab ES" + effect);
                 return null;
             }
             Transform anchor = Anchor(buffId, instant);

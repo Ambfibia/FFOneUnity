@@ -153,6 +153,7 @@ namespace FFOne.UI
                 var closeComparison = FFView.RequireClass<Button>(comparison, "inventory-detail-close");
                 closeComparison.clicked += () =>
                 {
+                    playSound?.Invoke("button");
                     bool transferFocus = closeComparison.focusController?.focusedElement == closeComparison;
                     detail.RemoveFromClassList("inventory-item-detail--compare");
                     if (transferFocus) closeItem.Focus();
@@ -193,7 +194,7 @@ namespace FFOne.UI
             return opener.enabledInHierarchy && scope.Contains(opener) ? opener : null;
         }
 
-        bool CloseInventoryDetail()
+        bool CloseInventoryDetail(bool cancelled = true)
         {
             if (Windows.View?.userData is not InventorySlots slots || slots.ActiveDetail == null) return false;
             var detail = slots.ActiveDetail;
@@ -201,6 +202,7 @@ namespace FFOne.UI
             slots.ActiveDetail = null;
             if (detail == slots.ItemDetail)
             {
+                if (cancelled) playSound?.Invoke("button");
                 // The next item reuses this card. A late reply must not dismiss its new contents.
                 chestDetail = null;
                 detail.RemoveFromClassList("inventory-item-detail--open");
@@ -288,18 +290,19 @@ namespace FFOne.UI
             trash.SetEnabled(!equipped && CanDeleteItem && item.MetadataComplete);
             detail.userData = (Action<Button>)(button =>
             {
-                if (!item.Equals(ItemAt(container, index))) { CloseInventoryDetail(); return; }
+                if (!item.Equals(ItemAt(container, index))) { CloseInventoryDetail(cancelled: false); return; }
                 if (button == trash)
                 {
-                    CloseInventoryDetail();
+                    CloseInventoryDetail(cancelled: false);
                     ConfirmInventoryDelete(index);
                     return;
                 }
                 if (chest) { _ = OpenInventoryChest(index, detail); return; }
-                CloseInventoryDetail();
+                CloseInventoryDetail(cancelled: false);
                 _ = RequestItemMove(container, index, equipped ? FFOne.Network.ItemContainer.Inventory : FFOne.Network.ItemContainer.Equipment,
                     button == secondary ? 7 : destination);
             });
+            if (!chest) playSound?.Invoke("button");
             return true;
         }
 

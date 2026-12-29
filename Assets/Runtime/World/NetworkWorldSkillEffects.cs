@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FFOne.Content;
 using FFOne.Network;
+using FFOne.Tutorial;
 using UnityEngine;
 
 namespace FFOne.World
@@ -11,7 +12,7 @@ namespace FFOne.World
     {
         static WorldNanoEffectLibrary library;
         static bool attempted;
-        internal static NativeEffectDefinition Find(int id, int fallback = 0)
+        internal static TutorialEffectPlayback Find(int id, int fallback = 0)
         {
             if (id <= 0) return null;
             if (!attempted) { attempted = true; library = Resources.Load<WorldNanoEffectLibrary>("WorldCombatEffects"); }
@@ -19,8 +20,8 @@ namespace FFOne.World
                 foreach (var effect in library.Effects) if (effect && effect.Id == id) return effect;
             var published = WorldNanoEffectLibrary.Find(id);
             if (published) return published;
-            var definition = ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(id)) ??
-                ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(id, projectile: true));
+            var definition = EffectPrefabs.Load(EffectPrefabs.Resource(id)) ??
+                EffectPrefabs.Load(EffectPrefabs.Resource(id, projectile: true));
             if (definition && definition.Id == id) return definition;
             return fallback > 0 ? Find(fallback) : null;
         }

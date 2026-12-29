@@ -145,10 +145,20 @@ namespace FFOne.Content
             foreach (var node in personalVehicle.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
             personalVehicle.AddComponent<NativeVehicleExhaust>().Initialize((string)row["model"]);
         }
+        internal bool WeaponHolstered { get; private set; }
+
+        internal void SetWeaponHolstered(bool hidden)
+        {
+            if (WeaponHolstered == hidden) return;
+            WeaponHolstered = hidden;
+            SetWeaponVisible(!hidden && PersonalVehicleId == 0 && !ziplinePresentation &&
+                !launcherPresentation && skywayModel == null && !HasActiveEmote);
+        }
+
         void SetWeaponVisible(bool visible)
         {
             if (actorBones == null) return;
-            visible &= ComputerId == 0;
+            visible &= ComputerId == 0 && !WeaponHolstered;
             foreach (var pair in actorBones.Where(p => p.Key.EndsWith("/Bip01 Rweapon01", StringComparison.Ordinal) || p.Key.EndsWith("/Bip01 Lweapon01", StringComparison.Ordinal)))
                 foreach (var renderer in pair.Value.GetComponentsInChildren<Renderer>(true))
                     if (!ziplineTrolley || !renderer.transform.IsChildOf(ziplineTrolley.transform)) renderer.enabled = visible;

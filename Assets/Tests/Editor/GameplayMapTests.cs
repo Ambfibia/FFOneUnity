@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using FFOne.Network;
 using FFOne.Tutorial;
 using FFOne.UI;
 using FFOne.World;
@@ -32,6 +33,41 @@ namespace FFOne.Tests
             Track(450, 1);
             GameplayUiController.CollectObjectiveEnemies(enemies, null, null, System.Array.Empty<GameplayItemState>());
             Assert.That(enemies, Is.Empty);
+        }
+
+        [Test]
+        public void DistantEnemyGoalsFollowServerPlacementsAndRemainingKillTypes()
+        {
+            // Task 5143 has three kill types, no terminator or explicit waypoint.
+            var task = WorldMissionCatalog.Load().Find(5143);
+            var entry = GameplayUiValidationData.Entry();
+            var load = entry.RawLoadData;
+            Protocol0104.Write32(load, 2032, task.TaskId);
+            Protocol0104.Write32(load, 2500, task.MissionId);
+            for (int i = 0; i < 3; i++)
+            {
+                Protocol0104.Write32(load, 2036 + i * 4, task.KillTypes[i]);
+                Protocol0104.Write32(load, 2048 + i * 4, i < 2 ? 1 : 0);
+            }
+            var session = new GameplayUiSession(_ => new GameplayLevelLimits(1000, 10000));
+            session.SetWorld(entry);
+            using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null);
+            var player = WorldCoordinates.FromServer(350000, 640000, 0);
+            Vector3? Goal() => ui.FindObjectivePoint(player, RetrobutionMapLayout.Dark);
+            Assert.That(Goal(), Is.Null);
+            Assert.True(ui.ReceiveMapPresence(new ProtocolFrame(0x3100013b, ProtocolTravel.Words(3, 4,
+                1, task.KillTypes[0], 359000, 640000, 0, // nearer but across the zone boundary
+                2, task.KillTypes[0], 280000, 640000, 0,
+                3, task.KillTypes[1], 220000, 640000, 0,
+                4, task.KillTypes[2], 349000, 640000, 0)))); // already complete
+            Assert.AreEqual(WorldCoordinates.FromServer(280000, 640000, 0), Goal());
+            Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000034, ProtocolTravel.Words(task.KillTypes[0]))));
+            Assert.AreEqual(WorldCoordinates.FromServer(220000, 640000, 0), Goal());
+            Assert.True(ui.ReceiveMapPresence(new ProtocolFrame(0x3100013b,
+                ProtocolTravel.Words(3, 1, 3, task.KillTypes[1], 230000, 640000, 0))));
+            Assert.AreEqual(WorldCoordinates.FromServer(230000, 640000, 0), Goal());
+            Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000034, ProtocolTravel.Words(task.KillTypes[1]))));
+            Assert.That(Goal(), Is.Null);
         }
 
         [Test]

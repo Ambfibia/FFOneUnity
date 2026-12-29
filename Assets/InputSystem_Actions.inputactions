@@ -1268,6 +1268,15 @@
                     "processors": "",
                     "interactions": "",
                     "initialStateCheck": true
+                },
+                {
+                    "name": "CameraFocus",
+                    "type": "Button",
+                    "id": "5b4e0d41-765b-49a9-8389-eab52d204bde",
+                    "expectedControlType": "",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": true
                 }
             ],
             "bindings": [
@@ -1527,7 +1536,7 @@
                 {
                     "name": "pad",
                     "id": "b5fd3679-7601-5b50-a6fd-ce4262a37af1",
-                    "path": "<Gamepad>/rightStickPress",
+                    "path": "<Gamepad>/leftStickPress",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -1659,7 +1668,7 @@
                 {
                     "name": "pad",
                     "id": "86f3ae75-c67a-5e62-9168-bbcc4a6a5c59",
-                    "path": "",
+                    "path": "<Gamepad>/dpad/down",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -1692,7 +1701,7 @@
                 {
                     "name": "pad",
                     "id": "1cf64aa1-8907-5d0c-b3c0-6f415769ee58",
-                    "path": "",
+                    "path": "<Gamepad>/dpad/up",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -2537,6 +2546,17 @@
                     "isPartOfComposite": false
                 },
                 {
+                    "name": "primary",
+                    "id": "908e5584-f1cd-4398-af8a-315b6dec4886",
+                    "path": "<Mouse>/middleButton",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Keyboard&Mouse",
+                    "action": "CameraFocus",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
                     "name": "alternate",
                     "id": "1417a1b2-f0f5-56c7-a125-acd694807dfc",
                     "path": "",
@@ -2548,6 +2568,17 @@
                     "isPartOfComposite": false
                 },
                 {
+                    "name": "alternate",
+                    "id": "90c42c5a-d54c-4fd5-9759-2fc4d788318c",
+                    "path": "",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Keyboard&Mouse",
+                    "action": "CameraFocus",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
                     "name": "pad",
                     "id": "7578b0b7-3bdb-5d96-be9a-9a5f15ab3e87",
                     "path": "",
@@ -2555,6 +2586,17 @@
                     "processors": "",
                     "groups": "Gamepad",
                     "action": "None",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "pad",
+                    "id": "a6961e51-0ecc-4be2-8277-98b7a60a208f",
+                    "path": "<Gamepad>/rightStickPress",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Gamepad",
+                    "action": "CameraFocus",
                     "isComposite": false,
                     "isPartOfComposite": false
                 }

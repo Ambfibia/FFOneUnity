@@ -100,9 +100,9 @@ namespace FFOne.Tutorial
             if (Stage.Scene == TutorialScene.BasicMove) nanoEquipped = false;
             UpdateLessonBarrier();
             // The skyline in the flyovers extends beyond the gameplay horizon.
-            if (worldStream) worldStream.SetResidentHorizon(Stage.Scene == TutorialScene.None
+            if (projection) projection.SetResidentHorizon(Stage.Scene == TutorialScene.None
                 ? WorldObjectRange.DefaultHorizon : 512);
-            stageTime = 0; audioCursor = 0;
+            stageTime = 0;
             stageOrigin = Player.position; stageOriginYaw = yaw;
             if (!preserveEvents) { deaths = damageNpc = damageUser = 0; jumped = nanoPowerUsed = false; }
             missionSelected = accepted = rewardClaimed = warped = false;
@@ -174,7 +174,7 @@ namespace FFOne.Tutorial
                     1012 => LairDexter,
                     _ => BridgeGuide
                 };
-                FacePlayer(TutorialCinematicExpressions.Heading(warpTarget, destinationFocus, Player.rotation));
+                FacePlayer(Heading(warpTarget, destinationFocus, Player.rotation));
                 pitch = LegacyGameplayCameraInput.DefaultPitch;
                 WarpPlayer(warpTarget);
                 // Present the destination camera before lifting the overlay.
@@ -365,7 +365,7 @@ namespace FFOne.Tutorial
                     if (SceneDone)
                     {
                         // Both the Timeline and its skip actions have already staged the duel.
-                        FacePlayer(TutorialCinematicExpressions.Heading(Player.position, Actor(4000).transform.position, Player.rotation));
+                        FacePlayer(Heading(Player.position, Actor(4000).transform.position, Player.rotation));
                         SetStage(4, 10);
                     }
                     break;
@@ -377,7 +377,7 @@ namespace FFOne.Tutorial
                 case 13:
                     if (SceneDone)
                     {
-                        FacePlayer(TutorialCinematicExpressions.Heading(Player.position, Actor(4001).transform.position, Player.rotation));
+                        FacePlayer(Heading(Player.position, Actor(4001).transform.position, Player.rotation));
                         SetStage(4, 15);
                     }
                     break;

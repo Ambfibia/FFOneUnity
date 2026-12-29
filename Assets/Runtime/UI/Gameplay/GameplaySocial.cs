@@ -24,8 +24,14 @@ namespace FFOne.UI
         public void ConfigureSocial(FusionClient client, CancellationToken token, Func<IEnumerable<WorldEntity>> peers, IEnumerable<ProtocolFrame> bootstrap)
         {
             socialClient = client; socialToken = token; socialPeers = peers;
+            SendEditorCommand = client == null ? null : bytes => client.EditWorldAsync(bytes, token);
             buddyMore?.SetEnabled(SocialAvailable);
-            foreach (var frame in bootstrap ?? Array.Empty<ProtocolFrame>()) ReceiveSocial(frame);
+            foreach (var frame in bootstrap ?? Array.Empty<ProtocolFrame>())
+            {
+                // Mission overrides can arrive in the same read as the loading acknowledgement.
+                if (frame.PacketType == ProtocolAdministration.MissionEdit) ApplyAdminMissionEdit(frame.Payload);
+                else ReceiveSocial(frame);
+            }
             nextMailCheck = Time.unscaledTime + 60;
             UpdateGuideMailNotices();
         }
@@ -255,6 +261,7 @@ namespace FFOne.UI
 
         void DisposeSocial()
         {
+            SendEditorCommand = null;
             socialClient = null;
             invitations.Clear();
             currentInvitation = null;

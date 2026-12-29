@@ -1,0 +1,20 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Template name="MediaSlot" src="MediaSlot.uxml" />
+    <Style src="MediaPicker.uss" />
+    <ui:VisualElement class="ff-admin-line ff-admin-tabs media-tabs">
+        <ui:Button class="ff-button ff-admin-tab media-picture-tab ff-admin-current" text="Портрет" />
+        <ui:Button class="ff-button ff-admin-tab media-audio-tab" text="Озвучка" />
+    </ui:VisualElement>
+    <ui:VisualElement class="ff-admin-body media-bindings">
+        <ui:VisualElement class="author-row media-base">
+            <ui:Image class="ff-admin-icon media-icon" />
+            <ui:Button class="ff-button ff-admin-switch media-portrait author-choice" tooltip="Выбрать стандартный портрет" />
+            <ui:Button class="ff-button ff-admin-switch media-voice author-choice ff-admin-hidden" tooltip="Выбрать общий набор реплик" />
+        </ui:VisualElement>
+        <ui:DropdownField label="Реплика" class="media-cue ff-admin-hidden" />
+        <ui:Label class="author-note media-hint" tooltip="При назначении Unity добавит файл в Addressables. Сохраните NPC, чтобы записать связь. Если варианта RU нет, игра использует EN, затем стандартный ресурс." />
+        <ui:Instance template="MediaSlot" class="media-en" />
+        <ui:Instance template="MediaSlot" class="media-ru" />
+        <ui:Label class="author-note media-message ff-admin-hidden" />
+    </ui:VisualElement>
+</ui:UXML>

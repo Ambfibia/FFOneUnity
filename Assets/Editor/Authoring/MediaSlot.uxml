@@ -1,0 +1,11 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements">
+    <ui:VisualElement class="author-row media-slot">
+        <ui:Label class="media-language" />
+        <ui:Image class="media-preview" />
+        <uie:ObjectField class="media-field" allow-scene-objects="false" />
+        <ui:Button class="ff-button ff-button--primary media-assign ff-admin-hidden" text="Назначить" tooltip="Добавить в Addressables и назначить этому NPC" />
+        <ui:Button class="ff-button ff-button--primary media-cancel ff-admin-hidden" text="Отмена" tooltip="Вернуть прежний выбор" />
+        <ui:Button class="ff-button ff-button--primary media-import" text="Из файла…" tooltip="Импортировать файл с диска и сразу назначить этому NPC" />
+        <ui:Button class="ff-button ff-button--primary media-reset ff-admin-hidden" text="Снять" tooltip="Снять назначение без удаления файла" />
+    </ui:VisualElement>
+</ui:UXML>

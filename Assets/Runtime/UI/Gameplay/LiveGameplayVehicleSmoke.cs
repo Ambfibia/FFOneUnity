@@ -130,9 +130,26 @@ namespace FFOne.UI
                 await frontend.LiveUi.RequestItemMove(ItemContainer.Inventory, item.Item1, ItemContainer.Equipment, 8);
                 await Wait(() => state.Snapshot.Equipment[8].ItemId == item.Item2, "vehicle equips through the native item movement path");
                 await Frames(3);
+                bool checkRecall = extended && item.Item2 == 1;
+                if (checkRecall)
+                {
+                    await frontend.Session.ActivateNanoAsync(0);
+                    await Wait(() => state.Snapshot.ActiveNanoSlot == 0 && frontend.LiveWorld.LocalNano.Model,
+                        "the active companion is rendered before mounting the hoverboard");
+                    Capture(worldTexture, "hoverboard-before-mount");
+                    peerFrames.Clear();
+                }
                 Submit(await OpenVehicleMenu());
                 await Wait(() => state.Snapshot.VehicleMounted && frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button waits for the production mount acknowledgement");
+                if (checkRecall)
+                {
+                    Check(state.Snapshot.ActiveNanoSlot == -1 && !frontend.LiveWorld.LocalNano.Model,
+                        "the hoverboard replaces the summoned Nano on the owner");
+                    await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolGameplay.NanoActiveBroadcast &&
+                        Protocol0104.Read32(f.Payload, 0) == state.Snapshot.PlayerId && Protocol0104.Read16(f.Payload, 4) == 0),
+                        "a nearby player receives the Nano withdrawal");
+                }
                 var model = avatar.PersonalVehicleObject;
                 bool invisible = item.Item2 is 31 or 32;
                 Check(avatar.PersonalVehicleId == item.Item2 && model && model.transform.parent.name == "vehicle"
@@ -160,6 +177,9 @@ namespace FFOne.UI
                 Submit(await OpenVehicleMenu());
                 await Wait(() => !state.Snapshot.VehicleMounted && !frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button dismount restores the ordinary avatar motor");
+                if (checkRecall)
+                    Check(state.Snapshot.ActiveNanoSlot == -1 && !frontend.LiveWorld.LocalNano.Model,
+                        "dismount leaves the Nano stowed");
                 Check(!sound || !sound.isPlaying, "dismount stops the engine loop");
                 var start = FFOne.World.WorldCoordinates.ToServer(before); await frontend.LiveMoveTo(start.x, start.y, start.z);
                 await frontend.LiveUi.RequestItemMove(ItemContainer.Equipment, 8, ItemContainer.Inventory, item.Item1);

@@ -143,7 +143,7 @@ namespace FFOne.Editor
         public static AnimationClip Animation(JToken data)
         {
             if (!data["m_CompressedRotationCurves"].Any() && !data["m_RotationCurves"].Any() && !data["m_PositionCurves"].Any() &&
-                !data["m_ScaleCurves"].Any()) return null; // Material-only keys live in NativeEffectDefinition.
+                !data["m_ScaleCurves"].Any()) return null; // Material-only keys live on the effect prefab.
             var clip = new AnimationClip
             {
                 legacy = true, name = (string)data["m_Name"], frameRate = (float)data["m_SampleRate"],

@@ -47,6 +47,13 @@ VisualElement.option-small { background-image: url("/Assets/UI/Artwork/en/option
 .tab-controls.selected { left:799px; top:3px; width:194px; height:61px; background-image: url("/Assets/UI/Artwork/en/option/tab-controls-selected.png"); }
 .option-radio { background-image: url("/Assets/UI/Artwork/en/option/radio-empty.png"); }
 .option-radio.selected { background-image: url("/Assets/UI/Artwork/en/option/radio-checked.png"); }
+.option-display-background { position: absolute; left: 10px; top: 50px; width: 650px; height: 244px; }
+.option-display-background--right { left: 560px; top: 64px; width: 385px; height: 230px; }
+.option-movement { position: absolute; left: 0; top: 267px; flex-direction: row; height: 21px; }
+.option-movement--weapon { left: 450px; }
+.option-movement > .option-label { width: 300px; margin-right: 10px; }
+.option-movement > .option-radio { width: 22px; height: 21px; }
+.option-movement > .option-small { width: 38px; }
 .option-dropdown {
     font-size:12px; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
     padding-right:27px;
@@ -77,19 +84,10 @@ VisualElement.option-small { background-image: url("/Assets/UI/Artwork/en/option
 .option-page-graphics .option-label,
 .option-page-graphics .unity-label.option-small { padding-bottom:1px; }
 .option-list { background-image: url("/Assets/UI/Artwork/en/option/textfield.png"); -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2; }
-.option-swatch { width: 20px; height: 20px; font-size: 10px; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); background-image: url("/Assets/UI/Artwork/en/option/color-box.png"); }
-/* The marker overflows the 20px swatch without changing its hit rectangle. */
-.option-swatch-marker { display:none; position:absolute; left:-2px; top:-2px; width:24px; height:24px; background-image:url('../Artwork/en/option/color-selected.png'); -unity-background-scale-mode:stretch-to-fill; }
-.option-swatch.selected .option-swatch-marker { display:flex; }
-.option-swatch-row { height:30px; flex-direction:row; }
-.option-swatch-slot { width:30px; height:30px; flex-shrink:0; }
 .option-scaling { position:absolute; left:720px; top:300px; width:225px; height:210px; }
 .option-scaling-header { position:absolute; left:0; top:0; width:225px; height:45px; }
 .option-scaling-title { position:absolute; left:10px; top:8px; right:4px; height:24px; white-space:nowrap; }
 .option-ru .option-scaling-title { font-size:10px; }
-.option-swatch:hover > .option-swatch-marker,
-.option-swatch:focus > .option-swatch-marker { display:flex; opacity:.55; }
-.option-swatch.selected > .option-swatch-marker { opacity:1; }
 .option-scaling-body { position:absolute; left:0; top:30px; width:225px; height:180px; }
 .option-scaling-help, .option-scaling-label {
     position:absolute; left:10px; right:10px; margin:0; padding:0;
@@ -142,7 +140,26 @@ VisualElement.option-small { background-image: url("/Assets/UI/Artwork/en/option
 .option-choice { flex-shrink:0; }
 .option-blocked-player { height:16px; }
 
-.option-mappings { height:1140px; flex-shrink:0; }
+.option-controls-switch { position:absolute; left:415px; top:30px; width:250px; height:25px; }
+.option-reset-keyboard, .option-reset-gamepad { position:absolute; top:165px; width:250px; height:25px; }
+.option-reset-keyboard { left:392px; width:273px; }
+.option-reset-gamepad { left:690px; }
+.option-camera { display:none; position:absolute; top:156px; left:20px; width:920px; }
+.option-camera-open .option-controls-mapping { display:none; }
+.option-camera-open .option-camera { display:flex; }
+.option-camera-row { flex-direction:row; height:46px; align-items:center; }
+.option-camera-row > .option-radio { width:22px; height:21px; }
+.option-camera-heading { flex-grow:1; }
+.option-role-default-camera { width:250px; height:25px; }
+.option-camera-label { width:244px; margin-right:11px; }
+.option-camera-choice { width:75px; }
+.option-camera-fov { width:395px; height:27px; }
+.option-camera-distance { width:140px; }
+.option-camera-mode { width:390px; -unity-text-align:middle-center; }
+.option-camera-axis { width:25px; -unity-text-align:middle-center; }
+.option-camera-shift { width:126px; height:27px; }
+.option-camera-value { width:44px; -unity-text-align:middle-center; }
+.option-mappings { height:1200px; flex-shrink:0; }
 .option-mapping-group .option-title { color:rgb(204,255,255); }
 .option-mapping-rows { position:absolute; left:0; right:0; }
 .option-mapping-row-instance, .option-mapping-row { position:relative; height:30px; flex-shrink:0; }
@@ -151,3 +168,13 @@ VisualElement.option-small { background-image: url("/Assets/UI/Artwork/en/option
 .option-mapping-primary { left:180px; }
 .option-mapping-alternate { left:400px; }
 .option-mapping-pad { left:620px; }
+
+.option-colors-panel { position:absolute; left:28px; top:352px; width:323px; height:143px; padding:10px; }
+.option-color-row { height:41px; flex-direction:row; align-items:center; }
+.option-color-row > .option-cyan { width:171px; height:24px; font-size:11px; }
+.option-color-row > .ff-color-button { width:129px; padding-left:25px; padding-right:5px; }
+.option-hud-panel { position:absolute; left:318px; top:356px; width:375px; }
+.option-hud-setting { height:34px; flex-direction:row; align-items:center; }
+.option-hud-setting > .option-label { width:225px; margin-right:12px; }
+.option-hud-setting > .option-radio { width:22px; height:21px; }
+.option-hud-setting > .option-small { width:40px; }

@@ -15,14 +15,16 @@
 .hud-projectile-crosshair--reloading .hud-rocket-bracket { opacity:.5; }
 .world-annotation { position:absolute; display:none; translate:-50% -100%; transform-origin:50% 100%; }
 .world-annotation--visible { display:flex; }
-.world-nameplate-location {
-    display:none; align-self:center; margin:0 0 2px 0; padding:2px 7px;
+.world-nameplate-location, .world-nameplates--ids .world-nameplate-copy {
+    align-self:center; margin:0 0 2px 0; padding:2px 7px;
     background-image:url('../Artwork/en/gameplay/chat/emote-menu-box.png');
     -unity-background-scale-mode:stretch-to-fill;
     -unity-slice-left:7; -unity-slice-right:7; -unity-slice-top:7; -unity-slice-bottom:7;
     -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
-    font-size:12px; color:rgb(255,242,102); white-space:nowrap; -unity-text-align:middle-center;
+    font-size:12px; white-space:nowrap; -unity-text-align:middle-center;
+    -unity-text-outline-width:0;
 }
+.world-nameplate-location { display:none; color:rgb(255,242,102); }
 .world-nameplate--location .world-nameplate-location { display:flex; }
 .world-nameplate--unnamed .world-nameplate-copy { display:none; }
 .world-nameplate-copy {
@@ -76,32 +78,7 @@
 .world-speech--quest .world-speech-tail { background-image:url('../Artwork/en/gameplay/speech/quick-chat-tail.png'); }
 .world-annotations--hidden { display:none; }
 .hud-portrait { left:7px; top:-2px; width:54px; height:60px; }
-.hud-combat-toggle {
-    display:none; position:absolute; left:260px; top:6px; width:29px; height:29px;
-    background-color:rgb(0,51,82); border-width:1px; border-color:rgb(0,236,255); border-radius:5px;
-}
-.hud-combat-toggle--active { display:flex; }
-.hud-sword {
-    position:absolute; left:12px; top:1px; width:3px; height:25px;
-    background-color:rgb(35,214,243); border-radius:1px;
-}
-.hud-sword-left { rotate:-45deg; }
-.hud-sword-right { rotate:45deg; }
-.hud-sword-blade {
-    position:absolute; width:4px; height:18px; top:0; left:-0.5px;
-    border-top-left-radius:3px; border-top-right-radius:3px; background-color:white;
-}
-.hud-sword-guard {
-    position:absolute; left:-4px; top:17px; width:11px; height:3px;
-    background-color:rgb(114,255,255); border-radius:1px;
-}
-.hud-free-chat {
-    left:3px; top:10px; width:19px; height:14px;
-    background-image:url("../Artwork/en/HUD/ab1775ff63a9347d746ec0ca.png");
-    -unity-background-scale-mode:stretch-to-fill;
-}
 .ff-active-nano-track { position:absolute; left:18px; top:19px; width:104px; height:4px; }
-.ff-target-chat { position:absolute; display:none; }
 .ff-target-nano-info {
     position:absolute; display:none; left:101px; top:38px; width:154px; height:29px;
     background-image:url("../Artwork/en/gameplay/nano/active/nano_info.png");
@@ -131,10 +108,10 @@
 .world-warp-bottom { bottom: 0; }
 .world-use-trigger { position: absolute; width: 37px; height: 52px; left: 50%; top: 50%; translate: -50% -50%; display: none; }
 .world-location-caption {
-    position: absolute; top: 50%; left: 50%; width: 860px; height: 64px;
-    margin-left: -430px; margin-top: -32px; white-space: nowrap; -unity-text-align: middle-center;
-    -unity-font-definition: url('../../Fonts/jeffe-sdf.asset'); color: white; font-size: 40px;
-    -unity-text-outline-width: 2px; -unity-text-outline-color: black; text-shadow: 1px 2px 0px black;
+    position: absolute; top: 25%; left: 50%; width: 860px; height: 40px;
+    margin: 0 0 0 -430px; white-space: nowrap; -unity-text-align: middle-center;
+    -unity-font-definition: url('../../Fonts/jeffe-sdf.asset'); color: white; font-size: 16px;
+    -unity-text-outline-width: 1px; -unity-text-outline-color: black; text-shadow: 1px 1px 0px black;
 }
 .world-launcher { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 /* The sight already contains its dark corners. Only shade the four surrounding areas. */
@@ -221,3 +198,23 @@
 .ff-clock-signal.ff-clock-fair { width:8px; }
 .ff-clock-signal.ff-clock-slow { width:3px; }
 .ff-clock-signal.ff-clock-empty { width:0; }
+
+.ff-minimap-face { position:absolute; top:0; left:0; width:187px; height:183px; }
+.ff-minimap-district { white-space: normal; -unity-text-align:middle-center; }
+.ff-map-collapsed .ff-current-objective { top:15px; }
+.ff-map-collapsed .ff-race-hud { top:42px; }
+.ff-active-nano-info { position:absolute; }
+.ff-status-card > .ff-active-nano-info { bottom:1px; right:0; }
+.ff-status-stack > .ff-active-nano-info { position:relative; margin-left:6px; margin-top:4px; }
+.ff-compass {
+    width:248px; height:54px; margin-left:6px; margin-top:5px;
+    background-color:rgba(8,38,86,.86); border-width:1px; border-color:rgb(37,194,228);
+    border-radius:8px; overflow:hidden;
+}
+.ff-compass-cardinal {
+    position:absolute; width:16px; height:15px; top:0; margin:0; padding:0;
+    color:rgb(189,248,255); -unity-text-align:middle-center; font-size:11px;
+}
+.ff-compass-axis { position:absolute; left:122px; top:0; bottom:0; width:2px; background-color:rgba(255,230,59,.8); }
+.ff-compass-icons { position:absolute; left:0; top:15px; right:0; bottom:0; }
+.ff-compass-icon { position:absolute; width:17px; height:17px; left:0; top:0; }

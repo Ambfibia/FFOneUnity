@@ -5,11 +5,27 @@ using FFOne.World;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace FFOne.Tests
 {
     public sealed class NativeWorldColliderTests
     {
+        internal static Terrain AssertTerrain(Scene scene)
+        {
+            var terrain = scene.RequireTerrain(out var ground);
+            Assert.AreSame(terrain.terrainData, ground.terrainData, scene.name);
+            Assert.That(terrain.GetComponents<Component>().Select(c => c?.GetType()),
+                Is.EquivalentTo(new[] { typeof(Transform), typeof(Terrain), typeof(TerrainCollider) }), scene.name);
+            Assert.True(AssetDatabase.Contains(terrain.terrainData), scene.name);
+            Assert.True(terrain.drawHeightmap, scene.name);
+            Assert.IsNotEmpty(terrain.terrainData.terrainLayers, scene.name);
+            Assert.True(terrain.terrainData.terrainLayers.All(layer => layer && layer.diffuseTexture), scene.name);
+            Assert.AreEqual(new Vector3(512, 600, 512), terrain.terrainData.size, scene.name);
+            Assert.GreaterOrEqual(terrain.terrainData.heightmapResolution, 513, scene.name);
+            return terrain;
+        }
+
         // Preview scenes isolate editor objects. Copy the actual authored collider
         // geometry and transforms into the physics scene used by the controller.
         static Collider CopyCollider(Collider source, Transform parent)
@@ -26,14 +42,16 @@ namespace FFOne.Tests
         [Test]
         public void OriginalPlayerCapsulePassesTheTutorialJumpRoute()
         {
-            EnvironmentCellBinding.Read("map_01_01", cell =>
+            EnvironmentCellBinding.Read("map_01_01", scene =>
             {
+                var terrain = AssertTerrain(scene);
                 var root = new GameObject("tutorial route collision regression");
                 try
                 {
-                    foreach (var collider in cell.GetComponentsInChildren<Collider>(true))
-                        if (collider.enabled && !collider.isTrigger && !(collider is TerrainCollider))
+                    foreach (var collider in scene.GetComponentsInChildren<Collider>(true))
+                        if (collider.enabled && !collider.isTrigger)
                             CopyCollider(collider, root.transform);
+                    Assert.AreSame(terrain.terrainData, root.GetComponentsInChildren<TerrainCollider>().Single().terrainData);
                     Physics.SyncTransforms();
                     var player = new GameObject("original OwnUser capsule"); player.transform.SetParent(root.transform, false);
                     player.transform.position = new Vector3(555.82f, -105, 654.2f);
@@ -81,15 +99,29 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(root); }
         }
 
+        static MeshCollider MeshAt(Scene scene, Vector3 position, int vertices, int indices)
+        {
+            var collider = scene.GetComponentsInChildren<MeshCollider>(true).Single(c =>
+                Vector3.Distance(c.transform.position, position) < .001f);
+            Assert.True(collider.enabled && !collider.isTrigger);
+            var mesh = collider.sharedMesh;
+            Assert.IsNotNull(mesh);
+            Assert.AreEqual(vertices, mesh.vertexCount);
+            Assert.AreEqual(1, mesh.subMeshCount);
+            Assert.AreEqual(MeshTopology.Triangles, mesh.GetTopology(0));
+            Assert.AreEqual(indices, mesh.GetIndexCount(0));
+            return collider;
+        }
+
         [TestCase(907f, 685f)]
         [TestCase(908f, 682f)]
         public void PublishedTutorialBridgeHasAnUpwardSupportingFace(float x, float z)
         {
-            EnvironmentCellBinding.Read("map_01_01", cell =>
+            EnvironmentCellBinding.Read("map_01_01", scene =>
             {
-                var first = cell.Bindings.Single(b => !b.Visual && b.SourceNode == "BuildPlayer-Map_01_01#5931");
-                var bridge = first.Target.GetComponent<MeshCollider>().sharedMesh;
-                var placements = cell.GetComponentsInChildren<MeshCollider>(true).Where(c => c.sharedMesh == bridge).ToArray();
+                var bridge = MeshAt(scene, new Vector3(906.1095f, 10.809731f, 710.74963f), 44, 78).sharedMesh;
+                var placements = scene.GetComponentsInChildren<MeshCollider>(true)
+                    .Where(c => c.sharedMesh == bridge && c.enabled && !c.isTrigger).ToArray();
                 Assert.That(placements.Length, Is.GreaterThanOrEqualTo(7));
                 bool supported = false;
                 var root = new GameObject("authored bridge collision regression");
@@ -114,10 +146,9 @@ namespace FFOne.Tests
         [Test]
         public void TutorialWaterRetainsAnUpwardFrontFace()
         {
-            EnvironmentCellBinding.Read("map_01_01", cell =>
+            EnvironmentCellBinding.Read("map_01_01", scene =>
             {
-                var binding = cell.Bindings.Single(b => !b.Visual && b.SourceNode == "BuildPlayer-Map_01_01#5519");
-                var source = binding.Target.GetComponent<MeshCollider>();
+                var source = MeshAt(scene, new Vector3(512, 0, 512), 2517, 10092);
                 var mesh = source.sharedMesh;
                 var vertices = mesh.vertices;
                 var indices = mesh.triangles;
@@ -143,15 +174,13 @@ namespace FFOne.Tests
         public void StreamingWaitsForInitializationBeforeUsingItsDependencies()
         {
             var host = new GameObject("stream initialization regression");
-            var catalog = ScriptableObject.CreateInstance<WorldCatalog>();
             try
             {
                 var stream = host.AddComponent<WorldStreamer>();
-                typeof(WorldStreamer).GetProperty(nameof(WorldStreamer.Catalog)).SetValue(stream, catalog);
                 Assert.DoesNotThrow(() => typeof(WorldStreamer).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stream, null));
                 Assert.That(stream.IsReady, Is.False);
             }
-            finally { Object.DestroyImmediate(host); Object.DestroyImmediate(catalog); }
+            finally { Object.DestroyImmediate(host); }
         }
     }
 }

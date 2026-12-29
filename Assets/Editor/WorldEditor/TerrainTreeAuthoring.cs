@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FFOne.World;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -24,17 +25,24 @@ namespace FFOne.Editor
                 rotation = Mathf.Repeat(worldRotation.eulerAngles.y, 360) * Mathf.Deg2Rad, color = Color.white, lightmapColor = Color.white };
             return true;
         }
-        [MenuItem("FFOne/Environment/Convert Selected Trees To Terrain Trees")]
         public static void ConvertSelected()
         {
             var selected = Selection.gameObjects;
             var terrain = selected.Select(g => g.GetComponent<Terrain>()).FirstOrDefault(t => t);
-            if (!terrain) throw new InvalidOperationException("Выберите Terrain Vegetation и экземпляры деревьев в сцене.");
+            if (!terrain) throw new InvalidOperationException("Выберите Terrain и экземпляры деревьев в сцене.");
             Convert(selected.Where(g => g != terrain.gameObject).ToArray(), terrain);
         }
         public static int Convert(GameObject[] objects, Terrain terrain)
         {
             if (objects.Length == 0) return 0;
+            if (!terrain || !terrain.terrainData || !terrain.gameObject.scene.isLoaded)
+                throw new InvalidOperationException("Выберите Terrain с данными рельефа в открытой сцене.");
+            var scene = terrain.gameObject.scene;
+            var data = terrain.terrainData;
+            if (AssetDatabase.GetAssetPath(data).StartsWith(EnvironmentWorldWorkspace.TilesRoot + "/", StringComparison.Ordinal) &&
+                (!WorldTileReference.TryParse(scene.name, out _) || scene.path != EnvironmentWorldWorkspace.ScenePath(scene.name) ||
+                 scene.RequireTerrain(out _).terrainData != data))
+                throw new InvalidOperationException("Для изменения деревьев выберите Terrain в открытой сцене участка.");
             var library = EnvironmentLibraryBuilder.Load();
             if (!library) throw new InvalidOperationException("Build the environment library first.");
             var treeGuids = new HashSet<string>(library.Entries.Where(e => e.Category == "Vegetation/Trees").Select(e => e.PrefabGuid));
@@ -69,11 +77,6 @@ namespace FFOne.Editor
                     throw new InvalidOperationException("Экземпляр дерева содержит скрытые части или дополнительные компоненты: " + go.name);
                 plans.Add((go, source, renderer, tree));
             }
-            var data = terrain.terrainData;
-            string dataPath = AssetDatabase.GetAssetPath(data);
-            if (dataPath.StartsWith(EnvironmentWorldWorkspace.TilesRoot + "/", StringComparison.Ordinal) &&
-                dataPath.EndsWith("/Prefabs/Vegetation.asset", StringComparison.Ordinal))
-                throw new InvalidOperationException("Откройте ячейку через редактор окружения: для изменения состава деревьев нужны данные редактируемой сцены.");
             var prototypes = data.treePrototypes.ToList(); var trees = data.treeInstances.ToList();
             foreach (var plan in plans)
             {

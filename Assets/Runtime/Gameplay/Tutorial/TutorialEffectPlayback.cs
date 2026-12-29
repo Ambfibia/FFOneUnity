@@ -2,13 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.Content;
+using FFOne.World;
 using UnityEngine;
-using Random = UnityEngine.Random;
 
 namespace FFOne.Tutorial
 {
-    public sealed class TutorialEffectPlayback : MonoBehaviour
+    public sealed partial class TutorialEffectPlayback : MonoBehaviour
     {
+        [HideInInspector] public string Identity, SourceHash, ModelPath;
+        public int Id;
+        public GameObject Model;
+        public Renderer Accent, WeaponTrail;
+        public bool DisableUpdate = true;
+        public float MaximumTimer = -1, LongestLifetime;
+        public NativeWorldParticleDefinition[] ElementParticles = Array.Empty<NativeWorldParticleDefinition>();
+        public EffectEmitterBinding[] Emitters = Array.Empty<EffectEmitterBinding>();
+        public NativeEffectFloatCurve[] FloatCurves = Array.Empty<NativeEffectFloatCurve>();
+        public NativeEffectMeshMaterial[] MeshMaterials = Array.Empty<NativeEffectMeshMaterial>();
+        public Material WorldTrailMaterial, TutorialTrailMaterial;
+        public int TrailLength;
+        public float TrailHeight, TrailStep;
+        public string Address => Identity?.StartsWith("vfx/", StringComparison.Ordinal) == true
+            ? Identity
+            : EffectPrefabs.Resource(Id, Identity?.StartsWith("map/shared/projectiles/", StringComparison.Ordinal) == true);
+
         internal const int WarpEffect = 394;
         internal const float WarpDuration = 1.5f;
         internal static float WarpFade(float elapsed) => Mathf.InverseLerp(1, WarpDuration, elapsed);
@@ -17,11 +34,10 @@ namespace FFOne.Tutorial
         static readonly int PaletteEmission = Shader.PropertyToID("_Emission");
         sealed class Emitter
         {
-            internal NativeParticleSettings Plan;
-            internal FFOne.World.NativeParticleEmitter Native;
+            internal ParticleSystem System;
             internal Transform Transform;
-            internal bool AttachedCard;
-            internal float Timer = 2;
+            internal NativeEffectKey[] Keys;
+            internal bool AttachedCard, Emitting;
         }
         sealed class MaterialCurve { internal Material Material; internal string Property; internal AnimationCurve Curve; }
         TutorialEffectAssets assets;
@@ -29,29 +45,44 @@ namespace FFOne.Tutorial
         readonly List<MaterialCurve> curves = new List<MaterialCurve>();
         readonly List<Material> materials = new List<Material>();
         readonly List<Transform> cameraBillboards = new List<Transform>();
+        readonly List<Transform> uprightBillboards = new List<Transform>();
         Camera view;
-        GameObject model;
         NativeWoundTrail trail;
         internal NativeWoundTrail Trail => trail;
-        Vector3 previousPosition;
         float age, scale, materialDuration;
+
+        void Start()
+        {
+            // Prefabs placed directly in a scene have no gameplay spawner to supply a view.
+            if (assets != null) return;
+            if (GetComponentInParent<WorldSceneEffect>())
+            {
+                // Environment elements use the prefab's tutorial pass and inherit the socket scale.
+                Initialize(TutorialEffectAssets.FromDefinition(this, defaultModel: true),
+                    Mathf.Abs(transform.lossyScale.x), WorldStreamer.ViewFor(gameObject.scene));
+                return;
+            }
+            bool world = !Address.StartsWith("vfx/vehicles/", StringComparison.Ordinal);
+            Initialize(TutorialEffectAssets.FromDefinition(this, worldShader: world, defaultModel: true), 1, Camera.main);
+        }
 
         internal void Initialize(TutorialEffectAssets definition, float effectScale, Camera camera,
             bool scaleMesh = false, bool pickup = false)
         {
             assets = definition; scale = effectScale; view = camera;
-            previousPosition = transform.position;
+            if (scaleMesh && Accent) Accent.transform.localScale *= effectScale;
+            // Some tutorial cues only use the particle layers of a world effect.
+            if (Model && !assets.Model) Model.SetActive(false);
             if (assets.Model)
             {
-                model = Instantiate(assets.Model, transform, false);
-                if (scaleMesh) model.transform.localScale *= effectScale;
+                if (scaleMesh) Model.transform.localScale *= effectScale;
                 if (pickup)
-                    foreach (var node in model.GetComponentsInChildren<Transform>(true))
+                    foreach (var node in Model.GetComponentsInChildren<Transform>(true))
                         if (node.name.Contains("BillboardCamera", StringComparison.Ordinal)) cameraBillboards.Add(node);
                 // The cave collapse and Nano reveal are single events. Holding the
                 // last sample avoids resetting their transforms before scene cleanup.
                 var wrap = assets.Id is 705 or 771 ? WrapMode.ClampForever : WrapMode.Loop;
-                foreach (var animation in model.GetComponentsInChildren<Animation>(true))
+                foreach (var animation in Model.GetComponentsInChildren<Animation>(true))
                 {
                     animation.wrapMode = wrap;
                     foreach (AnimationState clip in animation)
@@ -59,9 +90,10 @@ namespace FFOne.Tutorial
                         clip.wrapMode = wrap;
                         if (clip.name == "nif-default" || !animation.clip && assets.Id is 865 or 866) animation.clip = clip.clip;
                     }
-                    if (animation.clip) animation.Play();
+                    if (timelineStage) animation.enabled = false;
+                    else if (animation.clip) animation.Play();
                 }
-                foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+                foreach (var renderer in Model.GetComponentsInChildren<Renderer>(true))
                 {
                     var replacements = renderer.sharedMaterials.Select(assets.MeshMaterial).ToArray();
                     for (int index=0;index<replacements.Length;index++)
@@ -92,12 +124,23 @@ namespace FFOne.Tutorial
                     }
                 }
             }
-            foreach (var plan in assets.Emitters)
+            foreach (var binding in Emitters)
             {
-                var child = new GameObject("Authored " + plan.Name);
-                child.transform.SetParent(transform, false);
-                int capacity=Mathf.Max(16,Mathf.CeilToInt(plan.Rate*plan.Lifetime+2)*Mathf.CeilToInt(plan.Count));
-                var material = assets.ParticleMaterial(plan);
+                var system = binding.System;
+                if (binding.Billboard)
+                {
+                    bool supported = binding.Billboard.sharedMaterial.shader.isSupported;
+                    binding.Billboard.gameObject.SetActive(supported);
+                    system.gameObject.SetActive(!supported);
+                    if (supported)
+                    {
+                        var portrait = binding.Billboard.transform;
+                        if (scaleMesh) portrait.localScale *= effectScale;
+                        uprightBillboards.Add(portrait);
+                        continue;
+                    }
+                }
+                var material = assets.ParticleMaterial(binding);
                 if (!assets.WorldShader && assets.Id is 750 or WarpEffect)
                 {
                     material = new Material(material);
@@ -125,28 +168,56 @@ namespace FFOne.Tutorial
                     material.SetColor("_TintColor", new Color(.5f, .5f, .5f, .1f));
                     materials.Add(material);
                 }
-                // The explosion and combat sheets start on the upper row. Starting
-                // on the smoke frames loses the flash while the particles are brightest.
                 bool sourceParticles = assets.Id is 4 or 366 or 710 or 774 or 767 or 743 or 800 or 653 or 372;
                 // The authored gain compensates additive layers in encoded space. Preserve
                 // their neutral tint instead of multiplying a converted linear tint again.
-                bool gameIcon = plan.Name?.StartsWith("game_icon_", StringComparison.Ordinal) == true;
+                bool gameIcon = system.name.StartsWith("game_icon_", StringComparison.Ordinal);
                 // A/B/C cast warnings and projectiles share a neutral tint in the legacy gamma pass.
                 bool corruption = assets.WorldShader && (assets.Id is 530 or 531 or 532 or 592 or 18 or 830 or 831);
                 bool encodedTint = sourceParticles || gameIcon || corruption ||
-                    plan.TutorialMaterial &&
-                    plan.TutorialMaterial.GetFloat("_LegacyAccumulationGain") > 1;
+                    binding.TutorialMaterial &&
+                    binding.TutorialMaterial.GetFloat("_LegacyAccumulationGain") > 1;
                 // The defeat burst stacks many dim green sprites in the original gamma pass.
                 // Linear additive blending otherwise loses the column behind the pickups.
                 float burstGain = assets.Id == 372 && !assets.WorldShader ? 4 : 1;
-                var native = new FFOne.World.NativeParticleEmitter(child, material, plan.Lifetime, plan.InitialSize,
-                    plan.Width, plan.Height, plan.Rotation, plan.Force, scale, plan.RenderMode, plan.XTiles, plan.YTiles,
-                    plan.Cycles, sourceParticles, plan.AnimateColor, plan.Colors, capacity, useSourceTint: encodedTint,
-                    accumulationGain: burstGain, lateGlow: assets.WorldShader && gameIcon);
-                emitters.Add(new Emitter { Plan = plan, Native = native, Transform = child.transform,
-                    AttachedCard = plan.Persistent || gameIcon && plan.Count == 1 });
+                NativeParticleEmitter.Scale(system, scale);
+                system.name = "Authored " + system.name;
+                NativeParticleEmitter.ApplyMaterial(system, material, sourceParticles, encodedTint,
+                    assets.WorldShader && gameIcon, burstGain);
+
+                bool attached = system.main.simulationSpace == ParticleSystemSimulationSpace.Local &&
+                    system.main.maxParticles == 1;
+                if (attached)
+                {
+                    // A socket must have exactly one card, including the frame it expires.
+                    var emission = system.emission;
+                    emission.enabled = false;
+                    system.Simulate(0, false, true, false);
+                }
+                emitters.Add(new Emitter
+                {
+                    System = system, Transform = system.transform, Keys = binding.Keys, AttachedCard = attached
+                });
             }
-            if (assets.TrailMaterial != null)
+            if (WeaponTrail) WeaponTrail.gameObject.SetActive(assets.WorldShader);
+            if (assets.WeaponTrail)
+            {
+                if (WeaponTrail is LineRenderer beam)
+                {
+                    // U=0 is the bright tip. Keep the muzzle at its launch position
+                    // while the existing projectile motor advances the tip.
+                    beam.widthMultiplier *= scale;
+                    beam.SetPosition(0, transform.position);
+                    beam.SetPosition(1, transform.position);
+                }
+                else if (WeaponTrail is TrailRenderer ribbon)
+                {
+                    ribbon.widthMultiplier *= scale;
+                    ribbon.Clear();
+                    ribbon.AddPosition(transform.position);
+                }
+            }
+            else if (assets.TrailMaterial != null)
             {
                 trail = new NativeWoundTrail(transform, assets.TrailMaterial, assets.TrailLength,
                     assets.TrailHeight * scale, assets.TrailStep, transform.position);
@@ -155,8 +226,22 @@ namespace FFOne.Tutorial
         }
         void LateUpdate()
         {
-            if (assets == null) return;
+            if (assets == null || timelineStage) return;
             float dt = Time.deltaTime; age += dt;
+            FaceCamera();
+            if (!assets.DisableUpdate && assets.MaximumTimer > 0)
+            {
+                if (Model && age > assets.MaximumTimer) Model.SetActive(false);
+                if (Accent && age > assets.MaximumTimer) Accent.gameObject.SetActive(false);
+                if (age > assets.MaximumTimer + assets.LongestLifetime) { Destroy(gameObject); return; }
+            }
+            AnimateMaterials();
+            foreach (var emitter in emitters) UpdateEmitter(emitter, dt);
+            if (assets.WorldShader && WeaponTrail is LineRenderer beam) beam.SetPosition(0, transform.position);
+            trail?.Update(transform.position, age, view);
+        }
+        void FaceCamera()
+        {
             if (!view) view = Camera.main;
             if (view)
             {
@@ -172,18 +257,16 @@ namespace FFOne.Tutorial
                     var facing = Quaternion.LookRotation(-view.transform.forward, view.transform.up);
                     foreach (var billboard in cameraBillboards) billboard.rotation = facing;
                 }
+                if (uprightBillboards.Count > 0)
+                {
+                    var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
+                    if (forward.sqrMagnitude > .00001f)
+                    {
+                        var facing = Quaternion.LookRotation(forward);
+                        foreach (var billboard in uprightBillboards) billboard.rotation = facing;
+                    }
+                }
             }
-            if (!assets.DisableUpdate && assets.MaximumTimer > 0)
-            {
-                if (model && age > assets.MaximumTimer) model.SetActive(false);
-                if (age > assets.MaximumTimer + assets.LongestLifetime) { Destroy(gameObject); return; }
-            }
-            AnimateMaterials();
-            var position = transform.position;
-            var rootMovement = position - previousPosition;
-            foreach (var emitter in emitters) UpdateEmitter(emitter, dt, rootMovement);
-            previousPosition = position;
-            trail?.Update(position, age, view);
         }
         void AnimateMaterials()
         {
@@ -213,79 +296,38 @@ namespace FFOne.Tutorial
                 entry.Material.SetColor(name, color);
             }
         }
-        void UpdateEmitter(Emitter emitter, float dt, Vector3 rootMovement)
+        void UpdateEmitter(Emitter emitter, float dt)
         {
-            var plan = emitter.Plan;
-            bool emit = ScriptState(plan.Keys, 0, out Vector3 translation);
+            var system = emitter.System;
+            bool emit = emitter.Keys[0].Emit;
             if (!assets.DisableUpdate)
             {
-                float duration = Mathf.Abs(assets.MaximumTimer);
-                float normalized = duration > .00001f ? (assets.MaximumTimer < 0 ? age % duration : age) / duration : age;
-                emit = ScriptState(plan.Keys, normalized, out translation);
-                if (assets.MaximumTimer > 0 && age > assets.MaximumTimer) emit = false;
+                emit = NativeParticleEmitter.Sample(emitter.Keys, age, assets.MaximumTimer, out var translation);
+                emitter.Transform.localPosition = translation;
             }
-            emitter.Transform.localPosition = translation;
-            // Service icons pulse once per second. Renew on expiry in the same
-            // frame, like the waypoint card, so a separate timer cannot drift.
-            bool persistent = emitter.AttachedCard;
-            if (persistent) emitter.Native.Step(dt);
-            bool hasBeacon = persistent && emitter.Native.Count > 0;
-            if (emit)
+
+            if (!emitter.AttachedCard)
             {
-                float rate = plan.Rate;
-                if (persistent ? !hasBeacon : emitter.Timer + dt * rate >= 1)
+                // A finished one-shot must not restart while its script key stays active.
+                if (emit == emitter.Emitting) return;
+                emitter.Emitting = emit;
+                if (emit)
                 {
-                    emitter.Timer = 0;
-                    for (int i = 0, count = Mathf.CeilToInt(plan.Count); i < count; i++)
-                    {
-                        InitialState(plan, out var location, out var velocity);
-                        emitter.Native.Emit(emitter.Transform.position + location, emitter.Transform.rotation * velocity);
-                    }
+                    // This event runs in LateUpdate, after Unity's regular particle tick.
+                    // Advance the first burst now, then resume automatic simulation.
+                    if (dt > 0) system.Simulate(dt, false, true, false);
+                    system.Play(false);
                 }
-                else emitter.Timer += dt * rate;
+                else system.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+                return;
             }
-            if (!persistent) emitter.Native.Step(dt);
-            emitter.Native.Face(view, hasBeacon ? rootMovement : Vector3.zero);
+
+            if (dt > 0) system.Simulate(dt, false, false, false);
+            if (emit && system.particleCount == 0) system.Emit(1);
         }
-        static bool ScriptState(NativeEffectKey[] keys, float time, out Vector3 translation)
-        {
-            var first = keys[0]; translation = first.Translation;
-            if (time <= first.Time) return first.Emit;
-            for (int i = 1; i < keys.Length; i++)
-            {
-                if (time > keys[i].Time) continue;
-                float from = keys[i - 1].Time, span = keys[i].Time - from;
-                translation = Vector3.Lerp(keys[i - 1].Translation, keys[i].Translation, span <= .000001f ? 1 : (time - from) / span);
-                return keys[i - 1].Emit;
-            }
-            translation = keys[keys.Length - 1].Translation;
-            return keys[keys.Length - 1].Emit;
-        }
-        static void InitialState(NativeParticleSettings settings, out Vector3 position, out Vector3 velocity)
-        {
-            int generation = settings.Generation; var plane = settings.Plane;
-            float randomPosition = settings.RandomPosition;
-            if (generation == 2) position = new Vector3((Random.value - .5f) * plane.x, (Random.value - .5f) * plane.y, (Random.value - .5f) * plane.z);
-            else if (generation <= 1) position = Random.onUnitSphere * (generation == 1 ? randomPosition : Random.value * randomPosition);
-            else
-            {
-                int axis = (generation - 3) % 3;
-                Vector2 direction; float radius;
-                if (axis == 2) { direction = Random.insideUnitCircle.normalized; radius = Mathf.Lerp(plane.x, plane.z, Random.value); }
-                else { radius = Mathf.Lerp(plane.x, plane.z, Random.value); direction = Random.insideUnitCircle.normalized; }
-                position = (axis == 0 ? new Vector3(0, direction.x, direction.y) : axis == 1 ? new Vector3(direction.x, direction.y, 0) : new Vector3(direction.x, 0, direction.y)) * radius;
-            }
-            velocity = generation == 1 || generation >= 6 && generation <= 8 ? -position.normalized : generation >= 9 ? position.normalized : Vector3.zero;
-            var initial = settings.InitialVelocity;
-            float angle = settings.RandomAngle * 180;
-            var rotated = Quaternion.Euler(Random.Range(-angle, angle), Random.Range(-angle, angle), Random.Range(-angle, angle)) * initial;
-            velocity += new Vector3(Mathf.Abs(initial.x) < .01f ? rotated.x * initial.x : rotated.x,
-                Mathf.Abs(initial.y) < .01f ? rotated.y * initial.y : rotated.y, Mathf.Abs(initial.z) < .01f ? rotated.z * initial.z : rotated.z);
-            velocity *= Random.value * 2 * (1 - settings.RandomVelocity);
-        }
+
         void OnDestroy()
         {
-            foreach (var emitter in emitters) emitter.Native.Dispose();
             trail?.Dispose();
             foreach (var material in materials) TutorialEffectAssets.Release(material);
         }

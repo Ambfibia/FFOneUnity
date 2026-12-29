@@ -74,6 +74,7 @@ namespace FFOne.Content
         string pendingMotion;
         internal TutorialAnimationEffectReceiver TutorialEvents { get; set; }
         internal NetworkWorldController EventWorld { get; set; }
+        internal NetworkEntityView EventActor { get; set; }
         int state, currentLayer, loopingActionLayer, activeAttackLayer, activeWoundLayer;
         int movementHoldLayer, movementHoldState;
         bool reachedEnd;
@@ -123,11 +124,12 @@ namespace FFOne.Content
             rest = controller["Motion.Rest"];
             var bindings = new List<KeyValuePair<AnimationClip, AnimationClip>>(controller.overridesCount);
             controller.GetOverrides(bindings);
-            bool bindCues = Application.isPlaying && (EventWorld || TutorialEvents);
+            var cues = Application.isPlaying && (EventWorld || TutorialEvents)
+                ? ContentAssets.Load<NpcAnimationCues>(NpcAnimationCues.Catalog) : null;
             foreach (var binding in bindings)
             {
                 if (!binding.Value) continue;
-                if (bindCues) NpcAnimationCues.Bind(controller.name, binding.Value);
+                if (cues) cues.Bind(controller.name, binding.Value);
                 if (binding.Key.name == "Motion.Rest") continue;
                 string slot = binding.Key.name;
                 if (slot.StartsWith("Motion.", StringComparison.Ordinal))
@@ -141,7 +143,7 @@ namespace FFOne.Content
             foreach (var clip in sequenceMotions)
             {
                 if (!clip) continue;
-                if (bindCues) NpcAnimationCues.Bind(controller.name, clip);
+                if (cues) cues.Bind(controller.name, clip);
                 clips.Add(MotionName(clip), clip);
             }
             if (rest)
@@ -150,6 +152,12 @@ namespace FFOne.Content
                 clips.TryAdd(name, rest);
                 slots.TryAdd(name, "Motion.Rest");
             }
+        }
+
+        internal IEnumerable<AnimationClip> GetMotions()
+        {
+            IndexMotions();
+            return clips.Values;
         }
 
         public AnimationClip GetClip(string name, bool loop)
@@ -414,8 +422,7 @@ namespace FFOne.Content
         {
             try
             {
-                var definition = await ContentAssets.GetAsync<NativeEffectDefinition>(
-                    NativeEffectDefinition.Resource(id), destroyCancellationToken);
+                var definition = await EffectPrefabs.GetAsync(EffectPrefabs.Resource(id), destroyCancellationToken);
                 if (!this || !anchor || !isActiveAndEnabled || !definition) return;
                 var instance = NativeCombatEffect.Spawn(anchor, id, 1, false, EventWorld ? EventWorld.View : Camera.main, 0);
                 instance.transform.localRotation = rotation;
@@ -429,8 +436,14 @@ namespace FFOne.Content
             if (!Owns(cue)) return;
             if (TutorialEvents) { TutorialEvents.ApplyAnimationSound(cue.stringParameter); return; }
             if (!EventWorld) return;
-            var sound = Array.Find(AnimationSounds, row => row.Cue == cue.stringParameter);
-            PlaySound(sound?.SelectClip((string)EventWorld.Preferences?["voice_locale"] == "ru"));
+            string key = cue.stringParameter;
+            foreach (var sound in AnimationSounds)
+            {
+                if (sound.Cue != key) continue;
+                var clip = sound.SelectClip((string)EventWorld.Preferences?["voice_locale"] == "ru");
+                PlaySound(clip, IsMobFootstep(key, cue.animatorStateInfo.IsTag("Moving")));
+                break;
+            }
         }
 
         public async void FFOneNpcSound(AnimationEvent cue)
@@ -438,6 +451,7 @@ namespace FFOne.Content
             if (!Owns(cue) || !TutorialEvents && !EventWorld) return;
             var listener = TutorialEvents ? TutorialEvents.Owner.Player : EventWorld.Player;
             if (listener && (listener.position - transform.position).sqrMagnitude >= 40 * 40) return;
+            bool moving = cue.animatorStateInfo.IsTag("Moving");
             string address = cue.stringParameter;
             if (address.Contains('|'))
             {
@@ -455,21 +469,33 @@ namespace FFOne.Content
                 var clip = await ContentAssets.GetAsync<AudioClip>(address, destroyCancellationToken);
                 if (!this || !isActiveAndEnabled || !clip) return;
                 if (TutorialEvents && TutorialEvents.Owner) TutorialEvents.Owner.PlayAnimationSound(clip, transform.position);
-                else PlaySound(clip);
+                else PlaySound(clip, IsMobFootstep(address, moving));
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { Debug.LogException(error, this); }
         }
 
-        void PlaySound(AudioClip clip)
+        // Some combat events reuse walk samples, and some gaits also play voices.
+        internal static bool IsMobFootstep(string cue, bool moving)
+        {
+            if (!moving) return false;
+            if (cue.StartsWith("audio/", StringComparison.Ordinal))
+                return cue.StartsWith("audio/sfx/creatures/", StringComparison.Ordinal) &&
+                    (cue.Contains("/walk") || cue.Contains("/run"));
+            // Embedded events retain the original WAV cue instead of a catalog address.
+            return cue.Contains("_Walk") || cue.Contains("_Run");
+        }
+
+        void PlaySound(AudioClip clip, bool footstep)
         {
             var world = EventWorld;
             if (!clip || !world) return;
-            if (!audioSource) audioSource = gameObject.AddComponent<AudioSource>();
+            if (!audioSource) audioSource = GameAudio.AddSource(gameObject);
             float offset = world.View && world.Player ? Vector3.Distance(world.Player.position, world.View.transform.position) : 0;
             TutorialAnimationSound.ConfigureSpatialAudio(audioSource, 40, offset);
             audioSource.volume = FrontendController.AudioGain(world.Preferences, "effects");
-            audioSource.PlayOneShot(clip);
+            float gain = footstep && world.Replicas ? world.Replicas.MobFootstepGain(EventActor) : 1;
+            audioSource.PlayOneShot(clip, gain);
         }
 
         public void FFOneFaceOn(AnimationEvent cue)

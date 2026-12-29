@@ -84,6 +84,7 @@ namespace FFOne.UI
 
         void OnNpcMissionEdge(int task, GameplayMissionEdge edge)
         {
+            if (WorldMissionCatalog.Load().Find(task)?.IsTechnical == true) return;
             // ProcessStartSucc offers the map hint after TASK_START_SUCC, including
             // follow-up tasks. The first-use flag suppresses subsequent offers.
             if (edge == GameplayMissionEdge.Start) CheckFirstUse(15);

@@ -1,43 +1,48 @@
+using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace FFOne.World
 {
     internal sealed class WorldSlope
     {
-        internal readonly WorldBehaviour Owner;
+        internal static readonly List<WorldSlope> Loaded = new();
+        internal readonly HashSet<Collider> Surfaces = new();
         internal readonly int ObjectId;
         internal readonly float Speed;
         internal readonly Vector3[] Points;
 
-        WorldSlope(WorldBehaviour owner, int objectId, float speed, Vector3[] points)
+        internal WorldSlope(WorldSceneSlope trigger)
         {
-            Owner = owner;
-            ObjectId = objectId;
-            Speed = speed;
-            Points = points;
+            ObjectId = trigger.ObjectId;
+            Speed = trigger.Speed;
+            if (ObjectId <= 0 || !float.IsFinite(Speed) || Speed <= 0 ||
+                trigger.Waypoints == null || trigger.Waypoints.Length < 2)
+                throw new InvalidOperationException("Invalid slope path " + ObjectId);
+            Points = new Vector3[trigger.Waypoints.Length];
+            for (int i = 0; i < Points.Length; i++)
+            {
+                var waypoint = trigger.Waypoints[i];
+                if (!waypoint) throw new InvalidOperationException($"Missing waypoint {i} on slope {ObjectId}");
+                Points[i] = waypoint.position;
+                if (!float.IsFinite(Points[i].sqrMagnitude) || i > 0 && Points[i] == Points[i - 1])
+                    throw new InvalidOperationException($"Invalid waypoint {i} on slope {ObjectId}");
+            }
+            foreach (var model in trigger.Models)
+            {
+                if (!model) throw new InvalidOperationException("Missing model on slope " + ObjectId);
+                // Include every visible piece so short sections do not fade before their neighbours.
+                WorldObjectRange.MarkDynamic(model);
+                foreach (var surface in model.GetComponentsInChildren<Collider>(true))
+                    if (!surface.isTrigger) Surfaces.Add(surface);
+            }
         }
 
-        internal static WorldSlope Read(WorldBehaviour owner, JToken trigger, Dictionary<string, JToken> waypoints)
+        internal static WorldSlope Find(Collider surface)
         {
-            float speed = (float?)trigger["speed"] ?? 0;
-            int id = (int?)trigger["objectId"] ?? 0;
-            int count = (int?)trigger["waypointCount"] ?? 0;
-            if (id <= 0 || !float.IsFinite(speed) || speed <= 0 || count < 2 || count > waypoints.Count) return null;
-            var points = new Vector3[count];
-            string node = (string)trigger["head"];
-            for (int i = 0; i < count; i++)
-            {
-                if (node == null || !waypoints.TryGetValue(node, out var waypoint) ||
-                    waypoint["worldMatrix"] is not JArray matrix) return null;
-                // Waypoint.transform.position is authoritative. The serialized point is relative to its parent.
-                points[i] = owner.transform.TransformPoint(WorldBehaviour.NativeMatrix(matrix).MultiplyPoint3x4(Vector3.zero));
-                if (!float.IsFinite(points[i].sqrMagnitude) || i > 0 && points[i] == points[i - 1]) return null;
-                if (i == count - 1 && node != (string)trigger["tail"]) return null;
-                node = (string)waypoint["next"];
-            }
-            return node == null ? new WorldSlope(owner, id, speed, points) : null;
+            foreach (var slope in Loaded)
+                if (slope.Surfaces.Contains(surface)) return slope;
+            return null;
         }
 
         // A side contact from CharacterController.Move can be a rim, even when
@@ -73,8 +78,7 @@ namespace FFOne.World
         internal bool Supports(CharacterController motor, out float normalY, Vector3 drift = default)
         {
             normalY = 0;
-            if (!Floor(motor, true, out var hit, drift) ||
-                !Owner.Slopes.TryGetValue(hit.collider, out var route) || route != this ||
+            if (!Floor(motor, true, out var hit, drift) || !Surfaces.Contains(hit.collider) ||
                 !OnTrack(hit, motor)) return false;
             normalY = hit.normal.y;
             return true;
@@ -104,7 +108,7 @@ namespace FFOne.World
                 origin.y = height + step;
                 if (!Physics.Raycast(origin, Vector3.down, out var next, 2 * step, Physics.DefaultRaycastLayers,
                         QueryTriggerInteraction.Ignore) || next.normal.y < minUp ||
-                    !Owner.Slopes.TryGetValue(next.collider, out var route) || route != this) return false;
+                    !Surfaces.Contains(next.collider)) return false;
                 height = next.point.y;
             }
             return true;

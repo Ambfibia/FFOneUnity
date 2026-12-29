@@ -16,10 +16,12 @@ namespace FFOne.Tests
 {
     public sealed class PresentationTests
     {
-        [Test]
-        public void WorldAmbientOcclusionWorksWithUnlitMaterials()
+        [TestCase("Assets/World/Settings/Renderer.asset")]
+        [TestCase("Assets/Settings/Rendering/PC_Renderer.asset")]
+        [TestCase("Assets/Settings/Rendering/Mobile_Renderer.asset")]
+        public void WorldAmbientOcclusionWorksWithUnlitMaterials(string path)
         {
-            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/World/Settings/Renderer.asset");
+            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(path);
             Assert.True(renderer.rendererFeatures.OfType<ScreenSpaceAmbientOcclusion>().Any(feature => feature.isActive));
             var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>(
                 "Assets/Settings/Rendering/DefaultVolumeProfile.asset");

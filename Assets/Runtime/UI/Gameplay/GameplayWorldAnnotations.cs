@@ -15,7 +15,7 @@ namespace FFOne.UI
         GameplayWorldAnnotations worldAnnotations;
         bool showMyName, showPlayerNames, showGroupNames, showNpcNames, showMonsterNames;
         bool showDamageNumbers, showCombatChat;
-        bool showBalloons = true;
+        bool showBalloons = true, showNanoHud = true, showMinimap = true;
 
         internal void ApplyWorldDisplayPreferences(JObject preferences)
         {
@@ -28,26 +28,40 @@ namespace FFOne.UI
             showDamageNumbers = (bool?)display?["floating_numbers"] ?? false;
             showCombatChat = (bool?)display?["combat_in_chat"] ?? false;
             showBalloons = (bool?)display?["balloon"] ?? true;
+            showMinimap = (bool?)display?["minimap"] ?? true;
+            bool status = (bool?)display?["player_status"] ?? true;
+            showNanoHud = (bool?)display?["nano_hud"] ?? true;
+            Hud.SetStatusVisible(status);
+            Hud.Compass.SetVisible((bool?)display?["compass"] ?? false);
+            hudStatus.AttachToStatus(Hud.StatusEffects, status);
+            NanoHud.SetVisible(showNanoHud);
+            BindActiveNano(session.Snapshot);
+            UpdateMinimap();
             NanoHud.SetAnimated((bool?)display?["animated_nanos"] ?? true);
             worldAnnotations?.ApplyToggles(showDamageNumbers, showBalloons);
         }
 
-        internal void UpdateWorldAnnotations(NetworkWorldController world, bool blocked, IReadOnlyCollection<ShinyInterest> shinies)
+        internal void UpdateWorldAnnotations(NetworkWorldController world, bool worldBlocked, IReadOnlyCollection<ShinyInterest> shinies)
         {
             nearbyShinies = shinies;
             UpdateGroupMapMarkers(world, shinies);
-            bool hasNames = chatLocations.HasLabels || showDebugIds || showMyName || showPlayerNames || showGroupNames || showNpcNames || showMonsterNames;
+            bool blocked = worldBlocked || InputBlocked;
+            // NanoCom suspends aiming, but the labels are useful while entering admin commands.
+            bool menuLabels = Windows.Current == GameplayWindow.NanoCom && !worldBlocked && !interactionSuspended && !OverlayBlocksInput;
+            bool showNames = (!blocked || menuLabels) && (chatLocations.HasLabels || showDebugIds) ||
+                !blocked && (showMyName || showPlayerNames || showGroupNames || showNpcNames || showMonsterNames);
             if (worldAnnotations == null)
             {
-                if ((!hasNames && !showBalloons) || !world || !world.IsReady) return;
+                if ((!showNames && !showBalloons) || !world || !world.IsReady) return;
                 GetWorldAnnotations();
             }
 
             var state = session.Snapshot;
             worldAnnotations.Tick(world, blocked, state.PlayerId, state.DisplayName,
-                ActorNameRole, showDebugIds || showMyName, hasNames, language,
+                ActorNameRole, showDebugIds || !blocked && showMyName, showNames, language,
                 !interactionSuspended && prompt == null && gameGuide == null ? ConversationNpcId : null,
-                minimap?.ObjectiveHint?.parent, showDebugIds, chatLocations.HasLabels ? chatLocations : null, targetActor, shinies);
+                minimap?.ObjectiveHint?.parent, showDebugIds, chatLocations.HasLabels ? chatLocations : null,
+                menuLabels ? administrationTarget : targetActor, shinies);
         }
 
         string ActorNameRole(NetworkEntityView actor)
@@ -379,7 +393,7 @@ namespace FFOne.UI
         internal static float SpeechLifetime(float height) => height > 0 ? Mathf.Max(MinSpeechTime, height / 5) : MinSpeechTime;
 
         internal void Tick(NetworkWorldController world, bool blocked, int localId, string localName,
-            Func<NetworkEntityView, string> nameRole, bool self, bool hasNames, string language, int? speakingNpc,
+            Func<NetworkEntityView, string> nameRole, bool self, bool showNames, string language, int? speakingNpc,
             VisualElement objective = null, bool debugIds = false, ChatLocations locations = null,
             NetworkEntityView target = null, IReadOnlyCollection<ShinyInterest> shinies = null)
         {
@@ -396,10 +410,10 @@ namespace FFOne.UI
             }
 
             bool ready = world && world.IsReady && world.View && world.Player && replicaSet;
-            overlay.EnableInClassList("world-annotations--hidden", !ready || blocked && !speakingNpc.HasValue);
+            overlay.EnableInClassList("world-annotations--hidden", !ready || blocked && !showNames && !speakingNpc.HasValue);
             float now = Time.unscaledTime;
-            if (ready && !blocked && hasNames)
-                TickNames(world, localId, localName, nameRole, self, language, debugIds, locations, target, shinies);
+            if (ready && showNames)
+                TickNames(world, localId, localName, blocked && !debugIds ? null : nameRole, self, language, debugIds, locations, target, shinies);
             else ClearNames();
 
             for (int i = damage.Count - 1; i >= 0; i--)
@@ -506,7 +520,8 @@ namespace FFOne.UI
                         gap += 23;
                     }
                 }
-                Draw(mark.View, visible, world.View, point, gap + (role != null || selfSpeech && self ? 15 : 0),
+                if (role != null || selfSpeech && self) gap += debugIds ? 23 : 15;
+                Draw(mark.View, visible, world.View, point, gap,
                     mark.SpeechTail, conversation, mark.DeliveryText != null && !conversation ? objective : null);
             }
             foreach (var key in removed) bubbles.Remove(key);
@@ -517,6 +532,7 @@ namespace FFOne.UI
             IReadOnlyCollection<ShinyInterest> shinies)
         {
             active.Clear();
+            nameLayer.EnableInClassList("world-nameplates--ids", debugIds);
             var own = locations?.For("self", localId);
             var player = world.Player;
             if (self || own.HasValue)
@@ -539,7 +555,7 @@ namespace FFOne.UI
                 if (!probe && entity.Hp <= 0 && !(location.HasValue && entity.Kind == WorldEntityKind.Transportation)) continue;
                 var position = actor.transform.position;
                 if ((position - player.position).sqrMagnitude > NpcDistance * NpcDistance) continue;
-                string role = probe && !debugIds ? null : nameRole(actor);
+                string role = probe && !debugIds ? null : nameRole?.Invoke(actor);
                 if (role == null && !location.HasValue) continue;
                 var point = probe ? position + Vector3.up * .6f
                     : location.HasValue ? Head(actor, 1) + Vector3.up * .1f

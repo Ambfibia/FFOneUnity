@@ -11,7 +11,7 @@ namespace FFOne.Tutorial
         public Material Skybox;
         public GameObject LessonBarrier;
         public GameObject ButtercupNano;
-        public TutorialTimelineScene[] Cinematics = Array.Empty<TutorialTimelineScene>();
+        public TutorialCinematicStage[] Cinematics = Array.Empty<TutorialCinematicStage>();
         public TutorialActorDefinition[] Actors = Array.Empty<TutorialActorDefinition>();
         public TutorialAudioDefinition[] Audio = Array.Empty<TutorialAudioDefinition>();
     }

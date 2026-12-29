@@ -8,6 +8,7 @@ namespace FFOne.Editor
     public static class EnvironmentAssetRules
     {
         public const string Root = "Assets/Environment";
+        public const string CompleteTrees = Root + "/Vegetation/Trees/Complete/";
         public static readonly string[] Categories = {
             "Vegetation/Trees", "Vegetation/Shrubs", "Vegetation/Grass", "Vegetation/Flowers", "Vegetation/Vines", "Vegetation/Cacti", "Vegetation/Deadwood",
             "Geology/Rocks", "Geology/Cliffs", "Geology/Islands", "Geology/Ground",

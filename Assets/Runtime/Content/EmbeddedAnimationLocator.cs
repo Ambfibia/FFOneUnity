@@ -12,20 +12,16 @@ namespace FFOne.Content
     // named sub-asset even when the file contains dozens of AnimationClips.
     internal sealed class EmbeddedAnimationLocator : IResourceLocator
     {
-        public const string Catalog = "NativeEditable/EmbeddedAnimations";
         readonly Dictionary<string, (string model, string name)> clips = new(StringComparer.Ordinal);
 
-        public string LocatorId => Catalog;
+        public string LocatorId => EmbeddedAnimationCatalog.Catalog;
         public IEnumerable<object> Keys => clips.Keys;
         public IEnumerable<IResourceLocation> AllLocations => clips.Keys.SelectMany(Locations);
 
-        public EmbeddedAnimationLocator(TextAsset catalog)
+        public EmbeddedAnimationLocator(EmbeddedAnimationCatalog catalog)
         {
-            foreach (string row in catalog.text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                var fields = row.Split('\t');
-                clips.Add(fields[0], ("ffone/" + fields[1], fields[2]));
-            }
+            foreach (var binding in catalog.Bindings)
+                clips.Add(binding.Address, ("ffone/" + binding.ModelGuid, binding.ClipName));
         }
 
         IEnumerable<IResourceLocation> Locations(string key)

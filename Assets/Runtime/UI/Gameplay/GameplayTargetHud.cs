@@ -18,7 +18,7 @@ namespace FFOne.UI
         readonly Image[] reticles = new Image[3];
         readonly Label name, levelLabel;
         readonly VisualElement conditions;
-        readonly VisualElement freeChat, nanoInfo, nanoStamina, nanoDamage;
+        readonly VisualElement nanoInfo, nanoStamina, nanoDamage;
         readonly Label nanoName;
         readonly Image nanoSkill;
         int nanoId, skillId, maximumStamina;
@@ -69,7 +69,6 @@ namespace FFOne.UI
             hpBar = Bind<VisualElement>("hp");
             name = Bind<Label>("name");
             levelLabel = Bind<Label>("level");
-            freeChat = Bind<VisualElement>("chat");
             nanoInfo = Bind<VisualElement>("nano-info");
             nanoName = Bind<Label>("nano-name");
             nanoStamina = Bind<VisualElement>("nano-stamina");
@@ -164,8 +163,6 @@ namespace FFOne.UI
         void BindPlayerStatus(bool changed, float delta)
         {
             var peer = playerActor ? playerActor.Entity : null;
-            const int MuteFreeChat = 0x40;
-            freeChat.style.display = peer != null && (peer.SpecialStateFlags & MuteFreeChat) == 0 ? DisplayStyle.Flex : DisplayStyle.None;
             bool active = peer?.NanoId > 0;
             info.EnableInClassList("ff-target-info--nano", active);
             nanoInfo.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;

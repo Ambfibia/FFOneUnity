@@ -7,6 +7,9 @@ namespace FFOne.Network
 {
     public sealed partial class FusionClient
     {
+        internal Task EditWorldAsync(byte[] payload, CancellationToken token) =>
+            SendGameplayAsync(ProtocolAdministration.EditWorld, payload, token);
+
         internal Task SendAdministrationAsync(string name, string[] args, int selectedNpc,
             (int x, int y, int z) shiny, CancellationToken token)
         {
@@ -17,6 +20,7 @@ namespace FFOne.Network
 
     internal static class ProtocolAdministration
     {
+        internal const uint EditWorld = 0x130000b0, EditReply = 0x31000150, MissionEdit = 0x31000151;
         internal const uint Announcement = 0x310000c2, Location = 0x310000c7, Rates = 0x3100012c;
         internal const uint Channels = 0x310000fa, CurrentChannel = 0x310000fb,
             ChannelFailed = 0x310000fc, ChannelChanged = 0x310000fd;

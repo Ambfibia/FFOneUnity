@@ -74,9 +74,12 @@ namespace FFOne.Tests
             }
         }
 
-        [TestCase(4f / 3f)]
-        [TestCase(16f / 9f)]
-        public void NanoRewardClearsTheWallAndRestoresThePlayer(float aspect)
+        [TestCase(4f / 3f, 60)]
+        [TestCase(16f / 9f, 60)]
+        [TestCase(4f / 3f, 45)]
+        [TestCase(16f / 9f, 45)]
+        [TestCase(21f / 9f, 45)]
+        public void NanoRewardClearsTheWallAndRestoresThePlayer(float aspect, float fieldOfView)
         {
             var root = new GameObject("Reward in a lair");
             var camera = new ConversationCamera();
@@ -89,6 +92,7 @@ namespace FFOne.Tests
                 var reward = Child("New Nano");
                 var view = Child("Camera").gameObject.AddComponent<Camera>();
                 view.aspect = aspect;
+                view.fieldOfView = fieldOfView;
                 view.nearClipPlane = .1f;
                 var wall = Child("Wall").gameObject.AddComponent<BoxCollider>();
                 wall.transform.localPosition = new Vector3(0, 2, 1.2f);
@@ -113,8 +117,13 @@ namespace FFOne.Tests
                 Assert.IsFalse(body.forceRenderingOff);
                 Assert.IsTrue(obstruction.forceRenderingOff);
                 Assert.IsFalse(background.forceRenderingOff);
+                camera.FrameReward(view, player, reward, companion.gameObject, 3, actors);
+                Assert.That(view.WorldToViewportPoint(reward.position).x, Is.EqualTo(.5f).Within(.001f));
                 camera.FrameReward(view, player, reward, companion.gameObject, 5, actors);
                 var point = view.WorldToViewportPoint(reward.position);
+                var toCamera = Vector3.ProjectOnPlane(view.transform.position - reward.position, Vector3.up);
+                Assert.That(Vector3.Angle(reward.forward, toCamera), Is.LessThan(7));
+                Assert.That(Vector3.Dot(reward.forward, view.transform.forward), Is.LessThan(-.99f));
                 Assert.That(point.x, Is.InRange(.2f, .48f));
                 Assert.That(point.y, Is.InRange(.16f, .84f));
                 Assert.That(point.z, Is.GreaterThan(0));
@@ -441,6 +450,94 @@ namespace FFOne.Tests
                 Assert.That(interrupted, Is.True);
             }
             finally { InputSystem.onAfterUpdate -= AfterInput; }
+        }
+
+        [Test]
+        public void ShoulderSeparatesMapAndMailFromZoomAndVehicleFromAutorun()
+        {
+            var pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                foreach (bool held in new[] { false, true })
+                {
+                    InputState.Change(pad, held ? new GamepadState(GamepadButton.LeftShoulder) : new GamepadState());
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.WorldMap, pad, pad.dpad.up), Is.EqualTo(!held));
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.Email, pad, pad.dpad.down), Is.EqualTo(!held));
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.ZoomIn, pad, pad.dpad.up), Is.EqualTo(held));
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.ZoomOut, pad, pad.dpad.down), Is.EqualTo(held));
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.AutoRun, pad, pad.leftStickButton), Is.EqualTo(held));
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.VehicleToggle, pad, pad.leftStickButton), Is.EqualTo(!held));
+                    Assert.That(GameplayInput.PadShortcutAllowed(GameplayAction.AutoRun, pad, pad.buttonNorth), Is.True);
+                }
+            }
+            finally { InputSystem.RemoveDevice(pad); }
+        }
+
+        [Test]
+        public void CameraLockIgnoresAutoFocusOptionAndNeedsTwoContinuousStickSecondsToRelease()
+        {
+            var prefs = new SettingsPreferences();
+            var camera = new LegacyGameplayCameraInput();
+            camera.Configure(prefs);
+            float yaw = 0, pitch = 0;
+            bool Focus(bool locked, Vector2 mouse, Vector2 stick, float elapsed) =>
+                camera.UpdateAngles(ref yaw, ref pitch, Vector3.right, locked, mouse, stick, 0, .016f, elapsed);
+            Assert.IsFalse(Focus(false, Vector2.zero, Vector2.zero, 0));
+            Assert.IsTrue(Focus(true, Vector2.right, Vector2.zero, 0));
+            Assert.That(yaw, Is.InRange(.1f, 89.9f));
+            Assert.IsTrue(Focus(true, Vector2.zero, Vector2.left, 1.75f));
+            Assert.IsTrue(Focus(true, Vector2.zero, Vector2.zero, .1f));
+            Assert.IsTrue(Focus(true, Vector2.zero, Vector2.left, 1.75f));
+            Assert.IsFalse(Focus(true, Vector2.zero, Vector2.left, .25f));
+            prefs.Set("camera.combat_focus", true);
+            prefs.Apply();
+            camera.Configure(prefs);
+            Assert.IsTrue(Focus(false, Vector2.zero, Vector2.zero, 0));
+            Assert.IsFalse(Focus(false, Vector2.right, Vector2.zero, 0));
+            Assert.IsFalse(Focus(false, Vector2.zero, Vector2.right, 0));
+        }
+
+        [Test]
+        public void FollowingHeldStrafePreservesItsOriginalWorldDirection()
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("camera.follow", true);
+            prefs.Apply();
+            var camera = new LegacyGameplayCameraInput();
+            camera.Configure(prefs);
+            float yaw = 0;
+            for (int i = 0; i < 360; i++) camera.Follow(ref yaw, 1, 0, 1f / 60, true);
+            Assert.That(yaw, Is.EqualTo(90).Within(.02f));
+            Assert.That(camera.MovementYaw(yaw), Is.Zero);
+            camera.Follow(ref yaw, 0, 0, 1f / 60, true);
+            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(yaw));
+        }
+
+        [Test]
+        public void CameraProfilesBlendOffsetsAndHoldTheFarPresetThroughMaximumZoom()
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("camera.foot.near_x", -100);
+            prefs.Set("camera.foot.mid_x", 0);
+            prefs.Set("camera.foot.far_x", 100);
+            prefs.Set("camera.vehicle.far_y", 100);
+            prefs.Set("camera.vehicle.distance", 10);
+            prefs.Apply();
+            var camera = new LegacyGameplayCameraInput();
+            float distance = camera.Configure(prefs);
+            Assert.That(distance, Is.EqualTo(5));
+            Assert.That(camera.Shift(1).x, Is.EqualTo(-1));
+            Assert.That(camera.Shift(3).x, Is.EqualTo(-.5f));
+            Assert.That(camera.Shift(7).x, Is.EqualTo(.5f));
+            Assert.That(camera.Shift(9), Is.EqualTo(camera.Shift(15)));
+            distance = camera.UpdateDistance(distance, 1f / 60, true, false);
+            Assert.That(distance, Is.InRange(5.1f, 9.9f));
+            Assert.That(camera.Shift(10).y, Is.InRange(.01f, .99f));
+            for (int i = 0; i < 60; i++) distance = camera.UpdateDistance(distance, 1f / 60, true, false);
+            Assert.That(camera.Shift(10), Is.EqualTo(Vector3.up));
+            Assert.That(distance, Is.EqualTo(10));
+            for (int i = 0; i < 60; i++) distance = camera.UpdateDistance(distance, 1f / 60, false, false);
+            Assert.That(distance, Is.EqualTo(5));
         }
 
         [Test]

@@ -19,11 +19,29 @@ namespace FFOne.World
         internal int HandInLetterTask, DeliveredEscort;
         public WorldMissionDialogue StartDialogue, SuccessDialogue, FailureDialogue;
         public bool IsFinal, IsFirst;
+
+        // m_iHMissionType is shared with RustyFusion. Keep the three original XDT values.
+        public const int Guide = 1, Nano = 2, World = 3, WorldEvent = 4, Temporary = 5, Secret = 6, Technical = 7;
+        public bool IsTechnical => MissionType == Technical;
+        public bool HasMapMarker => MissionType is not (WorldEvent or Secret or Technical);
+        public bool HasNpcIcon => MissionType is not (Secret or Technical);
+        public static int? Capacity(int type) => type switch
+        {
+            Guide or Nano => 1,
+            WorldEvent => 12,
+            Technical => null,
+            _ => 4
+        };
+
         public int[] BarkerTextIds, KillTypes, KillCounts, ItemIds, ItemCounts, RequiredMissions, RequiredNanos, MentorEmailIds, StartItemIds, StartItemCounts;
     }
     public sealed class WorldMissionCatalog
     {
         readonly Dictionary<int, WorldMissionDefinition> tasks = new();
+        readonly Dictionary<int, List<WorldMissionDefinition>> offers = new();
+
+        internal IEnumerable<WorldMissionDefinition> OffersForNpc(int npc) =>
+            offers.TryGetValue(npc, out var rows) ? rows : System.Array.Empty<WorldMissionDefinition>();
         static WorldMissionCatalog cached;
         public static WorldMissionCatalog Load() => cached ??= ContentAssets.Read<NativeDataDocument, WorldMissionCatalog>(NativeData.Resource("data/tables/xdt"), Read);
         public WorldMissionDefinition Find(int task) => tasks.TryGetValue(task, out var definition) ? definition : null;
@@ -72,7 +90,14 @@ namespace FFOne.World
                     first[value.MissionId] = value;
                 result.tasks.Add(id, value); final[value.MissionId] = value;
             }
-            foreach (var value in first.Values) value.IsFirst = true;
+            foreach (var value in first.Values)
+            {
+                value.IsFirst = true;
+                if (value.GiverNpc <= 0) continue;
+                if (!result.offers.TryGetValue(value.GiverNpc, out var rows))
+                    result.offers.Add(value.GiverNpc, rows = new List<WorldMissionDefinition>());
+                rows.Add(value);
+            }
             // After reconnect the server only reports the current task. Recover a hand-in
             // letter only when every possible path into this stage actually sent it.
             foreach (var previous in result.Tasks)

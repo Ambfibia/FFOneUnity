@@ -392,14 +392,28 @@ namespace FFOne.UI
                     Mathf.Abs(minimap.worldBound.xMax - frontend.Root.worldBound.xMax) < 2,
                     "The first overworld HUD did not anchor the minimap to the right edge.");
                 Capture("overworld-entry");
-                var cells = FindObjectsByType<EnvironmentCellBehaviour>().Where(c => c.Definition).ToArray();
-                Require(cells.Length > 0 && cells.All(c => c.Initialized && c.Definition.SourceBindingsVersion == 1),
-                    "World entry used an unpublished cell definition.");
-                Require(cells.All(c => c.Bindings.All(b => b.Target && b.Target.IsChildOf(c.transform))),
-                    "World entry contains unresolved scene bindings.");
+                var cells = world.Stream.PresentedScenes.ToArray();
+                Require(cells.Length > 0 && cells.Length == world.Stream.LoadedTileIds.Length,
+                    "World entry used an incomplete cell.");
+                int authoredVisuals = 0, authoredColliders = 0;
+                foreach (var cell in cells)
+                {
+                    cell.RequireTerrain(out var ground);
+                    Require(world.Stream.Owns(ground), "World entry lost its terrain in " + cell.name);
+                    Require(WorldTileReference.TryParse(cell.name, out var grid) && WorldTileReference.Published(grid.x, grid.y),
+                        "World entry loaded an unpublished scene " + cell.name);
+                    var geometry = cell.GeometryCounts();
+                    Require(WorldTileReference.HasCollision(grid.x, grid.y) == (geometry.colliders > 0),
+                        "Published collision does not match the scene in " + cell.name);
+                    authoredVisuals += geometry.visuals;
+                    authoredColliders += geometry.colliders;
+                }
+                // Streamer counts also include terrain colliders and effects created during activation.
+                Require(authoredVisuals > 0 && world.Stream.VisualCount >= authoredVisuals &&
+                    world.Stream.ColliderCount >= authoredColliders + cells.Length, "Incomplete world entry geometry.");
                 int colliderCount = cells.Sum(c => c.GetComponentsInChildren<MeshCollider>(true).Count(m => m.enabled && m.sharedMesh));
                 Require(colliderCount > 0, "World entry lost authored scene colliders.");
-                Debug.Log("CELL SOURCE BINDINGS PASSED: " + cells.Length + " initialized cells; " + colliderCount + " authored mesh colliders; resolved scene bindings.");
+                Debug.Log("WORLD SCENE OBJECTS PASSED: " + cells.Length + " initialized cells; " + colliderCount + " authored mesh colliders.");
                 VerifyNativeEnvironment(cells);
                 await VerifyHnpcInterest(world.Replicas);
                 if (arguments.Contains("--recovery-input-actions")) await VerifyGameplayInput(world);

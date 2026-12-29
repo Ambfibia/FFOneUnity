@@ -50,7 +50,7 @@ namespace FFOne.World
         {
             var plan=JsonUtility.FromJson<Plan>(File.ReadAllText(Argument("--world-boundary-plan")));
             WorldStreamer stream=null;float until=Time.realtimeSinceStartup+180;
-            while(!stream || !stream.Catalog)
+            while(!stream)
             {
                 stream=FindAnyObjectByType<WorldStreamer>();if(Time.realtimeSinceStartup>until)throw new TimeoutException("World initialization");yield return null;
             }

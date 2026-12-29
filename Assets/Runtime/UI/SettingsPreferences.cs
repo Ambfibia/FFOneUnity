@@ -59,6 +59,7 @@ namespace FFOne.UI
                         foreach (var slot in action.bindings)
                             row[slot.name] = SettingsInputDefaults.ControlPath((string)row[slot.name], slot.name);
                     }
+                    if (saved.SelectToken("input.bindings.CameraFocus") == null) SettingsInputDefaults.MigratePadShortcuts(bindings);
                     Committed = merged;
                 }
                 catch (Exception e) { LoadError = e.Message; }
@@ -75,11 +76,16 @@ namespace FFOne.UI
             'master_enabled':true,'effects_enabled':true,'voice_enabled':true,'ambient_enabled':true,'music_enabled':true},
           'display':{'my_name':false,'other_name':false,'group_name':false,'npc_name':false,'monster_name':false,
             'floating_numbers':false,'balloon':true,'ui_scale_factor':1.0,'game_hint':true,
+            'minimap':true,'player_status':true,'nano_hud':true,'compass':false,
             'nanocom_clock':true,'chat_timestamp':false,
-            'npc_messages_in_chat':true,'combat_in_chat':false,'animated_nanos':true},
+            'npc_messages_in_chat':true,'combat_in_chat':false,'animated_nanos':true,
+            'face_movement':true,'hide_idle_weapon':false},
           'colors':{'general':1,'buddy':2,'group':3},
           'chat':{'width':440,'height':150,'show_in_game':true},
           'social':{'group':true,'buddy':true,'trade':true},
+          'camera':{'follow':false,'combat_focus':false,'fov':45,
+            'foot':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0},
+            'vehicle':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0}},
           'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5,'pad_profile':0}
         }");
             defaults["input"]["bindings"] = SettingsInputDefaults.Create();
@@ -114,6 +120,18 @@ namespace FFOne.UI
             if (group == "input") { Draft[group]["bindings"] = bindings; Draft[group]["pad_profile"] = pad; }
             if (group == "sound") { Committed[group] = Draft[group].DeepClone(); Persist(); }
         }
+        internal void ResetBindings(bool gamepad)
+        {
+            var defaults = SettingsInputDefaults.Create();
+            foreach (var action in defaults.Properties())
+                foreach (var slot in ((JObject)action.Value).Properties())
+                    if ((slot.Name == "pad") == gamepad)
+                        Set("input.bindings." + action.Name + "." + slot.Name, (string)slot.Value);
+            Set(gamepad ? "input.pad_invert_y" : "input.invert_y", false);
+            Set(gamepad ? "input.pad_sensitivity" : "input.sensitivity", 5);
+            if (gamepad) Set("input.pad_profile", 0);
+        }
+
         public void Preset(int index)
         {
             if (index < 0 || index > 4) return;
@@ -133,6 +151,26 @@ namespace FFOne.UI
             Committed = Copy(opening); Committed["input"] = input;
             Draft = Copy(Committed); Persist(); Clean = true;
         }
+        // A wheel tick must not serialize the complete profile on the main thread.
+        // Keep all three views current and flush once after a burst of zoom input.
+        bool zoomDirty;
+        internal void RememberCameraDistance(bool mounted, float distance)
+        {
+            if (LoadError != null) return;
+            string mode = mounted ? "vehicle" : "foot";
+            foreach (var snapshot in new[] { Committed, Draft, opening })
+                snapshot["camera"][mode]["distance"] = distance;
+            zoomDirty = true;
+        }
+
+        internal void FlushCameraDistance()
+        {
+            if (!zoomDirty) return;
+            try { Persist(false); }
+            catch (Exception error) { UnityEngine.Debug.LogWarning("Camera distance not saved: " + error.Message); }
+            finally { zoomDirty = false; }
+        }
+
         internal void SaveChatSize(UnityEngine.Vector2 size)
         {
             if (LoadError != null || ((float)Committed["chat"]["width"] == size.x &&
@@ -165,6 +203,7 @@ namespace FFOne.UI
                 if (File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
             }
+            zoomDirty = false;
             if (notify) Changed?.Invoke();
         }
         static JObject Copy(JObject value) => (JObject)value.DeepClone();
@@ -197,7 +236,14 @@ namespace FFOne.UI
             Range("chat.width", GameplayChatPresentation.MinimumWidth, GameplayChatPresentation.MaximumWidth, false);
             Range("chat.height", GameplayChatPresentation.MinimumHeight, GameplayChatPresentation.MaximumHeight, false);
             foreach (string key in new[] { "master", "effects", "voice", "ambient", "music" }) Range("sound." + key, 0, 10);
-            foreach (string key in new[] { "general", "buddy", "group" }) Range("colors." + key, 0, 17);
+            foreach (string key in new[] { "general", "buddy", "group" }) Range("colors." + key, 0, ColorPalette.ChatDefaults + ColorPalette.Count - 1);
+            Range("camera.fov", 30, 90);
+            foreach (string mode in new[] { "foot", "vehicle" })
+            {
+                Range("camera." + mode + ".distance", 1, 15, false);
+                foreach (string axis in new[] { "near_x", "near_y", "mid_x", "mid_y", "far_x", "far_y" })
+                    Range("camera." + mode + "." + axis, -150, 150);
+            }
             Range("input.sensitivity", 1, 10); Range("input.pad_sensitivity", 1, 10); Range("input.pad_profile", 0, 2);
         }
         static void Put(JObject root, string key, JToken value)

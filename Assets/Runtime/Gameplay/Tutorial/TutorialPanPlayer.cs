@@ -46,6 +46,12 @@ namespace FFOne.Tutorial
             Active = true;
         }
 
+        internal void Seek(float seconds)
+        {
+            if (!Active) Start();
+            ElapsedSeconds = Mathf.Max(0, seconds);
+        }
+
         public void Begin() => Start();
         public void Stop()
         {

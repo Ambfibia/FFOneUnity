@@ -256,6 +256,37 @@ namespace FFOne.Tests
             Assert.That(reaction.volume, Is.EqualTo(.4f));
         }
 
+        [TestCase(1, "ru", "m_avatar")]
+        [TestCase(2, "en", "f_avatar")]
+        public void SwimmingUsesTheAvatarAndSharedSplashesWithEffectsGain(int gender, string locale, string bank)
+        {
+            ApplyAvatar(gender);
+            float effects = .6f;
+            avatar.MotionVoiceSettings = () => (locale, 0, effects);
+            string address = null;
+            avatar.VoicePlayed += (key, source) =>
+            {
+                address = key;
+                Assert.That(source.volume, Is.EqualTo(effects));
+                Assert.That(source.outputAudioMixerGroup.name, Is.EqualTo("SFX"));
+            };
+            void Expect(string motion, string expected)
+            {
+                address = null;
+                avatar.PlayerAnimation.VoiceCue(motion);
+                Assert.That(address, Is.EqualTo(expected), motion);
+            }
+
+            Expect("swim", $"audio/voice/en/{bank}/avatar_swimforward");
+            Expect("swimleft", $"audio/voice/en/{bank}/avatar_swimturn");
+            Expect("swimright", $"audio/voice/en/{bank}/avatar_swimturn");
+            Expect("swimback", "audio/sfx/movement/avatar_swimback");
+            Expect("swimidle", "audio/sfx/movement/avatar_swimidle");
+            effects = 0;
+            Expect("swim", null);
+            Expect("swimidle", null);
+        }
+
         [Test]
         public void RemoteDanceWaitsForTheNextEchoButStopsWithoutOne()
         {

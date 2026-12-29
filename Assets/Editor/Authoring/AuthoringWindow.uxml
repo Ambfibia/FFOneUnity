@@ -1,0 +1,34 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="../../UI/Styles/FFTheme.uss" />
+    <Style src="../../UI/Styles/RetrobutionScrollbars.uss" />
+    <Style src="../../UI/Styles/GameplayAdmin.uss" />
+    <Style src="AuthoringWindow.uss" />
+    <ui:VisualElement class="ff-admin-window author">
+        <ui:VisualElement class="ff-admin-line ff-admin-header author-head">
+            <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
+            <ui:Label class="ff-label ff-admin-title author-title" />
+            <ui:Button class="ff-button ff-button--primary author-toggle" text="Скрыть список" tooltip="Показать или скрыть поиск и список записей" />
+            <ui:Button class="ff-button ff-button--primary author-save" text="Сохранить" tooltip="Сохранить все правки окна  ·  Ctrl+S" />
+            <ui:Button class="ff-button ff-admin-switch author-more" text="Ещё" tooltip="Дополнительные действия и обновление данных" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line author-tools" />
+        <ui:VisualElement class="ff-admin-body author-workspace">
+            <ui:TwoPaneSplitView fixed-pane-index="0" fixed-pane-initial-dimension="316" orientation="Horizontal" class="author-panes">
+                <ui:VisualElement class="author-index">
+                    <ui:VisualElement class="author-query">
+                        <ui:TextField class="ff-input author-search" placeholder-text="Поиск по названию или ID" />
+                        <ui:Label class="ff-admin-meta author-count" />
+                    </ui:VisualElement>
+                    <ui:ListView class="retro-scrollbar author-list" fixed-item-height="26" selection-type="Single" />
+                </ui:VisualElement>
+                <ui:VisualElement class="author-detail">
+                    <ui:Label class="ff-admin-name author-caption" />
+                    <ui:ScrollView class="retro-scrollbar author-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden">
+                        <ui:VisualElement class="author-body" />
+                    </ui:ScrollView>
+                </ui:VisualElement>
+            </ui:TwoPaneSplitView>
+        </ui:VisualElement>
+        <ui:Label class="ff-admin-status author-status" />
+    </ui:VisualElement>
+</ui:UXML>

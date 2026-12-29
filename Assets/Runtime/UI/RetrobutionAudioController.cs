@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.World;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -44,19 +45,19 @@ namespace FFOne.UI
         void Awake()
         {
             lifetime = new CancellationTokenSource();
-            Bgm = new RetrobutionAudioChannel(NewSource("Retrobution BGM"), false, lifetime.Token);
-            Ambient = new RetrobutionAudioChannel(NewSource("Retrobution ambient"), true, lifetime.Token);
-            UiEffects = NewSource("Retrobution UI effects");
-            serviceVoice = new Voice(NewSource("Retrobution service voice (2D)"));
-            firstUseVoice = new Voice(NewSource("Retrobution first use voice"));
-            nanoComVoice = new Voice(NewSource("Retrobution NanoCom voice"));
-            Creator = NewSource("Retrobution UI loop"); Creator.loop = true;
+            Bgm = new RetrobutionAudioChannel(NewSource("Retrobution BGM", AudioBus.Music), false, lifetime.Token);
+            Ambient = new RetrobutionAudioChannel(NewSource("Retrobution ambient", AudioBus.Ambience), true, lifetime.Token);
+            UiEffects = NewSource("Retrobution UI effects", AudioBus.UI);
+            serviceVoice = new Voice(NewSource("Retrobution service voice (2D)", AudioBus.Voice));
+            firstUseVoice = new Voice(NewSource("Retrobution first use voice", AudioBus.Voice));
+            nanoComVoice = new Voice(NewSource("Retrobution NanoCom voice", AudioBus.UI));
+            Creator = NewSource("Retrobution UI loop", AudioBus.Music); Creator.loop = true;
         }
 
-        AudioSource NewSource(string label)
+        AudioSource NewSource(string label, AudioBus bus)
         {
             var root = new GameObject(label); root.transform.SetParent(transform, false);
-            var source = root.AddComponent<AudioSource>(); source.playOnAwake = false;
+            var source = GameAudio.AddSource(root, bus);
             source.spatialBlend = 0; return source;
         }
 
@@ -132,7 +133,7 @@ namespace FFOne.UI
             }
             if (idle == null)
             {
-                var source = NewSource("Retrobution service voice");
+                var source = NewSource("Retrobution service voice", AudioBus.Voice);
                 source.spatialBlend = 1;
                 source.minDistance = 3;
                 source.maxDistance = 30;
@@ -226,14 +227,19 @@ namespace FFOne.UI
             return Address(locale) ?? (locale == "en" ? null : Address("en"));
         }
 
-        internal async Task PlayServiceVoice(string owner, string cue, string locale, float gain, CancellationToken cancellation, Transform speaker = null)
+        internal Task PlayNpcVoice(WorldNpcDefinition npc, string cue, string locale, float gain, CancellationToken cancellation, Transform speaker) =>
+            PlayServiceVoice(npc?.VoiceOwner, cue, locale, gain, cancellation, speaker, npc?.VoiceAddress(cue, locale));
+
+        internal async Task PlayServiceVoice(string owner, string cue, string locale, float gain, CancellationToken cancellation,
+            Transform speaker = null, string address = null)
         {
             // Closing a conversation must also cancel a pending greeting when there is no farewell take.
             if (cue == "Farewell") StopConversationVoice(speaker);
-            if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrEmpty(cue) || gain <= 0 || AudioListener.volume <= 0 ||
+            if (string.IsNullOrEmpty(cue) || gain <= 0 || AudioListener.volume <= 0 ||
                 cancellation.IsCancellationRequested || CurrentMode is not (Mode.World or Mode.Tutorial)) return;
             bool firstUse = cue.StartsWith("FirstUse", StringComparison.OrdinalIgnoreCase);
-            string address = VoiceAddress(owner, cue, locale, firstUse);
+            if (address != null && !ContentAssets.Known(address)) address = null;
+            if (address == null && !string.IsNullOrWhiteSpace(owner)) address = VoiceAddress(owner, cue, locale, firstUse);
             if (address == null) return;
             // AvatarUtil plays CommOut through SoundUtil, independent of the NPC's own voice.
             var voice = cue == "CommOut" ? nanoComVoice : firstUse ? firstUseVoice :

@@ -15,7 +15,6 @@ namespace FFOne.World
             stream = GetComponent<WorldStreamer>();
             if (Environment.GetCommandLineArgs().Contains("--world-boundary-smoke")) { enabled=false; return; }
             if (Environment.GetCommandLineArgs().Contains("--world-benchmark") || (Environment.GetCommandLineArgs().Contains("--world-district-smoke") || Environment.GetCommandLineArgs().Contains("--whole-world-smoke"))) return;
-            stream.Anchor = new Vector3(6374.3188f, -56.4746f, 668.2039f);
             PlaceCamera();
         }
         void Update()
@@ -29,8 +28,14 @@ namespace FFOne.World
                     (keys.wKey.isPressed ? 1 : 0) - (keys.sKey.isPressed ? 1 : 0));
                 float speed = keys.leftShiftKey.isPressed ? 100 : 25;
                 stream.Anchor += Quaternion.Euler(0, yaw, 0) * direction * (Time.unscaledDeltaTime * speed);
-                if (keys.f8Key.wasPressedThisFrame && stream.Catalog)
-                { var target = stream.Catalog.Tiles[tile++ % stream.Catalog.Tiles.Length]; stream.Anchor = (target.Minimum + target.Maximum) * .5f; stream.Anchor.y = 80; }
+                if (keys.f8Key.wasPressedThisFrame)
+                {
+                    var cells = stream.AvailableTiles();
+                    if (cells.Length == 0) return;
+                    var target = cells[tile++ % cells.Length];
+                    stream.Anchor = (target.Minimum + target.Maximum) * .5f;
+                    stream.Anchor.y = 80;
+                }
             }
             if (mouse != null && mouse.rightButton.isPressed)
             { yaw += mouse.delta.ReadValue().x * .2f; pitch = Mathf.Clamp(pitch - mouse.delta.ReadValue().y * .2f, -80, 80); }

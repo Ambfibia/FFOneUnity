@@ -12,7 +12,16 @@ namespace FFOne.UI
         public VisualElement View { get; }
         public Image Portrait { get; }
         internal VisualElement PlayerStatus => topLeft;
-        internal VisualElement StatusEffects => buffStrip;
+        internal VisualElement StatusEffects => statusStack;
+        internal readonly GameplayCompass Compass;
+        readonly VisualElement statusStack, statusCard;
+        readonly Image[] buffIcons = new Image[26];
+        readonly float[] fractions = new float[26];
+
+        internal void SetStatusVisible(bool visible)
+        {
+            statusCard.EnableInClassList("ui-suppressed", !visible);
+        }
         // The name box spans the full bar even as the fill shrinks.
         internal VisualElement HealthHint => name.parent;
         readonly VisualElement parent, topLeft, center, health, damage, expFrame, expFill;
@@ -31,7 +40,7 @@ namespace FFOne.UI
         int displayedBuffFlags;
         internal const float RocketLockDistance = 28.1f;
         const float MinBracketGap = 3, MaxBracketGap = 24;
-        readonly VisualElement bracketLeft, bracketRight, combatToggle;
+        readonly VisualElement bracketLeft, bracketRight;
         float bracketGap = MaxBracketGap;
         readonly VisualElement playerBackground;
         readonly Label name, level;
@@ -49,7 +58,10 @@ namespace FFOne.UI
             SetLanguage(language);
             topLeft = FFView.Require<VisualElement>(View, "hud-top-left");
             buffStrip = FFView.InstantiateClass(BuffHudAddress, "gameplay-buffs");
-            topLeft.Add(buffStrip);
+            statusStack = FFView.RequireClass<VisualElement>(topLeft, "ff-status-stack");
+            statusCard = FFView.RequireClass<VisualElement>(topLeft, "ff-status-card");
+            statusCard.Add(buffStrip);
+            Compass = new GameplayCompass(statusStack);
             center = FFView.RequireClass<VisualElement>(View, "hud-projectile-crosshair");
             // Older HUD templates draw a static reticle. They have no separately
             // movable brackets and must still be able to open the gameplay HUD.
@@ -72,11 +84,7 @@ namespace FFOne.UI
             View.RegisterCallback(geometry);
             parent.Add(View);
             SetExperienceVisible(false); // Primary localized.expBartype default is zero.
-            combatToggle = FFView.RequireClass<VisualElement>(View, "hud-combat-toggle");
         }
-
-        internal void ShowCombatToggle(bool active) =>
-            combatToggle.EnableInClassList("hud-combat-toggle--active", active);
 
         public void Bind(GameplayUiState snapshot)
         {
@@ -155,6 +163,7 @@ namespace FFOne.UI
             {
                 buffStrip.Clear();
                 Array.Clear(buffTimers, 0, buffTimers.Length);
+                Array.Clear(buffIcons, 0, buffIcons.Length);
                 displayedBuffFlags = flags;
                 var catalog = GameplayUiCatalog.Load();
                 foreach (int id in ConditionOrder)
@@ -164,20 +173,63 @@ namespace FFOne.UI
                     if (string.IsNullOrEmpty(address)) continue;
                     var cell = FFView.InstantiateClass(BuffHudAddress, "gameplay-buff-cell");
                     cell.name = "buff-" + id;
-                    FFView.RequireClass<Image>(cell, "gameplay-buff-icon").image = FFWidgets.Texture(address);
+                    var icon = buffIcons[id] = FFView.RequireClass<Image>(cell, "gameplay-buff-icon");
+                    icon.image = FFWidgets.Texture(address);
+                    fractions[id] = 1;
+                    icon.generateVisualContent = context => DrawBuff(context, icon, fractions[id]);
                     buffTimers[id] = FFView.RequireClass<Label>(cell, "gameplay-buff-timer");
                     buffStrip.Add(cell);
                 }
-                buffStrip.EnableInClassList("gameplay-buffs--even", buffStrip.childCount % 2 == 0);
             }
             if (flags == 0) return;
             for (int id = 1; id < buffTimers.Length; id++)
             {
                 var timer = buffTimers[id];
                 if (timer == null) continue;
-                var remaining = buffs?.RemainingSeconds(id, Time.unscaledTimeAsDouble);
+                double now = Time.unscaledTimeAsDouble;
+                var fraction = buffs?.EggFraction(id, now);
+                float visible = fraction ?? 1;
+                if (fractions[id] != visible)
+                {
+                    fractions[id] = visible;
+                    buffIcons[id].MarkDirtyRepaint();
+                }
+                var remaining = fraction.HasValue ? null : buffs?.RemainingSeconds(id, now);
                 timer.style.display = remaining.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
                 timer.text = remaining.HasValue ? Math.Ceiling(remaining.Value).ToString(CultureInfo.InvariantCulture) : "";
+            }
+        }
+
+        // Follow the square perimeter from twelve o'clock, keeping all four corners
+        // in the fan. UVs stay fixed as the leading edge sweeps clockwise.
+        static void DrawBuff(MeshGenerationContext context, Image icon, float remaining)
+        {
+            if (!icon.image || remaining <= 0) return;
+            Rect rect = icon.contentRect;
+            float start = (1 - remaining) * 8;
+            int firstCorner = 1 + 2 * Mathf.FloorToInt((start + 1) / 2);
+            int triangles = 1 + (9 - firstCorner) / 2;
+            var mesh = context.Allocate(triangles + 2, triangles * 3, icon.image);
+            void Point(Vector2 uv)
+            {
+                mesh.SetNextVertex(new Vertex
+                {
+                    position = new Vector3(rect.x + rect.width * uv.x, rect.y + rect.height * uv.y, Vertex.nearZ),
+                    uv = new Vector2(uv.x, 1 - uv.y), tint = Color.white
+                });
+            }
+            Point(Vector2.one * .5f);
+            float angle = start * Mathf.PI / 4;
+            var edge = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
+            Point(Vector2.one * .5f + edge * (.5f / Mathf.Max(Mathf.Abs(edge.x), Mathf.Abs(edge.y))));
+            for (int corner = firstCorner; corner < 8; corner += 2)
+                Point(new Vector2(corner <= 3 ? 1 : 0, corner is 3 or 5 ? 1 : 0));
+            Point(new Vector2(.5f, 0));
+            for (ushort i = 1; i <= triangles; i++)
+            {
+                mesh.SetNextIndex(0);
+                mesh.SetNextIndex(i);
+                mesh.SetNextIndex((ushort)(i + 1));
             }
         }
 

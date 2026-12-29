@@ -177,17 +177,22 @@ namespace FFOne
 
             // NanoFreeTuningMode starts behind the player at distance 5. Its
             // SetCameraAngle passes (2, .6) to SubTargetCamera, which scales
-            // the height by .6 again. Keep the close-up clear of the power list.
+            // the height by .6 again.
             float approach = Mathf.SmoothStep(0, 1, (intro - 1.7f) / 2.5f);
             var origin = avatar.position + Vector3.up * 1.25f;
             var target = reward.position + Vector3.up * (.6f * .6f);
             var focus = Vector3.Lerp(origin, target, approach);
             var initial = origin + reward.forward * 5;
-            float shift = 2 * Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f) * view.aspect * .34f;
-            var final = target + reward.forward * 2 - reward.right * shift;
+            // Reveal the Nano head-on. Only as the power list opens, split the
+            // framing adjustment between a short slide and a pan. Limit both
+            // angles to about 7 degrees even on ultrawide displays.
+            float halfWidth = Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f) * view.aspect;
+            float pan = Mathf.SmoothStep(0, Mathf.Min(.12f, halfWidth * .15f), intro - 3.5f);
+            var final = target + (reward.forward - reward.right * pan) * 2;
             var offset = Vector3.Lerp(initial, final, approach) - focus;
             offset = NativePlayerCamera.ResolveOffset(view, avatar, focus, offset);
-            view.transform.SetPositionAndRotation(focus + offset, Quaternion.LookRotation(-reward.forward, Vector3.up));
+            var direction = -reward.forward - reward.right * pan;
+            view.transform.SetPositionAndRotation(focus + offset, Quaternion.LookRotation(direction, Vector3.up));
         }
 
         void HideRewardObstructions(IEnumerable<World.NetworkEntityView> actors, Transform avatar, Transform reward)

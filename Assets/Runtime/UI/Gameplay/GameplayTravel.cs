@@ -26,7 +26,10 @@ namespace FFOne.UI
         int warpFlags, looksSlot = -1, statsSlot = -1, selectedRecallPoint;
         long skyway0, skyway1;
         string travelStatus = "";
-        public bool TravelBusy => travelPending != 0 || travelFaulted || travelRiding || crocWaiting || transportDeparting;
+        public bool TravelBusy => travelPending != 0 || travelFaulted || travelRiding || crocWaiting;
+        internal bool AwaitingTransport => travelPending == ProtocolTravel.TripOk;
+        VisualElement arrivalCover;
+        float arrivalStart;
         internal Func<int, NetworkEntityView> ResolveServiceNpc;
         internal Action<WorldEntity,string> ServiceVoice;
         internal Func<WorldEntity, CancellationToken, Task<bool>> SyncWarpPosition;
@@ -68,7 +71,7 @@ namespace FFOne.UI
             bool hasWarps = travelCatalog.Warps.Any(w => w.Npc == npc.NpcType);
             // A vendor may also operate a warp. That menu already offers the shop and missions.
             if (definition.Category is >=7 and <=9 or 26 or 28 || transportHub!=null || npc.NpcType is >=643 and <=650 ||
-                definition.IsVendor && !hasWarps)
+                (definition.IsBank || definition.IsVendor) && !hasWarps)
             {
                 serviceMenuNpc = npc;
                 travelStatus = "";
@@ -95,6 +98,7 @@ namespace FFOne.UI
         {
             if (!TravelAvailable) return;
             travelPending = expected; travelDeadline = Time.unscaledTime + 12; travelStatus = T("Waiting for server…", "Ожидание сервера…"); RefreshTravel();
+            if (AwaitingTransport) InputGateChanged?.Invoke();
             if (expected == ProtocolTravel.WarpOk) RetainWarpActors?.Invoke(true);
             try { await action(); }
             catch (Exception e) { if (!disposed) FaultTravel(e.Message); }
@@ -102,7 +106,9 @@ namespace FFOne.UI
         void EndTravelRequest(bool warpAccepted = false)
         {
             if (travelPending == ProtocolTravel.WarpOk && !warpAccepted) RetainWarpActors?.Invoke(false);
+            bool boarding = AwaitingTransport;
             travelPending = 0;
+            if (boarding) InputGateChanged?.Invoke();
         }
         void FaultTravel(string text)
         { timeLabPending = false; EndTravelRequest(); travelFaulted = true; travelStatus = text + T(" Re-enter the world to synchronize.", " Войдите в мир заново для синхронизации."); RefreshTravel(); Error?.Invoke(travelStatus); }
@@ -167,8 +173,34 @@ namespace FFOne.UI
                 GameplayInput.Pressed(GameplayAction.Fire2) || GameplayInput.Held(GameplayAction.Fire2);
         }
 
+        internal void ShowTeleportArrival()
+        {
+            if (disposed) return;
+            if (arrivalCover == null)
+            {
+                arrivalCover = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-warp-bars");
+                arrivalCover.pickingMode = PickingMode.Position;
+                layers.Add(arrivalCover, UiLayer.Cinematic);
+            }
+            arrivalStart = Time.unscaledTime;
+            arrivalCover.style.backgroundColor = Color.black;
+            InputGateChanged?.Invoke();
+        }
+
         void TickTravel()
         {
+            if (arrivalCover != null)
+            {
+                float elapsed = Time.unscaledTime - arrivalStart;
+                if (elapsed >= 1.3f)
+                {
+                    arrivalCover.RemoveFromHierarchy();
+                    arrivalCover = null;
+                    InputGateChanged?.Invoke();
+                }
+                else if (elapsed > 1)
+                    arrivalCover.style.backgroundColor = new Color(0, 0, 0, 1 - Mathf.InverseLerp(1, 1.3f, elapsed));
+            }
             if (warpCountdown != null)
             {
                 float remaining = warpAwayDeadline - Time.unscaledTime;
@@ -253,6 +285,8 @@ namespace FFOne.UI
                 }
                 if (u.Failed && u.Type == ProtocolTravel.RegisterFail)
                     Error?.Invoke(T("Unable to register this station.", "Не удалось зарегистрировать станцию."));
+                if (u.Type == ProtocolTravel.TripFail)
+                    Error?.Invoke(travelStatus);
                 if (u.Type == ProtocolTravel.RegisterOk)
                     travelStatus = newlyRegistered ? FFOne.Content.LocalizationCatalog.Lookup(
                         u.Transport == 1 ? "ui.transportation.registered.warp" : "ui.transportation.registered.hub", language) : "";
@@ -261,7 +295,7 @@ namespace FFOne.UI
                     // ClickMove is the operator's departure line. Only a manual close needs Farewell.
                     if (u.Type == ProtocolTravel.TripOk && Windows.Current == GameplayWindow.Travel && conversationNpc?.Id == travelNpc?.Id)
                         ClearConversation();
-                    Windows.Close();
+                    if (u.Type != ProtocolTravel.TripOk || Windows.Current == GameplayWindow.Travel) Windows.Close();
                 }
                 else RefreshTravel();
             }
@@ -313,12 +347,11 @@ namespace FFOne.UI
                 rows.Add(("recall-register", T("REGISTER", "ЗАРЕГИСТРИРОВАТЬ"), quest+"npcicon_warp",
                     () => _ = BeginTravel(ProtocolRecall.Success, () => travelClient.RegisterRecallPointAsync(npc.Id, travelToken))));
             var warps = travelCatalog.Warps.Where(w => w.Npc == npc.NpcType && !(category == 23 && w.Id == 76)).ToArray();
-            var destinations = FFOne.Content.ContentAssets.Load<WorldCatalog>("World/Catalog");
             var availability = new Dictionary<NpcWarp,bool>();
             var names = NpcWarpNames(warps, language, session.Snapshot.MapNumber);
             foreach (var warp in warps)
             {
-                availability.Add(warp,NetworkWorldController.HasCoverage(destinations,warp.Map,WorldCoordinates.FromServer(warp.X,warp.Y,warp.Z)));
+                availability.Add(warp, NetworkWorldController.HasCoverage(warp.Map, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)));
                 string name = names[warp];
                 rows.Add(("npc-warp-" + warp.Id, T("Warp", "Переместиться"), quest + "npcicon_warp",
                     () => ConfirmNpcWarp(warp, name)));

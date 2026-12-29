@@ -14,10 +14,32 @@ namespace FFOne.UI
             internal readonly WorldNpcDefinition Definition;
             internal readonly string Name, Role, Search;
             internal readonly int Level;
-            internal int Type => Definition.Type;
-            internal int Category => Definition.Category;
-            internal int MaxHp => Definition.MaxHp;
-            internal bool Hostile => Definition.Hostile;
+            internal readonly int Kind, Group;
+            readonly int eggType;
+            internal int Type => Definition?.Type ?? eggType;
+            internal int Category => Definition?.Category ?? -1;
+            internal int MaxHp => Definition?.MaxHp ?? 0;
+            internal bool Hostile => Definition?.Hostile == true;
+
+            internal AdminNpcEntry(int egg, string language)
+            {
+                Kind = 1;
+                eggType = egg;
+                Role = language == "ru" ? "Яйцо" : "Egg";
+                Name = $"{Role} #{egg}";
+                Search = $"Egg Яйцо {egg}";
+            }
+
+            internal AdminNpcEntry(AdminNpcEntry leader, int group, bool boss, string language)
+            {
+                Definition = leader.Definition;
+                Kind = 2;
+                Group = group;
+                Level = leader.Level;
+                Role = language == "ru" ? (boss ? "Босс со свитой" : "Тройка") : (boss ? "Boss and escort" : "Trio");
+                Name = $"{leader.Name} ({Role})";
+                Search = leader.Search + "\n" + Role;
+            }
 
             internal AdminNpcEntry(WorldNpcDefinition npc, string language, bool missionContact)
             {
@@ -34,14 +56,31 @@ namespace FFOne.UI
         string adminNpcLanguage;
         AdminNpcEntry[] adminNpcEntries;
 
-        List<AdminNpcEntry> AdminNpcCatalog(string query, bool? hostile = null)
+        List<AdminNpcEntry> AdminNpcCatalog(string query, int filter)
         {
             if (adminNpcEntries == null || adminNpcLanguage != language)
             {
-                adminNpcEntries = BuildAdminNpcEntries(language);
+                var singles = BuildAdminNpcEntries(language);
+                var expanded = new List<AdminNpcEntry>(singles.Length);
+                var groups = adminTemplates.Where(e => e.kind == 2).ToLookup(e => e.ty);
+                foreach (var actor in singles)
+                {
+                    expanded.Add(actor);
+                    foreach (var group in groups[actor.Type])
+                        expanded.Add(new AdminNpcEntry(actor, group.group, group.boss, language));
+                }
+                expanded.AddRange(adminTemplates.Where(e => e.kind == 1).Select(e => new AdminNpcEntry(e.ty, language)));
+                adminNpcEntries = expanded.ToArray();
                 adminNpcLanguage = language;
             }
-            return SearchAdminNpcs(adminNpcEntries, query, hostile);
+            return SearchAdminNpcs(adminNpcEntries, query).Where(entry => filter switch
+            {
+                0 => entry.Kind == 0 && !entry.Hostile,
+                1 => entry.Hostile,
+                2 => entry.Kind == 1,
+                3 => entry.Kind == 2,
+                _ => true
+            }).ToList();
         }
 
         internal static AdminNpcEntry[] BuildAdminNpcEntries(string language)
@@ -113,7 +152,8 @@ namespace FFOne.UI
         Texture2D AdminNpcIcon(AdminNpcEntry entry)
         {
             if (entry == null) return null;
-            var icon = FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(entry.Type));
+            if (entry.Kind == 1) return FFWidgets.Texture(MapIconRoute(ShinyMapIcon));
+            var icon = FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(entry.Type, language));
             int marker = entry.Definition.MapIcon;
             if (!icon && marker is > 0 and <= 34) icon = FFWidgets.Texture(MapIconRoute(marker));
             return icon ? icon : GameplayJournalView.MissionIcon(null);

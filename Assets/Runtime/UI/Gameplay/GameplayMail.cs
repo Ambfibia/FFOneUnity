@@ -156,7 +156,7 @@ namespace FFOne.UI
             SetMailVisibility(MailRole<Label>(root, "mail-guide-note"), guideMessage != null);
 
             var portrait = MailRole<Image>(root, "mail-sender-portrait");
-            portrait.image = guideMessage == null ? null : FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(guideMessage.Npc));
+            portrait.image = guideMessage == null ? null : FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(guideMessage.Npc, language));
             SetMailVisibility(portrait, portrait.image != null);
             var body = MailRole<ScrollView>(message, "mail-read-body");
             MailRole<Label>(body, "mail-detail-body").text = guideMessage?.Body ?? (playerRead ? mailDetail.Body : "");

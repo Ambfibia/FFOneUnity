@@ -38,6 +38,42 @@ namespace FFOne.UI
             return rows;
         }
 
+        internal static void MigratePadShortcuts(JToken bindings)
+        {
+            // Profile v1 serializes every binding, including empty defaults. Only move
+            // old shortcuts that still match their shipped paths. Respect custom slots.
+            bool Occupied(string path, params string[] except)
+            {
+                foreach (var action in GameplayInput.Map.actions)
+                    if (Array.IndexOf(except, action.name) < 0 &&
+                        string.Equals((string)bindings[action.name]["pad"], path, StringComparison.OrdinalIgnoreCase)) return true;
+                return false;
+            }
+
+            const string shoulder = "<Gamepad>/leftShoulder";
+            string map = (string)bindings["WorldMap"]["pad"];
+            string camera = (string)bindings["FreeCamera"]["pad"];
+            if ((map == shoulder || map == "" && camera == shoulder) &&
+                !Occupied(shoulder, "WorldMap", "FreeCamera") && !Occupied("<Gamepad>/dpad/up", "ZoomIn", "WorldMap"))
+            {
+                bindings["WorldMap"]["pad"] = "<Gamepad>/dpad/up";
+                if (camera == "") bindings["FreeCamera"]["pad"] = shoulder;
+            }
+            if ((string)bindings["Email"]["pad"] == "" && !Occupied("<Gamepad>/dpad/down", "ZoomOut"))
+                bindings["Email"]["pad"] = "<Gamepad>/dpad/down";
+            if ((string)bindings["AutoRun"]["pad"] == "<Gamepad>/rightStickPress" &&
+                !Occupied("<Gamepad>/leftStickPress", "VehicleToggle"))
+                bindings["AutoRun"]["pad"] = "<Gamepad>/leftStickPress";
+            if (Occupied("<Gamepad>/rightStickPress", "CameraFocus")) bindings["CameraFocus"]["pad"] = "";
+            foreach (var action in GameplayInput.Map.actions)
+            {
+                if (action.name == "CameraFocus") continue;
+                var row = bindings[action.name];
+                if ((string)row["primary"] == "<Mouse>/middleButton" || (string)row["alternate"] == "<Mouse>/middleButton")
+                    bindings["CameraFocus"]["primary"] = "";
+            }
+        }
+
         internal static string ControlPath(string value, string slot)
         {
             if (string.IsNullOrEmpty(value)) return "";

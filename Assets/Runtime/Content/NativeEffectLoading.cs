@@ -12,11 +12,11 @@ namespace FFOne.Content
         public static async Task PrepareWorldAsync(CancellationToken cancellation)
         {
             var skillCatalog = NativeData.ObjectAsync("effects/skills/catalog", cancellation);
-            await Task.WhenAll(ContentAssets.GetAsync<UnityEngine.TextAsset>(NpcAnimationCues.Catalog, cancellation),
+            await Task.WhenAll(ContentAssets.GetAsync<NpcAnimationCues>(NpcAnimationCues.Catalog, cancellation),
                 NativeData.ObjectAsync("map/shared/projectiles/catalog",cancellation), skillCatalog,
                 WorldNanoEffectLibrary.PrepareAsync(cancellation));
             var addresses=new HashSet<string>();
-            void Add(int id,bool projectile=false){if(id>0)addresses.Add(NativeEffectDefinition.Resource(id,projectile));}
+            void Add(int id,bool projectile=false){if(id>0)addresses.Add(EffectPrefabs.Resource(id,projectile));}
             foreach (var bullet in WorldWeaponCatalog.Load().Bullets)
             {
                 Add(bullet.Fire);
@@ -37,8 +37,8 @@ namespace FFOne.Content
             Add(NativeCombatEffect.IdleSplash.Impact);
             Add(10); Add(527); Add(528); Add(529);
             Add(425); Add(833); Add(834);
-            foreach(string style in new[]{"standard","board","cloud"})addresses.Add(NativeEffectDefinition.VehicleResource(style));
-            await Task.WhenAll(addresses.Select(a=>ContentAssets.GetAsync<NativeEffectDefinition>(a,cancellation)));
+            foreach(string style in new[]{"standard","board","cloud"})addresses.Add(EffectPrefabs.VehicleResource(style));
+            await Task.WhenAll(addresses.Select(address => EffectPrefabs.GetAsync(address, cancellation)));
         }
     }
 }

@@ -23,10 +23,10 @@ namespace FFOne.Tutorial
             public Shader Shader;
             public VisualTreeAsset Presentation;
             public AudioClip Music;
-            public NativeEffectDefinition ComputerClosure;
+            public TutorialEffectPlayback ComputerPrefab;
             public Dictionary<string, AudioClip> Clips;
             public bool Valid(bool creation) => Presentation && Scanline && DexterBody && Shader && Music
-                && (creation || ComputerClosure) && Models.All(model => model) && Clips.Values.All(clip => clip);
+                && (creation || ComputerPrefab) && Models.All(model => model) && Clips.Values.All(clip => clip);
         }
         const int SceneLayer = 30;
         const string PresentationAddress = "ui/views/Retrobution/GameplayHud";
@@ -180,7 +180,6 @@ namespace FFOne.Tutorial
             if (preparedAssets.TryGetValue(key, out var prepared) && prepared.Valid(creation)) return prepared;
             var cues = creation ? DexterShipTimeline.Creation : DexterShipTimeline.Tutorial;
             var models = DexterShipTimeline.ActorModels.Select(path => NativeModelAssets.PreloadAsync(path, token)).ToList();
-            if (!creation) models.Add(NativeModelAssets.PreloadAsync(DexterShipTimeline.ComputerModel, token));
             var uiTask = ContentAssets.GetAsync<VisualTreeAsset>(PresentationAddress, token);
             var scanlineTask = ContentAssets.GetAsync<Texture2D>(DexterShipTimeline.Scanline, token);
             var shaderTask = ContentAssets.GetAsync<Shader>("Tutorial/DexterShipHologram", token);
@@ -193,15 +192,15 @@ namespace FFOne.Tutorial
                     return (route.Key, Clip:clip);
                 }).ToArray();
             var musicTask = ContentAssets.GetAsync<AudioClip>("audio/music/charactercreation_loop", token);
-            var effectTask = creation ? Task.FromResult<NativeEffectDefinition>(null)
-                : ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(740), token);
+            var effectTask = creation ? Task.FromResult<TutorialEffectPlayback>(null)
+                : EffectPrefabs.GetAsync(EffectPrefabs.Resource(740), token);
             await Task.WhenAll(models.Cast<Task>().Concat(audio).Append(uiTask).Append(scanlineTask).Append(shaderTask).Append(musicTask).Append(effectTask)
                 .Append(bodyTextureTask));
             token.ThrowIfCancellationRequested();
             prepared = new PreparedAssets {
                 Models = models.Select(task => task.Result).ToArray(), Presentation = uiTask.Result, Scanline = scanlineTask.Result,
                 Shader = shaderTask.Result, Music = musicTask.Result, DexterBody = bodyTextureTask.Result,
-                ComputerClosure = effectTask.Result,
+                ComputerPrefab = effectTask.Result,
                 Clips = audio.ToDictionary(task => task.Result.Key, task => task.Result.Clip, StringComparer.Ordinal)
             };
             if (!prepared.Valid(creation))
@@ -242,8 +241,9 @@ namespace FFOne.Tutorial
                 actors[i] = actor;
             }
             DexterShipAppearance.BindDexterBody(actors[0], assets.DexterBody);
-            if (!creation) computerAssets = TutorialEffectAssets.Load(740, DexterShipTimeline.ComputerModel);
-            voice = sceneRoot.AddComponent<AudioSource>(); sounds = sceneRoot.AddComponent<AudioSource>();
+            if (!creation) computerAssets = TutorialEffectAssets.FromDefinition(assets.ComputerPrefab, DexterShipTimeline.ComputerModel);
+            voice = GameAudio.AddSource(sceneRoot, AudioBus.Voice);
+            sounds = GameAudio.AddSource(sceneRoot);
             hologramMaterial = new Material(assets.Shader) { name = "Dexter ship hologram" };
             hologramMaterial.SetTexture("_DecalTex", assets.Scanline);
         }
@@ -265,8 +265,9 @@ namespace FFOne.Tutorial
             light.transform.localRotation = Quaternion.Euler(30, -30, 0);
             if (!creation)
             {
-                computer = new GameObject("Exact ES740 inventory computer"); computer.transform.SetParent(sceneRoot.transform, false);
-                computerPlayback = computer.AddComponent<TutorialEffectPlayback>();
+                computerPlayback = computerAssets.Instantiate(sceneRoot.transform);
+                computer = computerPlayback.gameObject;
+                computer.name = "Exact ES740 inventory computer";
                 computerPlayback.Initialize(computerAssets, 1, view); computerPlayback.enabled = false;
             }
             foreach (var child in sceneRoot.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = SceneLayer;
@@ -364,7 +365,7 @@ namespace FFOne.Tutorial
             var clip = clips[cue.Resource("en")];
             if (cue.Action == 1 || cue.Action == 2)
             {
-                var source = sceneRoot.AddComponent<AudioSource>(); source.clip = clip; source.loop = true; source.Play(); loops.Add(source);
+                var source = GameAudio.AddSource(sceneRoot); source.clip = clip; source.loop = true; source.Play(); loops.Add(source);
             }
             else if (cue.Voice) voice.PlayOneShot(clip);
             else sounds.PlayOneShot(clip);

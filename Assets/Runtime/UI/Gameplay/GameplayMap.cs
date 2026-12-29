@@ -213,6 +213,12 @@ namespace FFOne.UI
                 }
                 mapUv = RetrobutionMapLayout.Advance(mapUv, mapTarget, Time.unscaledDeltaTime);
                 DrawMap();
+                if (padMapCursor.visible)
+                {
+                    // The marker under a stationary cursor changes as pan and zoom ease into place.
+                    var point = mapMarkers.LocalToWorld(padMapPosition);
+                    HoverPadMapMarker(root.panel.Pick(point), point);
+                }
                 // DoWindow clips the broad sweep at both edges and stops the fine line at the bottom.
                 float height = mapScan.layout.height;
                 if (height <= 0 || !float.IsFinite(height)) return;
@@ -229,7 +235,7 @@ namespace FFOne.UI
                 mapButtons.Clear();
                 mapArtwork.Clear();
                 Array.Clear(mapZoomHighlights, 0, mapZoomHighlights.Length);
-                mapLocation = null;
+                mapLocation = mapTooltipCaption = null;
                 padMapCursor = null;
                 mapZoomBar = mapScan = mapTooltip = null;
                 presenceTimer?.Pause(); presenceTimer = null;
@@ -365,7 +371,9 @@ namespace FFOne.UI
 
         internal void HidePadMapCursor()
         {
-            if (padMapCursor != null) padMapCursor.visible = false;
+            if (padMapCursor?.visible != true) return;
+            padMapCursor.visible = false;
+            HideMapTooltip();
         }
 
         internal bool NavigateMap(UnityEngine.InputSystem.Gamepad pad, float dt)
@@ -457,7 +465,7 @@ namespace FFOne.UI
             SetMapVisible(mapButtons["zoom-in"], available);
             SetMapVisible(mapButtons["zoom-out"], available);
             SetMapVisible(mapZoomBar, overworld);
-            mapLocation.text = available ? minimap.PlaceName.text : (language == "ru" ? "Карта недоступна" : "Map unavailable");
+            mapLocation.text = available ? minimap.District : (language == "ru" ? "Карта недоступна" : "Map unavailable");
             DrawMap();
         }
 

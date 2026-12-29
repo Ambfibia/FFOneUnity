@@ -1,0 +1,11 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="Placement.uss" />
+    <ui:VisualElement class="placement-object">
+        <ui:Image class="ff-admin-preview placement-preview" scale-mode="ScaleToFit" tooltip="Перетащите на карту" />
+        <ui:VisualElement class="placement-info">
+            <ui:Label class="author-section placement-family" />
+            <ui:DropdownField class="placement-variants" tooltip="Вариант префаба" />
+            <ui:Label class="author-note placement-description" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

@@ -7,6 +7,7 @@ using FFOne.Tutorial;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 namespace FFOne.Tests
@@ -47,8 +48,13 @@ namespace FFOne.Tests
         [UnityTest]
         public IEnumerator ImportedOverworldLoadsAtServerPositionAndRestoresPresentation()
         {
-            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
             yield return new EnterPlayMode();
+            // Keep the user's editor scenes intact. This scene lives only in Play Mode.
+            var scenario = SceneManager.CreateScene("Network world presentation");
+            Assert.True(SceneManager.SetActiveScene(scenario));
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
             var catalog = new CreationCatalog();
             int Item(string category) => (int)catalog.Choices(category, 1)[0]["value"];
             var character = CreationCatalog.Preview(new CharacterCreation {
@@ -67,7 +73,10 @@ namespace FFOne.Tests
             previous.enabled = true;
             owner = new GameObject("World acceptance");
             var world = owner.AddComponent<NetworkWorldController>();
-            world.Begin(character, entry);
+            var sceneWorld = new GameObject("World");
+            sceneWorld.SetActive(false);
+            sceneWorld.transform.SetParent(owner.transform, false);
+            world.Begin(character, entry, sceneWorld.AddComponent<WorldStreamer>());
             Assert.That(previous.enabled, Is.False);
             Assert.That(world.Player.position, Is.EqualTo(WorldCoordinates.FromServer(entry.X, entry.Y, entry.Z)));
             Assert.That(world.Player.eulerAngles.y, Is.EqualTo(135).Within(.001f));
@@ -81,6 +90,10 @@ namespace FFOne.Tests
             }
             Assert.That(world.Stream.ResidentTiles, Is.InRange(1, WorldStreamer.MaximumRoots));
             Assert.That(world.Stream.ColliderCount, Is.GreaterThan(0));
+            yield return null;
+            var sky = world.View.GetComponent<Skybox>();
+            Assert.AreEqual(1f, sky.material.GetFloat("_FusionStarScale"), "Future sky at the server spawn");
+            Assert.AreEqual(scenario, SceneManager.GetActiveScene());
             TutorialPlayerEquipment.Equip(world.Player);
             Assert.That(world.Player.GetComponent<TutorialPlayerEquipment>(), Is.Not.Null, "Mecanim rig must expose the exact temporary weapon socket.");
             if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
@@ -113,13 +126,17 @@ namespace FFOne.Tests
                 Assert.IsTrue(world.Stream.CanMove);
             }
             CollectionAssert.Contains(world.Stream.LoadedTileIds, "map_12_12");
+            yield return null;
+            Assert.AreEqual(.5f, sky.material.GetFloat("_FusionStarScale"), "Past sky after streaming");
+            Assert.AreEqual(scenario, SceneManager.GetActiveScene());
             world.SetServerPosition(-100, -100, 0);
             Assert.That(world.LastError, Does.Contain("no imported world"));
             Assert.That(world.MovementEnabled, Is.False);
             world.Stop();
             Assert.That(previous.enabled, Is.True);
             yield return null;
-            Assert.That(owner.GetComponentsInChildren<WorldStreamer>(), Is.Empty);
+            Assert.IsFalse(sceneWorld.activeSelf);
+            Assert.AreEqual(0, sceneWorld.GetComponent<WorldStreamer>().ResidentTiles);
         }
 
         [UnityTearDown]

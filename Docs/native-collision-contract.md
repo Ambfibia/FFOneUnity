@@ -1,6 +1,29 @@
 # Native Unity collision contract
 
-Recorded on 2026-11-04 for the collision, jump and tutorial repair.
+Every world cell has a single Terrain at the scene root. Its TerrainCollider
+uses the same TerrainData for the walkable surface. Edit elevation, layers
+and details in the Unity Terrain inspector. Keep the terrain transform at
+its authored world position. The initial height samples came from the saved
+collision surfaces, including boundary and traversal corrections.
+
+The 512 m surface uses a 513 × 513 heightmap. Where the source mesh stacked
+two vertices at a cliff, the heightmap connects the two levels over one
+sample interval. At steps up to 0.4 m high inside the tile, the sample
+follows the edge with the smaller horizontal displacement. Check the bridge
+guards and the Genius Grove speaker after editing these areas.
+
+## Placing trees
+
+Drag a tree from `Assets/Environment/Vegetation/Trees/Complete/Prefabs`
+into the scene. The root MeshFilter and MeshCollider share the trunk mesh
+from `Complete/Models/<name>.glb`. Enable triangle collision pre-baking on
+this mesh. Solid branches belong to the trunk. The optional `Foliage` child
+renders the second mesh from the same GLB and has no collider. Both meshes
+use the original pivot. Keep a single mesh for solid objects such as logs.
+Move, rotate or scale the root to edit the entire tree. A moving platform
+references that root once.
+
+## Mesh collision history
 
 The 170 authored world scenes own their physics. At migration, 59,636 standard
 MeshCollider components used 6,444 scene-embedded Unity meshes. No runtime mesh
@@ -9,7 +32,7 @@ retain the accepted triangle surfaces; they must not be replaced by enclosing
 boxes or convex hulls, which would change the traversable routes.
 
 Unity 6.6 stores the triangle collision pre-bake setting on the mesh. Keep it
-enabled for scene meshes and terrain assets used by MeshColliders. For a GLB
+enabled for scene meshes used by MeshColliders. For a GLB
 used by a prefab collider, set the importer's `userData` to
 `FFOne.PreBakeTriangleCollision=<mesh name>`. Use the mesh referenced by
 `sharedMesh` even when another mesh in the file is named `collision`.
@@ -35,11 +58,12 @@ Use BoxCollider components on prefabs for proven rectangular solids.
 In `map_03_05`, 23 instances inherit prefab boxes in place of three equivalent
 embedded meshes. See `Tools/ContentMigration/box-colliders.csv` for retired
 sources. The collider rebuild reads the current scene and preserves the
-existing winding, including authored water and terrain surfaces.
+existing winding, including authored water. It leaves TerrainData untouched.
 
-Cell publication reads saved scenes, their prefab instances and the serialized
-`EnvironmentCellBehaviour.Bindings`. Keep binding IDs and targets together.
-A missing gameplay target must fail validation even if its binding was removed.
+Cell publication counts renderers and colliders in the saved hierarchy,
+including inactive objects and prefab instances. Terrain is validated separately.
+Gameplay components reference their targets directly. Removing a required target
+must fail validation. A tree with foliage contributes two renderers and one collider.
 The 170 former Content manifests, their Unity metadata and a GUID/address index
 are archived in `Tools/ContentMigration/History/world-cell-manifests.zip`.
 The editor, player and build operate without this archive.
@@ -51,7 +75,9 @@ references the 134-vertex, 531-index mesh in `Assets/Environment/Vehicles/Buses/
 The collision GLB uses an identity transform. Keep the node transform in the
 prefab. NetworkWorldSlider loads only the visual prefab and uses that collider.
 
-`FFOne/World/Rebuild Native Scene Colliders` rebuilds colliders from the authored scene geometry.
+`FFOne.Editor.NativeSceneCollisionRebuild.BeginAll()` rebuilds colliders from the authored scene geometry.
+It preserves pre-baked Unity meshes and GLB sub-assets inherited from prefabs and verifies
+that these references still point to the same assets after reopening.
 Run outside Play Mode, with cell scenes closed. It saves each scene, closes it,
 reopens it, and verifies geometry hashes, transforms and component flags.
 `Logs/NativeSceneCollision/Before` contains the pre-migration scene copies;
@@ -66,18 +92,15 @@ on narrow edges, supplement it with a downward support probe, reject zero-distan
 overlap normals, and reset contact when teleporting. Probe the full lower
 hemisphere so a walkable lip can support the player even when a centre ray misses.
 
-The Retrobution `cnAvatarThirdPersonMove` and `GameCondition` methods in
-`Assembly - CSharp.dll` define ordinary jumps. The published AvatarElement
-uses 568 cm/s. `ExecuteJump` scales that speed by 1.45 to 8.236 m/s and starts
-cooldown 3 for 0.5 seconds. `UpdateAirControl` uses gravity 20 m/s² until the
-cooldown expires. Only a held jump then switches to 10 m/s². Releasing the key
-cuts upward speed above 3 m/s to one quarter. `ApplyMovementPhysics` scales
-acceleration by 0.3 when absolute speed is below 0.75 m/s and limits falling
-speed to the active gravity value. The 60 Hz reference peaks are about 0.49 m
-for a 50 ms tap and 1.78 m for a held jump. Vehicles and special impulses keep
-their own gravity rules.
+Ordinary jumps follow Retro 010920. In player/01092002.unity3d, Assembly - CSharp.dll,
+cnAvatarThirdPersonMove.ForceUpdate (0x0600111a, IL_0319–0345, 05da–0612) passes
+the converted jump attribute directly to Jump and subtracts gravity each airborne
+frame. The constructor (0x06001103) sets gravity to 10 m/s². TableData.resourceFile,
+xdtdatas path ID 7, AvatarData[1] gives 568 cm/s. A tap and a hold both peak near
+1.66 m at 60 Hz. Falling speed is limited to 10 m/s. Strong jump pads keep their
+own release behavior after the automatic impulse.
 
-`UpdateCollisionAndPlatforms` delays the jump state after walking off a ledge
+`ForceUpdate` delays the jump state after walking off a ledge
 until downward speed exceeds 5 m/s. The player can still use the ground jump
 during that descent. A launch consumes support until the next landing.
 FFOneUnity also keeps a single new press for 120 ms across a landing or the

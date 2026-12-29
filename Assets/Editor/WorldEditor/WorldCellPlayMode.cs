@@ -17,18 +17,27 @@ namespace FFOne.Editor
         static void Changed(PlayModeStateChange state)
         {
             if(Application.isBatchMode)return;
-            if(state==PlayModeStateChange.ExitingEditMode &&
-               Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s=>s.isLoaded)
-                   .Any(s=>s.GetRootGameObjects().Any(r=>r.GetComponentsInChildren<EnvironmentCellBehaviour>(true).Any(c=>c.Definition))))
+            if (state == PlayModeStateChange.ExitingEditMode)
             {
+                var active = SceneManager.GetActiveScene();
+                var scene = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
+                    .Where(scene => scene.isLoaded).OrderByDescending(scene => scene == active)
+                    .FirstOrDefault(s => s.path.StartsWith(EnvironmentWorldWorkspace.TilesRoot + "/", System.StringComparison.Ordinal));
+                if (!scene.IsValid() || !WorldTileReference.TryParse(scene.name, out var grid) ||
+                    !WorldTileReference.Published(grid.x, grid.y) || scene.path != EnvironmentWorldWorkspace.ScenePath(scene.name)) return;
+                var tile = WorldTileReference.At(grid.x, grid.y);
+
                 SessionState.SetString(Key+"Previous",AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene));
                 SessionState.SetBool(Key+"Restore",true);
                 EditorSceneManager.playModeStartScene=AssetDatabase.LoadAssetAtPath<SceneAsset>(System.IO.File.Exists(EnvironmentWorldWorkspace.OverviewScene) ? EnvironmentWorldWorkspace.OverviewScene : EnvironmentWorldWorkspace.DistrictScene);
-                var cells=Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s=>s.isLoaded).SelectMany(s=>s.GetRootGameObjects()).SelectMany(r=>r.GetComponentsInChildren<EnvironmentCellBehaviour>(true)).Where(c=>c.Definition).ToArray();
-                var cell=cells.FirstOrDefault(c=>c.gameObject.scene==SceneManager.GetActiveScene()) ?? cells.First();
-                var point=(cell.Definition.Minimum+cell.Definition.Maximum)*.5f;
-                foreach(var terrain in cell.GetComponentsInChildren<FFOne.Runtime.World.WorldTerrainParameters>(true))
-                {var collider=terrain.GetComponent<MeshCollider>();RaycastHit hit;if(collider && collider.Raycast(new Ray(new Vector3(point.x,10000,point.z),Vector3.down),out hit,20000)){point.y=hit.point.y+2;break;}}
+                var point = (tile.Minimum + tile.Maximum) * .5f;
+                var terrain = scene.GetComponentInChildren<TerrainCollider>();
+                if (terrain && terrain.enabled && terrain.terrainData)
+                {
+                    var bounds = terrain.bounds;
+                    var ray = new Ray(new Vector3(point.x, bounds.max.y + 1, point.z), Vector3.down);
+                    if (terrain.Raycast(ray, out var hit, bounds.size.y + 2)) point.y = hit.point.y + 2;
+                }
                 SessionState.SetFloat(Key+"X",point.x);SessionState.SetFloat(Key+"Y",point.y);SessionState.SetFloat(Key+"Z",point.z);
             }
             if(state==PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(Key+"Restore",false))EditorApplication.update+=PlacePreview;
@@ -44,7 +53,7 @@ namespace FFOne.Editor
         {
             if(!EditorApplication.isPlaying){EditorApplication.update-=PlacePreview;return;}
             var stream=UnityEngine.Object.FindAnyObjectByType<WorldStreamer>();
-            if(!stream || !stream.Catalog)return;
+            if (!stream) return;
             stream.Anchor=new Vector3(SessionState.GetFloat(Key+"X",0),SessionState.GetFloat(Key+"Y",0),SessionState.GetFloat(Key+"Z",0));
             EditorApplication.update-=PlacePreview;
         }

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FFOne.Tutorial;
 using Newtonsoft.Json;
 
 namespace FFOne.Content
@@ -74,7 +75,7 @@ namespace FFOne.Content
                 if((e.glbLocalId == 0 || !string.IsNullOrEmpty(e.glbClip)) && !e.IsSourceData && e.old.StartsWith(prefix,StringComparison.Ordinal))
                 {
                     string key = e.old.Substring(prefix.Length, e.old.LastIndexOf('.') - prefix.Length);
-                    // A legacy alias such as attributes.bin must not hide the published attributes.png.
+                    // Prefer the published asset when several source paths share a resource key.
                     if (!resources.TryGetValue(key, out var current) || (current.addressAlias && !e.addressAlias))
                         resources[key] = e;
                 }
@@ -189,9 +190,34 @@ namespace FFOne.Content
             return $"Assets/Audio/Voice/{locale}/NPCs/{owner}/voice_{locale}_{owner}_comm_out_{take}.ogg";
         }
 
+        internal static TutorialEffectPlayback EffectPrefabAtPath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) return null;
+            var root = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>(path);
+            return root ? root.GetComponent<TutorialEffectPlayback>() : null;
+        }
+
+        static string EffectPath(string key)
+        {
+            string published = PublishedAssetPath?.Invoke(key);
+            if (EffectPrefabAtPath(published)?.Address == key) return published;
+
+            // Unpublished prefabs can still be previewed. IDs overlap between
+            // effects, projectiles and vehicles, so compare the entire address.
+            string id = Path.GetFileName(key);
+            foreach (string guid in UnityEditor.AssetDatabase.FindAssets($"t:Prefab {id}", new[] { "Assets/VFX" }))
+            {
+                string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+                if (EffectPrefabAtPath(path)?.Address == key) return path;
+            }
+            return null;
+        }
+
         public static string ResourcePath(string key)
         {
-            if (key == NpcAnimationCues.Catalog) return "Assets/Data/Catalogs/NpcAnimationCues.txt";
+            if (key.StartsWith("vfx/", StringComparison.Ordinal)) return EffectPath(key);
+            if (key == NpcAnimationCues.Catalog) return "Assets/Data/Catalogs/NpcAnimationCues.asset";
+            if (key == EmbeddedAnimationCatalog.Catalog) return "Assets/Data/Catalogs/EmbeddedAnimations.asset";
             if(key=="Tutorial/DexterShipHologram")return "Assets/Rendering/Shaders/DexterShipHologram.shader";
             Ensure();
             if (resources.TryGetValue(key, out var entry)) return CurrentPath(entry);
@@ -204,18 +230,6 @@ namespace FFOne.Content
             if (key.StartsWith("audio/voice/", StringComparison.Ordinal) && NanoComVoicePath(key) is string clip && File.Exists(clip))
                 return clip;
             if (key.StartsWith("ffone/", StringComparison.Ordinal)) return UnityEditor.AssetDatabase.GUIDToAssetPath(key.Substring(6));
-            if (key.StartsWith("vfx/", StringComparison.Ordinal))
-            {
-                // Effect IDs are shared across categories. The definition owns the address.
-                string id = Path.GetFileName(key);
-                foreach (string guid in UnityEditor.AssetDatabase.FindAssets($"t:NativeEffectDefinition {id}", new[] { "Assets/VFX" }))
-                {
-                    string candidate = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
-                    var effect = UnityEditor.AssetDatabase.LoadAssetAtPath<NativeEffectDefinition>(candidate);
-                    if (effect && effect.Address == key) return candidate;
-                }
-                return null;
-            }
             // Authored UI assets have stable addresses independent of the migration receipt.
             foreach(var route in new[]{("ui/views/", "Views/", ".uxml"), ("ui/styles/", "Styles/", ".uss"), ("icons/", "Icons/", ".png")})
                 if(key.StartsWith(route.Item1,StringComparison.Ordinal))
@@ -236,7 +250,7 @@ namespace FFOne.Content
                 if(System.IO.File.Exists(native))return native;
             }
             string path;
-            foreach(string extension in new[]{".prefab",".asset",".glb",".json",".png",".ogg",".ttf",".otf",".uxml",".uss",".bytes",".txt"})
+            foreach(string extension in new[]{".prefab",".asset",".glb",".json",".png",".ogg",".ttf",".otf",".uxml",".uss"})
             {
                 path=Resolve("Assets/Resources/"+key+extension);
                 if (path.StartsWith("Tools/SourceData/", StringComparison.Ordinal))

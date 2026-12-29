@@ -175,3 +175,6 @@ Assets/Data/Localization/**/*.asset   lfs
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+# Unity always serializes TerrainData as binary, including embedded splat maps.
+Assets/World/Tiles/map_*/Terrain/Terrain.asset     binary -unity-yaml !eol !linguist-language
+Assets/World/Tiles/map_*/Terrain/Vegetation.asset  binary -unity-yaml !eol !linguist-language

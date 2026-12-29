@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Network;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
 namespace FFOne.Tests
@@ -106,7 +107,12 @@ namespace FFOne.Tests
             var requestBody = new char[length];
             for (int offset = 0; offset < length;) offset += await reader.ReadAsync(requestBody, offset, length - offset);
             if (bearer.Length > 0) Assert.That(headers, Does.Contain("authorization: bearer " + bearer));
-            if (password) Assert.That(new string(requestBody), Does.Contain("typed-password"));
+            if (password)
+            {
+                var credentials = JObject.Parse(new string(requestBody));
+                Assert.AreEqual("typed-name", (string)credentials["username"]);
+                Assert.AreEqual("typed-password", (string)credentials["password"]);
+            }
             else Assert.That(new string(requestBody), Does.Not.Contain("typed-password"));
             byte[] response = Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body);
             await stream.WriteAsync(response, 0, response.Length);

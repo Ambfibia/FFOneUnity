@@ -1,13 +1,87 @@
 using System.Linq;
 using System.Reflection;
 using FFOne.Content;
+using FFOne.Editor;
 using FFOne.Tutorial;
 using FFOne.World;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace FFOne.Tests
 {
+    // Physics queries use the default physics scene. Keep the fixture's colliders
+    // in a separate additive scene so the player and other open scenes aren't owned.
+    internal sealed class GroundingTestCell : System.IDisposable
+    {
+        readonly Scene scene;
+        readonly string path;
+
+        internal GroundingTestCell()
+        {
+            var active = SceneManager.GetActiveScene();
+            // Unity cannot create a second unsaved scene alongside an untitled scene.
+            path = AssetDatabase.GenerateUniqueAssetPath("Assets/Tests/Editor/GroundingTestCell.unity");
+            System.IO.File.Copy("Tools/Validation/Fixtures/AuthoredCell.unity", path);
+            try
+            {
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                if (SceneManager.GetActiveScene() != active) SceneManager.SetActiveScene(active);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        internal GameObject PlacePrefab(GameObject prefab) => (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+
+        internal void AddRoot(GameObject root) => SceneManager.MoveGameObjectToScene(root, scene);
+
+        internal Transform AddTerrain(string id)
+        {
+            var surface = EnvironmentCellBinding.Read(id, source =>
+            {
+                var terrain = source.RequireTerrain(out _);
+                return (terrain.terrainData, terrain.transform.position);
+            });
+            return AddTerrain(surface.terrainData, surface.position);
+        }
+
+        internal Transform AddTerrain(TerrainData data, Vector3 position)
+        {
+            var terrain = Terrain.CreateTerrainGameObject(data);
+            AddRoot(terrain);
+            terrain.transform.position = position;
+            return terrain.transform;
+        }
+
+        internal void Present(WorldStreamer stream)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var tiles = (System.Collections.IDictionary)typeof(WorldStreamer).GetField("tiles", flags).GetValue(stream);
+            var type = typeof(WorldStreamer).GetNestedType("Tile", BindingFlags.NonPublic);
+            var tile = System.Activator.CreateInstance(type, true);
+            type.GetField("Scene", flags).SetValue(tile, scene);
+            type.GetField("Roots", flags).SetValue(tile, scene.GetRootGameObjects());
+            tiles.Add(scene.name, tile);
+            typeof(WorldStreamer).GetMethod("Present", flags).Invoke(stream, new[] { tile });
+            Physics.SyncTransforms();
+            Assert.AreEqual(scene, stream.PresentedScenes.Single());
+            Assert.IsFalse(stream.Owns(stream.transform));
+        }
+
+        public void Dispose()
+        {
+            if (scene.IsValid()) EditorSceneManager.CloseScene(scene, true);
+            AssetDatabase.DeleteAsset(path);
+        }
+    }
+
     public sealed class PlayerGroundingRegressionTests
     {
         [TestCase(60)]
@@ -46,21 +120,24 @@ namespace FFOne.Tests
         {
             var root = new GameObject("water contact");
             var mesh = new Mesh();
+            var data = new TerrainData { heightmapResolution = 33, size = new Vector3(8, 1, 8) };
             try
             {
                 var stream = root.AddComponent<WorldStreamer>();
-                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-                var tiles = (System.Collections.IDictionary)typeof(WorldStreamer).GetField("tiles", flags).GetValue(stream);
-                var type = typeof(WorldStreamer).GetNestedType("Tile", BindingFlags.NonPublic);
-                var tile = System.Activator.CreateInstance(type, true);
-                type.GetField("Root", flags).SetValue(tile, root);
-                type.GetField("Ready", flags).SetValue(tile, true);
-                tiles.Add("water", tile);
+                using var cell = new GroundingTestCell();
+                data.terrainLayers = new[] { AssetDatabase.LoadAssetAtPath<TerrainLayer>(
+                    "Assets/Environment/Terrain/Layers/PoisonTile_02_8x8.terrainlayer") };
+                var terrain = cell.AddTerrain(data, new Vector3(-4, -2, -4));
                 mesh.vertices = new[] { new Vector3(-2, 0, -2), new Vector3(-2, 0, 2), new Vector3(2, 0, 2), new Vector3(2, 0, -2) };
                 mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-                var water = new GameObject("ffWater upper").AddComponent<MeshCollider>();
-                water.transform.SetParent(root.transform, false);
+                var water = new GameObject("Pool").AddComponent<MeshCollider>();
+                water.gameObject.layer = LayerMask.NameToLayer("Water");
+                cell.AddRoot(water.gameObject);
                 water.sharedMesh = mesh;
+                cell.Present(stream);
+                Assert.IsTrue(stream.Owns(water));
+                Assert.IsTrue(stream.Owns(terrain.GetComponent<TerrainCollider>()));
+                Assert.AreEqual(2, stream.ColliderCount);
                 var motor = new GameObject("player").AddComponent<CharacterController>();
                 motor.transform.SetParent(root.transform, false);
                 NativePlayerMotor.Configure(motor);
@@ -74,21 +151,42 @@ namespace FFOne.Tests
                 Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Other), "Water overhead");
                 water.transform.localPosition = Vector3.down * .2f;
                 var walkway = new GameObject("walkway").AddComponent<BoxCollider>();
-                walkway.transform.SetParent(root.transform, false);
+                cell.AddRoot(walkway.gameObject);
                 walkway.center = Vector3.down * .5f;
                 Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Other), "A solid deck above water");
                 motor.transform.localPosition = Vector3.right * .63f;
                 Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Other), "Feet still supported at the edge");
                 walkway.enabled = false;
-                water.name = "ffPoison pool";
-                Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Water));
+                bool Infected() => NativePlayerMotor.IsPoisoned(Contact(), motor.transform.position, stream);
+                Assert.That(Infected(), Is.False);
+                water.gameObject.layer = LayerMask.NameToLayer("FusionMatter");
+                Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.FusionMatter));
+                Assert.That(NativePlayerMotor.IsWater(Contact()), Is.True);
                 motor.transform.localPosition = Vector3.right * 2.13f;
-                Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Water), "Water supports the capsule at the bank");
+                Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.FusionMatter), "Water supports the capsule at the bank");
+                Assert.That(Infected(), Is.True);
+                motor.transform.localPosition = Vector3.zero;
+                terrain.position = new Vector3(-4, -.3f, -4);
+                water.gameObject.layer = LayerMask.NameToLayer("Water");
+                Assert.False(Infected(), "Clean water covers infected ground");
+                Assert.False(stream.SurfaceAt(Vector3.zero).ExposedAt(Vector3.zero));
+                water.enabled = false;
+                terrain.position = new Vector3(-4, -.2f, -4);
+                Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Terrain));
+                walkway.enabled = true;
+                motor.transform.localPosition = Vector3.zero;
+                Assert.That(Contact(), Is.EqualTo(NativePlayerMotor.Surface.Other));
+                Assert.That(Infected(), Is.True, "A thin prop must not suppress terrain at the feet");
+                terrain.position = new Vector3(-4, -.5f, -4);
+                Assert.That(Infected(), Is.False, "A bridge half a metre above terrain is safe");
+                terrain.position = new Vector3(-4, .2f, -4);
+                Assert.That(Infected(), Is.True, "The terrain may clip into the capsule on a slope");
             }
             finally
             {
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(data);
             }
         }
 
@@ -132,44 +230,57 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void ReleasedJumpIsLowerAndHeldJumpStillLandsAtDifferentFrameRates()
+        public void RetroJumpPeaksAndLandsAtTheSameHeightRegardlessOfRelease()
         {
             foreach (float delta in new[] { 1f / 120, 1f / 60, 1f / 50, 1f / 30, .1f })
             {
-                float shortJump = JumpHeight(.05f, delta);
-                float longJump = JumpHeight(1, delta);
-                Assert.That(longJump, Is.GreaterThan(shortJump + 1), "Held versus tap at " + delta);
-                Assert.That(shortJump, Is.EqualTo(.49f).Within(.06f), "Tap apex at " + delta);
-                Assert.That(longJump, Is.EqualTo(1.78f).Within(.06f), "Held apex at " + delta);
+                float tap = JumpHeight(.05f, delta);
+                float held = JumpHeight(1, delta);
+                Assert.That(tap, Is.EqualTo(1.66f).Within(.06f), "Tap apex at " + delta);
+                Assert.That(held, Is.EqualTo(tap).Within(.01f), "Held apex at " + delta);
             }
-            Assert.That(JumpHeight(.1f, .1f), Is.EqualTo(.81f).Within(.06f), "One full frame held at 10 Hz");
+            Assert.That(JumpHeight(.1f, .1f), Is.EqualTo(1.66f).Within(.06f), "One full frame held at 10 Hz");
         }
 
         [Test]
-        public void HeldJumpReturnsToNormalGravityOnlyAfterCooldown()
+        public void RetroJumpUsesUnscaledLaunchAndConstantGravityThroughTheApex()
         {
-            Assert.That(NativePlayerMotor.AdvanceJump(4, true, .1f, .02f), Is.EqualTo(3.6f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(4, true, .49f, .02f), Is.EqualTo(3.7f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(4, false, .49f, .02f), Is.EqualTo(1.3411f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(4, true, .49f, .02f, false), Is.EqualTo(3.8f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(.85f, true, .51f, .01f), Is.EqualTo(.75f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(.6f, true, .4f, .05f), Is.EqualTo(.3f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(.6f, true, .4f, .05f, false), Is.EqualTo(.1f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(-9.9f, true, 1, .02f), Is.EqualTo(-10));
-            Assert.That(NativePlayerMotor.AdvanceJump(-19.9f, false, 1, .02f), Is.EqualTo(-20));
+            Assert.That(NativePlayerMotor.JumpSpeed, Is.EqualTo(5.68f));
+            Assert.That(NativePlayerMotor.AdvanceJump(4, .02f), Is.EqualTo(3.8f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.6f, .05f), Is.EqualTo(.1f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.1f, .02f), Is.EqualTo(-.1f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(-9.9f, .02f), Is.EqualTo(-10));
+            Assert.That(UI.GameplayUiController.AdminJumpHeight(568), Is.EqualTo(1.66f).Within(.01f));
         }
 
         [Test]
-        public void ReleasingJumpBrakesOverMultipleSweepsAndDoesNotDoubleTheInitialFall()
+        public void OnlyAnExpiredPadImpulseBrakesOnRelease()
         {
             const float dt = 1f / 60;
-            float first = NativePlayerMotor.AdvanceJump(8, false, .05f, dt);
-            float second = NativePlayerMotor.AdvanceJump(first, false, .05f + dt, dt);
+            float first = World.WorldJumpPad.Advance(8, 2.5f, false, dt);
+            float second = World.WorldJumpPad.Advance(first, 2.5f + dt, false, dt);
             Assert.That(first, Is.InRange(3f, 4f));
             Assert.That(second, Is.InRange(1f, 2f));
-            Assert.That(NativePlayerMotor.AdvanceJump(8, false, .05f, 0), Is.EqualTo(8));
-            Assert.That(NativePlayerMotor.AdvanceJump(-.2f, false, .15f, dt), Is.EqualTo(-.25f).Within(.0001f));
-            Assert.That(NativePlayerMotor.AdvanceJump(-2, false, .3f, dt), Is.EqualTo(-2 - NativePlayerMotor.Gravity * dt).Within(.0001f));
+            Assert.That(World.WorldJumpPad.Advance(8, 2.5f, false, 0), Is.EqualTo(8));
+            Assert.That(World.WorldJumpPad.Advance(-.2f, 2.5f, false, dt), Is.EqualTo(-.25f).Within(.0001f));
+            Assert.That(World.WorldJumpPad.Advance(-2, 2.5f, false, dt), Is.EqualTo(-2 - NativePlayerMotor.Gravity * dt).Within(.0001f));
+        }
+
+        [Test]
+        public void WalkUsesStickMagnitudeAndFreeFacingPreservesWorldDirection()
+        {
+            Assert.That(NativePlayerMotor.Walking(0, 0, true), Is.False);
+            Assert.That(NativePlayerMotor.Walking(0, 1, true), Is.True);
+            Assert.That(NativePlayerMotor.Walking(.3f, .4f, false), Is.True);
+            Assert.That(NativePlayerMotor.Walking(.5f, .5f, false), Is.False);
+            foreach (var axes in new[] { Vector2.left, Vector2.down, Vector2.right, new Vector2(.35f, -.75f) })
+            {
+                float side = axes.x, forward = axes.y;
+                float heading = NativePlayerMotor.FaceMovement(37, ref side, ref forward);
+                var expected = Quaternion.Euler(0, 37, 0) * new Vector3(axes.x, 0, axes.y).normalized;
+                Assert.That(Vector3.Distance(Quaternion.Euler(0, heading, 0) * Vector3.forward, expected), Is.LessThan(.0001f));
+                Assert.That(new Vector2(side, forward), Is.EqualTo(Vector2.up));
+            }
         }
 
         [Test]
@@ -220,7 +331,7 @@ namespace FFOne.Tests
                 NativePlayerMotor.Teleport(motor, root.transform.TransformPoint(Vector3.right));
                 Assert.That(NativePlayerMotor.IsGrounded(motor, 0), Is.False);
                 float vertical = 0, age = 0;
-                NativePlayerMotor.Step(motor, Vector3.zero, ref vertical, ref age, 1f / 60, false, false, jumping: false);
+                NativePlayerMotor.Step(motor, Vector3.zero, ref vertical, ref age, 1f / 60, false, false);
                 Assert.That(vertical, Is.EqualTo(-10f / 60).Within(.0001f));
             }
             finally { Object.DestroyImmediate(root); }
@@ -238,7 +349,7 @@ namespace FFOne.Tests
                 player.transform.localPosition = Vector3.zero;
                 var motor = player.GetComponent<CharacterController>(); NativePlayerMotor.Configure(motor);
                 Physics.SyncTransforms();
-                float velocity = 5.68f * NativePlayerMotor.JumpMultiplier, peak = 0, age = 0;
+                float velocity = NativePlayerMotor.JumpSpeed, peak = 0, age = 0;
                 float elapsed = 0;
                 for (int i = 0; i < Mathf.CeilToInt(3 / delta); i++)
                 {

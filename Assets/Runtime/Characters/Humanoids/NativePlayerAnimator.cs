@@ -67,7 +67,7 @@ namespace FFOne.Content
         internal void Configure(NativePlayerAnimationProfile profile, int height, int body)
         {
             if (!profile || !profile.Controller || !profile.Avatar)
-                throw new InvalidOperationException("Build the accepted player Animator Controllers with FFOne/Animation/Rebuild Player Controllers.");
+                throw new InvalidOperationException("Missing player Animator Controllers. Run FFOne.Editor.PlayerAnimatorSetup.Rebuild in the editor.");
             animator = GetComponent<Animator>();
             animator.runtimeAnimatorController = profile.Controller;
             animator.avatar = profile.Avatar;
@@ -82,7 +82,8 @@ namespace FFOne.Content
                 clips[name] = clip;
                 if (name.EndsWith("stand1", StringComparison.Ordinal))
                     standingStates.Add(Animator.StringToHash(name));
-                if (name is "die" or "stun" or "slide" or "ropedown" or "luncher" || name.EndsWith("jumpstart", StringComparison.Ordinal) ||
+                if (name is "die" or "stun" or "slide" or "ropedown" or "luncher" ||
+                    name.StartsWith("swim", StringComparison.Ordinal) || name.EndsWith("jumpstart", StringComparison.Ordinal) ||
                     name.EndsWith("jumpend", StringComparison.Ordinal) || NativeVehicleAnimation.Sound(name) != null)
                     soundClips[Animator.StringToHash(name)] = name;
             }
@@ -135,11 +136,12 @@ namespace FFOne.Content
             => UpdateLocomotion(side, forward, grounded, launched, armed ? "rifle" : "", false, delta);
 
         public void UpdateLocomotion(float side, float forward, bool grounded, bool launched, string prefix, bool ready,
-            float delta, float vertical = float.NegativeInfinity, bool inWater = false)
+            float delta, float vertical = float.NegativeInfinity, bool inWater = false, bool walking = false)
         {
             // A shallow edge only becomes a fall after the motor passes half gravity.
             bool airborne = launched || !grounded && (animator.GetBool(Airborne) || vertical < -NativePlayerMotor.Gravity * .5f);
             bool swimming = inWater && grounded && !launched;
+            if (walking && grounded && !launched && !swimming && !ready && Play("walk")) return;
             int stance = swimming ? Swimming : Math.Max(0, Array.IndexOf(Stances, prefix));
             int x = Math.Sign(side);
             int z = Math.Sign(forward);
@@ -399,7 +401,7 @@ namespace FFOne.Content
             // must not produce a delayed voice over the next pose.
             string vehicle = NativeVehicleAnimation.Sound(name);
             float at = vehicle != null ? NativeVehicleAnimation.SoundSeconds : .25f;
-            // The slide and trolley clips repeat their event on each loop. An update
+            // Looping motions repeat their event on each cycle. An update
             // spanning several loops should only play the most recent occurrence.
             if (state.loop && length > 0 && seconds >= at)
                 at += Mathf.Floor((seconds - at) / length) * length;

@@ -1,0 +1,27 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="Placement.uss" />
+    <ui:VisualElement class="placement-line">
+        <ui:DropdownField class="placement-mode" tooltip="Мир или инстанс" />
+        <ui:Button class="ff-button ff-admin-switch author-choice placement-location placement-choice" tooltip="Выбрать локацию" />
+        <ui:Button class="ff-button ff-button--primary placement-open" text="Открыть" tooltip="Загрузить карту в Scene" />
+    </ui:VisualElement>
+    <ui:VisualElement class="ff-admin-tabs placement-tabs">
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Все" tooltip="Все объекты окружения" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Здания" tooltip="Здания и архитектура" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Город" tooltip="Улицы, дороги, площадки" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Природа" tooltip="Растительность, рельеф, вода" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Декор" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Транспорт" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab" text="Прочее" tooltip="Особые и технические объекты" />
+        <ui:Button class="ff-button ff-admin-tab placement-tab placement-npcs" text="NPC" tooltip="Расстановка NPC, HNPC и мобов" />
+    </ui:VisualElement>
+    <ui:VisualElement class="placement-line placement-npc-tools">
+        <ui:Button class="ff-button ff-admin-switch author-choice placement-type placement-choice" tooltip="Выберите тип NPC для добавления" />
+        <ui:Button class="ff-button ff-button--primary placement-arm" text="Добавить NPC" tooltip="Укажите место в Scene" />
+        <ui:Toggle class="placement-markers" text="Метки" value="true" />
+    </ui:VisualElement>
+    <ui:VisualElement class="placement-line">
+        <ui:DropdownField class="placement-category" tooltip="Категория окружения" />
+    </ui:VisualElement>
+    <ui:Label class="placement-tip author-note" />
+</ui:UXML>

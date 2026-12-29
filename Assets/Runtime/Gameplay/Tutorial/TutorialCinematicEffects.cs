@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.World;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace FFOne.Tutorial
@@ -20,22 +19,15 @@ namespace FFOne.Tutorial
         readonly List<GameObject> instances = new List<GameObject>();
         readonly List<GameObject> tracked = new List<GameObject>();
         readonly Dictionary<string, GameObject> named = new Dictionary<string, GameObject>();
-        internal Transform DexterHologram => named.TryGetValue("Dexter hologram effect 739", out var hologram) && hologram
-            ? hologram.transform : null;
-        Func<int, Transform> npc;
-        Func<JToken, Vector3> position;
         Camera view;
 
         public static System.Threading.Tasks.Task PreloadAnimationEffectsAsync(System.Threading.CancellationToken cancellation)
             => System.Threading.Tasks.Task.WhenAll(AnimationEffectIds.Select(id => TutorialEffectAssets.PreloadAsync(id, cancellation))
-                .Concat(AnimationEffectIds.Select(ModelPath).Where(p => p != null).Select(p => FFOne.Content.NativeModelAssets.PreloadAsync(p, cancellation)))
                 .Append(FFOne.Content.ContentAssets.GetAsync<Shader>("World/Particle", cancellation)));
 
         public static System.Threading.Tasks.Task PreloadAllAsync(System.Threading.CancellationToken cancellation)
             => System.Threading.Tasks.Task.WhenAll(PreparedEffectIds
                 .Select(id => TutorialEffectAssets.PreloadAsync(id, cancellation))
-                .Concat(PreparedEffectIds.Select(ModelPath).Where(p => p != null)
-                    .Select(p => FFOne.Content.NativeModelAssets.PreloadAsync(p, cancellation)))
                 .Append(FFOne.Content.ContentAssets.GetAsync<Shader>("World/Particle", cancellation)));
 
         public async System.Threading.Tasks.Task PrepareAllAsync(System.Threading.CancellationToken cancellation)
@@ -49,8 +41,7 @@ namespace FFOne.Tutorial
             }
         }
 
-        public void Initialize(Func<int, Transform> actor, Func<JToken, Vector3> resolvePosition, Camera camera)
-        { npc = actor; position = resolvePosition; view = camera; }
+        public void Initialize(Camera camera) => view = camera;
 
         internal void PresentMobAttack(TutorialActor attacker, Transform player, WorldBulletDefinition bullet, float volume)
         {
@@ -101,42 +92,18 @@ namespace FFOne.Tutorial
         public GameObject Spawn(int id, Vector3 location, float scale = 1, bool track = false, string instanceName = null)
         {
             Preload(id);
-            var root = new GameObject(instanceName ?? "Tutorial effect " + id);
-            root.transform.SetParent(transform, false);
+            var playback = assets[id].Instantiate(transform);
+            var root = playback.gameObject;
+            root.name = instanceName ?? "Tutorial effect " + id;
             root.transform.position = location;
             root.transform.localScale = Vector3.one * scale;
-            try { root.AddComponent<TutorialEffectPlayback>().Initialize(assets[id], scale, view, pickup: id is 15 or 391); }
+            try { playback.Initialize(assets[id], scale, view, pickup: id is 15 or 391); }
             catch { TutorialEffectAssets.Release(root); throw; }
             instances.Add(root);
             if (track) tracked.Add(root);
-            instanceName ??= id == 739 ? "Dexter hologram effect 739" : id == 741 ? "portal effect 741" : null;
             if (instanceName != null) { DestroyNamed(instanceName); named[instanceName] = root; root.name = instanceName; }
             return root;
         }
-        public void Execute(JToken action)
-        {
-            string kind = (string)action["type"];
-            var args = action["args"];
-            switch (kind)
-            {
-                case "Preload": Preload((int)args[0]); break;
-                case "Add": Add(args[0]); break;
-                case "AddBatch": foreach (var item in args[0]) Add(item); break;
-                case "AddAtNpcInclusive":
-                    for (int id = (int)action["first"]; id <= (int)action["last"]; id++)
-                    {
-                        var actor = npc(id);
-                        if (actor) Spawn((int)action["effect_id"], actor.position, (float)action["scale"], (bool)action["tracked"]);
-                    }
-                    break;
-                case "AttachBone": Attach(args[0]); break;
-                case "DestroyNamed": DestroyNamed((string)args[0]); break;
-                case "ClearTracked": ClearTracked(); break;
-                default: throw new InvalidOperationException("Unknown tutorial effect action: " + kind);
-            }
-        }
-        void Add(JToken data) => Spawn((int)data["effect_id"], position(data["position"]),
-            (float?)data["scale"] ?? 1, (bool?)data["tracked"] ?? false, (string)data["name"]);
         public void AttachAnimationEffect(Transform model, string parameter)
         {
             int separator = parameter?.IndexOf(':') ?? -1;
@@ -160,24 +127,6 @@ namespace FFOne.Tutorial
             instance.transform.localPosition = Vector3.zero;
             instance.transform.localRotation = Quaternion.identity;
             RootAnimationEffectsPlayed++;
-        }
-        void Attach(JToken data)
-        {
-            var gate = data["locale_gate"];
-            // FFOne uses the primary scene assets for both voice packs. A dubbed
-            // voice must not drop the equipment attachment from BasicCombatA.
-            if ((string)gate?["type"] == "LegacyLocalEquals" && (int)gate["args"][0] != 0) return;
-            var actor = npc((int)data["actor_id"]);
-            if (!actor) throw new InvalidOperationException("Tutorial effect attachment actor is absent.");
-            string exactName = (string)data["exact_node_name"];
-            var bone = actor.GetComponentsInChildren<Transform>(true).SingleOrDefault(t => t.name == exactName);
-            if (!bone) throw new InvalidOperationException("Tutorial effect bone is absent: " + exactName);
-            var effect = Spawn((int)data["effect_id"], bone.position, (float?)data["scale"] ?? 1,
-                (bool?)data["tracked"] ?? false, (string)data["name"]);
-            effect.transform.rotation = Quaternion.Euler(TutorialEffectAssets.Vector(data["spawn_world_rotation"]?["args"]?[0]));
-            effect.transform.SetParent(bone, true);
-            effect.transform.localRotation = Quaternion.Euler(TutorialEffectAssets.Vector(data["local_rotation_after_parenting"]?["args"]?[0]));
-            if ((float?)data["destroy_after_seconds"] is float delay) Destroy(effect, delay);
         }
         public void DestroyNamed(string instanceName)
         {

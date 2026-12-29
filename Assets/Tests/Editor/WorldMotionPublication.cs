@@ -9,11 +9,32 @@ namespace FFOne.Tests
 {
     public static class WorldMotionPublication
     {
+        internal static Vector3 Vector(JToken token)
+        {
+            if (token == null || token.Type == JTokenType.Null) return Vector3.zero;
+            return token is JArray ? new Vector3((float)token[0], (float)token[1], (float)token[2])
+                : new Vector3((float?)token["x"] ?? 0, (float?)token["y"] ?? 0, (float?)token["z"] ?? 0);
+        }
+        internal static Vector3 NativeVector(JToken token) { var value = Vector(token); value.x = -value.x; return value; }
+        internal static Quaternion NativeRotation(JToken token)
+        {
+            var q = new Quaternion((float)token[0], -(float)token[1], -(float)token[2], (float)token[3]);
+            return q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w > .00000001f ? q.normalized : Quaternion.identity;
+        }
+        internal static void SetMatrix(Transform target, Matrix4x4 matrix)
+        {
+            Vector3 x = matrix.GetColumn(0), y = matrix.GetColumn(1), z = matrix.GetColumn(2);
+            Vector3 scale = new Vector3(x.magnitude, y.magnitude, z.magnitude);
+            if (matrix.determinant < 0) scale.x = -scale.x;
+            target.localPosition = matrix.GetColumn(3); target.localScale = scale;
+            target.localRotation = z.sqrMagnitude > .000000001f && y.sqrMagnitude > .000000001f ? Quaternion.LookRotation(z, y) : Quaternion.identity;
+        }
+
         static AnimationClip NewClip() => new AnimationClip { legacy = true, wrapMode = WrapMode.ClampForever, frameRate = 60 };
         public static AnimationClip CompilePlatform(JToken source, Vector3[] path)
         {
             var clip = NewClip(); int mode = (int?)source["moveType"] ?? 0;
-            var delta = FFOne.World.WorldBehaviour.Vector(source["to"]) - FFOne.World.WorldBehaviour.Vector(source["from"]); float spin = (float?)source["spinVelocity"] ?? 0;
+            var delta = Vector(source["to"]) - Vector(source["from"]); float spin = (float?)source["spinVelocity"] ?? 0;
             bool followsPath = mode >= 8; float duration = followsPath ? 1 : 2;
             var times = new SortedSet<float> { 0, duration };
             // Dense Hermite samples preserve analytic sinusoidal travel to sub-millimetre

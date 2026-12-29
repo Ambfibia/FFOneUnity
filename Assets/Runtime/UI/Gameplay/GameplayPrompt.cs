@@ -15,7 +15,8 @@ namespace FFOne.UI
         Action cancelAction;
         public GameplayPrompt(VisualElement parent, string title, string body, bool russian, string initialValue,
             Func<string, Task> confirm, Func<Task> cancel, Action<string> error, Action<string> sound = null,
-            string icon = "ui/en/gameplay/journal/messicon_warning", bool deleteMission = false, bool deleteItem = false, int quantity = 0, bool acknowledgementOnly = false)
+            string icon = "ui/en/gameplay/journal/messicon_warning", bool deleteMission = false, bool deleteItem = false, int quantity = 0,
+            bool acknowledgementOnly = false, bool confirmOnSubmit = false)
         {
             View = FFView.InstantiateClass("ui/views/GameplayPrompt", "gameplay-prompt");
             View.EnableInClassList("gameplay-prompt--mission", deleteMission);
@@ -62,6 +63,21 @@ namespace FFOne.UI
                 FFWidgets.FocusWindow(View, yes);
             }
             else if (initialValue != null) value.Focus();
+            else if (confirmOnSubmit)
+            {
+                yes.AddToClassList("ff-pad-default");
+                FFWidgets.FocusWindow(View, yes);
+                int opened = Time.frameCount;
+                View.RegisterCallback<KeyDownEvent>(evt =>
+                {
+                    if (evt.keyCode is not (KeyCode.Return or KeyCode.KeypadEnter)) return;
+                    evt.StopImmediatePropagation();
+                    if (opened == Time.frameCount || running || disposed || !View.enabledInHierarchy) return;
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = evt.target == no ? no : yes;
+                    submit.target.SendEvent(submit);
+                }, TrickleDown.TrickleDown);
+            }
             else FFWidgets.FocusWindow(View, no);
         }
 

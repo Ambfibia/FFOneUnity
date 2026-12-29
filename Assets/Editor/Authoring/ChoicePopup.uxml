@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="../../UI/Styles/FFTheme.uss" />
+    <Style src="../../UI/Styles/RetrobutionScrollbars.uss" />
+    <Style src="../../UI/Styles/GameplayAdmin.uss" />
+    <Style src="AuthoringWindow.uss" />
+    <ui:VisualElement class="ff-admin-window author author-popup">
+        <ui:TextField class="ff-input author-search" placeholder-text="Поиск по названию или ID" />
+        <ui:ListView class="retro-scrollbar author-list" fixed-item-height="26" selection-type="Single" />
+    </ui:VisualElement>
+</ui:UXML>

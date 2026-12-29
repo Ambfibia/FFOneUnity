@@ -131,6 +131,7 @@ namespace FFOne.Tests
                 void Submit(Button button) { using var evt = NavigationSubmitEvent.GetPooled(); evt.target = button; button.SendEvent(evt); }
                 Assert.IsTrue(root.Q<Button>("tab-completed").enabledSelf);
                 Submit(root.Q<Button>("tab-completed"));
+                Assert.That(root.Q(className: "ff-journal-empty-slot"), Is.Null, "Archives have no free slots.");
                 Assert.AreEqual(1, root.Query<Button>("select-mission").ToList().Count);
                 Submit(root.Q<Button>("select-mission"));
                 Assert.AreEqual(GameplayUiCatalog.Load().Mission(rule.TaskId).CompletionDescription,
@@ -142,6 +143,10 @@ namespace FFOne.Tests
                 Assert.IsFalse(root.Q<Button>("track-mission").enabledSelf);
                 Submit(root.Q<Button>("tab-active"));
                 Assert.AreEqual(0, root.Query<Button>("select-mission").ToList().Count);
+                var groups = root.Query(className: "ff-tutorial-mission-category").ToList();
+                Assert.That(groups.Count, Is.EqualTo(6));
+                foreach (var group in groups)
+                    Assert.That(group.Query(className: "ff-journal-empty-slot").ToList().Count, Is.EqualTo(1));
             }
             finally { window.Close(); }
             yield return new ExitPlayMode();

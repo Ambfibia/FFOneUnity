@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using FFOne.Content;
 using FFOne.World;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
@@ -19,8 +18,7 @@ namespace FFOne.Editor
         public static void Export()
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Run this diagnostic in batch mode.");
-            var catalog = ContentAssets.Load<WorldCatalog>("World/Catalog");
-            if (!catalog) throw new InvalidDataException("Published world catalog is missing.");
+            var tiles = WorldTileReference.All();
             var travel = WorldTravelCatalog.Load();
             var maps = travel.Maps;
             var settings = AddressableAssetSettingsDefaultObject.Settings;
@@ -32,7 +30,7 @@ namespace FFOne.Editor
             foreach (int map in new[] { 146, 147, 148, 149, 151 })
             {
                 if (!maps.TryGetValue(map, out var grid)) throw new InvalidDataException("Missing original map " + map);
-                var tile = catalog.Tiles.Single(t => t.X == grid.X && t.Z == grid.Z);
+                var tile = tiles.Single(t => t.X == grid.X && t.Z == grid.Z);
                 if (cells.TryGetValue(tile.SceneAddress, out var cached))
                 {
                     var copy = (JObject)cached.DeepClone(); copy["map"] = map; results.Add(copy); continue;
@@ -43,14 +41,9 @@ namespace FFOne.Editor
                 var anchorPositions = authoredAnchors.Select(w => WorldCoordinates.FromServer(w.X, w.Y, w.Z)).ToArray();
                 float minimumHeight = anchorPositions.Min(p => p.y) - 60, maximumHeight = anchorPositions.Max(p => p.y) + 60;
                 float HeightDistance(Vector3 p) => anchorPositions.Min(a => Mathf.Abs(a.y - p.y));
-                string path = AssetDatabase.GUIDToAssetPath(tile.SceneAddress);
-                if (string.IsNullOrEmpty(path))
-                {
-                    var entry = settings.groups.Where(g => g).SelectMany(g => g.entries)
-                        .SingleOrDefault(e => e.address == tile.SceneAddress);
-                    path = entry?.AssetPath;
-                }
-                if (string.IsNullOrEmpty(path) || !path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                string path = EnvironmentWorldWorkspace.ScenePath(tile.Id);
+                var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+                if (entry == null || !entry.labels.Contains(tile.SceneAddress) || entry.AssetPath != path)
                     throw new InvalidDataException("Cannot resolve published scene " + tile.SceneAddress);
                 var scene = SceneManager.GetSceneByPath(path);
                 bool opened = !scene.IsValid() || !scene.isLoaded;
@@ -58,7 +51,7 @@ namespace FFOne.Editor
                 {
                     if (opened) scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
                     var surfaces = new List<Surface>();
-                    foreach (var renderer in scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<MeshRenderer>(true)))
+                    foreach (var renderer in scene.GetComponentsInChildren<MeshRenderer>())
                     {
                         if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || !renderer.GetComponent<MeshFilter>()?.sharedMesh) continue;
                         var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
@@ -66,12 +59,10 @@ namespace FFOne.Editor
                             Vertices = mesh.vertices.Select(renderer.transform.TransformPoint).ToArray(), Indices = mesh.triangles });
                     }
                     var seeds = new List<(Surface Surface, Vector3 Point, int Triangle, float Area)>();
-                    int excludedTerrain = 0, upwardBeforeHeightBand = 0;
+                    int upwardBeforeHeightBand = 0;
                     foreach (var surface in surfaces)
                     {
                         string name = surface.Name.ToLowerInvariant();
-                        if (surface.Renderer.name == "Terrain" || surface.Renderer.GetComponentInParent<FFOne.Runtime.World.WorldTerrainParameters>())
-                        { excludedTerrain++; continue; }
                         if (new[] { "animated", "water", "particle", "foliage", "leaf", "leaves", "grass", "effect" }.Any(name.Contains) ||
                             surface.Renderer.GetComponentInParent<Animation>() || surface.Renderer.GetComponentInParent<Animator>()) continue;
                         // Individual authored floor tiles can be narrower than six metres;
@@ -87,6 +78,12 @@ namespace FFOne.Editor
                                 seeds.Add((surface, point, i / 3, area));
                         }
                     }
+                    // Only authored mesh triangles supply anchors. The ground still
+                    // supports rear-floor probes and can obstruct the camera.
+                    var terrain = scene.RequireTerrain(out var collider);
+                    int excludedTerrain = terrain.drawHeightmap ? 1 : 0;
+                    if (terrain.drawHeightmap)
+                        surfaces.Add(new Surface { Ground = collider, Bounds = collider.bounds });
                     var candidates = new List<(Surface Surface, Vector3 Point, int Triangle, float Area, float Score, float Clearance, int Visible)>();
                     var visited = new HashSet<Vector3Int>();
                     // The authored cell has many repeated floor triangles. Bound the
@@ -176,7 +173,7 @@ namespace FFOne.Editor
         }
         sealed class Surface
         {
-            public MeshRenderer Renderer; public Bounds Bounds; public string Name;
+            public MeshRenderer Renderer; public TerrainCollider Ground; public Bounds Bounds; public string Name;
             public Vector3[] Vertices; public int[] Indices;
         }
         struct Hit { public Surface Surface; public float Distance; public Vector3 Normal; }
@@ -188,6 +185,15 @@ namespace FFOne.Editor
             foreach (var surface in surfaces)
             {
                 if (!surface.Bounds.IntersectRay(ray, out float enter) || enter > nearest) continue;
+                if (surface.Ground)
+                {
+                    if (surface.Ground.Raycast(ray, out var ground, nearest) && ground.distance > .01f)
+                    {
+                        nearest = ground.distance;
+                        hit = new Hit { Surface = surface, Distance = nearest, Normal = ground.normal };
+                    }
+                    continue;
+                }
                 for (int i = 0; i < surface.Indices.Length; i += 3)
                 {
                     var a = surface.Vertices[surface.Indices[i]]; var ab = surface.Vertices[surface.Indices[i + 1]] - a;

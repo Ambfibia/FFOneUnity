@@ -53,9 +53,9 @@ namespace FFOne.Content
                 {
                     await NativeData.ObjectAsync("characters/player/shared/vehicles", default);
                     foreach (var style in new[] { "standard", "board", "cloud" })
-                        await ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.VehicleResource(style));
+                        await EffectPrefabs.GetAsync(EffectPrefabs.VehicleResource(style));
                     foreach (int effect in new[] { 425, 833, 834 })
-                        await ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(effect));
+                        await EffectPrefabs.GetAsync(EffectPrefabs.Resource(effect));
                 }
                 else await CheckItemIcons();
                 PrepareStage();
@@ -262,9 +262,9 @@ namespace FFOne.Content
                 failures.Add("Substituted bullet for " + weapon.Id);
             foreach (string name in weapon.Sounds(charged))
                 await ContentAssets.GetAsync<AudioClip>(NativeCombatEffect.CombatAudioAddress(name));
-            if (bullet.Fire > 0) await ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(bullet.Fire));
-            await ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(bullet.Particle, true));
-            await ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(bullet.Impact));
+            if (bullet.Fire > 0) await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Fire));
+            await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Particle, true));
+            await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Impact));
             string cue = NativeCombatEffect.CombatAudioAddress(bullet.ImpactSound);
             await ContentAssets.GetAsync<AudioClip>(cue);
             var parent = new GameObject("Attack").transform;

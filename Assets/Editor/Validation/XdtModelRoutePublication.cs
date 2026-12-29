@@ -45,7 +45,20 @@ namespace FFOne.Editor
 
         static JArray ReadRoutes(string json, out int close)
         {
-            using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+            using var text = new StringReader(json);
+            return ReadRoutes(text, json, out close);
+        }
+
+        internal static JArray LoadRoutes(string path)
+        {
+            using var text = File.OpenText(path);
+            return ReadRoutes(text, null, out _);
+        }
+
+        static JArray ReadRoutes(TextReader text, string json, out int close)
+        {
+            using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
+            close = -1;
             string table = null, name = null;
             JArray routes = null;
             int line = 0, column = 0;
@@ -70,6 +83,7 @@ namespace FFOne.Editor
                 {
                     if (name == "native_asset_routes" && routes != null)
                     {
+                        if (json == null) return routes;
                         int start = 0;
                         for (int i = 1; i < line; ++i)
                         {

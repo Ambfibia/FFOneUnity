@@ -50,12 +50,20 @@ namespace FFOne.UI
                 var tutorial = levelLimits(1);
                 if (tutorial.HasValue) limits = new GameplayLevelLimits(limits.Value.MaxHp, tutorial.Value.MaxFusionMatter);
             }
-            var next = Decode(entry, limits); appliedTradeReceipt = null;
+            var next = Decode(entry, limits);
+            // A branch reply may refer to a task beyond the nine PC_LOAD slots.
+            // Validate every continuation before publishing the entry or replaying replies.
+            if (entry.BootstrapPackets != null)
+                foreach (var frame in entry.BootstrapPackets)
+                    if (frame.PacketType == MissionPage) next = ReadMissionPage(next, frame.Payload);
+            appliedTradeReceipt = null;
             Combat = new World.WorldCombatState();
             Publish(next.WithMissionFlags(entry.RawLoadData).WithCondition(ProtocolGameplay.I(entry.RawLoadData, 1676)));
             completionBranches.Clear(); pendingMissionEnds.Clear();
             pendingMissionSelections.Clear();
-            if (entry.BootstrapPackets != null) foreach (var frame in entry.BootstrapPackets) ApplyFrame(frame);
+            if (entry.BootstrapPackets != null)
+                foreach (var frame in entry.BootstrapPackets)
+                    if (frame.PacketType != MissionPage) ApplyFrame(frame);
         }
 
         public void Clear()
@@ -209,8 +217,7 @@ namespace FFOne.UI
             for (int i = 0; i < quests.Length; i++)
             {
                 int offset = 2032 + i * 52;
-                quests[i] = new GameplayQuestState(i, Protocol0104.Read32(load, offset),
-                    Three(load, offset + 4), Three(load, offset + 16), Three(load, offset + 28), Three(load, offset + 40));
+                quests[i] = ReadQuest(load, offset, i);
             }
             string name = (Protocol0104.ReadUtf16(load, 14, 9) + " " + Protocol0104.ReadUtf16(load, 32, 17)).Trim();
             return new GameplayUiState(entry.PlayerId, entry.CharacterUid, name, entry.Level, entry.Hp,
@@ -231,6 +238,10 @@ namespace FFOne.UI
             }
             return result;
         }
+
+        static GameplayQuestState ReadQuest(byte[] bytes, int offset, int slot) =>
+            new(slot, Protocol0104.Read32(bytes, offset), Three(bytes, offset + 4), Three(bytes, offset + 16),
+                Three(bytes, offset + 28), Three(bytes, offset + 40));
 
         static int[] Three(byte[] bytes, int offset) => new[] {
             Protocol0104.Read32(bytes, offset), Protocol0104.Read32(bytes, offset + 4), Protocol0104.Read32(bytes, offset + 8) };

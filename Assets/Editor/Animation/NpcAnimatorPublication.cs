@@ -26,7 +26,6 @@ namespace FFOne.Editor
             return graph;
         }
 
-        [MenuItem("FFOne/Animation/Rebuild Actor Controller")]
         public static void Rebuild()
         {
             var graph = AssetDatabase.LoadAssetAtPath<AnimatorController>(GraphPath);
@@ -270,7 +269,6 @@ namespace FFOne.Editor
             return motions.Values.ToArray();
         }
 
-        [MenuItem("FFOne/Animation/Refresh Selected Actor Overrides")]
         public static void RefreshSelected()
         {
             foreach (var prefab in Selection.GetFiltered<GameObject>(SelectionMode.Assets))
@@ -301,7 +299,6 @@ namespace FFOne.Editor
             }
         }
 
-        [MenuItem("FFOne/Animation/Validate NPC Controllers")]
         public static void Verify()
         {
             var graph = AssetDatabase.LoadAssetAtPath<AnimatorController>(GraphPath);

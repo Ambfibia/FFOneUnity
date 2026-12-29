@@ -7,6 +7,7 @@ using FFOne.World;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.Timeline;
 
 namespace FFOne.Tests
 {
@@ -105,18 +106,40 @@ namespace FFOne.Tests
                 Assert.That(stage.AllowedInputs, Is.Zero, stage.Name);
             Assert.Throws<InvalidOperationException>(() => TutorialStages.Get(4, 7));
         }
-        [Test]
-        public void FiniteScenesHaveSourceDurationsAndOrderedAudio()
+        [TestCase(TutorialScene.BasicMove, 31.15, 13, 4)]
+        [TestCase(TutorialScene.BasicCombatA, 12, 3, 2)]
+        [TestCase(TutorialScene.BasicCombatB, 39.6, 8, 6)]
+        [TestCase(TutorialScene.BasicCombatC, 45, 6, 5)]
+        [TestCase(TutorialScene.InfectionA, 15, 2, 1)]
+        [TestCase(TutorialScene.InfectionB, 33.1, 5, 4)]
+        [TestCase(TutorialScene.InfectionC, 47.9, 6, 4)]
+        [TestCase(TutorialScene.NanoPowerA, 14.5, 10, 1)]
+        [TestCase(TutorialScene.NanoPowerA2, 5, 1, 0)]
+        [TestCase(TutorialScene.NanoPowerB, 46.15, 14, 3)]
+        public void FiniteScenesHaveSourceDurationsAndOrderedAudio(TutorialScene scene, double duration, int sounds, int voices)
         {
-            Assert.That(TutorialAudioTimeline.Durations.Count, Is.EqualTo(10));
-            Assert.That(TutorialAudioTimeline.Durations.ContainsKey(TutorialScene.InfectionD), Is.False);
-            Assert.That(TutorialAudioTimeline.Durations[TutorialScene.BasicMove], Is.EqualTo(31.15f));
-            Assert.That(TutorialAudioTimeline.Durations[TutorialScene.NanoPowerB], Is.EqualTo(47.15f));
-            foreach (var scene in TutorialAudioTimeline.Cues)
+            var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
+            var stage = content.Cinematics.Single(s => s.Scene == scene);
+            Assert.That(stage.Timeline.duration, Is.EqualTo(duration).Within(.0001));
+            int total = 0, spoken = 0;
+            foreach (var track in stage.Timeline.GetOutputTracks().OfType<AudioTrack>())
             {
-                Assert.That(scene.Value.Select(c => c.Seconds), Is.Ordered, scene.Key.ToString());
-                Assert.That(scene.Value.All(c => c.Seconds <= TutorialAudioTimeline.Durations[scene.Key]), Is.True);
+                var source = stage.Director.GetGenericBinding(track);
+                Assert.That(source, Is.InstanceOf<AudioSource>(), track.name);
+                Assert.That(track.GetClips().Select(c => c.start), Is.Ordered, track.name);
+                foreach (var clip in track.GetClips())
+                {
+                    Assert.That(clip.start, Is.InRange(0d, duration), clip.displayName);
+                    var audio = ((AudioPlayableAsset)clip.asset).clip;
+                    Assert.That(audio, Is.Not.Null, clip.displayName);
+                    total++;
+                    if (source != stage.Dialogue) continue;
+                    Assert.That(content.Audio.Count(a => a.English == audio), Is.EqualTo(1), clip.displayName);
+                    spoken++;
+                }
             }
+            Assert.That(total, Is.EqualTo(sounds));
+            Assert.That(spoken, Is.EqualTo(voices));
         }
         [Test]
         public void NativeInstanceBasisRoundTripsToUnityWithoutChangingScale()
@@ -125,9 +148,9 @@ namespace FFOne.Tests
             try
             {
                 var value = JObject.Parse("{'translation':[-547,-105.4,655],'rotation':[0,0.70710677,0,0.70710677],'scale':[2,3,4]}");
-                go.transform.localPosition = WorldBehaviour.NativeVector(value["translation"]);
-                go.transform.localRotation = WorldBehaviour.NativeRotation(value["rotation"]);
-                go.transform.localScale = WorldBehaviour.Vector(value["scale"]);
+                go.transform.localPosition = WorldMotionPublication.NativeVector(value["translation"]);
+                go.transform.localRotation = WorldMotionPublication.NativeRotation(value["rotation"]);
+                go.transform.localScale = WorldMotionPublication.Vector(value["scale"]);
                 Assert.That(Vector3.Distance(go.transform.position, TutorialController.StartPosition), Is.LessThan(.0001));
                 Assert.That(go.transform.localScale, Is.EqualTo(new Vector3(2, 3, 4)));
                 Assert.That(Vector3.Distance(go.transform.forward, Vector3.left), Is.LessThan(.0001));
@@ -143,28 +166,37 @@ namespace FFOne.Tests
             Assert.That(content.ButtercupNano, Is.Not.Null);
             Assert.That(content.Actors.Select(a => a.NpcType), Does.Contain(2678));
             Assert.That(content.Actors.All(a => a.Model != null), Is.True);
-            var world = FFOne.Content.ContentAssets.Load<WorldCatalog>("World/Catalog");
-            var selected = TutorialController.CreateWorldCatalog(world);
+            var selected = new GameObject("Tutorial streaming").AddComponent<WorldStreamer>();
             try
             {
-                Assert.That(selected.Tiles.Select(t => t.Id), Is.EqualTo(new[] { "map_01_01", "map_02_01" }));
-                Assert.That(selected.Tiles.All(t => !string.IsNullOrEmpty(t.SceneAddress)), Is.True,
+                TutorialController.SelectTutorialScenes(selected);
+                var cells = selected.AvailableTiles();
+                Assert.That(cells.Select(t => t.Id), Is.EqualTo(new[] { "map_01_01", "map_02_01" }));
+                Assert.That(cells.All(t => WorldTileReference.Published(t.X, t.Z)), Is.True,
                     "Both the playable cell and the sunken skyline must come from editable scenes.");
-                Assert.That(selected.Tiles[1].DistanceSquared(new Vector3(907, 11, 715)),
+                Assert.That(cells[1].DistanceSquared(new Vector3(907, 11, 715)),
                     Is.LessThan(WorldStreamer.LoadDistance * WorldStreamer.LoadDistance));
-                Assert.That(selected.Atmospheres, Is.SameAs(world.Atmospheres), "Keep all registered neighbor ambience colors.");
-                Assert.That(selected.NeighborWater, Is.EquivalentTo(world.NeighborWater.Where(t => t.Id != TutorialController.WorldTileId)),
-                    "Keep the surrounding tutorial water surfaces while the authored scene owns its own water.");
-                Assert.That(selected.NeighborWater.Any(t => Mathf.Abs(t.X - 1) <= 1 && Mathf.Abs(t.Z - 1) <= 1), Is.True);
+                Assert.That(WorldTileReference.All().Length, Is.EqualTo(170));
+                foreach (var tile in WorldTileReference.All())
+                    Assert.AreEqual(tile.Id != TutorialController.WorldTileId, selected.AllowsWater(tile.X, tile.Z), tile.Id);
+                Assert.IsTrue(selected.AllowsWater(0, 1));
             }
-            finally { UnityEngine.Object.DestroyImmediate(selected); }
-            EnvironmentCellBinding.Read("map_01_01", cell =>
+            finally { UnityEngine.Object.DestroyImmediate(selected.gameObject); }
+            EnvironmentCellBinding.Read("map_01_01", scene =>
             {
-                Assert.That(cell.Bindings.Count(b => !b.Visual), Is.EqualTo(441));
-                var terrain = cell.GetComponentInChildren<FFOne.Runtime.World.WorldTerrainParameters>(true);
-                Assert.That(terrain, Is.Not.Null);
-                Assert.That(terrain.GetComponent<MeshCollider>().sharedMesh, Is.Not.Null);
-                Assert.That(terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name, Is.EqualTo("FFOne/WorldTerrain"));
+                // Includes the upper SCAMPER dock hull and the colliders on tree prefabs.
+                var colliders = scene.GetComponentsInChildren<MeshCollider>(true);
+                // The sixteen clean water cells have their own surface beside the Fusion Matter.
+                Assert.That(colliders, Has.Length.EqualTo(443));
+                Assert.That(colliders.Count(c => c.gameObject.layer == SurfaceInfection.WaterLayer), Is.EqualTo(1));
+                Assert.That(colliders.Count(c => c.gameObject.layer == SurfaceInfection.FusionMatterLayer), Is.EqualTo(1));
+                Assert.True(colliders.All(c => c.sharedMesh));
+                var terrain = NativeWorldColliderTests.AssertTerrain(scene);
+                var layers = terrain.terrainData.terrainLayers;
+                Assert.That(layers, Is.Not.Empty);
+                Assert.True(layers.All(layer => layer && layer.diffuseTexture));
+                if (terrain.materialTemplate)
+                    Assert.That(terrain.materialTemplate.shader.name, Is.EqualTo("Universal Render Pipeline/Terrain/Lit"));
                 Assert.That(terrain.transform.localPosition, Is.EqualTo(new Vector3(512, -300, 512)));
                 return true;
             });

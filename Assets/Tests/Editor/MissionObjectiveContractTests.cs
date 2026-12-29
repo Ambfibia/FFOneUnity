@@ -38,6 +38,145 @@ namespace FFOne.Tests
         static void Apply(GameplayUiSession session, uint type, params int[] words) =>
             Assert.True(session.ApplyFrame(new ProtocolFrame(type, ProtocolTravel.Words(words))));
 
+        [TestCase(1, 1, true, true)]
+        [TestCase(2, 1, true, true)]
+        [TestCase(3, 4, true, true)]
+        [TestCase(4, 12, false, true)]
+        [TestCase(5, 4, true, true)]
+        [TestCase(6, 4, false, false)]
+        [TestCase(7, null, false, false)]
+        public void MissionTypesKeepIndependentMarkerAndCapacityPolicies(int type, int? limit, bool map, bool icon)
+        {
+            var rule = new WorldMissionDefinition { MissionType = type };
+            Assert.AreEqual(limit, WorldMissionDefinition.Capacity(type));
+            Assert.AreEqual(map, rule.HasMapMarker);
+            Assert.AreEqual(icon, rule.HasNpcIcon);
+        }
+
+        [Test]
+        public void MissionPagesRestoreProgressWithoutReplayingStartsAndRejectMalformedOrDuplicateRows()
+        {
+            var session = TrackedJournal(586);
+            int edges = 0;
+            session.MissionEdge += (_, _) => edges++;
+            const uint page = 0x31000148;
+            Apply(session, page, 9, 1, 587, 255, 0, 0, 3, 0, 0, 85, 0, 0, 9, 0, 0);
+            var row = session.Snapshot.RunningQuests[9];
+            Assert.AreEqual(587, row.TaskId);
+            Assert.AreEqual(3, row.RemainingKillCounts[0]);
+            Assert.AreEqual(85, row.NeededItemIds[0]);
+            Assert.AreEqual(9, row.NeededItemCounts[0]);
+            Assert.AreEqual(0, edges);
+            var previous = session.Snapshot;
+            Assert.Throws<ProtocolException>(() => Apply(session, page, 9, 1));
+            Assert.Throws<ProtocolException>(() => Apply(session, page, 10, 1, 587));
+            Assert.Throws<ProtocolException>(() => Apply(session, page, 10, 1, 587, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+            Assert.AreSame(previous, session.Snapshot);
+        }
+
+        [Test]
+        public void WorldEntryValidatesAllMissionPagesBeforePublishingOrResumingBranches()
+        {
+            var entry = GameplayUiValidationData.Entry();
+            Protocol0104.Write32(entry.RawLoadData, 2032, 0);
+            for (int slot = 6; slot < 9; slot++)
+                Protocol0104.Write32(entry.RawLoadData, 2032 + slot * 52, 100 + slot);
+            Protocol0104.Write32(entry.RawLoadData, 2500, 173);
+            ProtocolFrame Page(int offset, int count)
+            {
+                var bytes = new byte[8 + 52 * count];
+                Protocol0104.Write32(bytes, 0, offset);
+                Protocol0104.Write32(bytes, 4, count);
+                for (int i = 0; i < count; i++)
+                    Protocol0104.Write32(bytes, 8 + 52 * i, 100 + offset + i);
+                return new ProtocolFrame(0x31000148, bytes);
+            }
+            var session = TrackedJournal(586);
+            session.MissionDefinition = task => new WorldMissionDefinition {
+                TaskId = task, MissionId = task, MissionType = task == 173 ?
+                    WorldMissionDefinition.WorldEvent : WorldMissionDefinition.Technical
+            };
+            var previous = session.Snapshot;
+            int firstCount = 0, followUp = 0;
+            session.Changed += snapshot => firstCount = firstCount == 0 ? snapshot.RunningQuests.Count : firstCount;
+            session.FollowUpTask += (task, _) => followUp = task;
+
+            entry.BootstrapPackets = new[] { Page(9, 64), Page(74, 1) };
+            Assert.Throws<ProtocolException>(() => session.SetWorld(entry));
+            Assert.AreSame(previous, session.Snapshot);
+            Assert.AreEqual(0, firstCount);
+
+            entry.BootstrapPackets = new[] {
+                Page(9, 64), Page(73, 2),
+                new ProtocolFrame(0x3100013f, ProtocolTravel.Words(174, 1, 200, 175)),
+                new ProtocolFrame(0x3100001e, ProtocolTravel.Words(174))
+            };
+            session.SetWorld(entry);
+            Assert.AreEqual(75, firstCount);
+            Assert.AreEqual(175, followUp);
+            Assert.AreEqual(173, session.Snapshot.CurrentMissionId);
+            Assert.False(session.Snapshot.RunningQuests.Any(q => q.TaskId == 174));
+            Apply(session, 0x3100002d, 173);
+            Assert.AreEqual(0, session.Snapshot.CurrentMissionId, "Technical stages cannot become primary.");
+        }
+
+        [Test]
+        public void ActiveSelfCompletingTechnicalStageUsesTheGiverWithoutPromptingForAReward()
+        {
+            var task = new WorldMissionDefinition {
+                TaskId = 20, Type = 7, MissionType = WorldMissionDefinition.Technical,
+                GiverNpc = 80, RewardId = 1, KillCounts = new[] { 1, 0, 0 }, ItemCounts = new int[3]
+            };
+            var quest = new GameplayQuestState(9, task.TaskId, new int[3], new int[3], new int[3], new int[3]);
+            Assert.True(GameplayMissionProgression.CanInteractWithMarker(task, 80));
+            Assert.False(GameplayMissionProgression.CanInteractWithMarker(task, 81));
+            Assert.IsNull(GameplayMissionProgression.Automatic(task, quest, System.Array.Empty<GameplayItemState>(),
+                default, System.Array.Empty<WorldEntity>(), _ => 0));
+            task.Type = 3;
+            var automatic = GameplayMissionProgression.Automatic(task, quest, System.Array.Empty<GameplayItemState>(),
+                default, System.Array.Empty<WorldEntity>(), _ => 0);
+            Assert.NotNull(automatic);
+            Assert.False(automatic.RequiresRewardConfirmation);
+        }
+
+        [Test]
+        public void LiveGrantsCanExceedTheEntryPrefixAndAnAcceptedRestartClearsCompletion()
+        {
+            var session = TrackedJournal(586);
+            session.MissionDefinition = task => new WorldMissionDefinition {
+                TaskId = task, MissionId = task, MissionType = WorldMissionDefinition.Technical,
+                KillTypes = new int[3], KillCounts = new int[3], ItemIds = new int[3], ItemCounts = new int[3]
+            };
+            Apply(session, 0x310000de, 12);
+            Assert.Contains(12, session.Snapshot.CompletedMissions.ToArray());
+            for (int i = 1; i <= 25; i++) Apply(session, 0x3100001c, i, 0);
+            Assert.AreEqual(26, session.Snapshot.RunningQuests.Select(q => q.Slot).Distinct().Count());
+            Assert.False(session.Snapshot.CompletedMissions.Contains(12));
+            Apply(session, 0x3100002d, 15);
+            Assert.False(session.Snapshot.RunningQuests.Any(q => q.TaskId == 15));
+        }
+
+        [Test]
+        public void QuestCounterDeletionLeavesTheInventorySlotIntact()
+        {
+            var session = new GameplayUiSession(_ => new GameplayLevelLimits(1000, 10000));
+            var entry = GameplayUiValidationData.Entry();
+            Protocol0104.Write16(entry.RawLoadData, 844, 8);
+            Protocol0104.Write16(entry.RawLoadData, 846, 17);
+            Protocol0104.Write32(entry.RawLoadData, 848, 1);
+            session.SetWorld(entry);
+            using var ui = new GameplayUiController(new VisualElement(), session, "ru", null, null);
+            var previous = session.Snapshot.Inventory;
+            Assert.AreEqual(17, session.Snapshot.QuestInventory[0].ItemId);
+            ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(2, 0)));
+            Assert.True(session.Snapshot.QuestInventory[0].IsEmpty);
+            Assert.AreSame(previous, session.Snapshot.Inventory);
+            Assert.Throws<ProtocolException>(() => ui.ReceiveInventory(
+                new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(2, 50))));
+            Assert.Throws<ProtocolException>(() => ui.ReceiveInventory(
+                new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(1, 0))));
+        }
+
         [Test]
         public void CompletedWorldMissionTracksAnotherWorldQuestThenGuideAndNextGrant()
         {

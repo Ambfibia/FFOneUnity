@@ -17,6 +17,8 @@ namespace FFOne.UI
             Bind("fly", T("Flight", "Полёт"), T("Space up, Shift down", "Пробел вверх, Shift вниз"), 1);
             Bind("taro", T("Taros", "Таро"), T("Add to balance", "Добавить к балансу"), 100, 1000);
             Bind("fm", T("Fusion Matter", "Материя слияния"), T("Add to balance", "Добавить к балансу"), 100, 500);
+            Bind("batteryW", T("Weapon boosts", "Бусты оружия"), T("Up to 9999", "До 9999"), 100, 100);
+            Bind("batteryN", T("Nano potions", "Зелья Нано"), T("Up to 9999", "До 9999"), 100, 100);
             panel.RegisterCallback<AttachToPanelEvent>(_ => session.ContentChanged += OnChange);
             panel.RegisterCallback<DetachFromPanelEvent>(_ => session.ContentChanged -= OnChange);
             return refresh;
@@ -43,6 +45,7 @@ namespace FFOne.UI
                 int Maximum(int value) => key switch
                 {
                     "level" => 36,
+                    "batteryW" or "batteryN" => 9999 - value,
                     "taro" or "fm" => AdminBalanceLimit - value,
                     _ => NetworkWorldController.MaxChatMovementValue
                 };
@@ -118,16 +121,16 @@ namespace FFOne.UI
             }
         }
 
-        // Preview a held jump from level ground at the motor's 60 Hz step, before buffs and collisions.
+        // Preview a jump from level ground at the motor's 60 Hz step, before buffs and collisions.
         internal static float AdminJumpHeight(int speed)
         {
             const float dt = 1f / 60;
-            float velocity = speed * .01f * NativePlayerMotor.JumpMultiplier;
+            float velocity = speed * .01f;
             float height = 0;
-            for (float age = dt; velocity > 0; age += dt)
+            while (velocity > 0)
             {
                 height += velocity * dt;
-                velocity = NativePlayerMotor.AdvanceJump(velocity, true, age, dt);
+                velocity = NativePlayerMotor.AdvanceJump(velocity, dt);
             }
             return height;
         }

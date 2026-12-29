@@ -1,127 +1,236 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace FFOne.World
 {
-    // The Rust contract groups sibling prefab parts, quantizes one shared
-    // center/end, and bypasses every group whose bounds contain its fade band.
+    // One rendering policy for the Environment branch. A model's native
+    // renderers share its bounds, even if its mesh has several parts.
+    [DisallowMultipleComponent]
+    [DefaultExecutionOrder(-300)]
     public sealed class WorldObjectRange : MonoBehaviour
     {
         internal const float DefaultHorizon = 340;
+        const float NearDistance = 130;
 
         sealed class Group
         {
-            internal WorldObjectRange Driver;
-            internal readonly List<WorldObjectRange> Members = new();
+            internal readonly List<Renderer> Renderers = new();
+            internal Vector3 Minimum = Vector3.positiveInfinity;
+            internal Vector3 Maximum = Vector3.negativeInfinity;
             internal Vector4 CenterEnd;
             internal float AuthoredEnd;
-            internal bool Finalized, Unbounded, Applied, ResidencyPending;
+            internal bool Unbounded, Applied, ResidencyPending, HasNearParts;
+            internal bool? Hidden;
+
+            internal void Add(Transform model, Renderer[] renderers)
+            {
+                Renderers.AddRange(renderers);
+                if (Unbounded) return;
+                Vector3 localMin = Vector3.positiveInfinity, localMax = Vector3.negativeInfinity;
+                foreach (var renderer in renderers)
+                {
+                    if (!renderer.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh)
+                    {
+                        Unbounded = true;
+                        return;
+                    }
+                    var bounds = filter.sharedMesh.bounds;
+                    Accumulate(bounds.min, bounds.max, model.worldToLocalMatrix * renderer.transform.localToWorldMatrix,
+                        ref localMin, ref localMax);
+                }
+                Accumulate(localMin, localMax, model.localToWorldMatrix, ref Minimum, ref Maximum);
+            }
         }
-        // Unity may deserialize this component on a loading thread after script reload.
-        // Allocate native rendering state only when the main thread updates a renderer.
+
         static class RangeProperties
         {
             internal static readonly MaterialPropertyBlock Block = new();
             internal static readonly int RangeId = Shader.PropertyToID("_FFObjectRange");
         }
-        static int updatedFrame = -1;
-        static Vector3 previousCamera, frameCamera;
-        static bool hasCamera, moved;
-        // Only the tile driver owns a dictionary. Its lifetime follows the streamed scene.
-        Dictionary<(string PrefabOwner, EntityId Model), Group> groups;
-        bool contractsChanged;
-        Group group;
-        (string PrefabOwner, EntityId Model) key;
-        Renderer[] renderers;
-        bool? hidden;
-        float presentationEnd;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetCamera() { updatedFrame = -1; hasCamera = false; }
+        readonly Dictionary<Transform, Group> models = new();
+        readonly HashSet<Group> groups = new();
+        readonly HashSet<Renderer> near = new();
+        readonly WorldMaterialState.CellTextures textures = new();
+        WorldStreamer stream;
+        Camera view;
+        Vector3 previousCamera;
+        bool contractsChanged, hasCamera, started;
+        float horizon, visibility;
 
-        public static void Attach(GameObject model, float cpuPresentationEnd = 0)
+        void Awake()
         {
-            Attach(model, cpuPresentationEnd, null);
-        }
-
-        internal static void Attach(GameObject model, float cpuPresentationEnd, WorldMaterialState.CellTextures textures)
-        {
-            if (!model) return;
-            var renderers = model.GetComponentsInChildren<Renderer>(true);
-            bool supportsRange = WorldMaterialState.Prepare(renderers, textures);
-            if (model.TryGetComponent<WorldObjectRange>(out _)) return;
-            var tile = model.transform.parent;
-            if (!tile) return;
-            if (!tile.TryGetComponent<WorldObjectRange>(out var driver))
-                driver = tile.gameObject.AddComponent<WorldObjectRange>();
-            driver.groups ??= new();
-            var member = model.AddComponent<WorldObjectRange>();
-            member.enabled = false; // One coordinator per tile performs all range work.
-            member.renderers = renderers;
-            member.presentationEnd = cpuPresentationEnd;
-            string owner = PrefabOwner(model.name);
-            member.key = (owner, owner == null ? model.GetEntityId() : EntityId.None);
-            if (!driver.groups.TryGetValue(member.key, out var group))
-                driver.groups.Add(member.key, group = new Group { Driver = driver });
-            member.group = group; group.Members.Add(member);
-            if (!supportsRange || model.GetComponentInChildren<Animation>(true) || model.GetComponentInChildren<Animator>(true))
-                group.Unbounded = true;
-        }
-
-        public static void FinalizeTile(GameObject tile)
-        {
-            if (tile && tile.TryGetComponent<WorldObjectRange>(out var driver)) driver.FinalizeGroups();
-        }
-
-        internal void FinalizeGroups()
-        {
-            var work = FinalizeGroupsAsync(null);
-            while (work.MoveNext()) { }
-        }
-
-        internal System.Collections.IEnumerator FinalizeGroupsAsync(System.Diagnostics.Stopwatch timer)
-        {
-            if (groups == null) yield break;
-            foreach (var group in groups.Values)
+            stream = WorldStreamer.ForScene(gameObject.scene);
+            view = stream ? stream.View : Camera.main;
+            foreach (Transform model in transform)
             {
-                group.Finalized = true;
-                if (!group.Unbounded)
+                var renderers = model.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0) continue;
+                bool supported = WorldMaterialState.Prepare(renderers, textures, stream);
+                var group = new Group
                 {
-                    bool hasBounds = false; Vector3 minimum = Vector3.positiveInfinity, maximum = Vector3.negativeInfinity;
-                    foreach (var member in group.Members)
-                    {
-                        if (!member) continue;
-                        // Match Rust's local aggregation followed by one member-to-world transform.
-                        Vector3 localMin = Vector3.positiveInfinity, localMax = Vector3.negativeInfinity;
-                        bool hasLocal = false;
-                        foreach (var renderer in member.renderers)
-                        {
-                            var filter = renderer.GetComponent<MeshFilter>();
-                            if (!filter || !filter.sharedMesh) { group.Unbounded = true; break; }
-                            Bounds local = filter.sharedMesh.bounds;
-                            Matrix4x4 matrix = member.transform.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
-                            Accumulate(local.min, local.max, matrix, ref localMin, ref localMax); hasLocal = true;
-                        }
-                        if (group.Unbounded) break;
-                        if (hasLocal) { Accumulate(localMin, localMax, member.transform.localToWorldMatrix, ref minimum, ref maximum); hasBounds = true; }
-                    }
-                    if (!hasBounds || !TryContract(minimum, maximum, out group.CenterEnd)) group.Unbounded = true;
+                    Unbounded = !supported || IsRailSegment(model.name) ||
+                        model.GetComponentInChildren<Animation>(true) || model.GetComponentInChildren<Animator>(true)
+                };
+                group.Add(model, renderers);
+                models.Add(model, group);
+                groups.Add(group);
+                group.HasNearParts = model.CompareTag("NearScenery");
+                if (group.HasNearParts) near.UnionWith(renderers);
+            }
+        }
+
+        // A barrier's own references define which renderers must fade together.
+        internal void ShareBounds(Transform anchor, Transform part)
+        {
+            if (started || !part || !models.TryGetValue(anchor, out var group) ||
+                !models.TryGetValue(part, out var other) || other == group) return;
+            group.Minimum = Vector3.Min(group.Minimum, other.Minimum);
+            group.Maximum = Vector3.Max(group.Maximum, other.Maximum);
+            group.Unbounded |= other.Unbounded;
+            group.HasNearParts |= other.HasNearParts;
+            group.Renderers.AddRange(other.Renderers);
+            groups.Remove(other);
+            models[part] = group;
+        }
+
+        void Start()
+        {
+            started = true;
+            foreach (var group in groups)
+            {
+                if (group.Unbounded || !TryContract(group.Minimum, group.Maximum, out group.CenterEnd))
+                {
+                    group.Unbounded = true;
+                    continue;
                 }
                 group.AuthoredEnd = group.CenterEnd.w;
                 ApplyRange(group);
-                if (timer != null && timer.ElapsedMilliseconds >= 2) { yield return null; timer.Restart(); }
             }
+            SetHorizon(view ? view.farClipPlane : DefaultHorizon, stream ? stream.Visibility : 5);
+        }
+
+        void OnEnable()
+        {
+            if (!started) return;
+            foreach (var group in groups)
+                if (!group.Unbounded) ApplyRange(group);
+        }
+
+        void OnDisable()
+        {
+            hasCamera = false;
+            foreach (var group in groups)
+                if (group.Applied) ClearRange(group);
+        }
+
+        void OnDestroy() => textures.Release();
+
+        public static void MarkDynamic(Transform target)
+        {
+            if (!target) return;
+            var range = target.GetComponentInParent<WorldObjectRange>(true);
+            if (!range) return;
+            while (target && target.parent != range.transform) target = target.parent;
+            if (!target || !range.models.TryGetValue(target, out var group)) return;
+            group.Unbounded = true;
+            if (group.Applied) ClearRange(group);
+        }
+
+        static void ClearRange(Group group)
+        {
+            foreach (var renderer in group.Renderers)
+            {
+                if (!renderer) continue;
+                renderer.forceRenderingOff = false;
+                SetRange(renderer, Vector4.zero);
+            }
+            group.Hidden = null;
+            group.Applied = false;
+        }
+
+        void ApplyRange(Group group)
+        {
+            foreach (var renderer in group.Renderers)
+                if (renderer) SetRange(renderer, group.CenterEnd);
+            group.ResidencyPending = true;
+            group.Applied = true;
+            contractsChanged = true;
+        }
+
+        void LateUpdate()
+        {
+            if (!view) view = stream ? stream.View : Camera.main;
+            if (!view) return;
+            if (view.farClipPlane != horizon || stream && stream.Visibility != visibility)
+                SetHorizon(view.farClipPlane, stream ? stream.Visibility : 5);
+            Vector3 position = view.transform.position;
+            bool moved = !hasCamera || (position - previousCamera).sqrMagnitude >= 16;
+            if (!moved && !contractsChanged) return;
+            if (moved) { hasCamera = true; previousCamera = position; }
+            contractsChanged = false;
+            UpdateResidency(position, moved);
+        }
+
+        internal void UpdateResidency(Vector3 position, bool cameraMoved)
+        {
+            foreach (var group in groups)
+            {
+                if (!group.Applied || !cameraMoved && !group.ResidencyPending) continue;
+                group.ResidencyPending = false;
+                float squared = (position - (Vector3)group.CenterEnd).sqrMagnitude;
+                bool hide = squared >= group.CenterEnd.w * group.CenterEnd.w;
+                if (group.Hidden == hide && !group.HasNearParts) continue;
+                group.Hidden = hide;
+                // Race visibility controls Renderer.enabled independently.
+                foreach (var renderer in group.Renderers)
+                {
+                    if (!renderer) continue;
+                    bool hidden = group.HasNearParts && near.Contains(renderer) ? squared >= NearDistance * NearDistance : hide;
+                    if (renderer.forceRenderingOff != hidden) renderer.forceRenderingOff = hidden;
+                }
+            }
+        }
+
+        internal static Renderer[] RenderersOf(IEnumerable<Transform> models) => models.Where(model => model)
+            .SelectMany(model => model.GetComponentsInChildren<Renderer>(true)).Distinct().ToArray();
+
+        internal static bool AnyVisible(Renderer[] renderers)
+        {
+            foreach (var renderer in renderers)
+                if (renderer && renderer.isVisible) return true;
+            return false;
+        }
+
+        static bool IsRailSegment(string modelName)
+        {
+            // Published names are model-material-texture. Roads also use monorail textures.
+            int end = modelName.IndexOf('-');
+            if (end < 0) end = modelName.Length;
+            const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+            return modelName.StartsWith("Rail_", comparison) ||
+                modelName.StartsWith("Monorail_", comparison) ||
+                modelName.StartsWith("MonorailBend_", comparison) ||
+                modelName.StartsWith("Slide_", comparison) ||
+                modelName.StartsWith("PartSlide_", comparison) ||
+                modelName.IndexOf("_rail_", 0, end, comparison) >= 0 ||
+                modelName.IndexOf("_monorail_", 0, end, comparison) >= 0 &&
+                modelName.IndexOf("_car_", 0, end, comparison) < 0 ||
+                modelName.StartsWith("ep_", comparison) &&
+                modelName.IndexOf("_slide_", 0, end, comparison) >= 0;
         }
 
         // Only scenery already in the outermost distance band moves with the horizon.
         // Small props keep their authored fade distance during camera flyovers.
         internal void SetHorizon(float distance, float visibility)
         {
-            if (groups == null) return;
-            foreach (var group in groups.Values)
+            horizon = distance;
+            this.visibility = visibility;
+            foreach (var group in groups)
             {
-                if (!group.Finalized || group.Unbounded) continue;
+                if (group.Unbounded) continue;
                 float end = group.AuthoredEnd >= DefaultHorizon ? distance :
                     Mathf.Min(distance, group.AuthoredEnd * (.5f + visibility * .1f));
                 if (group.CenterEnd.w == end) continue;
@@ -136,85 +245,6 @@ namespace FFOne.World
             renderer.GetPropertyBlock(block);
             block.SetVector(RangeProperties.RangeId, value);
             renderer.SetPropertyBlock(block);
-        }
-
-        static void ApplyRange(Group group)
-        {
-            foreach (var member in group.Members)
-            {
-                if (!member) continue;
-                foreach (var renderer in member.renderers)
-                {
-                    if (!renderer || group.Unbounded && !group.Applied) continue;
-                    SetRange(renderer, group.Unbounded ? Vector4.zero : group.CenterEnd);
-                }
-            }
-            group.ResidencyPending = true;
-            group.Applied = !group.Unbounded;
-            group.Driver.contractsChanged = true;
-        }
-
-        public static void MarkDynamic(Transform target)
-        {
-            if (!target) return;
-            foreach (var member in target.GetComponentsInChildren<WorldObjectRange>(true))
-                if (member.group != null) MakeUnbounded(member.group);
-        }
-        static void MakeUnbounded(Group group)
-        {
-            if (group.Unbounded) return;
-            group.Unbounded = true;
-            foreach (var member in group.Members)
-            {
-                if (!member) continue;
-                foreach (var renderer in member.renderers)
-                {
-                    if (!renderer) continue;
-                    renderer.forceRenderingOff = false;
-                    if (!group.Applied) continue;
-                    SetRange(renderer, Vector4.zero);
-                }
-            }
-            group.Applied = false;
-        }
-
-        void LateUpdate()
-        {
-            if (groups == null) return;
-            // All tiles, including newly loaded ones, share the same four-metre steps.
-            if (updatedFrame != Time.frameCount)
-            {
-                var camera = Camera.main;
-                if (!camera) return;
-                updatedFrame = Time.frameCount;
-                frameCamera = camera.transform.position;
-                moved = !hasCamera || (frameCamera - previousCamera).sqrMagnitude >= 16;
-                if (moved) { hasCamera = true; previousCamera = frameCamera; }
-            }
-            if (!moved && !contractsChanged) return;
-            contractsChanged = false;
-            UpdateResidency(frameCamera, moved);
-        }
-
-        internal void UpdateResidency(Vector3 position, bool cameraMoved)
-        {
-            foreach (var group in groups.Values)
-            {
-                if (!group.Finalized || group.Unbounded || !cameraMoved && !group.ResidencyPending) continue;
-                group.ResidencyPending = false;
-                var center = new Vector3(group.CenterEnd.x, group.CenterEnd.y, group.CenterEnd.z);
-                float distanceSquared = (position - center).sqrMagnitude;
-                foreach (var member in group.Members)
-                {
-                    float end = member.presentationEnd > 0 ? member.presentationEnd : group.CenterEnd.w;
-                    bool hidden = distanceSquared >= end * end;
-                    // Range owns forceRenderingOff. Race visibility uses Renderer.enabled independently.
-                    if (member.hidden == hidden || !member) continue;
-                    member.hidden = hidden;
-                    foreach (var renderer in member.renderers)
-                        if (renderer && renderer.forceRenderingOff != hidden) renderer.forceRenderingOff = hidden;
-                }
-            }
         }
 
         // Public for focused parity tests. The result is the exact decoded Rust tag in Unity space.
@@ -248,19 +278,6 @@ namespace FFOne.World
                     (i & 2) == 0 ? minimum.y : maximum.y, (i & 4) == 0 ? minimum.z : maximum.z));
                 aggregateMin = Vector3.Min(aggregateMin, p); aggregateMax = Vector3.Max(aggregateMax, p);
             }
-        }
-        static string PrefabOwner(string name)
-        {
-            int start = name.IndexOf("[prefab:", StringComparison.Ordinal);
-            if (start < 0) return null;
-            start += 8; int end = name.IndexOf(':', start);
-            return end > start ? name.Substring(start, end - start) : null;
-        }
-        void OnDestroy()
-        {
-            if (group == null) return;
-            group.Members.Remove(this);
-            if (group.Members.Count == 0) group.Driver.groups.Remove(key);
         }
     }
 }

@@ -27,6 +27,16 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase("batteryW")]
+        [TestCase("batteryN")]
+        public void AdminBatteriesRespectRemainingCapacity(string key)
+        {
+            int Target(int current, int amount) => GameplayUiController.AdminCharacterTarget(key, current, amount, true);
+            Assert.AreEqual(9999, Target(9899, 100));
+            Assert.Throws<ArgumentException>(() => Target(9900, 100));
+            Assert.Throws<InvalidOperationException>(() => Target(9999, 1));
+        }
+
         [Test]
         public void AdminCharacterUsesAbsoluteLevelMovementAndFlightValues()
         {
@@ -58,7 +68,7 @@ namespace FFOne.Tests
             Assert.False(Matches("level", ProtocolTravel.Words(38, 12)));
             Assert.False(Matches("level", ProtocolTravel.Words(37, 11)));
             Assert.False(Matches("level", ProtocolTravel.Words(37, 12, 0)));
-            foreach (var (key, kind) in new[] { ("fm", 4), ("taro", 5), ("speed", 6), ("jump", 7) })
+            foreach (var (key, kind) in new[] { ("batteryW", 2), ("batteryN", 3), ("fm", 4), ("taro", 5), ("speed", 6), ("jump", 7) })
             {
                 Assert.True(Matches(key, ProtocolTravel.Words(37, kind, 12)));
                 Assert.False(Matches(key, ProtocolTravel.Words(38, kind, 12)));

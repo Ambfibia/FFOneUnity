@@ -1,6 +1,8 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
   <Style src="/Assets/UI/Styles/FFTheme.uss" />
   <Style src="/Assets/UI/Styles/CharacterCreation.uss" />
+  <Style src="../Styles/ColorPalette.uss" />
+  <ui:Template name="ColorPalette" src="ColorPalette.uxml" />
   <ui:Template name="NameWheel" src="NameWheel.uxml" />
   <ui:Template name="CreationSwatch" src="CreationSwatch.uxml" />
   <ui:VisualElement name="character-creation" class="character-creation creator-bind-character-creation" picking-mode="Position" style="position:absolute; left:0; top:0; width:100%; height:100%; background-color:black;" focusable="true" tabindex="-1">
@@ -121,6 +123,8 @@
     <ui:Instance template="CreationSwatch" name="eye-swatch-4" class="creation-rect creation-swatch-eye" picking-mode="Ignore" style="left:888px; top:284px; width:22px; height:21px;" />
     <ui:Button name="eye-page-left" class="creation-rect ff-button creation-slice-standard creator-bind-eye-page-left creation-body-previous" enable-rich-text="false" style="left:739px; top:280px; width:22px; height:30px;" />
     <ui:Button name="eye-page-right" class="creation-rect ff-button creation-slice-standard creator-bind-eye-page-right creation-body-next" enable-rich-text="false" style="left:915px; top:280px; width:22px; height:30px;" />
+    <ui:Button class="ff-button ff-color-button ff-picker-hair"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
+    <ui:Button class="ff-button ff-color-button ff-picker-eye"><ui:VisualElement class="ff-color-sample" picking-mode="Ignore" /></ui:Button>
     <ui:Label name="choose-clothes" class="creation-rect ff-label creation-label creation-cyan creator-bind-choose-clothes creation-section-heading" enable-rich-text="false" picking-mode="Ignore" text="3. CHOOSE CLOTHES" style="left:503px; top:342px; width:230px; height:15px;" />
     <ui:VisualElement name="clothes-section" class="creation-rect creation-picture creation-slice-standard" picking-mode="Ignore" style="left:495px; top:362px; width:466px; height:267px;background-image:url(&quot;../Artwork/en/character/creation/layout/CCLeftIn3BG.png&quot;);" />
     <ui:VisualElement name="clothes-background" class="creation-rect creation-picture creation-slice-standard" picking-mode="Ignore" style="left:535px; top:377px; width:387px; height:239px;background-image:url(&quot;../Artwork/en/character/creation/clothes/CCClothesBG.png&quot;);" />
@@ -153,6 +157,7 @@
     <ui:Button name="random-appearance" class="creation-rect ff-button creation-slice-standard creator-bind-random-appearance creation-blue-action creation-small-action" enable-rich-text="false" style="left:287px; top:49px; width:90px; height:20px;" />
     <ui:Button name="save-character" class="creation-rect ff-button creation-slice-standard creator-bind-save-character creation-blue-action" enable-rich-text="false" style="left:84px; top:550px; width:295px; height:40px;" />
     <ui:Button name="appearance-exit" class="creation-rect ff-button creation-slice-standard creator-bind-appearance-exit creation-red-action creation-exit" enable-rich-text="false" style="left:22px; top:600px; width:68px; height:28px;" />
+    <ui:Instance template="ColorPalette" class="ff-palette-host" picking-mode="Ignore" />
     <ui:Label name="creation-error" class="creation-rect ff-label creation-label creator-bind-creation-error creation-feedback" enable-rich-text="false" picking-mode="Ignore" style="left:100px; top:595px; width:340px; height:40px;" />
   </ui:VisualElement>
 </ui:UXML>

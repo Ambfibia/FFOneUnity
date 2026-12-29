@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Linq;
 using FFOne.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace FFOne.Editor
@@ -11,7 +13,7 @@ namespace FFOne.Editor
     {
         // Inspect the saved scene in isolation, including prefab overrides. Never
         // close, save or switch the designer's currently open scenes.
-        public static T Read<T>(string tile, Func<EnvironmentCellBehaviour, T> inspect)
+        public static T Read<T>(string tile, Func<Scene, T> inspect)
         {
             string path = EnvironmentWorldWorkspace.ScenePath(tile);
             var active = SceneManager.GetSceneByPath(path);
@@ -28,28 +30,45 @@ namespace FFOne.Editor
             }
         }
 
-        public static EnvironmentCellBehaviour Validate(Scene scene, string tile)
+        public static void ReadAll(Action<Scene> inspect)
         {
-            var roots = scene.GetRootGameObjects();
-            var cell = roots.Length == 1 ? roots[0].GetComponent<EnvironmentCellBehaviour>() : null;
-            if (!cell || cell.TileId != tile || cell.InitializeOnStart || !cell.Definition ||
-                cell.Definition.TileId != tile ||
-                AssetDatabase.GetAssetPath(cell.Definition) != EnvironmentWorldWorkspace.DefinitionPath(tile) ||
-                cell.Definition.SceneAddress != "ffone/" + AssetDatabase.AssetPathToGUID(scene.path))
-                throw new InvalidDataException("Invalid cell ownership or scene address: " + tile);
-
-            foreach (var binding in cell.Bindings)
+            int count = 0;
+            foreach (string tile in EnvironmentWorldWorkspace.TileIds())
             {
-                if (!binding.Target || !binding.Target.IsChildOf(cell.transform) || string.IsNullOrEmpty(binding.LegacyId))
-                    throw new InvalidDataException($"Missing target in {tile}: {binding.LegacyId} ({binding.SourceNode})");
+                Read(tile, cell =>
+                {
+                    inspect(cell);
+                    return true;
+                });
+                if (++count % 8 == 0) EditorUtility.UnloadUnusedAssetsImmediate();
             }
-            foreach (var transform in roots[0].GetComponentsInChildren<UnityEngine.Transform>(true))
+        }
+
+        public static Scene Validate(Scene scene, string tile)
+        {
+            if (!scene.IsValid() || !scene.isLoaded || scene.name != tile ||
+                scene.path != EnvironmentWorldWorkspace.ScenePath(tile))
+                throw new InvalidDataException("Invalid cell scene or path: " + tile);
+            var roots = scene.GetRootGameObjects();
+            if (!roots.Any(root => root.activeSelf))
+                throw new InvalidDataException("Cell has no active roots: " + tile);
+            // A new scene can be inspected before it has a surface or a streaming entry.
+            if (scene.GetComponentInChildren<Terrain>(true) || scene.GetComponentInChildren<TerrainCollider>(true) ||
+                WorldTileReference.TryParse(tile, out var grid) && WorldTileReference.Published(grid.x, grid.y))
+                scene.RequireTerrain(out _);
+            WorldCellPublication.ValidateObjects(scene);
+
+            foreach (var transform in scene.GetComponentsInChildren<Transform>(true))
+            {
+                if (GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(transform.gameObject) != 0)
+                    throw new InvalidDataException($"Missing script in {tile} on {transform.name}");
                 if (PrefabUtility.IsPrefabAssetMissing(transform.gameObject))
                     throw new InvalidDataException($"Missing prefab in {tile}: {transform.name}");
-            foreach (var collider in roots[0].GetComponentsInChildren<UnityEngine.MeshCollider>(true))
+            }
+            foreach (var collider in scene.GetComponentsInChildren<MeshCollider>(true))
                 if (!collider.sharedMesh)
                     throw new InvalidDataException($"Missing collision mesh in {tile}: {collider.name}");
-            return cell;
+            return scene;
         }
     }
 }

@@ -15,17 +15,6 @@ namespace FFOne.World
         internal bool Active { get; private set; }
         internal bool InDanger(float now) => Active && WithinTimeout(lastDamage, now);
 
-        // F1 changes target selection locally and never extends the regeneration timeout.
-        internal bool IgnorePlayers { get; private set; }
-        int lastToggleFrame = -1;
-
-        internal void ToggleTargeting(int frame)
-        {
-            if (lastToggleFrame == frame) return;
-            lastToggleFrame = frame;
-            IgnorePlayers = !IgnorePlayers;
-        }
-
         internal static bool WithinTimeout(float last, float now) =>
             float.IsFinite(last) && float.IsFinite(now) && now >= last && now - last <= 5f;
 

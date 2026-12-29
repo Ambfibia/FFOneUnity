@@ -2,7 +2,7 @@ Shader "FFOne/PlayerContactShadow"
 {
     SubShader
     {
-        Tags { "Queue"="Transparent" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" }
+        Tags { "Queue"="Transparent+1" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
             Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
@@ -16,7 +16,14 @@ Shader "FFOne/PlayerContactShadow"
             Varyings Vert(Attributes input)
             {
                 Varyings output;
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                // Treehouse grass writes depth up to 5.3 cm above the collider.
+                // Add 3.5 cm to the plane's 2.5 cm clearance along the view ray
+                // so the footprint stays put. Limit the bias at grazing angles.
+                float3 world = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normal = TransformObjectToWorldNormal(float3(0, 1, 0));
+                float3 view = GetWorldSpaceNormalizeViewDir(world);
+                world += view * (.035 / max(dot(normal, view), .2));
+                output.positionCS = TransformWorldToHClip(world);
                 output.uv = input.uv * 2 - 1;
                 return output;
             }

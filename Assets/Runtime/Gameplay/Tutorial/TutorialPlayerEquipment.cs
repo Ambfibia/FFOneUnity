@@ -49,6 +49,14 @@ namespace FFOne.Tutorial
         public void SetVisible(bool visible) { if (weapon) weapon.SetActive(visible); }
         // The animation clips can rewrite the socket scale each frame.
         void LateUpdate() { if (socket && weapon && weapon.activeSelf) socket.localScale = Vector3.one; }
-        void OnDestroy() { foreach (var material in materials) if (material) Destroy(material); }
+        void OnDestroy()
+        {
+            foreach (var material in materials)
+            {
+                if (!material) continue;
+                if (Application.isPlaying) Destroy(material);
+                else DestroyImmediate(material);
+            }
+        }
     }
 }

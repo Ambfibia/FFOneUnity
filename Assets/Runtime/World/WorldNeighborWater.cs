@@ -1,97 +1,152 @@
-using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.Content;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace FFOne.World
 {
-    // Water spans authored tile boundaries; Rust admits the surrounding 3x3
-    // water surfaces even when their full terrain/behaviour tile is absent.
+    // Water meshes extend across cell boundaries. Supply their visible parts
+    // until the surrounding scenes take over.
     public sealed class WorldNeighborWater : MonoBehaviour
     {
         sealed class Resident
         {
-            public GameObject Root;
-            public bool Ready, Retiring;
-            public int Visuals;
+            public AsyncOperationHandle<IList<GameObject>> Lease;
+            public readonly List<GameObject> Instances = new(2);
             public readonly List<Material> Owned = new();
-            public readonly List<FFOne.Content.NativeModelAssets.Request> Leases = new();
         }
+
         public WorldStreamer Stream;
         public string Error { get; private set; }
-        readonly Dictionary<string, Resident> resident = new();
-        Vector2Int previousCell = new(int.MinValue, int.MinValue);
-        int previousVersion = -1, previousMap = -1;
-        string anchorTile;
-        public bool Ready
+        public bool Ready => !pending && Error == null;
+        public int VisualCount => resident.Values.Sum(r => r.Instances.Count);
+
+        readonly Dictionary<Vector2Int, Resident> resident = new();
+        Vector2Int previousCell;
+        int previousVersion = -1, previousMap;
+        bool pending, reveal;
+
+        internal static string WaterAddress(int x, int z) => $"map/tiles/{WorldTileReference.IdAt(x, z)}/water";
+
+        void Awake()
         {
-            get
+            if (!Stream) Stream = GetComponent<WorldStreamer>();
+        }
+
+        void OnEnable() => Error = null;
+
+        void Update()
+        {
+            if (!Stream || !Stream.isActiveAndEnabled || !string.IsNullOrEmpty(Stream.LastError))
             {
-                foreach (var item in resident.Values) if (!item.Ready) return false;
-                return true;
+                if (previousVersion != -1) Clear();
+                return;
+            }
+            if (Error != null) return;
+
+            var cell = WorldTileReference.Grid(Stream.Anchor);
+            if (previousCell != cell || previousVersion != Stream.PresentedVersion || previousMap != Stream.MapNumber)
+            {
+                previousCell = cell;
+                previousVersion = Stream.PresentedVersion;
+                previousMap = Stream.MapNumber;
+                reveal = Stream.TilePresented(WorldTileReference.IdAt(cell.x, cell.y));
+                Refresh(cell);
+            }
+            else if (!pending) return;
+
+            // Only current neighbours can be instantiated. A warp can retire
+            // a pending handle before its models finish loading.
+            pending = false;
+            foreach (var pair in resident)
+            {
+                var item = pair.Value;
+                if (!item.Lease.IsDone)
+                {
+                    pending = true;
+                    continue;
+                }
+                if (item.Lease.Status != AsyncOperationStatus.Succeeded || item.Lease.Result.Count == 0)
+                {
+                    Error = $"Failed to load {WaterAddress(pair.Key.x, pair.Key.y)}: {item.Lease.OperationException}";
+                    break;
+                }
+                if (item.Instances.Count == 0) Admit(pair.Key, item);
+                foreach (var instance in item.Instances)
+                    if (instance.activeSelf != reveal) instance.SetActive(reveal);
+            }
+            if (Error != null) Clear();
+        }
+
+        bool Needed(int x, int z) =>
+            Stream.AllowsWater(x, z) && !Stream.TilePresented(WorldTileReference.IdAt(x, z));
+
+        void Refresh(Vector2Int cell)
+        {
+            foreach (var key in resident.Keys.ToArray())
+            {
+                if (Mathf.Abs(key.x - cell.x) <= 1 && Mathf.Abs(key.y - cell.y) <= 1 && Needed(key.x, key.y)) continue;
+                Release(resident[key]);
+                resident.Remove(key);
+            }
+            for (int x = cell.x - 1; x <= cell.x + 1; x++)
+            for (int z = cell.y - 1; z <= cell.y + 1; z++)
+            {
+                var key = new Vector2Int(x, z);
+                if (resident.ContainsKey(key) || !Needed(x, z)) continue;
+                string label = WaterAddress(x, z);
+                if (!ContentAssets.Known(label)) continue;
+                resident.Add(key, new Resident
+                {
+                    Lease = Addressables.LoadAssetsAsync<GameObject>(label, null, releaseDependenciesOnFailure: false)
+                });
             }
         }
-        public int VisualCount => resident.Values.Sum(r => r.Visuals);
 
-        public void Tick()
+        void Admit(Vector2Int cell, Resident item)
         {
-            var cell = new Vector2Int(Mathf.FloorToInt(Stream.Anchor.x / 512), Mathf.FloorToInt(Stream.Anchor.z / 512));
-            if (cell == previousCell && previousVersion == Stream.PresentedVersion && previousMap == Stream.MapNumber) return;
-            previousMap = Stream.MapNumber;
-            previousCell = cell; previousVersion = Stream.PresentedVersion;
-            var current = Stream.Catalog.Tiles.OrderBy(t => t.DistanceSquared(Stream.Anchor)).ThenBy(t => t.Z).ThenBy(t => t.X).First();
-            // Prefer the containing cell when multiple overflow footprints have zero distance.
-            current = Stream.Catalog.Tiles.FirstOrDefault(t => t.X == cell.x && t.Z == cell.y) ?? current;
-            anchorTile = current.Id;
-            bool reveal = Stream.TilePresented(anchorTile);
-            var desired = Stream.Catalog.NeighborWater.Where(t => Stream.MapNumber == 0 && Math.Abs(t.X-current.X) <= 1 && Math.Abs(t.Z-current.Z) <= 1 && !Stream.TilePresented(t.Id)).ToDictionary(t => t.Id);
-            foreach (var key in resident.Keys.ToArray())
-                if (!desired.ContainsKey(key))
-                {
-                    var item = resident[key]; item.Retiring = true; item.Root.SetActive(false);
-                    foreach (var material in item.Owned) Destroy(material);
-                    Destroy(item.Root); foreach(var lease in item.Leases)lease.Dispose(); resident.Remove(key);
-                }
-            foreach (var item in resident.Values)
-                if (!item.Retiring && item.Ready && item.Root.activeSelf != reveal) item.Root.SetActive(reveal);
-            foreach (var entry in desired)
-                if (!resident.ContainsKey(entry.Key))
-                {
-                    var item = new Resident { Root = new GameObject(entry.Key + " neighbor water") };
-                    item.Root.SetActive(false);
-                    item.Root.transform.SetParent(transform, false); resident.Add(entry.Key, item);
-                    StartCoroutine(Admit(entry.Value, item));
-                }
-        }
-        IEnumerator Admit(WorldWaterTile tile, Resident item)
-        {
-            foreach (var placement in tile.Visuals)
+            var position = new Vector3(cell.x * WorldTileReference.Size, 0, cell.y * WorldTileReference.Size);
+            foreach (var prefab in item.Lease.Result)
             {
-                var request = FFOne.Content.NativeModelAssets.LoadAsync(placement.ModelResource);
-                item.Leases.Add(request);
-                yield return request;
-                if (item.Retiring) yield break;
-                if (!request.asset) { Error = "Missing neighbor water model: " + placement.ModelResource; yield break; }
-                var instance = Instantiate((GameObject)request.asset, item.Root.transform, false);
-                WorldMaterialState.Prepare(instance);
+                var instance = Instantiate(prefab, transform, false);
+                item.Instances.Add(instance);
+                instance.transform.localPosition = position;
+                instance.name = prefab.transform.childCount == 1 ? prefab.transform.GetChild(0).name : prefab.name;
+                WorldMaterialState.Prepare(instance, Stream);
                 WorldModelBasis.ApplySource(instance);
-                instance.name = placement.Name;
-                instance.transform.SetLocalPositionAndRotation(placement.Position, placement.Rotation);
-                instance.transform.localScale = placement.Scale;
                 if (!Stream.Optimized)
                     foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
-                        foreach (var material in renderer.materials) { material.enableInstancing = false; item.Owned.Add(material); }
-                item.Visuals++;
+                        foreach (var material in renderer.materials)
+                        {
+                            material.enableInstancing = false;
+                            item.Owned.Add(material);
+                        }
             }
-            item.Ready = true;
-            if (!item.Retiring) item.Root.SetActive(Stream.TilePresented(anchorTile));
         }
-        void OnDestroy()
+
+        static void Release(Resident item)
         {
-            StopAllCoroutines();
-            foreach(var item in resident.Values)foreach(var lease in item.Leases)lease.Dispose();
-            foreach (var item in resident.Values) foreach (var material in item.Owned) if (material) Destroy(material);
+            foreach (var instance in item.Instances)
+            {
+                if (!instance) continue;
+                instance.SetActive(false);
+                Destroy(instance);
+            }
+            foreach (var material in item.Owned) if (material) Destroy(material);
+            if (item.Lease.IsValid()) Addressables.Release(item.Lease);
         }
+
+        void Clear()
+        {
+            foreach (var item in resident.Values) Release(item);
+            resident.Clear();
+            previousVersion = -1;
+            pending = false;
+        }
+
+        void OnDisable() => Clear();
+        void OnDestroy() => Clear();
     }
 }

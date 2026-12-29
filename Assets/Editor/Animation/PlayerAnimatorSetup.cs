@@ -26,7 +26,6 @@ namespace FFOne.Editor
         internal const string GraphPath = Root + "Player.controller";
         static readonly string[] ScooterTurns = { "scooter_turnleft", "scooter_turnright" };
 
-        [MenuItem("FFOne/Animation/Rebuild Player Controllers")]
         public static void Rebuild()
         {
             var catalog = NativeData.Load("characters/player/shared/player_rig_contract").ToToken();

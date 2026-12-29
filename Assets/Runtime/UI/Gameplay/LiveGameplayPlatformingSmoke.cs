@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.Network;
+using FFOne.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -21,6 +23,7 @@ namespace FFOne.UI
             bool Ready() => Application.isFocused && world.IsReady && world.MovementEnabled && !world.InputBlocked;
             await Wait(Ready, "platforming client has focus and accepts gameplay input");
             await Frames(8);
+            var spawn = WorldCoordinates.ToServer(world.Player.position);
             var animator = world.Player.GetComponentInChildren<NativePlayerAnimator>().Animator;
             var chat = FFView.RequireClass<VisualElement>(frontend.Root, "ff-chat-window");
             var hud = UiLayers.For(frontend.Root).Host(UiLayer.Hud);
@@ -95,6 +98,81 @@ namespace FFOne.UI
                 InputSystem.QueueStateEvent(pad, new GamepadState());
                 await Frames(3);
             }
+            async Task InfectedGround()
+            {
+                // map_09_06 uses a non-standard terrain mesh name. Cells (64,44)
+                // and (65,44) have the same floor height and meet at X=4868 m.
+                const int protection = 7, invulnerability = 20, landEffect = 4;
+                var state = frontend.LiveState;
+                var motor = world.Player.GetComponent<CharacterController>();
+                int activeSlot = state.Snapshot.ActiveNanoSlot;
+                bool added = false, removed = false;
+                int ticks = 0;
+                ProtocolFrame firstHit = null;
+                void ObserveGround(NetworkEvent e)
+                {
+                    if (!e.IsShard || e.Kind != NetworkEventKind.Packet) return;
+                    if (ProtocolBuff.TryUpdate(e.Frame, out var buff) && buff.Id == ProtocolBuff.Infection)
+                    {
+                        if (buff.Operation == 1 && buff.Source == landEffect) added = true;
+                        if (buff.Operation == 2 && added) removed = true;
+                    }
+                    if (!ProtocolBuff.IsInfectionTick(e.Frame, state.Snapshot.PlayerId)) return;
+                    ticks++;
+                    firstHit ??= e.Frame;
+                }
+                async Task CrossBoundary(bool enter)
+                {
+                    var direction = Quaternion.Euler(0, -world.Heading, 0) * (enter ? Vector3.right : Vector3.left);
+                    var stick = new Vector2(direction.x, direction.z);
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = stick });
+                    bool crossed = await Until(() => enter ? world.Player.position.x >= 4869.2f : world.Player.position.x <= 4866.8f);
+                    InputSystem.QueueStateEvent(pad, new GamepadState());
+                    await Frames(2);
+                    Check(crossed && NativePlayerMotor.IsGrounded(motor, world.Velocity.y) &&
+                        Mathf.Abs(world.Player.position.y + 52.75f) < .5f,
+                        enter ? "walked onto the infected terrain" : "walked back onto clean terrain");
+                }
+                try
+                {
+                    Check((frontend.Session.World.RawLoadData[112] & 4) == 0, "test account has GM invulnerability off");
+                    await Go(486600, 325000, -5225);
+                    if (activeSlot >= 0) await frontend.Session.ActivateNanoAsync(-1);
+                    Check(await Until(() => state.Snapshot.ActiveNanoSlot < 0 && !world.Buffs.Has(protection) &&
+                        !world.Buffs.Has(invulnerability) && state.Snapshot.Hp == state.Snapshot.MaxHp, 110),
+                        "player is at full health without Nano, infection protection or temporary invulnerability");
+                    Check(await Until(() => NativePlayerMotor.IsGrounded(motor, world.Velocity.y) &&
+                        !world.PoisonContact && !world.Buffs.Has(ProtocolBuff.Infection), 5),
+                        "safe approach has no local or server infection");
+                    frontend.NetworkEventReceived += ObserveGround;
+                    int hp = state.Snapshot.Hp;
+                    await CrossBoundary(true);
+                    Check(await Until(() => world.PoisonContact && added && firstHit != null, 5),
+                        "ground contact caused a server LandEffect and infection tick for this player");
+                    var payload = firstHit.Payload;
+                    int damage = Protocol0104.Read32(payload, 24), after = Protocol0104.Read32(payload, 28);
+                    Check(Protocol0104.Read32(payload, 20) == 0 && damage > 0 && after == hp - damage &&
+                        state.Snapshot.Hp == after && world.Buffs.Has(ProtocolBuff.Infection),
+                        $"unprotected infection damage {damage} reduced HUD health from {hp} to {after}");
+                    await Snap("16-infected-ground");
+                    await CrossBoundary(false);
+                    Check(await Until(() => !world.PoisonContact && removed && !world.Buffs.Has(ProtocolBuff.Infection), 5),
+                        "leaving the infected ground clears contact and the server removes infection");
+                    int exitTicks = ticks, exitHp = state.Snapshot.Hp;
+                    // Outlast a complete two-second server damage interval. Regeneration is allowed.
+                    Check(!await Until(() => ticks != exitTicks || world.PoisonContact || state.Snapshot.Hp < exitHp, 2.5f),
+                        "no further infection tick or HP loss on safe terrain");
+                    await Snap("17-clean-ground");
+                }
+                finally
+                {
+                    frontend.NetworkEventReceived -= ObserveGround;
+                    InputSystem.QueueStateEvent(pad, new GamepadState());
+                    await Go(spawn.x, spawn.y, spawn.z);
+                    if (activeSlot >= 0 && state.Snapshot.ActiveNanoSlot < 0)
+                        await frontend.Session.ActivateNanoAsync(activeSlot);
+                }
+            }
             audioController.UiCuePlayed += Sound;
             try
             {
@@ -104,6 +182,18 @@ namespace FFOne.UI
                 Debug.Log($"PLATFORMING {Screen.width}x{Screen.height} chat={chat.worldBound} hud={hud.worldBound}");
                 Verify(HudVisible() && chat.worldBound.height > 0 && Mathf.Abs(chat.worldBound.yMax - hud.worldBound.yMax) < 2,
                     "ordinary chat is aligned with the bottom of the HUD");
+                var heading = Quaternion.Euler(0, world.Heading, 0);
+                InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = Vector2.down * .4f });
+                Verify(await Until(() => Playing("walk") && Vector3.Dot(world.Player.forward, heading * Vector3.back) > .99f),
+                    "a light backward stick tilt walks toward the camera outside combat");
+                await Snap("01-walk");
+                InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = Vector2.up });
+                Verify(await Until(() => Playing("run") && !Playing("walk")), "full tilt changes walk to run");
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                Keys(Key.LeftAlt, Key.W);
+                Verify(await Until(() => Playing("walk") && !Playing("run")), "Alt and W select the walking motion");
+                Keys();
+                await Frames(3);
                 await Go(733618, 132263, -5030);
                 Check(await Until(() => world.HasLauncherTarget), "launcher in range");
                 await Button(GamepadButton.South);
@@ -129,6 +219,18 @@ namespace FFOne.UI
                 Verify(world.UsingLauncher && !world.AimingLauncher && world.Jumping && HudVisible() && !Sight(),
                     "Space release fires and restores HUD on the first flight frame");
                 Verify(await Until(() => world.UsingLauncher && Playing("luncher")), "flight plays luncher");
+                var launchVelocity = world.Velocity;
+                var launchFacing = world.Player.rotation;
+                float launchHeading = world.Heading;
+                Keys(Key.D);
+                InputSystem.QueueStateEvent(pad, new GamepadState { rightStick = Vector2.right });
+                await Frames(3);
+                Keys();
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                Verify(world.UsingLauncher && Mathf.Abs(Mathf.DeltaAngle(launchHeading, world.Heading)) > .01f &&
+                    Quaternion.Angle(launchFacing, world.Player.rotation) < .1f &&
+                    world.Velocity.x == launchVelocity.x && world.Velocity.z == launchVelocity.z,
+                    "right stick turns the camera and D cannot steer the shot or rotate the rider");
                 float launchSpeed = world.Velocity.y;
                 await Until(() => !world.UsingLauncher || world.Velocity.y < launchSpeed - 4);
                 Verify(world.UsingLauncher && Playing("luncher"), "launcher pose continues on the arc");
@@ -177,6 +279,7 @@ namespace FFOne.UI
                     "a landing before the last sharp turn reaches the lower section");
                 await Go(294182, 112239, -2318);
                 await Slide("15-seam", 294182, 112239, -2318, 37000034);
+                await InfectedGround();
                 Check(failures.Count == 0, failures.Count == 0 ? "all platforming checks passed" : string.Join(", ", failures));
             }
             finally

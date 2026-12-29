@@ -25,7 +25,8 @@ namespace FFOne.Tests
             var clip = new AnimationClip { name = motion };
             try
             {
-                var cues = NpcAnimationCues.ForMotion(controller, NativeNpcAnimator.MotionName(clip));
+                var catalog = ContentAssets.Load<NpcAnimationCues>(NpcAnimationCues.Catalog);
+                var cues = catalog.ForMotion(controller, NativeNpcAnimator.MotionName(clip));
                 var sound = cues.Single(e => e.functionName == nameof(NativeNpcAnimator.FFOneNpcSound));
                 Assert.That(sound.time, Is.EqualTo(at).Within(.00001f));
                 Assert.That(sound.stringParameter, Is.EqualTo(address));
@@ -37,11 +38,22 @@ namespace FFOne.Tests
         [Test]
         public void FusionSkillRetainsBothItsVoiceAndParticleEvent()
         {
-            var events = NpcAnimationCues.ForMotion("fusion_bubbles", "corruptak");
+            var catalog = ContentAssets.Load<NpcAnimationCues>(NpcAnimationCues.Catalog);
+            var events = catalog.ForMotion("fusion_bubbles", "corruptak");
             var effect = events.Single(e => e.functionName == nameof(NativeNpcAnimator.FFOneParticleEffect));
             Assert.That(effect.stringParameter, Is.EqualTo("545"));
             Assert.That(effect.time, Is.EqualTo(.25f));
             Assert.That(events.Single(e => e.functionName == nameof(NativeNpcAnimator.FFOneNpcSound)).time, Is.EqualTo(effect.time));
+        }
+
+        [Test]
+        public void FuselordAttackRetainsBothEffectsAtTheSameAttachment()
+        {
+            var catalog = ContentAssets.Load<NpcAnimationCues>(NpcAnimationCues.Catalog);
+            var attached = catalog.ForMotion("mob_fuselord", "corruptak")
+                .Where(e => e.functionName == nameof(NativeNpcAnimator.FFOneAttachedEffect));
+            Assert.That(attached.Select(e => (e.time, e.stringParameter)),
+                Is.EqualTo(new[] { (.1f, "690:tag05"), (.1f, "692:tag05") }));
         }
 
         [TestCase(66, .3f, 17, 653)]
@@ -54,8 +66,8 @@ namespace FFOne.Tests
             Assert.That(bullet.NpcWindUp, Is.EqualTo(delay).Within(.00001f));
             Assert.That(bullet.Particle, Is.EqualTo(flight));
             Assert.That(bullet.Impact, Is.EqualTo(impact));
-            if (flight > 0) Assert.IsTrue(ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(flight, true)));
-            Assert.IsTrue(ContentAssets.Load<NativeEffectDefinition>(NativeEffectDefinition.Resource(impact)));
+            if (flight > 0) Assert.IsTrue(EffectPrefabs.Load(EffectPrefabs.Resource(flight, true)));
+            Assert.IsTrue(EffectPrefabs.Load(EffectPrefabs.Resource(impact)));
         }
 
         [Test]
@@ -267,8 +279,8 @@ namespace FFOne.Tests
 
         static void CheckEffect(int id, bool projectile)
         {
-            string key = NativeEffectDefinition.Resource(id, projectile);
-            var effect = ContentAssets.Load<NativeEffectDefinition>(key);
+            string key = EffectPrefabs.Resource(id, projectile);
+            var effect = EffectPrefabs.Load(key);
             Assert.IsTrue(effect, key);
             Assert.AreEqual(id, effect.Id);
             if (id is 837 or 840)

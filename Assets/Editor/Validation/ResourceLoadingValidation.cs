@@ -12,7 +12,6 @@ namespace FFOne.Editor
     {
         const string Status = "Logs/ResourceLoading/build.txt";
 
-        [MenuItem("FFOne/Validation/Build Optimized Content And Client")]
         public static void Build()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)

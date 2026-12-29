@@ -1,6 +1,7 @@
 using System.Linq;
 using FFOne.Editor;
 using FFOne.Tutorial;
+using FFOne.World;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -35,18 +36,19 @@ namespace FFOne.Tests
             var player = new GameObject("native scene route probe");
             try
             {
-                var roots = scene.GetRootGameObjects();
-                var colliders = roots.SelectMany(r => r.GetComponentsInChildren<MeshCollider>(true)).ToArray();
-                Assert.That(colliders.Length, Is.GreaterThanOrEqualTo(442));
-                foreach (var c in colliders)
+                var ground = NativeWorldColliderTests.AssertTerrain(scene).GetComponent<TerrainCollider>();
+                var colliders = scene.GetComponentsInChildren<Collider>(true);
+                Assert.That(colliders.Count(c => c is MeshCollider || c == ground), Is.GreaterThanOrEqualTo(442));
+                foreach (var c in colliders.OfType<MeshCollider>())
                 {
                     Assert.That(c.sharedMesh, Is.Not.Null, c.name);
-                    Assert.That(AssetDatabase.GetAssetPath(c.sharedMesh), Is.Empty, "External collision asset: " + c.name);
+                    if (!string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c.sharedMesh)))
+                    {
+                        WorldSourceBindingsTests.AssertTree(c, PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(c.gameObject));
+                        continue;
+                    }
                     Assert.That(c.sharedMesh.HasPreBakeCollisionMesh(c.convex), Is.True, c.name);
                 }
-                // This editable terrain is a vegetation canvas; runtime disables
-                // its approximate heightfield and uses the exact triangle surface.
-                foreach (var c in roots.SelectMany(r => r.GetComponentsInChildren<TerrainCollider>(true))) c.enabled = false;
                 Physics.SyncTransforms();
                 foreach (var point in new[] { new Vector3(907, 14, 685), new Vector3(908, 14, 682) })
                     Assert.That(Physics.RaycastAll(point, Vector3.down, 4, ~0, QueryTriggerInteraction.Ignore)
@@ -64,7 +66,7 @@ namespace FFOne.Tests
                     var proposed = player.transform.position + delta.normalized * .1f;
                     Assert.That(TutorialController.LimitLessonPosition(lesson, proposed), Is.EqualTo(proposed));
                     bool launch = NativePlayerMotor.IsGrounded(motor, velocity) && delta.magnitude > .15f;
-                    if (launch) { velocity = 5.68f * NativePlayerMotor.JumpMultiplier; age = 0; jumps++; }
+                    if (launch) { velocity = NativePlayerMotor.JumpSpeed; age = 0; jumps++; }
                     NativePlayerMotor.Step(motor, delta.magnitude > .15f ? delta.normalized * 6 : Vector3.zero,
                         ref velocity, ref age, 1f / 60, true, launch);
                     if (NativePlayerMotor.IsGrounded(motor, velocity) && Vector3.Distance(player.transform.position, destination) < 3) break;
@@ -103,8 +105,7 @@ namespace FFOne.Tests
             var player = new GameObject("scenery clearance probe");
             try
             {
-                foreach (var terrain in scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<TerrainCollider>(true)))
-                    terrain.enabled = false;
+                NativeWorldColliderTests.AssertTerrain(scene);
                 player.transform.position = new Vector3(x, y, z);
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);
@@ -112,7 +113,7 @@ namespace FFOne.Tests
                 Assert.That(NativePlayerMotor.IsGrounded(motor, 0), Is.True);
 
                 var direction = new Vector3(targetX - x, 0, targetZ - z).normalized;
-                const float jumpSpeed = 5.68f * NativePlayerMotor.JumpMultiplier;
+                const float jumpSpeed = NativePlayerMotor.JumpSpeed;
                 float vertical = jumpIn ? jumpSpeed : 0;
                 float age = 0;
                 for (int tick = 0; tick < 30; tick++)

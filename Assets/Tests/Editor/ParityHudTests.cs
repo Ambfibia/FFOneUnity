@@ -40,9 +40,9 @@ namespace FFOne.Tests
                 tiles[i] = new WorldTileReference { Minimum = point, Maximum = point };
             }
             var plan = new WorldTilePlan();
-            plan.Refresh(tiles, Vector3.zero, 0);
+            plan.Select(tiles, Vector3.zero);
             Assert.AreEqual(8, plan.Required.Count);
-            plan.Refresh(tiles, Vector3.zero, 0, WorldStreamer.TileRadius(340, 45, 1.91f));
+            plan.Select(tiles, Vector3.zero, WorldStreamer.TileRadius(340, 45, 1.91f));
             Assert.AreEqual(9, plan.Required.Count);
             Assert.AreSame(tiles[9], plan.Required[0].Tile);
             Assert.AreSame(tiles[1], plan.Required[8].Tile);
@@ -64,6 +64,19 @@ namespace FFOne.Tests
             Assert.That(npc.ServiceIcon(null), Is.EqualTo(effect));
             Assert.That(npc.ServiceIcon(false), Is.EqualTo(effect));
             Assert.That(npc.ServiceIcon(true), Is.EqualTo(effect));
+        }
+
+        [Test]
+        public void CustomNpcMarkersRetainMissionPriority()
+        {
+            var npc = new WorldNpcDefinition { Team = 1, MapIconAddress = "ui/en/world-map/markers/map_icon_27",
+                OverheadIconAddress = "ui/en/world-map/markers/map_icon_27" };
+            Assert.That(npc.ServiceIcon(null), Is.EqualTo(681));
+            Assert.That(GameplayUiController.NpcIcon(npc, NpcMissionStatus.None, false), Is.EqualTo(18));
+            Assert.That(GameplayUiController.NpcIcon(npc, NpcMissionStatus.Offer, false), Is.EqualTo(15));
+            npc.OverheadIconAddress = null;
+            npc.OverheadEffect = 682;
+            Assert.That(npc.ServiceIcon(null), Is.EqualTo(682));
         }
 
         [TestCase(1030, 685, 0)]
@@ -225,9 +238,9 @@ namespace FFOne.Tests
         [Test]
         public void GameplayHorizonPreservesDefaultAndLoadedCoverage()
         {
-            Assert.That(WorldStreamer.GameplayHorizon(5), Is.EqualTo(340));
-            Assert.That(WorldStreamer.GameplayHorizon(0), Is.LessThan(340));
-            Assert.That(WorldStreamer.GameplayHorizon(10), Is.LessThan(WorldStreamer.LoadDistance));
+            Assert.That(WorldCameraProjection.GameplayHorizon(5), Is.EqualTo(340));
+            Assert.That(WorldCameraProjection.GameplayHorizon(0), Is.LessThan(340));
+            Assert.That(WorldCameraProjection.GameplayHorizon(10), Is.LessThan(WorldStreamer.LoadDistance));
         }
     }
 }

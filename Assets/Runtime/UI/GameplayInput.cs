@@ -4,6 +4,7 @@ using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.DualShock;
 using UnityEngine.InputSystem.LowLevel;
 
 namespace FFOne.UI
@@ -12,7 +13,7 @@ namespace FFOne.UI
     {
         Up, Down, RightTurn, LeftTurn, Right, Left, Jump,
         NanoBook, Inventory, Journal, Email, WorldMap, Menu, Escape, Option,
-        FreeCamera, Fire1, Fire2, NanoCharge, Nano1, Nano2, Nano3, VehicleToggle, WeaponChange, AutoRun, CameraUp, CameraDown, CameraLeft, CameraRight, ZoomIn, ZoomOut
+        FreeCamera, Fire1, Fire2, NanoCharge, Nano1, Nano2, Nano3, VehicleToggle, WeaponChange, AutoRun, CameraUp, CameraDown, CameraLeft, CameraRight, ZoomIn, ZoomOut, CameraFocus
     }
 
     internal static class GameplayInput
@@ -81,7 +82,7 @@ namespace FFOne.UI
             {
                 for (var id = GameplayAction.Up; id <= GameplayAction.Left; id++)
                     foreach (var control in Action(id).controls)
-                        if (control.device == pad && control is ButtonControl button && button.isPressed) return false;
+                        if (control.device == pad && control is ButtonControl button && MovementValue(button) > 0) return false;
                 foreach (var control in Action(GameplayAction.AutoRun).controls)
                     if (control.device == pad && control is ButtonControl button && button.isPressed) return false;
                 waitingForNeutral.Remove(pad);
@@ -133,7 +134,7 @@ namespace FFOne.UI
                 if (!input.enabled) return;
                 foreach (var control in input.controls)
                 {
-                    if (!IsAvailable(control)) continue;
+                    if (!IsAvailable(control) || control.device is Gamepad pad && !PadShortcutAllowed(action, pad, control)) continue;
                     // Scroll directions are synthetic axes. Buttons and triggers stay held across frames.
                     if (control is AxisControl axis && control.device is Mouse mouse && control.parent == mouse.scroll)
                     {
@@ -156,6 +157,30 @@ namespace FFOne.UI
             return value >= 15 ? value / 120f : value;
         }
 
+        // The four directions are rebindable independently. Preserve the stick's
+        // magnitude below the button press point, including after a reconnect.
+        static float MovementValue(ButtonControl button)
+        {
+            if (button.parent is not StickControl stick) return button.isPressed ? 1f : 0f;
+            // Apply one radial dead zone. Independent axis dead zones bend
+            // diagonal input towards the nearest cardinal direction.
+            var value = stick.ReadValue();
+            float axis = button == stick.right ? value.x : button == stick.left ? -value.x :
+                button == stick.up ? value.y : -value.y;
+            return UnityEngine.Mathf.Max(0, axis);
+        }
+
+        internal static float Movement(GameplayAction action)
+        {
+            var input = Action(action);
+            if (!input.enabled) return 0;
+            float value = 0;
+            foreach (var control in input.controls)
+                if (control is ButtonControl button && IsAvailable(control))
+                    value = UnityEngine.Mathf.Max(value, MovementValue(button));
+            return value;
+        }
+
         internal static bool Held(GameplayAction action)
         {
             var input = Action(action);
@@ -163,11 +188,40 @@ namespace FFOne.UI
             return input.controls.Any(control => IsAvailable(control) && control is ButtonControl button && button.isPressed);
         }
 
+        // The shifted defaults share three physical controls. An unrelated custom
+        // binding (for example changing autorun to a face button) stays a single press.
+        internal static bool PadShortcutAllowed(GameplayAction action, Gamepad pad, InputControl control)
+        {
+            if (control != pad.leftStickButton && control != pad.dpad.up && control != pad.dpad.down) return true;
+            return action switch
+            {
+                GameplayAction.ZoomIn or GameplayAction.ZoomOut or GameplayAction.AutoRun => pad.leftShoulder.isPressed,
+                GameplayAction.VehicleToggle or GameplayAction.WorldMap or GameplayAction.Email => !pad.leftShoulder.isPressed,
+                _ => true
+            };
+        }
+
         internal static bool Pressed(GameplayAction action)
         {
             var input = Action(action);
-            if (action != GameplayAction.AutoRun || waitingForNeutral.Count == 0) return input.WasPressedThisFrame();
-            return input.controls.Any(control => IsAvailable(control) && control is ButtonControl button && button.wasPressedThisFrame);
+            if (action is not (GameplayAction.AutoRun or GameplayAction.VehicleToggle or GameplayAction.WorldMap
+                or GameplayAction.Email or GameplayAction.Inventory)) return input.WasPressedThisFrame();
+            if (!input.enabled) return false;
+            if (input.activeControl?.device is Mouse && input.WasPressedThisFrame()) return true;
+            foreach (var control in input.controls)
+            {
+                if (!IsAvailable(control) || control is not ButtonControl button) continue;
+                if (control.device is Gamepad pad)
+                {
+                    // Evaluate the modifier on the device that owns the press. Keyboard and
+                    // mouse shortcuts remain independent even if a controller is connected.
+                    if (!PadShortcutAllowed(action, pad, control)) continue;
+                    if (pad is DualSenseGamepadHID dualSense && button == pad.selectButton)
+                        button = dualSense.touchpadButton;
+                }
+                if (button.wasPressedThisFrame) return true;
+            }
+            return false;
         }
 
         internal static bool PressedOnGamepad(GameplayAction action)

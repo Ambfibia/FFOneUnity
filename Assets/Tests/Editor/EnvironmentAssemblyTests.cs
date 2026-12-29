@@ -86,13 +86,15 @@ namespace FFOne.Tests
                 var animated = first.AddComponent<MeshRenderer>(); var untouched = second.AddComponent<MeshRenderer>();
                 animated.sharedMaterial = untouched.sharedMaterial = source;
                 int originalQueue = source.renderQueue;
-                var behaviour = first.AddComponent<WorldBehaviour>();
-                var method = typeof(WorldBehaviour).GetMethod("Materials", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                var animatedMaterials = (Material[])method.Invoke(behaviour, new object[] { animated });
+                var animatedMaterials = WorldRendererMaterials.For(animated);
+                Assert.AreSame(animatedMaterials, WorldRendererMaterials.For(animated));
                 animatedMaterials[0].renderQueue = 2458;
                 Assert.That(untouched.sharedMaterial, Is.SameAs(source));
                 Assert.That(source.renderQueue, Is.EqualTo(originalQueue));
                 Assert.That(animatedMaterials[0], Is.Not.SameAs(source));
+                LifecycleTest.Invoke(first.GetComponent<WorldRendererMaterials>(), "OnDestroy");
+                Assert.AreSame(source, animated.sharedMaterial);
+                Assert.IsFalse(animatedMaterials[0]);
             }
             finally { Object.DestroyImmediate(first); Object.DestroyImmediate(second); Object.DestroyImmediate(source); }
         }

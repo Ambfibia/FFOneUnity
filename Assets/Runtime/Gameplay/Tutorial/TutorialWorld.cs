@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
 using FFOne.UI;
-using FFOne.Runtime.World;
 using FFOne.World;
 using UnityEngine;
 using CharacterInfo = FFOne.Network.CharacterInfo;
@@ -18,15 +17,13 @@ namespace FFOne.Tutorial
         public const string WorldTileId = "map_01_01";
         public WorldStreamer WorldStream => worldStream;
         WorldStreamer worldStream;
-        WorldCatalog tutorialCatalog;
-        const string TutorialAttributes = "NativeBinary/map/tiles/" + WorldTileId + "/terrain/gameplay/attributes.bin";
-        byte[] terrainAttributes;
+        PlayerDamagePulse damagePulse;
         NativePlayerMotor.Surface surface;
         float regenerationTime, infectionTime;
         AudioClip warpSound, poisonSound;
         CancellationTokenSource loadingCancellation;
-        Material tutorialSkybox;
-        bool starting, environmentCaptured;
+        WorldCameraProjection projection;
+        bool starting;
         public Vector3 ConstrainCinematicCamera(Vector3 eye, Vector3 target, float radius)
         {
             if (radius <= 0 || !worldStream || !worldStream.IsReady) return eye;
@@ -39,13 +36,6 @@ namespace FFOne.Tutorial
                 if (worldStream.Owns(hit.collider)) clear = Mathf.Min(clear, Mathf.Max(0, hit.distance - .02f));
             return target + direction * clear;
         }
-        bool previousFog, previousTutorialScope;
-        float previousFogDensity;
-        FogMode previousFogMode;
-        Color previousFogColor;
-        Vector4 previousWorldFog, previousWorldLight;
-        Camera previousEnvironmentCamera;
-        Transform previousEnvironmentTarget;
 
         public static async Task PreloadResourcesAsync(CharacterInfo character, CancellationToken cancellation = default)
         {
@@ -57,7 +47,6 @@ namespace FFOne.Tutorial
                 Task.WhenAll(minimap),
                 UI.GameplayMinimap.PreloadTilesAsync(StartPosition, cancellation),
                 ContentAssets.GetAsync<Shader>("Tutorial/Particle", cancellation),
-                ContentAssets.GetAsync<TextAsset>(TutorialAttributes, cancellation),
                 ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/dexbot_warp", cancellation),
                 ContentAssets.GetAsync<AudioClip>("audio/sfx/world_events/sfx_poisondamage", cancellation),
                 TutorialEffectAssets.PreloadAsync(TutorialEffectPlayback.WarpEffect, cancellation),
@@ -65,17 +54,15 @@ namespace FFOne.Tutorial
                 TutorialEffectAssets.PreloadAsync(767, cancellation),
                 TutorialEffectAssets.PreloadAsync(750, cancellation),
                 TutorialCinematicEffects.PreloadAllAsync(cancellation),
-                ContentAssets.GetAsync<WorldCatalog>("World/Catalog", cancellation),
                 ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", cancellation),
                 ContentAssets.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", cancellation),
                 ContentAssets.GetAsync<Texture2D>(GameplayTargetHud.Art + "nano_skill_target", cancellation),
                 NativeAvatarPreview.PreloadAsync(character, cancellation),
                 ContentAssets.GetAsync<NativeModelCatalog>(NativeModelAssets.EditableRoot + "/Index", cancellation),
-                ContentAssets.GetAsync<TextAsset>(NpcAnimationCues.Catalog, cancellation),
+                ContentAssets.GetAsync<NpcAnimationCues>(NpcAnimationCues.Catalog, cancellation),
                 NativeModelAssets.PreloadAsync("characters/nanos/nano_buttercup/nano_buttercup", cancellation),
                 NativeModelAssets.PreloadAsync("characters/player/items/weapon/rifle_electricgun/models/rifle_electricgun/model", cancellation),
-                ContentAssets.GetAsync<Texture2D>("characters/player/items/weapon/rifle_electricgun/textures/rifle_electricgun", cancellation),
-                ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tutorial/cinematics"), cancellation));
+                ContentAssets.GetAsync<Texture2D>("characters/player/items/weapon/rifle_electricgun/textures/rifle_electricgun", cancellation));
             if (!contentRequest.Result) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
             await Task.WhenAll(PreloadTutorialHudAsync(contentRequest.Result, cancellation),
                 PreloadTutorialWeaponPresentationAsync(contentRequest.Result, cancellation),
@@ -116,7 +103,7 @@ namespace FFOne.Tutorial
                 .Append(NativeCombatEffect.IdleSplash).ToArray();
             var visuals = bullets.Where(b => b != null).SelectMany(b => new[] { (b.Fire, false), (b.Particle, true), (b.Impact, false) })
                 .Where(route => route.Item1 > 0).Distinct().Select(route =>
-                    (Task)ContentAssets.GetAsync<NativeEffectDefinition>(NativeEffectDefinition.Resource(route.Item1, route.Item2), token));
+                    (Task)EffectPrefabs.GetAsync(EffectPrefabs.Resource(route.Item1, route.Item2), token));
             var audio = weapon.AttackSounds.Concat(weapon.ChargedAttackSounds).Concat(bullets.Where(b => b != null).Select(b => b.ImpactSound))
                 .Select(NativeCombatEffect.CombatAudioAddress).Where(address => address != null).Append(FusionMatterCue).Distinct()
                 .Select(async address =>
@@ -162,7 +149,7 @@ namespace FFOne.Tutorial
             }
         }
 
-        public async Task BeginAsync(CharacterInfo character, bool russian, Action onCompleted, Action onCancelled,
+        public async Task BeginAsync(WorldStreamer stream, CharacterInfo character, bool russian, Action onCompleted, Action onCancelled,
             bool? voiceRussian = null, CancellationToken cancellation = default)
         {
             if (IsReady || worldRoot || starting) throw new InvalidOperationException("Tutorial is already running.");
@@ -176,9 +163,6 @@ namespace FFOne.Tutorial
                 await PreloadResourcesAsync(character, token);
                 content = await ContentAssets.GetAsync<TutorialContent>("Tutorial/Content", token);
                 if (!content) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
-                var catalog = await ContentAssets.GetAsync<WorldCatalog>("World/Catalog", token);
-                tutorialCatalog = CreateWorldCatalog(catalog);
-                terrainAttributes = ContentAssets.Load<TextAsset>(TutorialAttributes).bytes;
                 warpSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/dexbot_warp");
                 poisonSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/sfx_poisondamage");
                 tutorialWeapon = WorldWeaponCatalog.Load().Find(TutorialPlayerEquipment.ItemId);
@@ -189,7 +173,6 @@ namespace FFOne.Tutorial
                 token.ThrowIfCancellationRequested();
 
                 oldAmbient = RenderSettings.ambientLight; ambientCaptured = true;
-                CaptureEnvironment();
                 worldRoot = new GameObject("Tutorial world");
                 foreach (var camera in FindObjectsByType<Camera>())
                     if (camera.enabled) { previousCameras.Add(camera); camera.enabled = false; }
@@ -197,14 +180,14 @@ namespace FFOne.Tutorial
                     if (listener.enabled) { previousListeners.Add(listener); listener.enabled = false; }
                 cameraRoot = new GameObject("Tutorial camera"); cameraRoot.tag = "MainCamera";
                 ViewCamera = cameraRoot.AddComponent<Camera>(); cameraRoot.AddComponent<AudioListener>();
+                damagePulse = PlayerDamagePulse.Attach(ViewCamera);
                 ViewCamera.nearClipPlane = .15f;
                 ViewCamera.farClipPlane = WorldObjectRange.DefaultHorizon;
                 ViewCamera.fieldOfView = 45;
                 ViewCamera.backgroundColor = new Color(.34f, .42f, .42f);
                 if (content.Skybox)
                 {
-                    tutorialSkybox = new Material(content.Skybox);
-                    cameraRoot.AddComponent<Skybox>().material = tutorialSkybox;
+                    cameraRoot.AddComponent<Skybox>().material = content.Skybox;
                     ViewCamera.clearFlags = CameraClearFlags.Skybox;
                 }
                 else ViewCamera.clearFlags = CameraClearFlags.SolidColor;
@@ -212,11 +195,16 @@ namespace FFOne.Tutorial
                 playerRoot = new GameObject("Tutorial player"); Player = playerRoot.transform;
                 yaw = WorldCoordinates.FromServerHeading(270); pitch = LegacyGameplayCameraInput.DefaultPitch;
                 Player.SetPositionAndRotation(StartPosition, Quaternion.Euler(0, yaw, 0));
-                WorldTerrainEnvironment.SamplingTarget = Player;
-                WorldTerrainEnvironment.ViewOverride = ViewCamera;
-                WorldTerrainEnvironment.TutorialScope = true;
-                worldStream = worldRoot.AddComponent<WorldStreamer>();
-                worldStream.View = ViewCamera; worldStream.Anchor = StartPosition; worldStream.CatalogOverride = tutorialCatalog;
+                if (!stream || stream.gameObject.activeSelf)
+                    throw new InvalidOperationException("Tutorial requires the inactive scene streamer.");
+                worldStream = stream;
+                SelectTutorialScenes(worldStream);
+                worldStream.MapNumber = 0;
+                worldStream.View = ViewCamera;
+                worldStream.Anchor = StartPosition;
+                projection = cameraRoot.AddComponent<WorldCameraProjection>();
+                projection.Configure(worldStream, true);
+                worldStream.gameObject.SetActive(true);
                 // Keep all tutorial collision geometry resident through camera cuts and warps.
                 float worldDeadline = Time.realtimeSinceStartup + 120;
                 while (!worldStream.IsReady)
@@ -228,11 +216,6 @@ namespace FFOne.Tutorial
                     if (!worldStream) throw new OperationCanceledException(token);
                 }
                 if (worldStream.ColliderCount == 0) throw new InvalidOperationException("Tutorial scenery has no collision geometry.");
-                // The source tutorial camera clips rasterized geometry at its
-                // horizon. The overworld's infinite projection exposes distant
-                // poison-water triangles as a noisy strip beneath these shots.
-                var projection = ViewCamera.GetComponent<WorldCameraProjection>();
-                if (projection) { projection.enabled = false; Destroy(projection); }
                 token.ThrowIfCancellationRequested(); Physics.SyncTransforms();
                 motor = playerRoot.AddComponent<CharacterController>();
                 playerRoot.AddComponent<FFOne.Characters.PlayerContactShadow>();
@@ -240,27 +223,22 @@ namespace FFOne.Tutorial
                 avatar = playerRoot.AddComponent<NativeAvatarPreview>(); avatar.Apply(character);
                 avatar.MotionVoiceSettings = () => (AvatarVoiceLocale, avatarVoiceGain, sound.volume);
                 if (!avatar.IsReady) throw new InvalidOperationException(avatar.LastError);
-                if (content.ButtercupNano)
-                {
-                    nano = Instantiate(NativeModelAssets.Resolve(content.ButtercupNano), worldRoot.transform);
-                    FFOne.World.NativeNanoFaceTrack.Attach(nano, FFOne.World.NanoPresentationCatalog.Find("nano_buttercup"));
-                    nano.name = "Buttercup Nano"; nano.SetActive(false);
-                }
                 companion = playerRoot.AddComponent<WorldNanoCompanion>();
                 companion.Initialize(ViewCamera, false, message => Debug.LogError(message, this), () => Player,
                     () => AvatarVoiceLocale, isVoice => isVoice ? avatarVoiceGain : sound.volume);
                 nanoSkill = WorldSkillCatalog.Load().Find(1);
                 nanoMaxStamina = GameplayUiCatalog.Load().Nano(1)?.NanoMaxStamina ?? 150;
                 nanoStamina = nanoMaxStamina;
-                voice = cameraRoot.AddComponent<AudioSource>(); sound = cameraRoot.AddComponent<AudioSource>();
-                ambient = new RetrobutionAudioChannel(cameraRoot.AddComponent<AudioSource>(), true, token);
-                music = new RetrobutionAudioChannel(cameraRoot.AddComponent<AudioSource>(), false, token);
+                voice = GameAudio.AddSource(cameraRoot, AudioBus.Voice);
+                sound = GameAudio.AddSource(cameraRoot);
+                ambient = new RetrobutionAudioChannel(GameAudio.AddSource(cameraRoot, AudioBus.Ambience), true, token);
+                music = new RetrobutionAudioChannel(GameAudio.AddSource(cameraRoot, AudioBus.Music), false, token);
                 IndexInstructions();
                 SetAmbient(outdoorLoop);
                 RenderSettings.ambientLight = new Color(.65f, .65f, .7f);
                 PanPlayer = new TutorialPanPlayer(); cinematics = new TutorialCinematics(this);
                 effects = worldRoot.AddComponent<TutorialCinematicEffects>();
-                effects.Initialize(id => Actor(id)?.transform, expression => cinematics.ResolvePosition(expression), ViewCamera);
+                effects.Initialize(ViewCamera);
                 await effects.PrepareAllAsync(token);
                 await PrepareActorAnimationsAsync(content, token);
                 // InitStartChapter's persistent set piece precedes every
@@ -287,13 +265,14 @@ namespace FFOne.Tutorial
             int previous = playerHp;
             playerHp = Mathf.Max(100, playerHp - amount);
             if (playerHp >= previous) return;
+            if (damagePulse) damagePulse.Play(damage);
             avatar?.PlayerAnimation?.Play("woundupper", true);
             avatar?.PlayDamageVoice(damage, AvatarVoiceLocale, sound.volume);
         }
 
         void TickTutorialHealth(float delta)
         {
-            bool poisoned = NativePlayerMotor.IsPoisoned(surface, terrainAttributes, Player.position, Vector2Int.one);
+            bool poisoned = NativePlayerMotor.IsPoisoned(surface, Player.position, worldStream);
             bool combat = TutorialCombatHudPresentation.IsActive(tutorialLastCombatResult, Time.realtimeSinceStartup);
             tutorialHud?.ShowConditions(poisoned ? GameplayHudController.Infection : 0);
             int change = HealthTick(poisoned, combat, delta, ref infectionTime, ref regenerationTime);
@@ -324,55 +303,27 @@ namespace FFOne.Tutorial
             return 200;
         }
 
-        public static WorldCatalog CreateWorldCatalog(WorldCatalog source)
+        internal static void SelectTutorialScenes(WorldStreamer stream)
         {
-            if (!source) throw new InvalidOperationException("World catalog is missing.");
-            WorldTileReference RequireTile(string id)
-            {
-                var tile = source.Tiles.SingleOrDefault(t => t.Id == id);
-                if (tile == null || string.IsNullOrEmpty(tile.SceneAddress))
-                    throw new InvalidOperationException("The authored tutorial cell is missing from the world catalog: " + id);
-                return tile;
-            }
-            // The bridge flyover looks east past the animated towers into the sunken apartments.
-            var tiles = new[] { RequireTile(WorldTileId), RequireTile("map_02_01") };
-            var result = ScriptableObject.CreateInstance<WorldCatalog>();
-            result.name = "Tutorial authored world";
-            result.Tiles = tiles;
-            result.Atmospheres = source.Atmospheres;
-            // WorldNeighborWater retires each placeholder as soon as its scene is presented.
-            result.NeighborWater = source.NeighborWater.Where(t => t.Id != WorldTileId).ToArray();
-            return result;
-        }
-
-        void CaptureEnvironment()
-        {
-            previousFog = RenderSettings.fog; previousFogMode = RenderSettings.fogMode;
-            previousFogDensity = RenderSettings.fogDensity; previousFogColor = RenderSettings.fogColor;
-            previousWorldFog = Shader.GetGlobalVector("_FFWorldFog");
-            previousWorldLight = Shader.GetGlobalVector("_FFWorldAmbienceLight");
-            previousEnvironmentCamera = WorldTerrainEnvironment.ViewOverride;
-            previousEnvironmentTarget = WorldTerrainEnvironment.SamplingTarget;
-            previousTutorialScope = WorldTerrainEnvironment.TutorialScope;
-            environmentCaptured = true;
+            // The bridge flyover looks east into the sunken apartments.
+            if (!WorldTileReference.Published(1, 1) || !WorldTileReference.Published(2, 1))
+                throw new InvalidOperationException("Missing tutorial scenes map_01_01 or map_02_01.");
+            stream.Tutorial = true;
         }
 
         void StopWorld()
         {
             loadingCancellation?.Cancel(); loadingCancellation?.Dispose(); loadingCancellation = null;
             if (worldRoot) worldRoot.SetActive(false);
-            if (worldStream) Destroy(worldStream); worldStream = null;
-            if (tutorialCatalog) Destroy(tutorialCatalog); tutorialCatalog = null;
-            if (tutorialSkybox) Destroy(tutorialSkybox); tutorialSkybox = null;
-            if (!environmentCaptured) return;
-            RenderSettings.fog = previousFog; RenderSettings.fogMode = previousFogMode;
-            RenderSettings.fogDensity = previousFogDensity; RenderSettings.fogColor = previousFogColor;
-            Shader.SetGlobalVector("_FFWorldFog", previousWorldFog);
-            Shader.SetGlobalVector("_FFWorldAmbienceLight", previousWorldLight);
-            WorldTerrainEnvironment.ViewOverride = previousEnvironmentCamera;
-            WorldTerrainEnvironment.SamplingTarget = previousEnvironmentTarget;
-            WorldTerrainEnvironment.TutorialScope = previousTutorialScope;
-            environmentCaptured = false;
+            if (cameraRoot) cameraRoot.SetActive(false);
+            if (worldStream)
+            {
+                worldStream.gameObject.SetActive(false);
+                worldStream.View = null;
+                worldStream.Tutorial = false;
+                worldStream = null;
+            }
+            projection = null;
         }
     }
 }

@@ -285,6 +285,29 @@ namespace FFOne.Tests
             AssertFinite(rig.Pose(), "backward jump and landing");
         }
 
+        [TestCase("male")]
+        [TestCase("female")]
+        public void WalkingLoopsAndReturnsControlToRunJumpAndCombat(string gender)
+        {
+            using var rig = new AnimatedRig(gender, false);
+            void Expect(string motion, int ticks, bool walk, bool combat = false, bool jump = false)
+            {
+                for (int i = 0; i < ticks; i++)
+                {
+                    rig.Motion.UpdateLocomotion(0, 1, !jump, jump && i == 0, combat ? "rifle" : "", combat,
+                        Frame, walking: walk);
+                    rig.Step(Frame);
+                }
+                Assert.That(rig.Animator.GetCurrentAnimatorStateInfo(0).IsName(motion), Is.True, motion);
+            }
+            Expect("walk", 180, true);
+            Expect("run", 30, false);
+            Expect("walk", 30, true);
+            Expect("riflerun", 30, true, combat: true);
+            Expect("walk", 30, true);
+            Expect("jump", 120, true, jump: true);
+        }
+
         [TestCase("", false)]
         [TestCase("rifle", true)]
         [TestCase("scooter_", false)]
@@ -344,9 +367,20 @@ namespace FFOne.Tests
         public void WaterContactUsesSwimmingMotions(int side, int forward, string clip)
         {
             using var rig = new AnimatedRig("male", false);
+            var heard = new List<string>();
+            rig.Motion.VoiceCue = heard.Add;
             rig.Motion.UpdateLocomotion(side, forward, true, false, "rifle", true, Frame, inWater: true);
-            rig.Advance(.25f);
+            rig.Advance(.2f);
+            Assert.That(heard, Is.Empty);
+            rig.Advance(.05f);
             Assert.That(rig.Animator.GetCurrentAnimatorStateInfo(0).IsName(clip), Is.True, clip);
+            rig.Advance(.05f);
+            CollectionAssert.AreEqual(new[] { clip }, heard);
+            rig.Advance(rig.Motion.Duration(clip));
+            CollectionAssert.AreEqual(new[] { clip, clip }, heard);
+            rig.Motion.UpdateLocomotion(0, 0, true, false, "rifle", true, Frame);
+            rig.Advance(rig.Motion.Duration(clip));
+            Assert.That(heard.Count, Is.EqualTo(2), "Swimming sounds must stop on dry land.");
         }
 
         [TestCase("male", "stick", "rocket")]

@@ -44,14 +44,13 @@ namespace FFOne.Editor
             local = acceptedWorld.Select(w => inverse * w).ToArray();
             return root;
         }
-        [MenuItem("FFOne/World/Refresh Compound Prefab Usage")]
         public static void RefreshUsage()
         {
             var library = EnvironmentLibraryBuilder.Load();
             var counts = new Dictionary<string, int>();
-            foreach (var tile in AssetDatabase.LoadAssetAtPath<WorldCatalog>(EnvironmentWorldWorkspace.WorldPath).Tiles)
+            foreach (string tile in EnvironmentWorldWorkspace.TileIds())
             {
-                EnvironmentCellBinding.Read(tile.Id, cell =>
+                EnvironmentCellBinding.Read(tile, cell =>
                 {
                     foreach (var instance in cell.GetComponentsInChildren<EnvironmentCompound>(true))
                     {
@@ -73,14 +72,13 @@ namespace FFOne.Editor
             AssetDatabase.SaveAssetIfDirty(library);
         }
 
-        public static void Connect(GameObject root, GameObject prefab, string sourceRoot, Transform[] children, string[] names, Matrix4x4[] matrices)
+        public static void Connect(GameObject root, GameObject prefab, Transform[] children, string[] names, Matrix4x4[] matrices)
         {
             PrefabUtility.ConvertToPrefabInstance(root, prefab, new ConvertToPrefabInstanceSettings {
                 objectMatchMode = ObjectMatchMode.ByHierarchy, componentsNotMatchedBecomesOverride = true,
                 gameObjectsNotMatchedBecomesOverride = true, recordPropertyOverridesOfMatches = true,
                 changeRootNameToAssetName = false }, InteractionMode.AutomatedAction);
-            var component = root.GetComponent<EnvironmentCompound>(); component.SourceRoot = sourceRoot;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+            var component = root.GetComponent<EnvironmentCompound>();
             for (int i = 0; i < children.Length; i++)
             {
                 if (!children[i] || component.Parts[i].Target != children[i]) throw new InvalidOperationException("Compound conversion changed part identity.");

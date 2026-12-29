@@ -15,7 +15,6 @@ namespace FFOne.Editor
 
         public static EnvironmentLibrary Load() => AssetDatabase.LoadAssetAtPath<EnvironmentLibrary>(CatalogPath);
 
-        [MenuItem("FFOne/Environment/Rebuild Library Index")]
         public static void Build()
         {
             var catalog = ContentAssets.Load<NativeModelCatalog>("NativeEditable/Index");
@@ -33,6 +32,10 @@ namespace FFOne.Editor
                     throw new FileNotFoundException("Missing environment prefab: " + binding.EditableResource);
                 prefabs.Add((binding.OriginalResource, path, guid));
             }
+            // Whole tree models combine several original resources and have no individual source binding.
+            const string treePrefabs = EnvironmentAssetRules.CompleteTrees + "Prefabs";
+            foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { treePrefabs }))
+                prefabs.Add(("objects/vegetation/trees/complete/" + guid, AssetDatabase.GUIDToAssetPath(guid), guid));
 
             Undo.RecordObject(library, "Refresh environment library");
             var entries = new List<EnvironmentLibrary.Entry>(prefabs.Count);

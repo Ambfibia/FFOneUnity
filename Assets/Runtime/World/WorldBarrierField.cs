@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -8,8 +7,6 @@ namespace FFOne.World
     // and material. The generator body and its emissive shell stay in place.
     internal static class WorldBarrierField
     {
-        const string Prefab = ":CustomAssetBundle-b4f543c102ded400fbc6f1da25d9679a#";
-        const int Field = 5516;
         static readonly int SpanId = Shader.PropertyToID("_Span");
         static readonly int EmitterId = Shader.PropertyToID("_Emitter");
         static readonly int LeftEmitterId = Shader.PropertyToID("_LeftEmitter");
@@ -30,51 +27,26 @@ namespace FFOne.World
             }
         }
 
-        internal static void Bind(Dictionary<string, List<Transform>> nodes)
+        internal static Panel Measure(MeshRenderer surface)
         {
-            var panels = new List<Panel>();
-            var surfaces = new List<MeshRenderer>();
-            foreach (var pair in nodes)
-            {
-                int start = pair.Key.IndexOf(Prefab, StringComparison.Ordinal);
-                if (start < 0 || !int.TryParse(pair.Key.AsSpan(start + Prefab.Length), out int mesh)) continue;
-                // Only consume the old wave planes and their marker. The two
-                // sphere meshes (4959 and 5531) use their authored transforms.
-                if (mesh is not (4890 or >= 5514 and <= 5521 or 5529 or 5530 or 5645 or 5646)) continue;
-                foreach (var target in pair.Value)
-                {
-                    if (!target) continue;
-                    var renderer = target.GetComponentInChildren<MeshRenderer>(true);
-                    if (!renderer) continue;
-                    if (mesh != Field)
-                    {
-                        renderer.enabled = false;
-                        continue;
-                    }
+            // Preserve the original clip's maximum reach, including
+            // the smaller generator scale used in the tutorial.
+            float radius = surface.localBounds.extents.x * Mathf.Abs(surface.transform.lossyScale.x) * 80.5f;
+            return new Panel(surface.bounds.center, surface.transform.right, radius);
+        }
 
-                    // Preserve the original clip's maximum reach, including
-                    // the smaller generator scale used in the tutorial.
-                    float radius = renderer.localBounds.extents.x * Mathf.Abs(renderer.transform.lossyScale.x) * 80.5f;
-                    panels.Add(new Panel(renderer.bounds.center, renderer.transform.right, radius));
-                    surfaces.Add(renderer);
-                }
-            }
-
-            // Resolve all neighbours from the untouched source transforms.
+        internal static void Fit(MeshRenderer surface, Panel panel, List<Panel> neighbours)
+        {
+            FindEnd(panel, -panel.Right, neighbours, out var a, out var left);
+            FindEnd(panel, panel.Right, neighbours, out var b, out var right);
+            // Adjacent waves can cross a join. Evaluate both on the fitted
+            // surface, without re-enabling the overlapping source planes.
             var properties = new MaterialPropertyBlock();
-            for (int i = 0; i < panels.Count; i++)
-            {
-                var panel = panels[i];
-                FindEnd(panel, -panel.Right, panels, out var a, out var left);
-                FindEnd(panel, panel.Right, panels, out var b, out var right);
-                // Adjacent waves can cross a join. Evaluate both on the fitted
-                // surface, without re-enabling the overlapping source planes.
-                surfaces[i].GetPropertyBlock(properties);
-                properties.SetVector(EmitterId, panel.Emitter);
-                properties.SetVector(LeftEmitterId, left.Emitter);
-                properties.SetVector(RightEmitterId, right.Emitter);
-                Fit(surfaces[i], panel.Radius, a, b, properties);
-            }
+            surface.GetPropertyBlock(properties);
+            properties.SetVector(EmitterId, panel.Emitter);
+            properties.SetVector(LeftEmitterId, left.Emitter);
+            properties.SetVector(RightEmitterId, right.Emitter);
+            Fit(surface, panel.Radius, a, b, properties);
         }
 
         internal static bool FindEnd(Panel panel, Vector3 direction, List<Panel> panels,

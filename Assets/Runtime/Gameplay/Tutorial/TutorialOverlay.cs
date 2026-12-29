@@ -1,6 +1,5 @@
 using FFOne.Content;
 using FFOne.UI;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -47,7 +46,7 @@ namespace FFOne.Tutorial
             int hintChapter = -1, hintStep = -1;
             int conversationSpeaker;
             float conversationStart = float.NegativeInfinity;
-            JToken displayedPicture;
+            string displayedPicture;
 
             public TutorialOverlayView(TutorialController owner)
             {
@@ -196,7 +195,7 @@ namespace FFOne.Tutorial
                 if (!ReferenceEquals(displayedPicture, picture))
                 {
                     displayedPicture = picture;
-                    scenePicture.image = Texture((string)picture?["resource"]);
+                    scenePicture.image = Texture(picture);
                 }
                 bool visible = scenePicture.image && owner.hiddenHud == 0 && owner.showComputressHints;
                 Show(scenePicture, visible);
@@ -220,12 +219,7 @@ namespace FFOne.Tutorial
                         bounds.yMin - gap - arrowSize.y, arrowSize.x, arrowSize.y));
                     return;
                 }
-                var position = picture["position"]["args"];
-                float x = Coordinate(position[0], width, height, scale);
-                float y = Coordinate(position[1], width, height, scale);
-                var size = Size(scenePicture.image) * scale;
-                if ((int?)picture["legacy_pivot"] == 2) x -= size.x / 2;
-                FFWidgets.Rect(scenePicture, new Rect(new Vector2(x, y), size));
+                Show(scenePicture, false);
             }
 
             void UpdateAuxiliary(float width, float height, float scale)
@@ -364,12 +358,6 @@ namespace FFOne.Tutorial
                 Rect bounds = TutorialInstructionLayout.Dialogue(width, height, scale);
                 scripted.Present(owner.locationCaption ? null : text, bounds, scale, owner.subtitleOpacity);
                 voice.Present(owner.VoiceSubtitleVisible ? DexterShipTimeline.NormalizeSubtitle(owner.VoiceSubtitleText) : null, bounds, scale, 1);
-            }
-
-            static float Coordinate(JToken value, float width, float height, float scale)
-            {
-                float amount = (float)value["args"][0] * scale;
-                return (string)value["type"] switch { "WidthMinus" => width - amount, "HeightMinus" => height - amount, _ => amount };
             }
 
             static void Caption(Label label, Label shadow, string text, Rect rect, float scale, int size, bool drawShadow = true)

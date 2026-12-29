@@ -26,25 +26,25 @@ namespace FFOne.Network
             using (var http = new HttpClient(handler) { Timeout = ReplyTimeout, MaxResponseContentBufferSize = 65536 })
             {
                 var info = ReadJson<ApiInfo>(await ApiRequest(http, new HttpRequestMessage(HttpMethod.Get, origin), token.Token).ConfigureAwait(false));
-                if (!Uri.TryCreate("tcp://" + info.login_address, UriKind.Absolute, out var endpoint) || endpoint.Port < 1 || endpoint.Port > 65535 || !string.IsNullOrEmpty(endpoint.UserInfo))
+                if (!Uri.TryCreate("tcp://" + info.LoginAddress, UriKind.Absolute, out var endpoint) || endpoint.Port < 1 || endpoint.Port > 65535 || !string.IsNullOrEmpty(endpoint.UserInfo))
                     throw new ProtocolException("Launcher API did not provide a valid game login address.");
                 string refresh = secret.Trim();
                 if (!savedRefreshToken)
                 {
                     var auth = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, origin.AbsolutePath.TrimEnd('/') + "/auth"));
-                    auth.Content = new StringContent(WriteJson(new ApiCredentials { username = username, password = secret }), Encoding.UTF8, "application/json");
+                    auth.Content = new StringContent(WriteJson(new ApiCredentials { Username = username, Password = secret }), Encoding.UTF8, "application/json");
                     refresh = (await ApiRequest(http, auth, token.Token).ConfigureAwait(false)).Trim();
                 }
                 if (refresh.Length == 0 || refresh.IndexOfAny(new[] { '\r', '\n' }) >= 0) throw new ProtocolException("Launcher API did not provide a refresh token.");
                 var sessionRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, origin.AbsolutePath.TrimEnd('/') + "/auth/session"));
                 sessionRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", refresh);
                 var session = ReadJson<ApiSession>(await ApiRequest(http, sessionRequest, token.Token).ConfigureAwait(false));
-                if (string.IsNullOrWhiteSpace(session.session_token)) throw new ProtocolException("Launcher API did not provide a session token.");
+                if (string.IsNullOrWhiteSpace(session.SessionToken)) throw new ProtocolException("Launcher API did not provide a session token.");
                 var cookieRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, origin.AbsolutePath.TrimEnd('/') + "/cookie"));
-                cookieRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.session_token);
+                cookieRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.SessionToken);
                 var cookie = ReadJson<ApiCookie>(await ApiRequest(http, cookieRequest, token.Token).ConfigureAwait(false));
-                var characters = await LoginCookieAsync(endpoint.Host, endpoint.Port, cookie.username, cookie.cookie, token.Token).ConfigureAwait(false);
-                return new LauncherLogin(characters, cookie.username, refresh);
+                var characters = await LoginCookieAsync(endpoint.Host, endpoint.Port, cookie.Username, cookie.Cookie, token.Token).ConfigureAwait(false);
+                return new LauncherLogin(characters, cookie.Username, refresh);
             }
         }
 
@@ -88,10 +88,32 @@ namespace FFOne.Network
         }
         private static string WriteJson<T>(T value)
         { using (var stream = new MemoryStream()) { new DataContractJsonSerializer(typeof(T)).WriteObject(stream, value); return Encoding.UTF8.GetString(stream.ToArray()); } }
-        [DataContract] private sealed class ApiInfo { [DataMember] public string login_address; }
-        [DataContract] private sealed class ApiCredentials { [DataMember] public string username; [DataMember] public string password; }
-        [DataContract] private sealed class ApiSession { [DataMember] public string session_token; }
-        [DataContract] private sealed class ApiCookie { [DataMember] public string username; [DataMember] public string cookie; }
+
+        [DataContract]
+        private sealed class ApiInfo
+        {
+            [DataMember(Name = "login_address")] public string LoginAddress { get; private set; }
+        }
+
+        [DataContract]
+        private sealed class ApiCredentials
+        {
+            [DataMember(Name = "username")] public string Username { get; set; }
+            [DataMember(Name = "password")] public string Password { get; set; }
+        }
+
+        [DataContract]
+        private sealed class ApiSession
+        {
+            [DataMember(Name = "session_token")] public string SessionToken { get; private set; }
+        }
+
+        [DataContract]
+        private sealed class ApiCookie
+        {
+            [DataMember(Name = "username")] public string Username { get; private set; }
+            [DataMember(Name = "cookie")] public string Cookie { get; private set; }
+        }
     }
 
     public sealed class LauncherLogin

@@ -12,16 +12,16 @@ namespace FFOne.UI
 {
     public sealed partial class LiveGameplayPlayerSmoke
     {
-        async Task CaptureRaceSpore(WorldBehaviour.RaceRing pod)
+        async Task CaptureRaceSpore(WorldRaceRing pod)
         {
             var world = frontend.LiveWorld;
             var camera = world.View;
-            var plane = pod.Models.Single(renderer => renderer && renderer.sharedMaterial.GetFloat("_DstBlend") == (float)BlendMode.One);
+            var plane = pod.Renderers.Single(renderer => renderer && renderer.sharedMaterial.GetFloat("_DstBlend") == (float)BlendMode.One);
             // The race begins while the camera is still returning from the starter.
             var follow = Quaternion.Euler(LegacyGameplayCameraInput.DefaultPitch, world.Heading, 0);
             await Wait(() => Quaternion.Angle(camera.transform.rotation, follow) < .1f, "race camera returned to the player");
             var direction = Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up).normalized;
-            var approach = pod.Center - direction * Mathf.Max(3.4f, pod.Radius + 1.5f) - camera.transform.right * 1.5f;
+            var approach = pod.WorldCenter - direction * Mathf.Max(3.4f, pod.Radius + 1.5f) - camera.transform.right * 1.5f;
             var point = WorldCoordinates.ToServer(approach - Vector3.up * .7f);
             await frontend.LiveMoveTo(point.x, point.y, point.z);
             await Frames(10);
@@ -339,6 +339,7 @@ namespace FFOne.UI
             {
                 Submit(boardingUi.Windows.View.Q<Button>("transport-trip-78"));
                 Submit(boardingUi.Windows.View.Q<Button>("transport-go"));
+                Check(!boardingUi.Windows.IsOpen && boardingUi.TravelBusy, "Skyway closes the route window on departure input");
                 await Wait(() => frontend.LiveWorld.Riding && boardingUi.TravelBusy && !boardingUi.Windows.IsOpen,
                     "native Skyway flight locks ground movement and financial actions");
                 Check(departures.SequenceEqual(new[] { "ClickMove" }), "Skyway departure plays one take without a farewell");
@@ -348,6 +349,23 @@ namespace FFOne.UI
                 frontend.LiveWorld.LocalNano?.NanoId == 0 && !frontend.LiveWorld.LocalNano.Model,
                 "Skyway boarding recalls the visible Nano in the client and on the server");
             await Frames(2); Capture(worldTexture, "skyway-nano-recalled");
+            var rider = frontend.LiveWorld;
+            var departurePoint = rider.Player.position;
+            bool followedFlight = false;
+            void ObserveSkyway(GameplayUiState state)
+            {
+                if (rider.Riding && state.WorldPosition == rider.Player.position &&
+                    Vector3.Distance(state.WorldPosition, departurePoint) > 1)
+                    followedFlight = true;
+            }
+            frontend.LiveState.Changed += ObserveSkyway;
+            try
+            {
+                await Wait(() => !rider.Riding || followedFlight, "Skyway advances after boarding");
+                Check(followedFlight && !rider.InputBlocked,
+                    "Skyway updates the map from the interpolated rider position and releases camera input before arrival");
+            }
+            finally { frontend.LiveState.Changed -= ObserveSkyway; }
             await Wait(() => !frontend.LiveWorld.Riding && !frontend.LiveUi.TravelBusy && frontend.LiveWorld.IsReady, "native Skyway finishes its unchanged authored route and restores the world motor");
             Check(frontend.LiveState.Snapshot.Taros == wallet - 141, "native Skyway applies its exact fare");
             await Frames(8); Capture(worldTexture, "skyway-arrival");
@@ -403,12 +421,12 @@ namespace FFOne.UI
                 Submit(frontend.LiveUi.Windows.View.Q<Button>("race-start"));
                 await Wait(() => frontend.Root.Q<Label>("race-pods") != null, "race start acknowledged on the original instance");
             }, "race starter plays a localized ClickStart take from its own voice bank");
-            var pod=WorldBehaviour.RaceRings.OrderBy(r=>(r.Center-frontend.LiveWorld.Player.position).sqrMagnitude).First();
+            var pod = WorldRaceRing.Loaded.OrderBy(r => (r.WorldCenter - frontend.LiveWorld.Player.position).sqrMagnitude).First();
             await CaptureRaceSpore(pod);
-            var pick=WorldCoordinates.ToServer(pod.Center-Vector3.up*.7f);
+            var pick = WorldCoordinates.ToServer(pod.WorldCenter - Vector3.up * .7f);
             await frontend.LiveMoveTo(pick.x,pick.y,pick.z);
             await Wait(()=>frontend.Root.Q<Label>("race-pods")?.text.Contains("001")==true,"authored ring triggers an acknowledged pickup");
-            await Wait(() => pod.Models.All(renderer => !renderer || !renderer.enabled), "collected spore and glow disappear together");
+            await Wait(() => pod.Renderers.All(renderer => !renderer || !renderer.enabled), "collected spore and glow disappear together");
             var timer = frontend.Root.Q(className: "ff-race-hud");
             var objective = frontend.Root.Q("hud-current-objective");
             Check(timer.worldBound.width > 0 && objective.resolvedStyle.display == DisplayStyle.Flex &&

@@ -2,11 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using FFOne.Editor;
+using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.VFX;
 using UnityEngine.SceneManagement;
 
 namespace FFOne.Tests
@@ -37,10 +39,10 @@ namespace FFOne.Tests
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 preview = EnvironmentWorldWorkspace.OpenPreview(id);
                 Assert.That(preview.isDirty, Is.False);
-                var children = preview.GetRootGameObjects().Single(r => r.name == "Authored Cell")
-                    .GetComponentsInChildren<Transform>(true);
+                var children = EnvironmentCellBinding.Validate(preview, id).GetComponentsInChildren<Transform>(true);
                 Assert.That(children.Any(t=>t.name=="Original Imported Object"),Is.False);
                 var marker=children.Single(t=>t.name=="Hand placed marker");
+                Assert.That(marker.parent.name, Is.EqualTo("Authored Cell"));
                 Assert.That(marker.localPosition,Is.EqualTo(new Vector3(12.25f,3,-15.75f)));
                 Assert.That(Quaternion.Angle(marker.localRotation,Quaternion.Euler(5,37,0)),Is.LessThan(.001f));
                 Assert.That(marker.gameObject.activeSelf,Is.False);
@@ -56,41 +58,101 @@ namespace FFOne.Tests
         [Test]
         public void MissingSceneIsNeverReconstructedFromAnImport()
         {
-            string before = EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.WorldPath);
+            var authored = EnvironmentWorldWorkspace.AuthoredTileIds();
+            var published = EnvironmentWorldWorkspace.TileIds();
             Assert.Throws<FileNotFoundException>(() => EnvironmentWorldWorkspace.Open("map_99_99"));
             Assert.IsFalse(File.Exists(EnvironmentWorldWorkspace.ScenePath("map_99_99")));
-            Assert.That(EnvironmentWorldWorkspace.Hash(EnvironmentWorldWorkspace.WorldPath),Is.EqualTo(before));
+            CollectionAssert.AreEqual(authored, EnvironmentWorldWorkspace.AuthoredTileIds());
+            CollectionAssert.AreEqual(published, EnvironmentWorldWorkspace.TileIds());
         }
         [Test]
         public void WholeWorldHas170DistinctPublishedAuthoringScenes()
         {
-            var catalog=AssetDatabase.LoadAssetAtPath<WorldCatalog>(EnvironmentWorldWorkspace.WorldPath);
-            Assert.That(catalog.Tiles.Length,Is.EqualTo(170));
-            Assert.That(catalog.Tiles.Select(t=>t.SceneAddress).Distinct().Count(),Is.EqualTo(170));
-            foreach(var tile in catalog.Tiles)
+            var cells = WorldTileReference.All();
+            Assert.That(cells, Has.Length.EqualTo(170));
+            Assert.That(cells.Select(t => t.Id), Is.Unique);
+            Assert.That(cells.Select(t => t.SceneAddress), Is.Unique);
+            foreach (var tile in cells)
             {
-                var definition=AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(EnvironmentWorldWorkspace.DefinitionPath(tile.Id));
-                Assert.That(definition,Is.Not.Null,tile.Id);
-                Assert.That(tile.SceneAddress,Is.EqualTo("ffone/"+AssetDatabase.AssetPathToGUID(EnvironmentWorldWorkspace.ScenePath(tile.Id))),tile.Id);
-                Assert.That(definition.SceneAddress,Is.EqualTo(tile.SceneAddress));
-                Assert.That(definition.TileId, Is.EqualTo(tile.Id));
-                Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(EnvironmentWorldWorkspace.ScenePath(tile.Id)), Is.Not.Null);
+                string path = EnvironmentWorldWorkspace.ScenePath(tile.Id);
+                Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(path), Is.Not.Null, tile.Id);
+                Assert.That(tile.SceneAddress, Is.EqualTo($"map/tiles/{tile.Id}/unity"), tile.Id);
+                Assert.That(tile.Id, Is.EqualTo($"map_{tile.X:00}_{tile.Z:00}"));
+                Assert.That(tile.Minimum.x, Is.EqualTo(tile.X * 512), tile.Id);
+                Assert.That(tile.Minimum.z, Is.EqualTo(tile.Z * 512), tile.Id);
+                Assert.That(tile.Maximum.x - tile.Minimum.x, Is.EqualTo(512), tile.Id);
+                Assert.That(tile.Maximum.z - tile.Minimum.z, Is.EqualTo(512), tile.Id);
             }
         }
-        [Test]
-        public void EntryDistrictHasNineExplicitSceneAddressesAndLocalBounds()
+
+        static WorldStreamer AssertWorldRoot(Scene scene)
         {
-            var catalog=AssetDatabase.LoadAssetAtPath<WorldCatalog>(EnvironmentWorldWorkspace.WorldPath);
-            var ids=EnvironmentWorldWorkspace.Neighbors("map_12_01");Assert.That(ids.Length,Is.EqualTo(9));
-            foreach(string id in ids)
+            var stream = scene.GetComponentsInChildren<WorldStreamer>(true).Single();
+            Assert.IsNull(stream.transform.parent, scene.name);
+            Assert.IsFalse(PrefabUtility.IsPartOfPrefabInstance(stream.gameObject), scene.name);
+            Assert.IsTrue(stream.enabled && stream.Optimized, scene.name);
+            var water = scene.GetComponentsInChildren<WorldNeighborWater>(true).Single();
+            Assert.AreSame(stream.gameObject, water.gameObject, scene.name);
+            Assert.IsTrue(water.enabled, scene.name);
+            Assert.AreSame(stream, water.Stream, scene.name);
+            return stream;
+        }
+
+        [Test]
+        public void ClientKeepsItsWorldInactiveUntilEntry()
+        {
+            var scene = EditorSceneManager.OpenPreviewScene(FrontendProject.ScenePath);
+            try
             {
-                var cell=AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(EnvironmentWorldWorkspace.DefinitionPath(id));
-                Assert.That(cell,Is.Not.Null,id);
-                Assert.That(cell.SceneAddress,Is.EqualTo("ffone/"+AssetDatabase.AssetPathToGUID(EnvironmentWorldWorkspace.ScenePath(id))));
-                Assert.That(catalog.Tiles.Single(t=>t.Id==id).SceneAddress,Is.EqualTo(cell.SceneAddress));
-                Assert.That(cell.Maximum.x-cell.Minimum.x,Is.EqualTo(512));
-                Assert.That(cell.Maximum.z-cell.Minimum.z,Is.EqualTo(512));
+                var stream = AssertWorldRoot(scene);
+                Assert.AreEqual("World", stream.name);
+                Assert.IsFalse(stream.gameObject.activeSelf);
+                Assert.IsFalse(stream.NeighborhoodOnly);
+                Assert.IsNull(stream.View);
+                var client = scene.GetComponentsInChildren<FrontendController>(true).Single();
+                using var frontend = new SerializedObject(client);
+                Assert.AreSame(stream, frontend.FindProperty("worldStreamer").objectReferenceValue);
+                Assert.AreEqual(0, stream.transform.childCount);
+                Assert.IsEmpty(scene.GetComponentsInChildren<VisualEffect>(true));
+                Assert.IsEmpty(scene.GetComponentsInChildren<WorldAmbientEffect>(true));
             }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        const string NativeScene = "Assets/Scenes/Development/NativeWorld.unity";
+
+        [TestCase(EnvironmentWorldWorkspace.DistrictScene, 9)]
+        [TestCase(EnvironmentWorldWorkspace.OverviewScene, 170)]
+        [TestCase(NativeScene, 170)]
+        public void DevelopmentSceneOwnsItsWorldAndCamera(string path, int expected)
+        {
+            var scene = EditorSceneManager.OpenPreviewScene(path);
+            try
+            {
+                var stream = AssertWorldRoot(scene);
+                Assert.IsTrue(stream.gameObject.activeSelf && stream.GetComponent<WorldViewer>());
+                Assert.AreEqual(new Vector3(6374.319f, -56.4746f, 668.2039f), stream.Anchor);
+                if (path == NativeScene) Assert.IsTrue(stream.GetComponent<WorldBenchmark>());
+                else Assert.IsTrue(stream.GetComponent<WorldDistrictSmoke>());
+
+                var camera = scene.GetComponentsInChildren<Camera>(true).Single();
+                Assert.AreSame(camera, stream.View);
+                Assert.IsFalse(PrefabUtility.IsPartOfPrefabInstance(camera.gameObject));
+                Assert.IsTrue(camera.enabled && camera.gameObject.activeSelf);
+                Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+                Assert.IsTrue(camera.GetComponent<Skybox>().enabled);
+                var projection = camera.GetComponent<WorldCameraProjection>();
+                Assert.IsTrue(projection && projection.enabled);
+                using var serialized = new SerializedObject(projection);
+                Assert.AreSame(stream, serialized.FindProperty("stream").objectReferenceValue);
+                Assert.That(stream.NeighborhoodOnly, Is.EqualTo(expected == 9));
+                LifecycleTest.Invoke(stream, "Awake");
+                Assert.That(stream.AvailableTiles(), Has.Length.EqualTo(expected));
+                if (stream.NeighborhoodOnly)
+                    Assert.That(stream.AvailableTiles().Select(tile => tile.Id), Is.EquivalentTo(EnvironmentWorldWorkspace.Neighbors("map_12_01")));
+                Assert.That(WorldTileReference.All(), Has.Length.EqualTo(170));
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
         }
     }
 }

@@ -27,6 +27,14 @@
           <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
           <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
         </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-nearby">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-quests">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
         <ui:Button class="ff-button ff-admin-tab ff-admin-teleport">
           <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
           <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
@@ -64,6 +72,97 @@
               <ui:Button class="ff-button ff-button--primary ff-admin-more" text="+" />
             </ui:VisualElement>
             <ui:Button class="ff-button ff-button--primary ff-admin-grant" />
+            <ui:Button class="ff-button ff-button--primary ff-admin-persist ff-admin-hidden" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line ff-admin-near-panel ff-admin-hidden">
+          <ui:VisualElement class="ff-admin-editor-list">
+            <ui:VisualElement class="ff-admin-line ff-admin-filters">
+              <ui:TextField class="ff-input ff-admin-search" max-length="64" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-refresh" />
+            </ui:VisualElement>
+            <ui:ListView class="ff-admin-records retro-scrollbar" fixed-item-height="26" selection-type="Single" />
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-admin-near-editor">
+            <ui:Label class="ff-admin-near-actor" enable-rich-text="false" />
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-admin-kind" />
+              <ui:Label text="ID" />
+              <ui:TextField class="ff-input ff-admin-actor-id" max-length="9" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Label text="X" />
+              <ui:TextField class="ff-input ff-admin-x" max-length="8" />
+              <ui:Label text="Y" />
+              <ui:TextField class="ff-input ff-admin-y" max-length="8" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Label text="Z" />
+              <ui:TextField class="ff-input ff-admin-z" max-length="8" />
+              <ui:Label text="°" />
+              <ui:TextField class="ff-input ff-admin-angle" max-length="4" />
+            </ui:VisualElement>
+            <ui:Button class="ff-button ff-button--primary ff-admin-at-player" />
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-admin-goto" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-save" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions ff-admin-mutations">
+              <ui:Button class="ff-button ff-button--primary ff-admin-add" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-remove" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions ff-admin-confirm ff-admin-hidden">
+              <ui:Button class="ff-button ff-button--primary ff-admin-confirm-delete" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-cancel-delete" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line ff-admin-quest-panel ff-admin-hidden">
+          <ui:VisualElement class="ff-admin-editor-list">
+            <ui:VisualElement class="ff-admin-line ff-admin-filters">
+              <ui:TextField class="ff-input ff-admin-search" max-length="64" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-scope" />
+            </ui:VisualElement>
+            <ui:ListView class="ff-admin-records retro-scrollbar" fixed-item-height="26" selection-type="Single" />
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-admin-quest-editor">
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-admin-prev" />
+              <ui:Label class="ff-admin-task" />
+              <ui:Button class="ff-button ff-admin-next" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-admin-quest-title" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-quest-journal" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-quest-dialog" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-quest-objective" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-quest-target" />
+            </ui:VisualElement>
+            <ui:Button class="ff-button ff-button--primary ff-admin-quest-field" />
+            <ui:VisualElement class="ff-admin-line ff-admin-texts">
+              <ui:VisualElement class="ff-admin-language">
+                <ui:Label text="English" />
+                <ui:TextField class="ff-input ff-admin-edit-en" multiline="true" vertical-scroller-visibility="Auto" />
+              </ui:VisualElement>
+              <ui:VisualElement class="ff-admin-language">
+                <ui:Label text="Русский" />
+                <ui:TextField class="ff-input ff-admin-edit-ru" multiline="true" vertical-scroller-visibility="Auto" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-waypoints ff-admin-hidden">
+              <ui:Label class="ff-admin-waypoint-label" />
+              <ui:VisualElement class="ff-admin-line ff-admin-actions">
+                <ui:TextField class="ff-input ff-admin-waypoint-id" max-length="9" />
+                <ui:Button class="ff-button ff-button--primary ff-admin-waypoint-current" />
+                <ui:Button class="ff-button ff-button--primary ff-admin-waypoint-end" />
+              </ui:VisualElement>
+              <ui:Label class="ff-admin-waypoint-name" enable-rich-text="false" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-waypoint-edit" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-admin-start" />
+              <ui:Button class="ff-button ff-button--primary ff-admin-save" />
+            </ui:VisualElement>
           </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement class="ff-admin-stats ff-admin-hidden">
@@ -73,6 +172,8 @@
           <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-fly" />
           <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-taro" />
           <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-fm" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-batteryW" />
+          <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-batteryN" />
         </ui:VisualElement>
         <ui:VisualElement class="ff-admin-line ff-admin-map ff-admin-hidden">
           <ui:Image class="ff-admin-map-image" scale-mode="StretchToFill" picking-mode="Position">

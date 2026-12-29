@@ -113,12 +113,12 @@ namespace FFOne.World
             int generation = sceneGeneration;
             try
             {
-                string address = NativeEffectDefinition.Resource(id);
+                string address = EffectPrefabs.Resource(id);
                 var definition = ContentAssets.Known(address)
-                    ? await ContentAssets.GetAsync<NativeEffectDefinition>(address, destroyCancellationToken)
+                    ? await EffectPrefabs.GetAsync(address, destroyCancellationToken)
                     : WorldNanoEffectLibrary.Find(id);
                 if (!this || generation != sceneGeneration || !anchor || !anchor.gameObject.activeInHierarchy) return;
-                if (!definition) { contentFailure($"Nano effect ES{id} has no published definition."); return; }
+                if (!definition) { contentFailure($"Nano effect ES{id} has no published prefab."); return; }
                 var instance = NativeCombatEffect.Spawn(anchor, definition, view, attached ? (Vector3?)null : at);
                 if (attached) instance.transform.localRotation = facing;
                 else instance.transform.rotation = facing;
@@ -220,8 +220,10 @@ namespace FFOne.World
                     var root = new GameObject("Nano audio " + clip.name);
                     root.transform.SetParent(transform.parent, false);
                     root.transform.position = cue.Farewell ? transform.position : position;
-                    cue.Source = root.AddComponent<AudioSource>();
-                    cue.Source.playOnAwake = false; cue.Source.spatialBlend = 1;
+                    cue.Source = GameAudio.AddSource(root, cue.Voice ? AudioBus.Voice : AudioBus.SFX);
+                    cue.Source.spatialBlend = 1;
+                    // The listener orbits with the camera. Fast turns must not bend speech pitch.
+                    if (cue.Voice) cue.Source.dopplerLevel = 0;
                     cue.Source.maxDistance = 40; cue.Source.rolloffMode = AudioRolloffMode.Custom;
                     cue.Source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, NanoAttenuation());
                     cue.Source.volume = Gain(cue.Voice); cue.Source.clip = clip;

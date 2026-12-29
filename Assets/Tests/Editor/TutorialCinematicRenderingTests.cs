@@ -52,8 +52,7 @@ namespace FFOne.Tests
             var player = new GameObject("cinematic terrain probe");
             try
             {
-                foreach (var root in scene.GetRootGameObjects())
-                    foreach (var terrain in root.GetComponentsInChildren<TerrainCollider>(true)) terrain.enabled = false;
+                NativeWorldColliderTests.AssertTerrain(scene);
                 var owner = player.AddComponent<TutorialController>();
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);

@@ -31,6 +31,14 @@ namespace FFOne.Tests
             view.targetTexture = target;
             var previous = RenderTexture.active;
             var image = new Texture2D(64, 64, TextureFormat.RGBA32, false, true);
+            GameObject overlay = null;
+            Material grass = null;
+            void ReadFrame()
+            {
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+                RenderTexture.active = previous;
+            }
             try
             {
                 Physics.SyncTransforms();
@@ -40,13 +48,29 @@ namespace FFOne.Tests
                 Assert.That(mark && mark.enabled, Is.True);
                 if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null)
                 {
-                    RenderTexture.active = target;
-                    image.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
-                    RenderTexture.active = previous;
+                    ReadFrame();
                     // Measure transmitted light at the centre, beside a boot and outside the footprint.
                     Assert.That(image.GetPixel(32, 32).r, Is.InRange(.2f, .5f));
                     Assert.That(image.GetPixel(44, 32).r, Is.InRange(.5f, .8f));
                     Assert.That(image.GetPixel(54, 32).r, Is.GreaterThan(.95f));
+
+                    // A white copy isolates depth and render order from the grass texture.
+                    grass = new Material(UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(
+                        "Assets/Environment/Buildings/Residential/TreeHouse_SBKN/Materials/TreeHouse_SBKN_PlantTile.mat"));
+                    grass.mainTexture = Texture2D.whiteTexture;
+                    grass.SetVector("_Emission", Vector4.one);
+                    overlay = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    overlay.GetComponent<Collider>().enabled = false;
+                    overlay.GetComponent<MeshRenderer>().sharedMaterial = grass;
+                    overlay.transform.SetPositionAndRotation(Vector3.up * .0531f, Quaternion.Euler(90, 0, 0));
+                    overlay.transform.localScale = Vector3.one * 2;
+                    yield return null;
+                    ReadFrame();
+                    Assert.That(image.GetPixel(32, 32).r, Is.InRange(.2f, .5f), "Treehouse grass receives the shadow.");
+                    overlay.transform.position = Vector3.up * .2f;
+                    yield return null;
+                    ReadFrame();
+                    Assert.That(image.GetPixel(32, 32).r, Is.GreaterThan(.95f), "A raised surface still occludes the shadow.");
                 }
                 player.transform.position += Vector3.up * 1.5f;
                 yield return null;
@@ -59,6 +83,8 @@ namespace FFOne.Tests
                 view.targetTexture = null;
                 Object.Destroy(target);
                 Object.Destroy(image);
+                if (overlay) Object.Destroy(overlay);
+                if (grass) Object.Destroy(grass);
                 Object.Destroy(view.gameObject);
                 Object.Destroy(player);
                 Object.Destroy(floor.gameObject);

@@ -15,8 +15,7 @@ namespace FFOne.World
         static bool WholeWorld => Environment.GetCommandLineArgs().Contains("--whole-world-smoke") || Environment.GetCommandLineArgs().Contains("--whole-world-demo");
         [Serializable] sealed class Step { public string label; public Vector3 point; public bool render; }
         [Serializable] sealed class Observation { public string label; public string[] cells; public bool terrainHit; public float groundHeight; }
-        [Serializable] sealed class SourceGap { public string cell; public int count; public string[] notes; }
-        [Serializable] sealed class Result { public bool passed; public string error; public string[] visited; public int maxResident,groundHits,steps,renderedFrames; public long peakAllocatedBytes; public bool unloaded,reloaded,cancelledLoadReleased; public int expectedCells,expectedSteps,edgeCrossings; public string[] centersVisited; public List<Observation> observations=new List<Observation>(); public List<SourceGap> sourceCoverage=new List<SourceGap>(); }
+        [Serializable] sealed class Result { public bool passed; public string error; public string[] visited; public int maxResident,groundHits,steps,renderedFrames; public long peakAllocatedBytes; public bool unloaded,reloaded,cancelledLoadReleased; public int expectedCells,expectedSteps,edgeCrossings; public string[] centersVisited; public List<Observation> observations=new List<Observation>(); }
         Result result=new Result();
         RenderTexture capture;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -58,9 +57,8 @@ namespace FFOne.World
         {
             var stream=GetComponent<WorldStreamer>();var view=GetComponent<WorldViewer>();if(view)view.enabled=false;
             float deadline=Time.realtimeSinceStartup+180;
-            while(!stream.Catalog){if(Time.realtimeSinceStartup>deadline)throw new TimeoutException("Catalog startup");yield return null;}
-            var refs=stream.Catalog.Tiles;var visited=new HashSet<string>();var centers=new HashSet<string>();result.expectedCells=WholeWorld ? 170 : 9;
-            if(refs.Length!=result.expectedCells)throw new InvalidOperationException("Unexpected catalog size: "+refs.Length);
+            var refs=stream.AvailableTiles();var visited=new HashSet<string>();var centers=new HashSet<string>();result.expectedCells=WholeWorld ? 170 : 9;
+            if(refs.Length!=result.expectedCells)throw new InvalidOperationException("Unexpected number of scenes: "+refs.Length);
             capture=new RenderTexture(1280,720,24,RenderTextureFormat.ARGB32);capture.Create();stream.View.targetTexture=capture;
             var points=new List<Step>();
             if(WholeWorld)
@@ -103,16 +101,21 @@ namespace FFOne.World
                     result.peakAllocatedBytes=Math.Max(result.peakAllocatedBytes,UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong());
                     yield return null;
                 }
-                if(stream.LoadedSceneTileIds.Length!=stream.LoadedTileIds.Length)throw new InvalidOperationException("Legacy tile appeared inside scene district");
+                if (!stream.LoadedSceneTileIds.SequenceEqual(stream.LoadedTileIds))
+                    throw new InvalidOperationException("Presented scenes do not match the resident catalog cells.");
                 foreach(string id in stream.LoadedSceneTileIds)visited.Add(id);
-                var cells=FindObjectsByType<EnvironmentCellBehaviour>(FindObjectsInactive.Include);
-                foreach(var cell in cells.Where(c=>c.Runtime && c.Runtime.SourceCoverageNotes.Count>0))
-                    if(!result.sourceCoverage.Any(c=>c.cell==cell.TileId))result.sourceCoverage.Add(new SourceGap{cell=cell.TileId,count=cell.Runtime.SourceCoverageGaps,notes=cell.Runtime.SourceCoverageNotes.ToArray()});
-                if(cells.GroupBy(c=>c.TileId).Any(g=>g.Count()>1))throw new InvalidOperationException("Duplicate cell scene");
+                var cells = LoadedCells().ToArray();
+                if (cells.GroupBy(c => c.name).Any(g => g.Count() > 1)) throw new InvalidOperationException("Duplicate cell scene");
                 var ray=new Ray(new Vector3(point.x,10000,point.z),Vector3.down);
-                var groundHits=cells.SelectMany(c=>c.GetComponentsInChildren<FFOne.Runtime.World.WorldTerrainParameters>(true)).Select(p=>p.GetComponent<MeshCollider>()).Where(c=>c && c.enabled)
-                    .Select(c=>{RaycastHit hit;return new {hit=c.Raycast(ray,out hit,20000),height=hit.point.y};}).Where(h=>h.hit).ToArray();
-                bool terrainHit=groundHits.Length>0;float height=terrainHit ? groundHits.Max(h=>h.height) : point.y;
+                bool terrainHit = false;
+                float height = point.y;
+                foreach (var scene in stream.PresentedScenes)
+                {
+                    scene.RequireTerrain(out var ground);
+                    if (!ground.Raycast(ray, out var hit, 20000)) continue;
+                    if (!terrainHit || hit.point.y > height) height = hit.point.y;
+                    terrainHit = true;
+                }
                 if(terrainHit)result.groundHits++;
                 if(WholeWorld && !terrainHit)throw new InvalidOperationException("Terrain collision missing at "+step.label+" "+point);
                 if(step.label!=null && step.label.StartsWith("center:"))
@@ -144,7 +147,7 @@ namespace FFOne.World
             result.visited=visited.OrderBy(x=>x).ToArray();
             stream.Anchor=new Vector3(-100000,0,-100000);deadline=Time.realtimeSinceStartup+120;
             do { if(Time.realtimeSinceStartup>deadline)throw new TimeoutException("Scene unload");yield return null; }while(stream.ResidentTiles>0);
-            if(FindObjectsByType<EnvironmentCellBehaviour>(FindObjectsInactive.Include).Length!=0)throw new InvalidOperationException("Cell survived unload");
+            if (LoadedCells().Any()) throw new InvalidOperationException("Cell survived unload");
             result.unloaded=true;stream.Anchor=new Vector3(6374.3188f,-56.4746f,668.2039f);deadline=Time.realtimeSinceStartup+180;yield return null;
             while(!stream.IsReady){if(!string.IsNullOrEmpty(stream.LastError))throw new InvalidOperationException(stream.LastError);if(Time.realtimeSinceStartup>deadline)throw new TimeoutException("Reload");yield return null;}
             result.reloaded=stream.LoadedSceneTileIds.Contains("map_12_01");
@@ -162,11 +165,21 @@ namespace FFOne.World
             while(stable<120)
             {
                 if(Time.realtimeSinceStartup>deadline)throw new TimeoutException("Scene ownership release on destruction");
-                stable=FindObjectsByType<EnvironmentCellBehaviour>(FindObjectsInactive.Include).Length==0 ? stable+1 : 0;
+                stable = LoadedCells().Any() ? 0 : stable + 1;
                 yield return null;
             }
             result.cancelledLoadReleased=true;result.passed=result.reloaded && result.maxResident<=WorldStreamer.MaximumRoots;
         }
+        internal static IEnumerable<Scene> LoadedCells()
+        {
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (scene.isLoaded && scene.name.StartsWith("map_", StringComparison.Ordinal))
+                    yield return scene;
+            }
+        }
+
         void OnDestroy(){if(capture){capture.Release();Destroy(capture);}}
     }
 }

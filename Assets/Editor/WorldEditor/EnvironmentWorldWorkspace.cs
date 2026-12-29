@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using FFOne.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
-using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace FFOne.Editor
@@ -16,16 +15,29 @@ namespace FFOne.Editor
         public const string DistrictScene = "Assets/Scenes/Development/WorldDistrict.unity";
         public const string WorldRoot = "Assets/World";
         public const string TilesRoot = WorldRoot + "/Tiles";
-        public const string WorldPath = WorldRoot + "/WorldDefinition.asset";
 
         public static string Folder(string tile)
         {
-            if (!System.Text.RegularExpressions.Regex.IsMatch(tile,"^map_[0-9]{2}_[0-9]{2}$")) throw new ArgumentException("Invalid cell ID");
+            if (!WorldTileReference.TryParse(tile, out _)) throw new ArgumentException("Invalid cell ID");
             return TilesRoot + "/" + tile;
         }
         public static string ScenePath(string tile) => Folder(tile)+"/"+tile+".unity";
-        public static string DefinitionPath(string tile) => Folder(tile)+"/CellDefinition.asset";
-        [MenuItem("FFOne/World/World Editor")]
+
+        public static string[] TileIds() => WorldTileReference.All().Select(tile => tile.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+
+        // Artists can open a saved scene before publishing it. Fixtures and backup
+        // scenes outside the grid or outside a tile's own folder are not world cells.
+        internal static WorldTileReference[] AuthoredTiles()
+        {
+            var axis = Enumerable.Range(0, WorldTileReference.GridSize);
+            return (from x in axis
+                    from z in axis
+                    where AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath(WorldTileReference.IdAt(x, z))) != null
+                    select WorldTileReference.At(x, z)).ToArray();
+        }
+
+        public static string[] AuthoredTileIds() => AuthoredTiles().Select(tile => tile.Id).ToArray();
+
         public static void OpenDefault() => EnvironmentWorldWorkspaceWindow.Open();
         public static void EnsureFolder(string path)
         {
@@ -62,21 +74,20 @@ namespace FFOne.Editor
         }
         public static string[] Neighbors(string tile)
         {
-            var catalog=AssetDatabase.LoadAssetAtPath<WorldCatalog>(WorldPath);var center=catalog.Tiles.Single(t=>t.Id==tile);
-            return catalog.Tiles.Where(t=>Math.Abs(t.X-center.X)<=1 && Math.Abs(t.Z-center.Z)<=1).OrderBy(t=>t.Z).ThenBy(t=>t.X).Select(t=>t.Id).ToArray();
+            var tiles = AuthoredTiles();
+            var center = tiles.Single(t => t.Id == tile);
+            return tiles.Where(t=>Math.Abs(t.X-center.X)<=1 && Math.Abs(t.Z-center.Z)<=1).OrderBy(t=>t.Z).ThenBy(t=>t.X).Select(t=>t.Id).ToArray();
         }
         public static void OpenNeighborhood(string tile) { foreach(string id in Neighbors(tile))Open(id);Open(tile); }
         public static void Publish(string tile)
         {
-            var definition=AssetDatabase.LoadAssetAtPath<WorldCellDefinition>(DefinitionPath(tile));
-            if(!definition || !File.Exists(ScenePath(tile)))throw new InvalidOperationException("Create and validate a runtime cell first: "+tile);
-            var open=SceneManager.GetSceneByPath(ScenePath(tile));
-            if(open.IsValid() && open.isDirty)throw new InvalidOperationException("Save cell scene before publishing: "+tile);
-            WorldCellPublication.Prepare(definition);
-            AssetDatabase.SaveAssetIfDirty(definition);
-            var catalog=AssetDatabase.LoadAssetAtPath<WorldCatalog>(WorldPath);
-            catalog.Tiles.Single(t=>t.Id==tile).SceneAddress=definition.SceneAddress;
-            EditorUtility.SetDirty(catalog);AssetDatabase.SaveAssetIfDirty(catalog);
+            string path = RequireScenePath(tile);
+            if (!WorldTileReference.TryParse(tile, out var grid) ||
+                grid.x >= WorldTileReference.GridSize || grid.y >= WorldTileReference.GridSize ||
+                !AssetDatabase.LoadAssetAtPath<SceneAsset>(path))
+                throw new InvalidDataException("Expected an imported world scene inside the grid: " + path);
+            var counts = WorldCellPublication.Prepare(tile);
+            ContentLayoutSetup.PublishWorldScene(WorldTileReference.At(grid.x, grid.y), counts.colliders == 0);
         }
     }
 }

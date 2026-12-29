@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Linq;
 using FFOne.Content;
 using FFOne.Tutorial;
-using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Timeline;
@@ -12,111 +11,115 @@ namespace FFOne.Tests
 {
     public sealed class TutorialCinematicPlaybackTests
     {
-        GameObject host, cameraRoot, actorRoot;
+        GameObject host, actorRoot;
         TutorialController owner;
-        TutorialCinematics cinematic;
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
         [SetUp] public void SetUp()
         {
             host = new GameObject("cinematic regression"); owner = host.AddComponent<TutorialController>();
-            cameraRoot = new GameObject("camera");
-            typeof(TutorialController).GetProperty(nameof(TutorialController.ViewCamera)).SetValue(owner, cameraRoot.AddComponent<Camera>());
-            cameraRoot.transform.position = new Vector3(10, 20, 30);
-            cinematic = new TutorialCinematics(owner); Call("ResetCamera");
         }
+
         [TearDown] public void TearDown()
         {
-            cinematic.Dispose(); Object.DestroyImmediate(host); Object.DestroyImmediate(cameraRoot);
+            Object.DestroyImmediate(host);
             if (actorRoot) Object.DestroyImmediate(actorRoot);
         }
-        void Call(string method, params object[] args) => typeof(TutorialCinematics).GetMethod(method, Private).Invoke(cinematic, args);
-        void Camera(string type, JToken value) => Call("Camera", new JObject { ["type"] = type, ["args"] = new JArray(value) });
-        static JObject Position(float x, float y, float z) => new() { ["type"] = "Client", ["args"] = new JArray { new JArray(x, y, z) } };
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void NanoCreationKeepsTheLocalSlotAfterPresentationCleanup(bool skip)
+        TutorialCinematicStage OpenStage(TutorialScene scene)
         {
-            var scene = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics
-                .Single(s => s.Scene == TutorialScene.InfectionC).Definition();
-            var actions = skip ? scene["skip"]["scene_specific"].Children() : scene["actions"].Select(a => a["action"]);
-            var equip = actions.Single(a => (string)a["type"] == "Nano" && (string)a["args"][0]["type"] == "Equip");
-            var equipped = typeof(TutorialController).GetField("nanoEquipped", Private);
-            Assert.That(equipped.GetValue(owner), Is.False);
-            Call("Dispatch", equip);
-            owner.ApplyCinematicAction("Player", new JObject { ["type"] = "SetTemporaryNanoAbsent" });
-            Assert.That(equipped.GetValue(owner), Is.True);
-            Assert.That(typeof(TutorialController).GetField("nanoActive", Private).GetValue(owner), Is.False);
+            var prefab = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics.Single(s => s.Scene == scene);
+            var stage = Object.Instantiate(prefab, host.transform);
+            foreach (var animator in stage.GetComponentsInChildren<Animator>(true)) animator.fireEvents = false;
+            foreach (var track in stage.Timeline.GetOutputTracks().OfType<AudioTrack>())
+                stage.Director.ClearGenericBinding(track);
+            return stage;
+        }
+
+        static void Sample(TutorialCinematicStage stage, double time)
+        {
+            stage.Director.time = time;
+            stage.Director.Evaluate();
         }
 
         [Test]
-        public void AuthoredLocationTypewriterUsesTheLocationLabelAndClearsItsMode()
+        public void AuthoredLocationTypewriterUsesTheLocationLabelAndFadesOut()
         {
-            var actions = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics.Single(s => s.Scene == TutorialScene.BasicMove).Definition()["actions"];
-            var title = actions.Single(a => (string)a["action"]["type"] == "Sequence" &&
-                (string)a["action"]["args"][0]["type"] == "SubtitleTypewriter")["action"];
-            Call("Dispatch", title);
-            Assert.That((bool)typeof(TutorialController).GetField("locationCaption", Private).GetValue(owner), Is.True,
-                "The authored location key must not select the centered dialogue renderer.");
-            Call("Dispatch", new JObject { ["type"] = "SubtitleClear" });
-            Assert.That((bool)typeof(TutorialController).GetField("locationCaption", Private).GetValue(owner), Is.False);
+            var stage = OpenStage(TutorialScene.BasicMove);
+            Sample(stage, 2.55);
+            Assert.That(stage.Characters, Is.InRange(.45f, .55f));
+            owner.Subtitle(stage.Caption);
+            var location = typeof(TutorialController).GetField("locationCaption", Private);
+            Assert.That(location.GetValue(owner), Is.True);
+            Sample(stage, 3.4);
+            Assert.That(stage.Characters, Is.EqualTo(1).Within(.001));
+            Assert.That(stage.Opacity, Is.EqualTo(1).Within(.001));
+            Sample(stage, 4.65);
+            Assert.That(stage.Opacity, Is.InRange(.3f, .65f));
+            Sample(stage, 5.1);
+            Assert.That(stage.Opacity, Is.Zero.Within(.001));
+            Sample(stage, 5.2);
+            Assert.That(stage.Characters, Is.Zero.Within(.001));
+            owner.Subtitle("");
+            Assert.That(location.GetValue(owner), Is.False);
         }
 
-        [Test] public void EventCameraReverseInterpolationUsesStoredTargetRatherThanCameraPosition()
+        [Test]
+        public void InfectionFlyoverRetainsItsOpeningAimAndHighPoint()
         {
-            Camera("Mode", new JObject { ["type"] = "EventCameraControl" });
-            Camera("Target", Position(100, 50, 200));
-            Camera("TargetRotation", new JObject { ["type"] = "Euler", ["args"] = new JArray { new JArray(0, 0, 0) } });
-            Camera("Distance", 5); Camera("StoredStart", Position(90, 40, 180)); Camera("ForwardInterpolation", false);
-            Call("Advance", .5f);
-            Assert.That(Vector3.Distance(cameraRoot.transform.position, new Vector3(95, 45, 185)), Is.LessThan(.0001f));
-            Assert.That(Vector3.Angle(cameraRoot.transform.forward, Vector3.forward), Is.LessThan(.001f));
+            var stage = OpenStage(TutorialScene.InfectionA);
+            Sample(stage, 1);
+            var camera = stage.Shot.transform;
+            var eye = new Vector3(577, -90, 747);
+            Assert.That(Vector3.Distance(camera.position, eye), Is.LessThan(.01f));
+            Assert.That(Vector3.Angle(camera.forward, new Vector3(584, -95, 728) - eye), Is.LessThan(.1f));
+            Sample(stage, 8.5);
+            Assert.That(camera.position.y, Is.InRange(-82f, -80f));
+            Sample(stage, 14.8);
+            Assert.That(Vector3.Distance(camera.position, new Vector3(577, -92, 749)), Is.LessThan(.1f));
         }
 
-        [Test] public void FromToCameraReseedsItsIndependentStoredPosition()
+        [Test]
+        public void CyberusLandingShakesTheCameraAroundTheCapturedShot()
         {
-            Camera("Mode", new JObject { ["type"] = "FromToCamera" });
-            Camera("Start", Position(100, 0, 0)); Camera("CurrentTarget", Position(100, 0, 10)); Camera("Target", Position(100, 0, 10));
-            Camera("StoredStart", Position(80, 0, 0)); Call("Advance", .5f);
-            Assert.That(cameraRoot.transform.position, Is.EqualTo(new Vector3(90, 0, 0)));
+            var stage = OpenStage(TutorialScene.BasicCombatB);
+            Sample(stage, 34.2);
+            var first = stage.Shot.transform.position;
+            Sample(stage, 34.6);
+            var second = stage.Shot.transform.position;
+            // 35.1 is the cut back to the player. Sample the outgoing shot
+            // one Timeline frame earlier to measure only the camera shake.
+            Sample(stage, 35.1 - 1.0 / 60);
+            var settled = stage.Shot.transform.position;
+            Assert.That(Vector3.Distance(first, second), Is.InRange(.03f, .5f));
+            Assert.That(Vector3.Distance(first, settled), Is.LessThan(.3f));
+            Assert.That(Vector3.Distance(second, settled), Is.LessThan(.3f));
+            Sample(stage, 35.1);
+            Assert.That(Vector3.Distance(stage.Shot.transform.position, settled), Is.GreaterThan(5));
         }
 
-        [Test] public void NpcMovementPreservesGroundHeightAndForceUpdateStopsControllerMotion()
+        [Test]
+        public void CombatIntroWalksTheSpawnToItsMarkAndEquipsTheWeaponDuringThePass()
         {
-            actorRoot = new GameObject("grounded actor"); actorRoot.transform.position = new Vector3(0, 5, 0);
-            var actor = actorRoot.AddComponent<TutorialActor>(); actor.RuntimeId = 7;
-            ((Dictionary<int, TutorialActor>)typeof(TutorialController).GetField("actors", Private).GetValue(owner)).Add(7, actor);
-            Call("Npc", JObject.Parse("{\"type\":\"Move\",\"id\":7,\"target\":{\"type\":\"Client\",\"args\":[[2,-100,0]]},\"speed\":100}"));
-            Call("Advance", 1f);
-            Assert.That(actorRoot.transform.position, Is.EqualTo(new Vector3(1, 5, 0)), "A server destination height cannot pull a walking actor underground.");
-            Call("Npc", JObject.Parse("{\"type\":\"Command\",\"id\":7,\"command\":{\"type\":\"ForceUpdate\"}}"));
-            Call("Advance", 1f);
-            Assert.That(actor.ForceUpdate, Is.True);
-            Assert.That(actorRoot.transform.position, Is.EqualTo(new Vector3(1, 5, 0)));
-        }
-
-        [Test] public void PublishedTimelinesAreRuntimeDefinitionsAndPreserveAllOriginalActions()
-        {
-            var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
-            Assert.That(content.Cinematics.Length, Is.EqualTo(10), "Publish editable timelines before shipping.");
-            var source = NativeData.Object("data/tutorial/cinematics");
-            foreach (var scene in content.Cinematics)
-            {
-                var definition = scene.Definition();
-                var original = System.Linq.Enumerable.Single(source["scenes"], s => (string)s["scene"]["type"] == scene.Scene.ToString());
-                Assert.That((float)definition["deterministic_duration_seconds"], Is.EqualTo((float)original["deterministic_duration_seconds"]).Within(.001), scene.name);
-                var actions = System.Linq.Enumerable.Where(definition["actions"], a => (string)a["action"]["type"] != "AudioCue");
-                Assert.That(System.Linq.Enumerable.Count(actions), Is.EqualTo(original["actions"].Count()), scene.name);
-                Assert.That(JToken.DeepEquals(definition["skip"], original["skip"]), Is.True, scene.name + " skip");
-            }
+            var stage = OpenStage(TutorialScene.BasicCombatA);
+            var mark = stage.Cast.Single(m => m.ActorId == 1001).Mark;
+            Sample(stage, 1);
+            var origin = new Vector2(573, 677);
+            var goal = new Vector2(569, 675);
+            Assert.That(Vector2.Distance(new Vector2(mark.position.x, mark.position.z),
+                Vector2.MoveTowards(origin, goal, 3)), Is.LessThan(.03f));
+            Sample(stage, 7.2);
+            Assert.That(Vector2.Distance(new Vector2(mark.position.x, mark.position.z), goal), Is.LessThan(.02f));
+            Assert.That(stage.EquipWeapon, Is.False);
+            Sample(stage, 7.4);
+            Assert.That(stage.EquipWeapon, Is.True);
         }
 
         [TestCase(2675, false)]
         [TestCase(2675, true)]
         [TestCase(2677, false)]
         [TestCase(2677, true)]
-        public void CyberusAndTechWingIdleCommandsSelectTheirRealLoopingStandClips(int npcType, bool once)
+        public void CyberusAndTechWingUseTheirRealLoopingStandClips(int npcType, bool restart)
         {
             var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
             var definition = content.Actors.Single(a => a.NpcType == npcType);
@@ -124,32 +127,29 @@ namespace FFOne.Tests
             actorRoot.AddComponent<TutorialActor>().NpcType = npcType;
             var animation = actorRoot.GetComponentInChildren<NativeNpcAnimator>(true);
             Assert.That(animation, Is.Not.Null);
+            animation.Animator.fireEvents = false;
             animation.gameObject.AddComponent<TutorialAnimationEffectReceiver>().Initialize(owner, definition, null);
-            Assert.That(animation.GetClip("idle", true), Is.Null, "The source idle request is a command, not a named clip.");
+            Assert.That(animation.GetClip("idle", true), Is.Null);
             foreach (string stand in new[] { "stand1", "stand2", "stand3", "stand4" })
                 Assert.That(animation.GetClip(stand, true), Is.Not.Null, definition.Name + "/" + stand);
-            var randomState = UnityEngine.Random.state;
-            try
+            foreach (int roll in new[] { 0, 40, 70, 90 })
             {
-                UnityEngine.Random.InitState(463);
-                string expected = TutorialCinematics.SelectIdleStand(UnityEngine.Random.Range(0, 100), null);
-                UnityEngine.Random.InitState(463);
-                Assert.That(TutorialCinematics.Animate(actorRoot, "idle", once), Is.True);
-                Assert.That(animation.CurrentMotion.isLooping, Is.True, "ForceStandMotion also loops an AnimationNpcOnce idle command.");
-                Assert.That(animation.CurrentClip, Is.EqualTo(expected), "The selected accepted stand clip must actually play.");
+                string expected = NativeNpcAnimator.SelectStand(roll, animation.CurrentClip);
+                Assert.That(animation.PlayWorldIdle(roll, restart), Is.True);
+                Assert.That(animation.CurrentMotion.isLooping, Is.True);
+                Assert.That(animation.CurrentClip, Is.EqualTo(expected));
             }
-            finally { UnityEngine.Random.state = randomState; }
         }
 
         [Test] public void IdleStandSelectionPreservesPrimaryWeightsAndAvoidsAlternateRepetition()
         {
-            Assert.That(Enumerable.Range(0, 100).Select(roll => TutorialCinematics.SelectIdleStand(roll, null))
+            Assert.That(Enumerable.Range(0, 100).Select(roll => NativeNpcAnimator.SelectStand(roll, null))
                 .GroupBy(clip => clip).ToDictionary(group => group.Key, group => group.Count()),
                 Is.EquivalentTo(new Dictionary<string, int> { ["stand1"] = 40, ["stand2"] = 30, ["stand3"] = 20, ["stand4"] = 10 }));
-            Assert.That(TutorialCinematics.SelectIdleStand(45, "stand2"), Is.EqualTo("stand1"));
-            Assert.That(TutorialCinematics.SelectIdleStand(75, "stand3"), Is.EqualTo("stand1"));
-            Assert.That(TutorialCinematics.SelectIdleStand(95, "stand4"), Is.EqualTo("stand1"));
-            Assert.That(TutorialCinematics.SelectIdleStand(5, "stand1"), Is.EqualTo("stand1"));
+            Assert.That(NativeNpcAnimator.SelectStand(45, "stand2"), Is.EqualTo("stand1"));
+            Assert.That(NativeNpcAnimator.SelectStand(75, "stand3"), Is.EqualTo("stand1"));
+            Assert.That(NativeNpcAnimator.SelectStand(95, "stand4"), Is.EqualTo("stand1"));
+            Assert.That(NativeNpcAnimator.SelectStand(5, "stand1"), Is.EqualTo("stand1"));
         }
 
         [Test] public void DeathHoldsAndAnAuthoredEndRetriggersTheActiveCinematicMotion()
@@ -160,13 +160,13 @@ namespace FFOne.Tests
                 ("melee1", false, .9f), ("ready", true, 0));
             var receiver = actorRoot.AddComponent<TutorialAnimationEffectReceiver>();
             receiver.Initialize(owner, new TutorialActorDefinition(), null);
-            Assert.That(TutorialCinematics.Animate(actorRoot, "death", false), Is.True);
+            Assert.That(receiver.PlayNpc("death", TutorialAnimationEffectReceiver.Completion.Hold), Is.True);
             rig.Animator.Update(1.1f);
             receiver.LateUpdate();
             Assert.That(rig.Animation.CurrentClip, Is.EqualTo("death"));
             Assert.That(rig.Animation.CurrentMotion.isLooping, Is.False);
 
-            Assert.That(TutorialCinematics.Animate(actorRoot, "skill0", true), Is.True);
+            Assert.That(receiver.PlayNpc("skill0", TutorialAnimationEffectReceiver.Completion.Replay), Is.True);
             rig.Advance(.8f);
             float beforePause = rig.Animation.MotionTime;
             Assert.That(beforePause, Is.GreaterThan(.75f));
@@ -175,7 +175,7 @@ namespace FFOne.Tests
             Assert.That(rig.Animation.MotionTime, Is.EqualTo(beforePause).Within(.001f));
             Assert.That(rig.Animator.speed, Is.Zero);
 
-            Assert.That(TutorialCinematics.Animate(actorRoot, "skill0", true), Is.True);
+            Assert.That(receiver.PlayNpc("skill0", TutorialAnimationEffectReceiver.Completion.Replay), Is.True);
             Assert.That(rig.Animator.speed, Is.EqualTo(1));
             rig.Advance(.8f);
             receiver.LateUpdate();
@@ -245,31 +245,32 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void MovingAndArrivingPreserveAnExplicitCinematicPose()
+        public void ActorMovementAndGroundingRespectTimelineOwnership()
         {
             actorRoot = new GameObject("cutscene actor with forced pose");
             var actor = actorRoot.AddComponent<TutorialActor>();
             actor.RuntimeId = 7;
+            actor.Hp = 1;
+            actor.ForceUpdate = true;
+            actorRoot.transform.position = new Vector3(10, 5, 0);
             ((Dictionary<int, TutorialActor>)typeof(TutorialController).GetField("actors", Private)
                 .GetValue(owner)).Add(7, actor);
             using var rig = new NpcAnimatorTestRig(actorRoot, ("stand1", true, 0), ("walk", true, 0),
                 ("melee1", true, 0), ("death", false, 0));
-            actorRoot.AddComponent<TutorialAnimationEffectReceiver>().Initialize(owner, new TutorialActorDefinition(), null);
-            var move = JObject.Parse("{\"type\":\"Move\",\"id\":7,\"target\":{\"type\":\"Client\",\"args\":[[2,0,0]]},\"speed\":100}");
-            Call("Npc", move);
-            Assert.That(TutorialCinematics.IsPlayingLocomotion(actorRoot), Is.True);
-            TutorialCinematics.Animate(actorRoot, "melee1", false);
-            Call("Npc", move);
-            Assert.That(TutorialCinematics.IsPlayingLocomotion(actorRoot), Is.False);
-            Call("Advance", 2f);
-            Assert.That(actorRoot.transform.position.x, Is.EqualTo(2f));
+            var receiver = actorRoot.AddComponent<TutorialAnimationEffectReceiver>();
+            receiver.Initialize(owner, new TutorialActorDefinition(), null);
+            Assert.That(receiver.PlayNpc("melee1", TutorialAnimationEffectReceiver.Completion.Loop), Is.True);
+            var ground = typeof(TutorialController).GetMethod("GroundActors", Private);
+            ground.Invoke(owner, new object[] { .1f });
+            Assert.That(actorRoot.transform.position, Is.EqualTo(new Vector3(10, 5, 0)));
             Assert.That(rig.Animation.CurrentClip, Is.EqualTo("melee1"));
-
-            TutorialCinematics.Animate(actorRoot, "death", true);
+            Assert.That(receiver.PlayNpc("death", TutorialAnimationEffectReceiver.Completion.Hold), Is.True);
             rig.Advance(.75f);
             float time = rig.Animation.MotionTime;
             Assert.That(time, Is.GreaterThan(.7f));
-            Call("Npc", JObject.Parse("{\"type\":\"Command\",\"id\":7,\"command\":{\"type\":\"Dead\"}}"));
+            actor.ForceUpdate = false;
+            ground.Invoke(owner, new object[] { .1f });
+            Assert.That(actor.transform.position.y, Is.EqualTo(4.9f).Within(.001f));
             Assert.That(rig.Animation.MotionTime, Is.EqualTo(time));
         }
 
@@ -278,14 +279,13 @@ namespace FFOne.Tests
             typeof(TutorialController).GetProperty(nameof(TutorialController.Player)).SetValue(owner, host.transform);
             host.transform.position = new Vector3(10, 30, 0);
             actorRoot = new GameObject("actor on another floor");
-            var actor = actorRoot.AddComponent<TutorialActor>(); actor.RuntimeId = 7;
-            ((Dictionary<int, TutorialActor>)typeof(TutorialController).GetField("actors", Private).GetValue(owner)).Add(7, actor);
-            Call("Player", JObject.Parse("{\"type\":\"Face\",\"args\":[{\"type\":\"Npc\",\"args\":[7]}]}"));
+            var actor = actorRoot.transform;
+            owner.FacePlayer(TutorialController.Heading(host.transform.position, actor.position, host.transform.rotation));
             Assert.That(Vector3.Angle(host.transform.up, Vector3.up), Is.LessThan(.001f));
             Assert.That(Vector3.Angle(host.transform.forward, Vector3.left), Is.LessThan(.001f));
-            Call("Npc", JObject.Parse("{\"type\":\"Command\",\"id\":7,\"command\":{\"type\":\"SetAngleTo\",\"args\":[{\"type\":\"Player\"}]}}"));
-            Assert.That(Vector3.Angle(actorRoot.transform.up, Vector3.up), Is.LessThan(.001f));
-            Assert.That(Vector3.Angle(actorRoot.transform.forward, Vector3.right), Is.LessThan(.001f));
+            actor.rotation = TutorialController.Heading(actor.position, host.transform.position, actor.rotation);
+            Assert.That(Vector3.Angle(actor.up, Vector3.up), Is.LessThan(.001f));
+            Assert.That(Vector3.Angle(actor.forward, Vector3.right), Is.LessThan(.001f));
         }
 
         [Test] public void PlayerGroundContactSurvivesTheControllerSkinGapButNotJumpAscentOrLeavingTheFloor()

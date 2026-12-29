@@ -53,6 +53,12 @@ namespace FFOne.UI
                 await Wait(() => world.Ziplining && Trolley() && state.Snapshot.ActiveNanoSlot == -1 &&
                     !world.LocalNano.Model && Vector3.Distance(boardPosition, world.Player.position) > 1,
                     "rider advances, published trolley renders and the server recalls the carried Nano");
+                var facing = world.Player.rotation;
+                float heading = world.Heading;
+                await PressZiplineInput(keyboard, Key.RightArrow);
+                Check(world.Ziplining && Mathf.Abs(Mathf.DeltaAngle(heading, world.Heading)) > .01f &&
+                    Quaternion.Angle(facing, world.Player.rotation) < .1f,
+                    "zipline camera can turn independently of the trolley");
                 Capture(worldTexture, "zipline-riding");
 
                 int firstBroadcast = peerFrames.Count;

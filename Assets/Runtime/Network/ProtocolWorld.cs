@@ -54,6 +54,7 @@ namespace FFOne.Network
         public EquipmentItem EquipmentItem { get; internal set; }
         public bool HasHeading { get; internal set; }
         internal bool NanoExhausted { get; set; }
+        internal bool Respawned { get; set; }
     }
 
     /// <summary>RustyFusion/ffproto 0104 appearance and movement ABI (pack 4). Decode whole pages before applying them.</summary>
@@ -182,7 +183,8 @@ namespace FFOne.Network
                     result.Add(new WorldUpdate { Kind = WorldUpdateKind.Move, HasHeading = true,
                         Entity = new WorldEntity { Kind = WorldEntityKind.Player, Id = Id(I(p, 0)), Hp = I(p, 4),
                             X = I(p, 8), Y = I(p, 12), Z = I(p, 16), Angle = I(p, 20) } });
-                    result.Add(new WorldUpdate { Kind = WorldUpdateKind.Health,
+                    // A client near the destination may have just received PlayerEnter with the restored HP.
+                    result.Add(new WorldUpdate { Kind = WorldUpdateKind.Health, Respawned = true,
                         Entity = new WorldEntity { Kind = WorldEntityKind.Player, Id = Id(I(p, 0)), Hp = I(p, 4) } });
                     break;
                 default: return false;

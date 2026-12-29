@@ -60,8 +60,16 @@ namespace FFOne.UI
             _ => default
         };
 
+        internal static bool CanEndTechnicalAt(WorldMissionDefinition task, int npcType)
+        {
+            // Self-completing stages use the giver, including a resumed or chained active stage.
+            return npcType > 0 && task?.IsTechnical == true && task.Type is not (2 or 6) &&
+                (task.Type == 7 ? task.GiverNpc : task.EndNpc) == npcType;
+        }
+
         internal static bool CanInteractWithMarker(WorldMissionDefinition task, int npcType)
         {
+            if (task?.IsTechnical == true) return CanEndTechnicalAt(task, npcType);
             // Talk and delivery can target a world prop. Proximity and kill markers must not intercept aim.
             return npcType > 0 && task is { Type: 1 or 3 or 4 } && task.EndNpc == npcType;
         }
@@ -139,6 +147,7 @@ namespace FFOne.UI
             IReadOnlyList<GameplayItemState> inventory, Vector3 player, IEnumerable<WorldEntity> entities, Func<int, int> sightRange)
         {
             if (rule == null || quest == null || quest.TaskId != rule.TaskId || !ObjectivesReady(quest, inventory)) return null;
+            if (rule.IsTechnical && rule.Type == 7) return null;
             var npcs = entities.Where(npc => npc.Kind == WorldEntityKind.Npc && npc.Hp > 0 && !npc.Hidden).ToArray();
             WorldEntity target = null, escort = null;
             if (rule.EndNpc > 0)
@@ -149,13 +158,13 @@ namespace FFOne.UI
                 target = npcs.Where(npc => npc.NpcType == rule.EndNpc && Distance(player, npc) < radius / 100f).OrderBy(npc => Distance(player, npc)).FirstOrDefault();
                 if (target == null) return null;
             }
-            else if (!(rule.KillCounts?.Any(count => count > 0) == true || rule.ItemCounts?.Any(count => count > 0) == true)) return null;
+            else if (!rule.IsTechnical && !(rule.KillCounts?.Any(count => count > 0) == true || rule.ItemCounts?.Any(count => count > 0) == true)) return null;
             if (rule.EscortNpc > 0)
             {
                 escort = npcs.FirstOrDefault(npc => npc.NpcType == rule.EscortNpc);
                 if (escort == null || target != null && Vector3.Distance(Position(escort), Position(target)) >= 5) return null;
             }
-            return new GameplayMissionCompletion { Task = rule.TaskId, Npc = target?.Id ?? 0, Escort = escort?.Id ?? 0, RequiresRewardConfirmation = rule.RewardId > 0 };
+            return new GameplayMissionCompletion { Task = rule.TaskId, Npc = target?.Id ?? 0, Escort = escort?.Id ?? 0, RequiresRewardConfirmation = rule.RewardId > 0 && !rule.IsTechnical };
         }
         static float Distance(Vector3 point, WorldEntity npc) => Vector3.Distance(point, Position(npc));
         static Vector3 Position(WorldEntity npc) => WorldCoordinates.FromServer(npc.X, npc.Y, npc.Z);

@@ -1,99 +1,43 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using UnityEngine;
 
 namespace FFOne.World
 {
-    // Original face events select a texture on the face material without replacing the body atlas.
-    [DisallowMultipleComponent]
+    [DisallowMultipleComponent, RequireComponent(typeof(Animation))]
     internal sealed class NativeNanoFaceTrack : MonoBehaviour
     {
         static readonly int MainTexture = Shader.PropertyToID("_MainTex");
-        readonly List<(SkinnedMeshRenderer skin, int slot, Texture original)> slots = new();
+        [SerializeField] SkinnedMeshRenderer face;
         MaterialPropertyBlock properties;
-        Animation player;
-        NanoPresentationCatalog.ModelData definition;
-        NanoPresentationCatalog.Cue[] cues;
-        string clip;
-        int cursor;
-        float previousTime;
-        bool changed;
+        Texture previous;
+        AnimationClip activeClip;
 
-        internal static void Attach(GameObject model, NanoPresentationCatalog.ModelData definition)
+        public void SetNanoFace(AnimationEvent cue)
         {
-            if (definition?.clips == null || !definition.clips.Any(clip =>
-                clip.cues.Any(cue => cue.function == "emote_face_on"))) return;
-            var animation = model.GetComponentInChildren<Animation>(true);
-            if (!animation) return;
-            var track = model.AddComponent<NativeNanoFaceTrack>();
-            track.properties = new MaterialPropertyBlock();
-            track.player = animation;
-            track.definition = definition;
-            foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            if (cue.isFiredByLegacy)
             {
-                var materials = skin.sharedMaterials;
-                for (int i = 0; i < materials.Length; i++)
-                {
-                    var material = materials[i];
-                    if (!material || !material.HasProperty(MainTexture)) continue;
-                    var texture = material.GetTexture(MainTexture);
-                    if (texture && texture.name.EndsWith("_face", StringComparison.OrdinalIgnoreCase))
-                        track.slots.Add((skin, i, texture));
-                }
+                // During CrossFade the outgoing clip can still send its face-off event.
+                var clip = cue.animationState.clip;
+                if (cue.time == 0) activeClip = clip;
+                if (clip != activeClip) return;
             }
+            Apply(cue.objectReferenceParameter as Texture);
         }
 
-        void LateUpdate()
+        void Apply(Texture texture)
         {
-            AnimationState dominant = null;
-            foreach (AnimationState state in player)
-                if (state.enabled && state.weight > 0 && (dominant == null || state.weight > dominant.weight))
-                    dominant = state;
-            float time = dominant?.time ?? 0;
-            if (dominant != null && dominant.wrapMode == WrapMode.Loop && dominant.length > 0)
-                time = Mathf.Repeat(time, dominant.length);
-            if (clip != dominant?.name || time < previousTime)
-            {
-                Apply(null);
-                clip = dominant?.name;
-                cursor = 0;
-                cues = definition.FindCues(clip);
-            }
-            previousTime = time;
-            while (cues != null && cursor < cues.Length && cues[cursor].time <= time)
-            {
-                var cue = cues[cursor++];
-                if (cue.function == "emote_face_off") Apply(null);
-                else if (cue.function == "emote_face_on")
-                {
-                    var face = Path.GetFileNameWithoutExtension(cue.payload);
-                    if (!string.IsNullOrEmpty(face)) Apply(Resources.Load<Texture2D>("NanoFaces/" + face.ToLowerInvariant()));
-                }
-            }
-        }
-
-        void Apply(Texture face)
-        {
-            if (!face && !changed) return;
-            foreach (var (skin, slot, original) in slots)
-            {
-                if (!skin) continue;
-                skin.GetPropertyBlock(properties, slot);
-                properties.SetTexture(MainTexture, face ? face : original);
-                skin.SetPropertyBlock(properties, slot);
-            }
-            changed = face;
+            if (!face || !texture && !previous) return;
+            properties ??= new MaterialPropertyBlock();
+            face.GetPropertyBlock(properties, 0);
+            if (!previous) previous = properties.GetTexture(MainTexture) ?? face.sharedMaterial.GetTexture(MainTexture);
+            properties.SetTexture(MainTexture, texture ? texture : previous);
+            face.SetPropertyBlock(properties, 0);
+            if (!texture) previous = null;
         }
 
         void OnDisable()
         {
             Apply(null);
-            clip = null;
-            cues = null;
-            cursor = 0;
-            previousTime = 0;
+            activeClip = null;
         }
     }
 }

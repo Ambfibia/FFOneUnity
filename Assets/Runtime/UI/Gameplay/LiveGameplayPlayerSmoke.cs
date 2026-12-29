@@ -21,7 +21,6 @@ namespace FFOne.UI
     {
         internal GameplayUiSession LiveState => gameplayState;
         internal GameplayUiController LiveUi => gameplayUi;
-        internal NetworkWorldController LiveWorld => networkWorld;
         internal VisualElement LiveRevivePrompt => revivePrompt?.View;
         internal int? LiveReviveCountdown => revivePrompt?.SecondsRemaining;
         internal bool LiveFrontendReady => frontendInitialized;
@@ -366,16 +365,11 @@ namespace FFOne.UI
                     var keyboard = InputSystem.AddDevice<Keyboard>();
                     try
                     {
-                        foreach (var active in new[] { true, false })
-                        {
-                            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.F1));
-                            await Frames(2);
-                            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                            await Frames(2);
-                            Check(state.Combat.IgnorePlayers == active && (world.Target() != remote) == active,
-                                fixture.Name + " F1 toggles peer targeting without changing weapon");
-                            if (active) Capture(uiTexture, "player-ignore-" + fixture.Name);
-                        }
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.F1));
+                        await Frames(2);
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                        await Frames(2);
+                        Check(world.Target() == remote, fixture.Name + " F1 preserves peer targeting");
                     }
                     finally { InputSystem.RemoveDevice(keyboard); }
                     peerFrames.Clear();
