@@ -23,8 +23,18 @@ namespace FFOne.World
         public static Vector2Int Grid(Vector3 point) =>
             new(Mathf.FloorToInt(point.x / Size), Mathf.FloorToInt(point.z / Size));
 
+        // The editor uses the source filename. Packed Addressables can expose the scene's GUID instead.
+        static readonly Dictionary<string, string> packedSceneIds = new(StringComparer.Ordinal);
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetSceneIds() => packedSceneIds.Clear();
+
+        internal static string SceneId(string name) =>
+            name != null && packedSceneIds.TryGetValue(name, out string id) ? id : name;
+
         public static bool TryParse(string id, out Vector2Int grid)
         {
+            id = SceneId(id);
             grid = default;
             if (id == null || id.Length != 9 || !id.StartsWith("map_", StringComparison.Ordinal) || id[6] != '_' ||
                 !int.TryParse(id.AsSpan(4, 2), out int x) || !int.TryParse(id.AsSpan(7, 2), out int z) ||
@@ -59,7 +69,13 @@ namespace FFOne.World
             foreach (var locator in Addressables.ResourceLocators)
             {
                 if (!locator.Locate(key, typeof(SceneInstance), out var scenes) || scenes.Count != 1) continue;
-                if (label == null) return true;
+                if (label == null)
+                {
+                    // Published runs before loading. Scene components need this mapping during Awake.
+                    string internalId = scenes[0].InternalId;
+                    if (Guid.TryParseExact(internalId, "N", out _)) packedSceneIds[internalId] = id;
+                    return true;
+                }
                 if (!locator.Locate(label, typeof(SceneInstance), out var tagged)) continue;
                 foreach (var scene in tagged)
                     if (scene.PrimaryKey == scenes[0].PrimaryKey) return true;

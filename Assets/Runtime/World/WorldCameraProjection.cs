@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 namespace FFOne.World
@@ -12,17 +13,21 @@ namespace FFOne.World
     public sealed class WorldCameraProjection : MonoBehaviour
     {
         static readonly int FogId = Shader.PropertyToID("_FFWorldFog");
+        static readonly int ImmersionId = Shader.PropertyToID("_FFWorldImmersion");
         static readonly int LightId = Shader.PropertyToID("_FFWorldAmbienceLight");
         static readonly int TintId = Shader.PropertyToID("_Tint");
-        readonly Dictionary<EntityId, (Vector4 fog, Vector4 light)> cameraRestore = new();
+        readonly Dictionary<EntityId, (Vector4 fog, Vector4 light, float immersion)> cameraRestore = new();
         readonly Dictionary<Vector2Int, (float density, Color fog, Color sky, Color light, Scene owner, Material material)> lighting = new();
         [SerializeField] WorldStreamer stream;
         Camera view;
+        UniversalAdditionalCameraData pipeline;
+        CameraOverrideOption previousDepth;
         Skybox skybox;
         Material previousSky, skySource, sky;
         Scene skyOwner;
         CameraClearFlags previousClearFlags;
         WorldGlowPass glow;
+        WorldUnderwaterPass underwater;
         float gameplayHorizon = WorldObjectRange.DefaultHorizon;
         float requestedHorizon = WorldObjectRange.DefaultHorizon;
         bool tutorial, hasAtmosphere, glowEnabled;
@@ -97,6 +102,11 @@ namespace FFOne.World
 
         void OnEnable()
         {
+            // Shore foam uses the opaque scene depth only on the world camera.
+            if (!view) view = GetComponent<Camera>();
+            pipeline = view.GetUniversalAdditionalCameraData();
+            previousDepth = pipeline.requiresDepthOption;
+            pipeline.requiresDepthOption = CameraOverrideOption.On;
             UpdateGlow();
             SceneManager.sceneLoaded += SceneLoaded;
             SceneManager.sceneUnloaded += SceneUnloaded;
@@ -111,23 +121,37 @@ namespace FFOne.World
         // Build the frustum from the same view matrix that will draw this frame.
         void BeforeRender(ScriptableRenderContext context, Camera camera)
         {
-            if (camera == view && !tutorial) Apply(view);
-            if (!hasAtmosphere || !view || !view.isActiveAndEnabled) return;
+            if (!view || !view.isActiveAndEnabled) return;
+            Immersion immersion = default;
+            if (camera == view)
+            {
+                if (!tutorial) Apply(view);
+                // A corner of the near plane can touch the liquid before the lens does.
+                var eye = view.transform.position;
+                var corner = view.ViewportToWorldPoint(new Vector3(1, 1, view.nearClipPlane));
+                immersion = Immersion.Sample(view.gameObject.scene.GetPhysicsScene(), eye, Vector3.Distance(eye, corner));
+                if (immersion.HasSurface)
+                    (underwater ??= new WorldUnderwaterPass()).Enqueue(view, immersion);
+            }
+            if (!hasAtmosphere && immersion.Strength <= 0) return;
             // Portraits use the same shaders as the world. Scope their neutral
             // lighting to their own render, including a render before LateUpdate.
             if (camera != view && camera.TryGetComponent<WorldCameraProjection>(out var other) && other.isActiveAndEnabled)
                 return;
             var oldFog = Shader.GetGlobalVector(FogId);
             var oldLight = Shader.GetGlobalVector(LightId);
-            if (camera != view && oldFog.w == 0 && oldLight == Vector4.one) return;
-            cameraRestore[camera.GetEntityId()] = (oldFog, oldLight);
-            Shader.SetGlobalVector(FogId, camera == view ? fog : Vector4.zero);
-            Shader.SetGlobalVector(LightId, camera == view ? light : Vector4.one);
+            float oldImmersion = Shader.GetGlobalFloat(ImmersionId);
+            if (camera != view && oldFog.w == 0 && oldLight == Vector4.one && oldImmersion == 0) return;
+            cameraRestore[camera.GetEntityId()] = (oldFog, oldLight, oldImmersion);
+            Shader.SetGlobalFloat(ImmersionId, immersion.Strength);
+            Shader.SetGlobalVector(FogId, camera == view ? immersion.Fog(hasAtmosphere ? fog : oldFog) : Vector4.zero);
+            Shader.SetGlobalVector(LightId, camera == view && hasAtmosphere ? light : Vector4.one);
         }
 
         void AfterRender(ScriptableRenderContext context, Camera camera)
         {
             if (!cameraRestore.Remove(camera.GetEntityId(), out var previous)) return;
+            Shader.SetGlobalFloat(ImmersionId, previous.immersion);
             Shader.SetGlobalVector(FogId, previous.fog);
             Shader.SetGlobalVector(LightId, previous.light);
         }
@@ -296,12 +320,17 @@ namespace FFOne.World
 
         void OnDisable()
         {
+            if (pipeline) pipeline.requiresDepthOption = previousDepth;
+            pipeline = null;
             SceneManager.sceneLoaded -= SceneLoaded;
             SceneManager.sceneUnloaded -= SceneUnloaded;
             RenderPipelineManager.beginCameraRendering -= BeforeRender;
             RenderPipelineManager.endCameraRendering -= AfterRender;
+            if (view) AfterRender(default, view);
             cameraRestore.Clear();
             lighting.Clear();
+            underwater?.Dispose();
+            underwater = null;
             glow?.Dispose();
             glow = null;
             RestoreAtmosphere();

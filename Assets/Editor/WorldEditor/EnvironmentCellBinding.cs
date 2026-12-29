@@ -66,9 +66,60 @@ namespace FFOne.Editor
                     throw new InvalidDataException($"Missing prefab in {tile}: {transform.name}");
             }
             foreach (var collider in scene.GetComponentsInChildren<MeshCollider>(true))
-                if (!collider.sharedMesh)
-                    throw new InvalidDataException($"Missing collision mesh in {tile}: {collider.name}");
+            {
+                using var source = new CollisionSource(collider, tile);
+            }
             return scene;
+        }
+
+        // Generated water is stored as editable parameters. A preview scene can
+        // suppress OnEnable, and disabled shapes deliberately own no live mesh.
+        internal readonly struct CollisionSource : IDisposable
+        {
+            public readonly Mesh Mesh;
+            public readonly bool Generated;
+            readonly bool temporary;
+
+            public CollisionSource(MeshCollider collider, string tile)
+            {
+                Mesh = collider.sharedMesh;
+                temporary = false;
+                Generated = collider.TryGetComponent<WaterShape>(out var water) &&
+                    water.SupportsLiquid && water.GetComponent<MeshCollider>() == collider;
+                if (!Generated)
+                {
+                    if (!Mesh) throw new InvalidDataException($"Missing collision mesh in {tile}: {collider.name}");
+                    return;
+                }
+
+                if (!water.TryGetComponent<MeshFilter>(out var filter) ||
+                    filter.sharedMesh != water.GeneratedMesh || Mesh && Mesh != water.GeneratedMesh)
+                    throw new InvalidDataException($"Invalid water mesh binding in {tile}: {collider.name}");
+
+                temporary = !water.isActiveAndEnabled ||
+                    !water.GeneratedMesh && EditorSceneManager.IsPreviewScene(collider.gameObject.scene);
+                try
+                {
+                    if (temporary)
+                    {
+                        Mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                        water.BuildMesh(Mesh, collider);
+                    }
+                    if (water.GeometryError != null || !Mesh || Mesh.vertexCount < 3 || Mesh.subMeshCount == 0 ||
+                        Mesh.GetIndexCount(0) < 3 || !Mesh.HasPreBakeCollisionMesh(collider.convex))
+                        throw new InvalidDataException($"Invalid water collision in {tile}: {collider.name} {water.GeometryError}");
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (temporary && Mesh) UnityEngine.Object.DestroyImmediate(Mesh);
+            }
         }
     }
 }

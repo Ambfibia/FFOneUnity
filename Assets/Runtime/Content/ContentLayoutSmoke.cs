@@ -62,8 +62,8 @@ namespace FFOne.Content
             try
             {
                 var cell = lease.Result.Scene;
-                if (!cell.isLoaded || cell.name != reference.Id)
-                    throw new InvalidOperationException("Invalid cell scene: " + reference.Id);
+                if (!cell.isLoaded || WorldTileReference.SceneId(cell.name) != reference.Id)
+                    throw new InvalidOperationException($"Invalid cell scene: expected {reference.Id}, loaded {cell.name}.");
                 cell.RequireTerrain(out _);
                 var geometry = cell.GeometryCounts();
                 if (cell.GetComponentsInChildren<WorldSceneAnimation>(true)

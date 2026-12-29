@@ -12,6 +12,22 @@ sample interval. At steps up to 0.4 m high inside the tile, the sample
 follows the edge with the smaller horizontal displacement. Check the bridge
 guards and the Genius Grove speaker after editing these areas.
 
+## Sidewalks
+
+A heightmap has one elevation at each XZ position. A vertical kerb needs
+two. Streets keep their original Terrain layers and TerrainCollider.
+The raised paving and exposed kerb faces are static meshes in the tile
+scene. Select a `Sidewalk` root to inspect a section. Its MeshFilter
+and MeshCollider share one embedded mesh with triangle pre-baking.
+The materials in `Assets/Environment/Infrastructure/Roads/Sidewalks`
+reuse the diffuse textures of the surrounding Terrain layers.
+
+Keep the road-facing step below the player capsule's 0.3 m step offset.
+When changing a road grade or moving an intersection, adjust the paving
+as well. Terrain brushes edit the ground underneath the static geometry.
+Keep Terrain grass details clear of the paved footprint. Check both ends
+of each section and both sides of a tile boundary.
+
 ## Placing trees
 
 Drag a tree from `Assets/Environment/Vegetation/Trees/Complete/Prefabs`

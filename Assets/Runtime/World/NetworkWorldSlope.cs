@@ -54,6 +54,11 @@ namespace FFOne.World
                 var velocity = slopeMotion.Step(Player.position, normalY, side, forward, dt,
                     motor.collisionFlags != CollisionFlags.None);
                 motor.Move(velocity * dt);
+                if (RevertUncoveredStep(before))
+                {
+                    supported = false;
+                    break;
+                }
                 supported = route.Supports(motor, out normalY, slopeMotion.Drift);
                 if (!supported) break;
             }

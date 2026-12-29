@@ -20,7 +20,7 @@ namespace FFOne.Editor
         sealed class Record
         {
             public string Name, PreviousMesh, GeometrySha256;
-            public bool Reversed, Enabled, Trigger, Convex, Inherited;
+            public bool Reversed, Enabled, Trigger, Convex, Inherited, Generated, SharedWithRenderer;
             public float[] Matrix;
             public int Vertices, Indices;
         }
@@ -88,16 +88,19 @@ namespace FFOne.Editor
                 var cell = EnvironmentCellBinding.Validate(scene, tile);
                 var colliders = cell.GetComponentsInChildren<MeshCollider>(true);
                 var meshes = new Dictionary<(EntityId Source, bool Convex), Mesh>();
+                var authored = new HashSet<Mesh>();
                 var records = new List<Record>();
                 foreach (var collider in colliders)
                 {
-                    if (!collider.sharedMesh) throw new InvalidDataException("Empty MeshCollider: " + collider.name);
-                    var source = collider.sharedMesh;
+                    using var collision = new EnvironmentCellBinding.CollisionSource(collider, tile);
+                    var source = collision.Mesh;
                     string sourcePath = AssetDatabase.GetAssetPath(source);
                     bool inherited = InheritsNativeMesh(collider, sourcePath);
+                    // A scene can deliberately share a pre-baked surface between rendering and physics.
+                    bool shared = !collision.Generated && SharesSceneMesh(collider, sourcePath);
                     var key = (source.GetEntityId(), collider.convex);
                     var mesh = source;
-                    if (!inherited && !meshes.TryGetValue(key, out mesh))
+                    if (!collision.Generated && !inherited && !shared && !meshes.TryGetValue(key, out mesh))
                     {
                         // Only the position/index streams participate in physics.
                         // Do not copy visual materials, UVs or stale cooking data.
@@ -116,8 +119,13 @@ namespace FFOne.Editor
                         PreviousMesh = sourcePath, Reversed = false, GeometrySha256 = GeometryHash(mesh),
                         Vertices = mesh.vertexCount, Indices = mesh.triangles.Length,
                         Matrix = Enumerable.Range(0, 16).Select(i => matrix[i]).ToArray(),
-                        Enabled = collider.enabled, Trigger = collider.isTrigger, Convex = collider.convex, Inherited = inherited });
-                    if (inherited) continue;
+                        Enabled = collider.enabled, Trigger = collider.isTrigger, Convex = collider.convex,
+                        Inherited = inherited, Generated = collision.Generated, SharedWithRenderer = shared });
+                    // WaterShape owns the filter and collider together. Embedding a
+                    // second mesh here would break the link on the next scene load.
+                    if (collision.Generated) continue;
+                    authored.Add(mesh);
+                    if (inherited || shared) continue;
                     collider.sharedMesh = null;
                     collider.cookingOptions = MeshColliderCookingOptions.CookForFasterSimulation | MeshColliderCookingOptions.EnableMeshCleaning |
                         MeshColliderCookingOptions.WeldColocatedVertices | MeshColliderCookingOptions.UseFastMidphase;
@@ -126,7 +134,7 @@ namespace FFOne.Editor
                     EditorUtility.SetDirty(collider);
                 }
                 report.Placements = colliders.Length;
-                report.Meshes = colliders.Select(c => c.sharedMesh).Distinct().Count();
+                report.Meshes = authored.Count + records.Count(r => r.Generated);
                 report.Colliders = records.ToArray();
                 EditorSceneManager.MarkSceneDirty(scene);
                 if (!EditorSceneManager.SaveScene(scene)) throw new IOException("Could not save " + scenePath);
@@ -141,12 +149,14 @@ namespace FFOne.Editor
                 for (int i = 0; i < colliders.Length; i++)
                 {
                     var collider = colliders[i]; var expected = report.Colliders[i];
-                    string meshPath = AssetDatabase.GetAssetPath(collider.sharedMesh);
-                    if (collider.name != expected.Name || !collider.sharedMesh ||
+                    using var collision = new EnvironmentCellBinding.CollisionSource(collider, tile);
+                    string meshPath = AssetDatabase.GetAssetPath(collision.Mesh);
+                    if (collider.name != expected.Name || collision.Generated != expected.Generated ||
                         (expected.Inherited ? meshPath != expected.PreviousMesh || !InheritsNativeMesh(collider, meshPath)
                                             : !string.IsNullOrEmpty(meshPath)) ||
-                        !collider.sharedMesh.HasPreBakeCollisionMesh(collider.convex) ||
-                        GeometryHash(collider.sharedMesh) != expected.GeometrySha256 ||
+                        expected.SharedWithRenderer && !SharesSceneMesh(collider, meshPath) ||
+                        !collision.Mesh.HasPreBakeCollisionMesh(collider.convex) ||
+                        GeometryHash(collision.Mesh) != expected.GeometrySha256 ||
                         collider.enabled != expected.Enabled || collider.isTrigger != expected.Trigger || collider.convex != expected.Convex)
                         throw new InvalidDataException("Collider serialization mismatch: " + collider.name);
                     var matrix = collider.transform.localToWorldMatrix;
@@ -159,6 +169,10 @@ namespace FFOne.Editor
             finally { EditorSceneManager.CloseScene(scene, true); }
             return report.Placements;
         }
+
+        static bool SharesSceneMesh(MeshCollider collider, string path) =>
+            string.IsNullOrEmpty(path) && collider.TryGetComponent<MeshFilter>(out var filter) &&
+            filter.sharedMesh == collider.sharedMesh && collider.sharedMesh.HasPreBakeCollisionMesh(collider.convex);
 
         static bool InheritsNativeMesh(MeshCollider collider, string path)
         {

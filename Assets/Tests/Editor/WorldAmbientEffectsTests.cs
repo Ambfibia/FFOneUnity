@@ -165,11 +165,12 @@ namespace FFOne.Tests
                     Assert.Less(Time.realtimeSinceStartup, deadline);
                 }
                 yield return null;
-                var scene = SceneManager.GetSceneByName("map_09_09");
+                var scene = stream.PresentedScenes.Single(cell => WorldTileReference.SceneId(cell.name) == "map_09_09");
                 var effects = scene.GetComponentsInChildren<VisualEffect>(true);
                 Assert.That(effects, Has.Length.EqualTo(2));
                 Assert.True(effects.All(effect => effect.GetComponent<WorldAmbientEffect>() && effect.transform.parent == null));
-                var neighbour = SceneManager.GetSceneByName("map_10_09").GetComponentsInChildren<VisualEffect>(true);
+                var neighbour = stream.PresentedScenes.Single(cell => WorldTileReference.SceneId(cell.name) == "map_10_09")
+                    .GetComponentsInChildren<VisualEffect>(true);
                 Assert.That(neighbour, Is.Not.Empty);
                 Assert.False(neighbour.Any(effect => effect.enabled));
                 if (SystemInfo.supportsComputeShaders)

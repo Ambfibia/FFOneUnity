@@ -1,13 +1,13 @@
+using System.Collections.Generic;
 using FFOne.World;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Kind = FFOne.World.WaterShape.Kind;
 
 namespace FFOne.Editor
 {
     [CustomEditor(typeof(WaterShape))]
-    public sealed class WaterShapeEditor : UnityEditor.Editor
+    public sealed partial class WaterShapeEditor : UnityEditor.Editor
     {
         const string Menu = "GameObject/FFOne/Water/";
 
@@ -20,11 +20,11 @@ namespace FFOne.Editor
         [MenuItem(Menu + "Waterfall", false, 12)]
         static void Waterfall(MenuCommand command)
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
                 "Assets/Environment/Water/Waterfalls/TwoStageWaterfall/Prefabs/TwoStageWaterfall.prefab");
             var parent = command.context as GameObject;
-            var scene = parent ? parent.scene : UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage()?.scene ?? UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, WaterEditing.EditingScene(parent));
             GameObjectUtility.SetParentAndAlign(instance, parent);
             if (!parent && SceneView.lastActiveSceneView)
                 instance.transform.position = SceneView.lastActiveSceneView.pivot;
@@ -41,136 +41,254 @@ namespace FFOne.Editor
         [MenuItem(Menu + "Water Splash", false, 14)]
         static void Splash(MenuCommand command) => Create(Kind.Splash, command.context as GameObject);
 
-        public static WaterShape Create(Kind kind, GameObject parent)
-        {
-            var guid = kind switch
-            {
-                Kind.Waterfall => "0f10819174bc91743a99231da4734dac",
-                Kind.Foam => "62710f40aeaaf38439caea33bcae8063",
-                Kind.Splash => "718ec8cd7a1fd0a4fbdefc722826b6d3",
-                _ => "eb89d2f2b2186f5459db72c3f3f18a7f"
-            };
-            var material = AssetDatabase.GUIDToAssetPath(guid);
-            var asset = AssetDatabase.LoadAssetAtPath<Material>(material);
-            if (!asset) throw new System.InvalidOperationException("Missing water material " + material);
+        [MenuItem(Menu + "Polygon Lake", false, 16)]
+        static void Polygon(MenuCommand command) => Create(Kind.Polygon, command.context as GameObject);
 
-            var go = new GameObject(ObjectNames.NicifyVariableName(kind.ToString()));
-            UnityEditor.SceneManagement.StageUtility.PlaceGameObjectInCurrentStage(go);
-            GameObjectUtility.SetParentAndAlign(go, parent);
-            if (!parent && SceneView.lastActiveSceneView)
-                go.transform.position = SceneView.lastActiveSceneView.pivot;
-            var shape = go.AddComponent<WaterShape>();
-            shape.Shape = kind;
-            if (kind == Kind.Waterfall)
-                shape.Points = new[] { Vector3.zero, new Vector3(0, -.5f, 2), new Vector3(0, -7, 4), new Vector3(0, -8, 6) };
-            if (kind == Kind.Waterfall) shape.RepeatLength = 10;
-            if (kind == Kind.Foam) shape.Width = 1.5f;
-            if (kind == Kind.Splash) shape.Length = shape.Width;
-            var renderer = go.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = asset;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+        [MenuItem(Menu + "Water Brush", false, 17)]
+        static void Brush(MenuCommand command) => Create(Kind.Brush, command.context as GameObject);
+
+        [MenuItem(Menu + "Fusion Matter Brush", false, 18)]
+        static void InfectedBrush(MenuCommand command)
+        {
+            if (!EditorApplication.isPlayingOrWillChangePlaymode)
+                WaterEditing.Create(Kind.Brush, command.context as GameObject, true);
+        }
+
+        public static WaterShape Create(Kind kind, GameObject parent) =>
+            EditorApplication.isPlayingOrWillChangePlaymode ? null : WaterEditing.Create(kind, parent);
+
+        enum Mode { Edit, Draw, Extend, Branch, Paint, Erase, Fill, Level }
+
+        readonly WaterMeshEditor meshEditor = new();
+        readonly List<Vector3> path = new();
+        Mode mode;
+        int selected;
+        int radius = 3;
+        float depth = 1, blend = 2, clearance = .25f;
+        bool firstHeight = true;
+        string error;
+
+        void OnEnable() => Undo.undoRedoPerformed += UndoChanged;
+
+        void OnDisable()
+        {
+            Undo.undoRedoPerformed -= UndoChanged;
+            ReleaseStroke();
+        }
+
+        void UndoChanged()
+        {
+            if (!target || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var shape = (WaterShape)target;
+            if (shape.Shape == Kind.Authored || EditorUtility.IsPersistent(shape)) return;
             shape.Rebuild();
-            Undo.RegisterCreatedObjectUndo(go, "Create " + kind);
-            Selection.activeGameObject = go;
-            return shape;
+            SetMode(Mode.Edit);
+        }
+
+        void SetMode(Mode next)
+        {
+            ReleaseStroke();
+            path.Clear();
+            mode = next;
+            error = null;
+            SceneView.RepaintAll();
+            Repaint();
         }
 
         public override void OnInspectorGUI()
         {
             var shape = (WaterShape)target;
-            serializedObject.Update();
-            EditorGUILayout.LabelField(shape.Shape.ToString(), EditorStyles.boldLabel);
-            Field(nameof(WaterShape.Width));
-            if (shape.Shape == Kind.Surface || shape.Shape == Kind.Splash)
-                Field(nameof(WaterShape.Length));
-            else
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorUtility.IsPersistent(shape))
             {
-                Field(nameof(WaterShape.Subdivisions));
-                Field(nameof(WaterShape.Points));
-                EditorGUILayout.HelpBox("Move the handles to shape the path. Click a sphere between points to insert a bend.", MessageType.Info);
-                if (shape.Points.Length < 2)
-                    EditorGUILayout.HelpBox("The path needs at least two points.", MessageType.Warning);
-            }
-            if (shape.Shape == Kind.Splash)
-                Field(nameof(WaterShape.SprayHeight));
-            if (shape.Shape != Kind.Surface && shape.Shape != Kind.River)
-            {
-                Field(nameof(WaterShape.FlowSpeed));
-                Field(nameof(WaterShape.RepeatLength));
-            }
-            if (serializedObject.ApplyModifiedProperties())
-                shape.Rebuild();
-            if (shape.Shape == Kind.Waterfall && shape.Points.Length >= 2 && GUILayout.Button("Add splash at foot"))
-            {
-                var splash = Create(Kind.Splash, shape.gameObject);
-                splash.transform.localPosition = shape.Points[^1] + Vector3.up * .03f;
-                splash.Width = shape.Width * 1.15f;
-                splash.Length = shape.Width * .8f;
-                for (int i = shape.Points.Length - 2; i >= 0; i--)
-                {
-                    var direction = Vector3.ProjectOnPlane(shape.Points[^1] - shape.Points[i], Vector3.up);
-                    if (direction.sqrMagnitude < .000001f) continue;
-                    splash.transform.localRotation = Quaternion.LookRotation(direction);
-                    break;
-                }
-                splash.Rebuild();
-                Selection.activeGameObject = shape.gameObject;
-            }
-        }
-
-        void Field(string field) => EditorGUILayout.PropertyField(serializedObject.FindProperty(field), true);
-
-        void OnSceneGUI()
-        {
-            var shape = (WaterShape)target;
-            var t = shape.transform;
-            using var scope = new Handles.DrawingScope(Color.cyan, t.localToWorldMatrix);
-            if (shape.Shape == Kind.Surface || shape.Shape == Kind.Splash)
-            {
-                EditorGUI.BeginChangeCheck();
-                var x = Handles.Slider(Vector3.right * (shape.Width / 2), Vector3.right);
-                var z = Handles.Slider(Vector3.forward * (shape.Length / 2), Vector3.forward);
-                if (EditorGUI.EndChangeCheck())
-                {
-                    Undo.RecordObject(shape, "Resize water");
-                    shape.Width = Mathf.Max(.01f, x.x * 2);
-                    shape.Length = Mathf.Max(.01f, z.z * 2);
-                    Changed(shape);
-                }
+                EditorGUILayout.HelpBox("Откройте сцену или Prefab Mode вне Play Mode для правки воды.", MessageType.Info);
                 return;
             }
-
-            var points = shape.Points;
-            for (int i = 0; i < points.Length; i++)
+            if (shape.Shape == Kind.Authored)
             {
-                EditorGUI.BeginChangeCheck();
-                var point = Handles.PositionHandle(points[i], Quaternion.identity);
-                if (EditorGUI.EndChangeCheck())
-                {
-                    Undo.RecordObject(shape, "Move water point");
-                    points[i] = point;
-                    Changed(shape);
-                }
-                if (i == 0) continue;
-                Handles.DrawDottedLine(points[i-1], points[i], 4);
-                var mid = (points[i-1] + points[i]) / 2;
-                float size = HandleUtility.GetHandleSize(mid) * .075f;
-                if (Handles.Button(mid, Quaternion.identity, size, size, Handles.SphereHandleCap))
-                {
-                    Undo.RecordObject(shape, "Insert water point");
-                    ArrayUtility.Insert(ref shape.Points, i, mid);
-                    Changed(shape);
-                    break;
-                }
+                meshEditor.Inspector(shape);
+                return;
             }
+            var kind = shape.Shape;
+            EditorGUILayout.LabelField(ObjectNames.NicifyVariableName(kind.ToString()), EditorStyles.boldLabel);
+            if (WaterEditing.Liquid(kind)) LiquidControls(shape);
+            serializedObject.Update();
+            if (kind == Kind.Brush) Field(nameof(WaterShape.CellSize), "Размер клетки");
+            if (kind is not (Kind.Polygon or Kind.Brush))
+                Field(nameof(WaterShape.Width), shape.Banks.Length > 0 ? "Базовая ширина" : "Ширина");
+            if (kind is Kind.Surface or Kind.Splash) Field(nameof(WaterShape.Length), "Длина");
+            if (kind is Kind.River or Kind.Waterfall or Kind.Foam) Field(nameof(WaterShape.Subdivisions), "Сегментов на участок");
+            if (kind == Kind.Splash) Field(nameof(WaterShape.SprayHeight), "Высота брызг");
+            if (kind == Kind.River) Field(nameof(WaterShape.FollowRiver), "Течение вдоль русла");
+            if (kind is Kind.Waterfall or Kind.Foam or Kind.Splash || (kind == Kind.River && shape.FollowRiver))
+            {
+                Field(nameof(WaterShape.FlowSpeed), "Скорость потока");
+                Field(nameof(WaterShape.RepeatLength), "Длина повтора");
+            }
+            if (serializedObject.ApplyModifiedProperties()) WaterEditing.Changed(shape);
+
+            if (kind is Kind.Polygon or Kind.Brush or Kind.Surface) LevelControls(shape);
+            if (kind == Kind.Brush) BrushControls(shape);
+            if (kind is Kind.River or Kind.Waterfall or Kind.Foam or Kind.Polygon) PathControls(shape);
+            if (mode != Mode.Edit) ActiveControls(shape);
+            if (!string.IsNullOrEmpty(error)) EditorGUILayout.HelpBox(error, MessageType.Warning);
+            if (!string.IsNullOrEmpty(shape.GeometryError) && !(kind == Kind.Brush && shape.Cells.Length == 0))
+                EditorGUILayout.HelpBox(shape.GeometryError, MessageType.Warning);
         }
 
-        static void Changed(WaterShape shape)
+        void Field(string field, string label) =>
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(field), new GUIContent(label));
+
+        static void LiquidControls(WaterShape shape)
         {
-            shape.Rebuild();
-            PrefabUtility.RecordPrefabInstancePropertyModifications(shape);
-            EditorUtility.SetDirty(shape);
+            int type = shape.gameObject.layer switch
+            {
+                SurfaceInfection.WaterLayer => 0,
+                SurfaceInfection.FusionMatterLayer => 1,
+                _ => -1
+            };
+            var collider = shape.GetComponent<MeshCollider>();
+            if (!collider) type = -1;
+            EditorGUI.BeginChangeCheck();
+            int value = EditorGUILayout.Popup("Жидкость", type, new[] { "Water", "Fusion Matter" });
+            if (EditorGUI.EndChangeCheck() && value >= 0 && value != type) WaterEditing.SetLiquid(shape, value == 1);
+            if (type < 0)
+                EditorGUILayout.HelpBox("Только визуальный эффект. Выберите жидкость, чтобы задать слой, материал и коллайдер.", MessageType.Info);
+        }
+
+        void LevelControls(WaterShape shape)
+        {
+            using var row = new EditorGUILayout.HorizontalScope();
+            EditorGUI.BeginChangeCheck();
+            float level = EditorGUILayout.FloatField("Высота в мире", shape.transform.position.y);
+            if (EditorGUI.EndChangeCheck() && float.IsFinite(level))
+            {
+                firstHeight = false;
+                WaterEditing.SetLevel(shape, level);
+            }
+            ToolButton(Mode.Level, "Взять высоту");
+        }
+
+        void ToolButton(Mode tool, string label)
+        {
+            if (GUILayout.Toggle(mode == tool, label, EditorStyles.miniButton) != (mode == tool))
+                SetMode(mode == tool ? Mode.Edit : tool);
+        }
+
+        void BrushControls(WaterShape shape)
+        {
+            radius = EditorGUILayout.IntSlider("Радиус, клеток", radius, 1, 64);
+            EditorGUILayout.LabelField($"Ячеек воды: {shape.Cells.Length}");
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                ToolButton(Mode.Paint, "Кисть");
+                ToolButton(Mode.Erase, "Ластик");
+                ToolButton(Mode.Fill, "Залить низину");
+            }
+            EditorGUILayout.HelpBox("Задайте высоту воды и рисуйте в Scene. Заливка добавляет к рисунку связанную область Terrain ниже этой высоты.", MessageType.Info);
+        }
+
+        void PathControls(WaterShape shape)
+        {
+            bool lake = shape.Shape == Kind.Polygon;
+            int count = shape.Points.Length;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                ToolButton(Mode.Draw, lake ? "Новый контур" : "Новый путь");
+                if (!lake) ToolButton(Mode.Extend, "Продолжить");
+                if (shape.Shape == Kind.River && count > 0) ToolButton(Mode.Branch, "Ответвить");
+            }
+            if (lake) firstHeight = EditorGUILayout.Toggle("Высота по первой точке", firstHeight);
+            if (mode != Mode.Edit || count == 0) return;
+            EditorGUI.BeginChangeCheck();
+            selected = EditorGUILayout.IntSlider("Выбранная точка", Mathf.Clamp(selected, 0, count - 1), 0, count - 1);
+            if (EditorGUI.EndChangeCheck()) SceneView.RepaintAll();
+            var position = shape.Points[selected];
+            EditorGUI.BeginChangeCheck();
+            if (lake)
+            {
+                var point = EditorGUILayout.Vector2Field("XZ", new Vector2(position.x, position.z));
+                position = new Vector3(point.x, 0, point.y);
+            }
+            else position = EditorGUILayout.Vector3Field("XYZ", position);
+            if (EditorGUI.EndChangeCheck()) MovePoint(shape, position);
+            if (!lake)
+            {
+                EditorGUI.BeginChangeCheck();
+                var banks = EditorGUILayout.Vector2Field("Слева и справа", shape.GetBanks(selected));
+                if (EditorGUI.EndChangeCheck()) WaterEditing.SetBanks(shape, selected, banks);
+                if (shape.Banks.Length > 0 && GUILayout.Button("Вернуть общую ширину"))
+                {
+                    Undo.RecordObject(shape, "Reset water banks");
+                    shape.Banks = System.Array.Empty<Vector2>();
+                    WaterEditing.Changed(shape);
+                }
+            }
+            using (new EditorGUI.DisabledScope(count <= (lake ? 3 : 2)))
+                if (GUILayout.Button("Удалить выбранную точку"))
+                {
+                    WaterEditing.Remove(shape, selected);
+                    selected = Mathf.Max(0, selected - 1);
+                }
+            EditorGUILayout.HelpBox("Выберите узел в Scene. Нажмите на шарик между узлами, чтобы добавить точку.", MessageType.Info);
+            if (shape.Shape == Kind.River) CarveControls(shape);
+            if (shape.Shape == Kind.Waterfall) WaterfallControls(shape);
+        }
+
+        void CarveControls(WaterShape shape)
+        {
+            depth = Mathf.Max(.01f, EditorGUILayout.FloatField("Глубина русла, м", depth));
+            blend = Mathf.Max(0, EditorGUILayout.FloatField("Сглаживание берега, м", blend));
+            if (GUILayout.Button("Углубить русло в Terrain…") && EditorUtility.DisplayDialog("Углубить русло?",
+                "Изменятся высоты и коллизия всех открытых Terrain под рекой. Для отмены используйте Undo.", "Углубить", "Отмена"))
+                WaterTerrainTools.TryCarve(shape, depth, blend, out error);
+        }
+
+        void WaterfallControls(WaterShape shape)
+        {
+            if (!shape.LinkedSplash || !shape.LinkedFoam)
+            {
+                if (GUILayout.Button("Привязать пену и брызги к подножию")) WaterEditing.AddEffects(shape);
+            }
+            else
+            {
+                using var row = new EditorGUILayout.HorizontalScope();
+                if (GUILayout.Button("Выбрать брызги")) Selection.activeGameObject = shape.LinkedSplash.gameObject;
+                if (GUILayout.Button("Выбрать пену")) Selection.activeGameObject = shape.LinkedFoam.gameObject;
+            }
+            clearance = Mathf.Max(0, EditorGUILayout.FloatField("Отступ от скал, м", clearance));
+            if (!GUILayout.Button("Построить путь по коллайдерам") ||
+                !WaterTerrainTools.TryTraceFall(shape, clearance, out var points, out error)) return;
+
+            var start = shape.GetBanks(0);
+            var end = shape.GetBanks(shape.Points.Length - 1);
+            Undo.RecordObject(shape, "Trace waterfall");
+            shape.Points = points;
+            shape.Banks = new Vector2[points.Length];
+            for (int i = 0; i < points.Length; i++)
+                shape.Banks[i] = Vector2.Lerp(start, end, (float)i / (points.Length - 1));
+            selected = 0;
+            WaterEditing.Changed(shape);
+        }
+
+        void ActiveControls(WaterShape shape)
+        {
+            string hint = mode switch
+            {
+                Mode.Draw when shape.Shape == Kind.Waterfall => "Укажите верх и низ водопада двумя кликами.",
+                Mode.Draw when shape.Shape == Kind.Polygon => "Расставьте точки. Замкните контур кликом по первой точке или Enter.",
+                Mode.Draw => "Наметьте путь кликами, затем нажмите Enter. Backspace убирает последнюю точку.",
+                Mode.Extend => "Щёлкните на местности, чтобы добавить точку в конец.",
+                Mode.Branch => "Укажите конец ответвления от выбранной точки.",
+                Mode.Level => "Щёлкните по рельефу или объекту, чтобы выбрать высоту.",
+                Mode.Fill => "Щёлкните внутри низины на Terrain.",
+                _ => "Рисуйте левой кнопкой. Shift меняет кисть на ластик и обратно."
+            };
+            EditorGUILayout.HelpBox(hint + " Esc — выход из режима.", MessageType.Info);
+            using var row = new EditorGUILayout.HorizontalScope();
+            if (mode == Mode.Draw && path.Count >= (shape.Shape == Kind.Polygon ? 3 : 2) && GUILayout.Button("Применить"))
+                FinishPath(shape);
+            if (GUILayout.Button(mode == Mode.Draw ? "Отменить" : "Готово"))
+                SetMode(Mode.Edit);
         }
     }
 }

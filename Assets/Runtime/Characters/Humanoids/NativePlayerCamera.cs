@@ -238,6 +238,9 @@ namespace FFOne
             if (length < .001f) return offset;
             foreach (var hit in cameraHits.Sphere(focus, radius, offset / length, length))
             {
+                // Liquid supports the player, but the lens can cross its surface.
+                if (hit.collider is MeshCollider && hit.collider.gameObject.layer is
+                    World.SurfaceInfection.WaterLayer or World.SurfaceInfection.FusionMatterLayer) continue;
                 if (hit.collider.transform.IsChildOf(player)) continue;
                 length = Mathf.Min(length, Mathf.Max(.05f, hit.distance - .05f));
             }

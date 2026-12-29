@@ -144,6 +144,18 @@ namespace FFOne.World
             return WorldTileReference.Published(grid.x, grid.y);
         }
 
+        // A neighbouring tile can keep the stream ready even when the tile
+        // under the capsule does not exist. Check only actual cell crossings.
+        bool RevertUncoveredStep(Vector3 before)
+        {
+            var after = motor.transform.position;
+            if (WorldTileReference.Grid(before) == WorldTileReference.Grid(after) || HasCoverage(MapNumber, after))
+                return false;
+
+            NativePlayerMotor.Teleport(motor, before);
+            return true;
+        }
+
         public void Begin(CharacterInfo character, WorldEntry entry, WorldStreamer stream)
         {
             if (ownedRoot) throw new InvalidOperationException("World is already running.");
@@ -305,6 +317,12 @@ namespace FFOne.World
                 ? StepChatFlight(horizontal, canInput, jumpHeld, keys?.shiftKey.isPressed == true, delta)
                 : restingOnSupport ? CollisionFlags.Below : NativePlayerMotor.Step(motor, horizontal, ref vertical, ref jumpAge, delta,
                     jumpHeld, launched, jumpPadFlight && !PersonalVehicleMounted);
+            if (!chatFlight && RevertUncoveredStep(before))
+            {
+                flags = CollisionFlags.Sides;
+                autoRun = false;
+                nanoDashTime = 0;
+            }
             if (support && !restingOnSupport) UpdatePassengerFooting();
             Velocity = delta > 0 ? (Player.position - before) / delta : Vector3.zero;
             float facing = faceMovement && !dashing ? NativePlayerMotor.FaceMovement(MovementYaw, ref side, ref forward) : MovementYaw;

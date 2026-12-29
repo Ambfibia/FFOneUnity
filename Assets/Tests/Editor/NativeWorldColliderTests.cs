@@ -39,6 +39,51 @@ namespace FFOne.Tests
             return copy;
         }
 
+        [TestCase("map_12_01", 184, 147)]
+        [TestCase("map_06_06", 220, 283)]
+        [TestCase("map_04_04", 256, 257)]
+        public void SidewalkHasAStandingEdgeAndCanBeCrossedWithoutJumping(string tile, int x, int z)
+        {
+            EnvironmentCellBinding.Read(tile, scene =>
+            {
+                var terrain = scene.RequireTerrain(out var ground);
+                var edge = terrain.GetPosition() + new Vector3(x, 0, z);
+                edge.y += terrain.SampleHeight(edge);
+                var ray = new Ray(edge + Vector3.up + Vector3.left * .05f, Vector3.down);
+                var pavement = scene.GetComponentsInChildren<MeshCollider>()
+                    .Single(c => c.sharedMesh && c.sharedMesh.name == "Sidewalk" && c.Raycast(ray, out _, 2));
+                Assert.True(pavement.Raycast(ray, out var top, 2));
+                float step = top.point.y - edge.y;
+                Assert.That(step, Is.InRange(.05f, .3f), tile);
+                var fromRoad = new Ray(edge + Vector3.right * .5f + Vector3.up * (step * .5f), Vector3.left);
+                Assert.True(pavement.Raycast(fromRoad, out var face, 1));
+                Assert.That(face.normal.x, Is.GreaterThan(.99f), "The kerb must face the road.");
+
+                var root = new GameObject("Sidewalk crossing");
+                try
+                {
+                    CopyCollider(ground, root.transform);
+                    CopyCollider(pavement, root.transform);
+                    var player = new GameObject("Pedestrian");
+                    player.transform.SetParent(root.transform, false);
+                    player.transform.position = edge + Vector3.right + Vector3.up * .04f;
+                    var motor = player.AddComponent<CharacterController>();
+                    NativePlayerMotor.Configure(motor);
+                    Physics.SyncTransforms();
+                    float vertical = 0, age = 0;
+                    foreach (int direction in new[] { -1, 1 })
+                    {
+                        for (int frame = 0; frame < 30; frame++)
+                            NativePlayerMotor.Step(motor, Vector3.right * (direction * 4), ref vertical, ref age, 1f / 60, false, false);
+                        Assert.That((player.transform.position.x - edge.x) * direction, Is.GreaterThan(.6f), tile);
+                        Assert.True(NativePlayerMotor.IsGrounded(motor, vertical), tile);
+                    }
+                }
+                finally { Object.DestroyImmediate(root); }
+                return true;
+            });
+        }
+
         [Test]
         public void OriginalPlayerCapsulePassesTheTutorialJumpRoute()
         {

@@ -56,9 +56,12 @@ namespace FFOne.UI
             switch (command.Kind)
             {
                 case ChatCommandKind.Warp when values.Length == 2:
+                    if (!WorldTileReference.Published(values[0], values[1])) throw Usage();
                     try { return socialClient.OperatorWarpAsync(values[0], values[1], socialToken); }
                     catch (OverflowException) { throw Usage(); }
                 case ChatCommandKind.GoTo when values.Length is 2 or 3:
+                    if (!NetworkWorldController.HasCoverage(0, WorldCoordinates.FromServer(values[0], values[1], 0)))
+                        throw Usage();
                     return socialClient.OperatorGotoAsync(values[0], values[1], values.Length == 3 ? values[2] : 10000, socialToken);
                 case ChatCommandKind.Nano when values.Length == 1 && GameplayUiCatalog.Load().NanoIds.Contains(values[0]):
                     return socialClient.GiveOwnNanoAsync(values[0], socialToken);

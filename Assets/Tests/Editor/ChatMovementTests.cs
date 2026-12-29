@@ -44,6 +44,33 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void FlightCannotLeaveTheWorldAndCanImmediatelyTurnBack()
+        {
+            world.SetChatFlight(true);
+            var start = WorldCoordinates.FromServer(627890, 10, -8323);
+            NativePlayerMotor.Teleport(player.GetComponent<CharacterController>(), start);
+            var flags = world.StepChatFlight(Vector3.back * NetworkWorldController.MaxChatMovementValue / 100f, true, false, false, .1f);
+            Assert.That(flags.HasFlag(CollisionFlags.Sides), Is.True);
+            Assert.That(player.transform.position, Is.EqualTo(start));
+            world.StepChatFlight(Vector3.forward * 10, true, false, false, .1f);
+            Assert.That(player.transform.position.z, Is.GreaterThan(start.z));
+            Assert.That(world.ChatFlight, Is.True);
+        }
+
+        [TestCase(511.9f, 4700, 1, 0, true)]  // No scene east of map_00_09.
+        [TestCase(6278.9f, 511.9f, 0, 1, false)] // map_12_00 to map_12_01.
+        public void FlightCrossesOnlyPublishedBorders(float x, float z, float dx, float dz, bool blocked)
+        {
+            var start = new Vector3(x, 1000, z);
+            var motor = player.GetComponent<CharacterController>();
+            NativePlayerMotor.Teleport(motor, start);
+            world.SetChatFlight(true);
+            var flags = world.StepChatFlight(new Vector3(dx, 0, dz) * 10, true, false, false, .1f);
+            Assert.That(flags.HasFlag(CollisionFlags.Sides), Is.EqualTo(blocked));
+            Assert.That(player.transform.position == start, Is.EqualTo(blocked));
+        }
+
+        [Test]
         public void FlightHoversWithoutInputAndSweepsAgainstTheCeiling()
         {
             world.SetChatFlight(true);

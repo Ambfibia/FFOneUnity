@@ -51,6 +51,7 @@ Shader "FFOne/NativeToon"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        #include "FusionMasks.hlsl"
         TEXTURE2D(_IrisWhite);
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
@@ -189,20 +190,12 @@ Shader "FFOne/NativeToon"
             }
             else if (_FusionMatter > .5)
             {
-                // Accepted Retrobution/FFOneClient FusionMatterLightDir program.
-                // MainTex contains independent R/G/B masks, not an RGB surface.
-                // All three scrolls use the seconds component in the source
-                // fragment program. _Time.x would slow them down twentyfold.
-                float clock = _Time.y;
-                float3 fusion = LinearToSRGB(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(0, clock * .25)).rgb);
-                float3 bubbles = LinearToSRGB(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(0, clock * -.15)).rgb);
-                float3 electricity = LinearToSRGB(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex,
-                    input.uv + float2(0, clock * -.35) + fusion.xy * .65).rgb);
+                float3 masks = SampleFusionMasks(TEXTURE2D_ARGS(_MainTex, sampler_MainTex), input.uv, _Time.y);
                 float3 viewNormal = normalize(TransformWorldToViewDir(normal));
-                float3 matter = fusion.r * _FusionTint.rgb + bubbles.g * _BubblesTint.rgb * .5;
+                float3 matter = masks.r * _FusionTint.rgb + masks.g * _BubblesTint.rgb * .5;
                 matter += saturate(viewNormal.y * 2 - .6) * float3(.6,.45,.24);
                 matter *= input.primary.rgb * 1.25;
-                color = matter + electricity.b * _ElectricityTint.rgb;
+                color = matter + masks.b * _ElectricityTint.rgb;
                 baseColor.a = _Color.a;
             }
             else if (_Comic > .5 && _FFOneDisableToon < .5)

@@ -180,6 +180,7 @@ namespace FFOne.World
             var start = launcher.CameraPosition + forward * 5;
             var launchVelocity = forward * Mathf.Lerp(launcher.MinPower, launcher.MaxPower, LauncherGauge);
             StopLauncher();
+            if (!HasCoverage(MapNumber, start)) return;
             launcherFlight = true;
             NativePlayerMotor.Teleport(motor, start);
             Player.rotation = Quaternion.Euler(0, yaw, 0);
@@ -198,7 +199,9 @@ namespace FFOne.World
         {
             float dt = Mathf.Min(.1f, Time.deltaTime);
             Velocity = AdvanceLauncherFlight(Velocity, dt);
+            var before = Player.position;
             var flags = motor.Move(Velocity * dt);
+            if (RevertUncoveredStep(before)) flags = CollisionFlags.Sides;
             if ((flags & (CollisionFlags.Sides | CollisionFlags.Below)) != 0)
             {
                 StopLauncher();

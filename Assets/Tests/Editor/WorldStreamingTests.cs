@@ -301,6 +301,7 @@ namespace FFOne.Tests
             camera.gameObject.AddComponent<WorldCameraProjection>().Configure(stream, false);
             sceneWorld.SetActive(true);
             yield return WaitForScene(stream, "map_00_01");
+            var firstScene = stream.PresentedScenes.Single(scene => WorldTileReference.SceneId(scene.name) == "map_00_01");
             Assert.AreEqual(active, SceneManager.GetActiveScene());
             CollectionAssert.AreEquivalent(new[] { "map_00_00", "map_00_01", "map_00_02" }, stream.LoadedSceneTileIds);
             Assert.Greater(stream.NeighborWaterVisuals, 0);
@@ -311,7 +312,7 @@ namespace FFOne.Tests
             Assert.AreEqual(active, SceneManager.GetActiveScene());
             CollectionAssert.AreEqual(new[] { "map_00_09" }, stream.LoadedSceneTileIds);
             Assert.AreEqual(0, stream.NeighborWaterVisuals);
-            Assert.IsFalse(SceneManager.GetSceneByName("map_00_01").isLoaded);
+            Assert.False(firstScene.isLoaded);
 
             sceneWorld.SetActive(false);
             Assert.False(stream.IsReady);
@@ -343,8 +344,29 @@ namespace FFOne.Tests
             yield return WaitForScene(stream, "map_00_01");
             Assert.True(stream.CanMove);
             CollectionAssert.AreEquivalent(new[] { "map_00_00", "map_00_01", "map_00_02" },
-                WorldDistrictSmoke.LoadedCells().Select(scene => scene.name));
+                WorldDistrictSmoke.LoadedCells().Select(scene => WorldTileReference.SceneId(scene.name)));
             Assert.AreEqual(active, SceneManager.GetActiveScene());
+        }
+
+        [UnityTest]
+        public IEnumerator CharacterEntryResolvesTheLoadedSceneBeforePresentingTheTile()
+        {
+            yield return new EnterPlayMode();
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+
+            owner = new GameObject("Character entry streaming");
+            var stream = owner.AddComponent<WorldStreamer>();
+            stream.Anchor = WorldCoordinates.FromServer(486752, 381662, -5172);
+            yield return WaitForScene(stream, "map_09_07");
+
+            var scene = stream.PresentedScenes.Single(cell => WorldTileReference.SceneId(cell.name) == "map_09_07");
+            Assert.True(WorldTileReference.TryParse(scene.name, out var grid), scene.name);
+            Assert.AreEqual(new Vector2Int(9, 7), grid);
+            Assert.AreSame(stream, WorldStreamer.ForScene(scene));
+            CollectionAssert.AreEqual(stream.LoadedTileIds, stream.LoadedSceneTileIds);
+            Assert.True(stream.CanMove);
         }
 
         static IEnumerator WaitForScene(WorldStreamer stream, string id)

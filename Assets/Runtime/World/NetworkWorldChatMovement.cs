@@ -49,10 +49,16 @@ namespace FFOne.World
 
             // Keep the authored capsule and collision sweeps. A stationary hover
             // needs neither the walking motor's gravity nor its ground contact bias.
+            var before = motor.transform.position;
             int steps = Mathf.CeilToInt(delta * 60);
             var step = (horizontal + Vector3.up * vertical) * (delta / steps);
             var flags = CollisionFlags.None;
             for (int i = 0; i < steps; i++) flags |= motor.Move(step);
+            if (RevertUncoveredStep(before))
+            {
+                autoRun = false;
+                flags = CollisionFlags.Sides;
+            }
             // Sweeping down onto a moving platform can register passenger contact.
             LeaveSlider();
             return flags;

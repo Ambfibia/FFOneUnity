@@ -38,7 +38,7 @@ namespace FFOne.World
             if (!Player || !IsReady || !MovementEnabled || InputBlocked || playerDead || BuffMovementBlocked ||
                 Riding || PersonalVehicleMounted || Ziplining) return false;
             var route = WorldZipline.Find(View, Player.position);
-            if (route == null) return false;
+            if (route == null || !HasCoverage(MapNumber, route.Start)) return false;
             StopSlope();
             ResetJumpPad();
             LeaveSlider();
@@ -73,9 +73,11 @@ namespace FFOne.World
                 ziplineDistance = Mathf.Min(ziplineLength, ziplineDistance + zipline.Speed * delta);
                 float hang = avatar ? avatar.ZiplineHangHeight(DefaultZiplineHang) : DefaultZiplineHang;
                 Vector3 target = zipline.Start + ziplineDirection * ziplineDistance - Vector3.up * hang;
+                var before = Player.position;
                 motor.Move(target - Player.position);
                 ziplinePacketTime += delta;
-                bool detached = !InputBlocked && Application.isFocused && GameplayInput.Pressed(GameplayAction.Jump);
+                bool detached = RevertUncoveredStep(before) ||
+                    !InputBlocked && Application.isFocused && GameplayInput.Pressed(GameplayAction.Jump);
                 if (detached || ziplineDistance >= ziplineLength)
                 {
                     PublishZipline(detached: detached);

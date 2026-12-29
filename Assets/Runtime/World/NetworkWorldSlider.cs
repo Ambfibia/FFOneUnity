@@ -51,6 +51,7 @@ namespace FFOne.World
             supportMatrix = currentMatrix;
             if (delta.sqrMagnitude > 0)
             {
+                var before = Player.position;
                 // NetworkWorldEntities syncs vehicle colliders. Animated world
                 // platforms also move in Update, before the next physics step.
                 if (slider) NativePlayerMotor.Teleport(motor, destination);
@@ -62,6 +63,7 @@ namespace FFOne.World
                     if ((Player.position - destination).sqrMagnitude > motor.skinWidth * motor.skinWidth)
                         UpdatePassengerFooting();
                 }
+                if (RevertUncoveredStep(before)) { LeaveSlider(); return; }
                 Stream.Anchor = Player.position;
                 Moved?.Invoke(Player.position, yaw);
             }

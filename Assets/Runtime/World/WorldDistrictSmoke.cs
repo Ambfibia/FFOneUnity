@@ -105,7 +105,8 @@ namespace FFOne.World
                     throw new InvalidOperationException("Presented scenes do not match the resident catalog cells.");
                 foreach(string id in stream.LoadedSceneTileIds)visited.Add(id);
                 var cells = LoadedCells().ToArray();
-                if (cells.GroupBy(c => c.name).Any(g => g.Count() > 1)) throw new InvalidOperationException("Duplicate cell scene");
+                if (cells.GroupBy(c => WorldTileReference.SceneId(c.name)).Any(g => g.Count() > 1))
+                    throw new InvalidOperationException("Duplicate cell scene");
                 var ray=new Ray(new Vector3(point.x,10000,point.z),Vector3.down);
                 bool terrainHit = false;
                 float height = point.y;
@@ -175,7 +176,7 @@ namespace FFOne.World
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 var scene = SceneManager.GetSceneAt(i);
-                if (scene.isLoaded && scene.name.StartsWith("map_", StringComparison.Ordinal))
+                if (scene.isLoaded && WorldTileReference.SceneId(scene.name).StartsWith("map_", StringComparison.Ordinal))
                     yield return scene;
             }
         }

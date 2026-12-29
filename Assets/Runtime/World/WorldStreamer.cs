@@ -85,6 +85,7 @@ namespace FFOne.World
 
         internal static WorldStreamer ForScene(Scene scene)
         {
+            string id = WorldTileReference.SceneId(scene.name);
             WorldStreamer pending = null;
             foreach (var stream in active)
             {
@@ -94,7 +95,7 @@ namespace FFOne.World
                     {
                         if (tile.Scene == scene) return stream;
                     }
-                    else if (!tile.Retiring && tile.Reference.Id == scene.name) pending = stream;
+                    else if (!tile.Retiring && tile.Reference.Id == id) pending = stream;
                 }
             }
             return pending;
@@ -152,7 +153,7 @@ namespace FFOne.World
         public int ColliderCount { get; private set; }
         public int MaximumObservedRoots { get; private set; }
         public string[] LoadedTileIds => tiles.Values.Where(t => t.Ready && !t.Retiring).Select(t => t.Reference.Id).OrderBy(id => id).ToArray();
-        public string[] LoadedSceneTileIds => PresentedScenes.Select(scene => scene.name).OrderBy(id => id).ToArray();
+        public string[] LoadedSceneTileIds => PresentedScenes.Select(scene => WorldTileReference.SceneId(scene.name)).OrderBy(id => id).ToArray();
         public bool IsReady => initialized && string.IsNullOrEmpty(LastError) &&
             (neighborWater == null || neighborWater.Ready) && RequiredTilesReady(false);
 
@@ -366,8 +367,10 @@ namespace FFOne.World
                     return;
                 }
 
-                if (tile.Scene.name != id || !tile.Roots.Any(root => root.activeInHierarchy))
-                    throw new InvalidOperationException("Invalid or inactive authored scene: " + id);
+                if (WorldTileReference.SceneId(tile.Scene.name) != id)
+                    throw new InvalidOperationException($"Expected authored scene {id}, loaded {tile.Scene.name}.");
+                if (!tile.Roots.Any(root => root.activeInHierarchy))
+                    throw new InvalidOperationException($"Authored scene {id} has no active roots ({tile.Roots.Length} total).");
 
                 // Allow Unity to run Start before the player can enter this scene.
                 await Awaitable.NextFrameAsync(cancellation);
@@ -391,6 +394,11 @@ namespace FFOne.World
         void Present(Tile tile)
         {
             tile.Terrain = tile.Scene.RequireTerrain(out var ground);
+            // TerrainLit is packed separately from the scenes. A material built without
+            // instancing can lack the instanced pass even when the terrain requests it.
+            var material = tile.Terrain.materialTemplate;
+            if (!Application.isEditor && tile.Terrain.drawInstanced && material && !material.enableInstancing)
+                tile.Terrain.drawInstanced = false;
             tile.Surface = new SurfaceInfection(tile.Terrain, ground);
             using var rendererPool = UnityEngine.Pool.ListPool<Renderer>.Get(out var renderers);
             using var colliderPool = UnityEngine.Pool.ListPool<Collider>.Get(out var colliders);

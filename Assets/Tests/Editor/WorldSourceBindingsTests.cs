@@ -354,7 +354,8 @@ namespace FFOne.Tests
         public void CoordinateAddressesMatchEveryAuthoredCellAndAllBarrierMarkers()
         {
             int visuals = 0, colliders = 0, clips = 0, effects = 0;
-            int water = 0, fusionMatter = 0;
+            int water = 0, fusionMatter = 0, sidewalks = 0;
+            var sidewalkTiles = new HashSet<string>();
             var checkedTiles = new HashSet<string>();
             var checkedTrees = new HashSet<string>();
             int trees = 0, near = 0;
@@ -386,6 +387,22 @@ namespace FFOne.Tests
                 var treeRoots = new HashSet<Transform>();
                 foreach (var collider in cell.GetComponentsInChildren<MeshCollider>(true))
                 {
+                    if (collider.sharedMesh && collider.sharedMesh.name == "Sidewalk")
+                    {
+                        var mesh = collider.sharedMesh;
+                        Assert.True(collider.enabled && !collider.isTrigger && !collider.convex, cell.name);
+                        Assert.IsNull(collider.transform.parent, cell.name);
+                        Assert.AreEqual(0, collider.gameObject.layer, cell.name);
+                        Assert.AreSame(mesh, collider.GetComponent<MeshFilter>().sharedMesh, cell.name);
+                        Assert.IsTrue(mesh.HasPreBakeCollisionMesh(false), cell.name);
+                        Assert.IsEmpty(AssetDatabase.GetAssetPath(mesh), cell.name);
+                        var materials = collider.GetComponent<MeshRenderer>().sharedMaterials;
+                        Assert.AreEqual(mesh.subMeshCount, materials.Length, cell.name);
+                        Assert.True(materials.All(material => material && material.mainTexture), cell.name);
+                        Assert.AreEqual(mesh.vertexCount, mesh.uv.Length, cell.name);
+                        sidewalkTiles.Add(cell.name);
+                        sidewalks++;
+                    }
                     if (collider.gameObject.layer == SurfaceInfection.WaterLayer) water++;
                     if (collider.gameObject.layer == SurfaceInfection.FusionMatterLayer) fusionMatter++;
                     if (!collider.TryGetComponent<MeshRenderer>(out _)) continue;
@@ -425,8 +442,10 @@ namespace FFOne.Tests
             });
             Assert.That(checkedTiles, Has.Count.EqualTo(170));
             CollectionAssert.AreEquivalent(EnvironmentWorldWorkspace.TileIds(), checkedTiles);
-            Assert.AreEqual(144642, visuals);
-            Assert.AreEqual(59476, colliders);
+            Assert.AreEqual(32, sidewalkTiles.Count);
+            Assert.AreEqual(336, sidewalks);
+            Assert.AreEqual(144642 + sidewalks, visuals);
+            Assert.AreEqual(59476 + sidewalks, colliders);
             Assert.AreEqual(86, water);
             Assert.AreEqual(65, fusionMatter);
             Assert.AreEqual(17865, clips);
