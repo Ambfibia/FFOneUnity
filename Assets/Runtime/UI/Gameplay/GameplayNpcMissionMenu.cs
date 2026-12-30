@@ -29,7 +29,6 @@ namespace FFOne.UI
         }
 
         bool ShowServiceMissions(WorldEntity npc) =>
-            missionMenuParent.HasValue && npc == conversationNpc ||
             HasNpcMissions(npc.NpcType, WorldMissionCatalog.Load(), session.Snapshot);
 
         void CloseMissionWindow()

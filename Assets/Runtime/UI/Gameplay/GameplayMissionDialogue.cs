@@ -91,9 +91,8 @@ namespace FFOne.UI
             var item = GameplayUiCatalog.Load().Nano(id, language);
             if (item == null) return;
             playSound?.Invoke("nano_creation");
-            // A Future skip awards all three Nanos before the warp. Let the destination
-            // camera take over before the usual free power selections start.
-            if (timeLabPending) rewardRecoveryChecked = false;
+            // The Past rewards can arrive while the destination camera is still loading.
+            if (interactionSuspended || !NanoRewardWorld || !NanoRewardWorld.IsReady) rewardRecoveryChecked = false;
             else if (session.Snapshot.Nanos.Any(nano => nano.Id == id && nano.SkillId == 0)) StartNanoReward(id);
             if (showNpcMessagesInChat) AppendNpcChat("", T("Nano acquired: ", "Получено нано: ") + item.Name);
         }
@@ -171,9 +170,7 @@ namespace FFOne.UI
             }
             else if (string.IsNullOrWhiteSpace(greeting))
             {
-                if (ConversationNpcId.HasValue && transportHub?.Npc == next.NpcType)
-                    GetWorldAnnotations().ShowNpcGreeting(next, T("Where are you headed?", "Куда хочешь отправиться?"));
-                else worldAnnotations?.DismissGreeting(next.Id);
+                worldAnnotations?.DismissGreeting(next.Id);
             }
             else if (ConversationNpcId.HasValue)
             {
@@ -181,7 +178,23 @@ namespace FFOne.UI
                 if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(next.NpcType), greeting);
             }
             else PublishNpcSpeech(next, greeting);
-            ServiceVoice?.Invoke(next, quest ? "QGreeting" : "Greeting");
+            var cue = GreetingCue(speaker, transportHub?.Npc == next.NpcType, quest);
+            if (cue != null) ServiceVoice?.Invoke(next, cue);
+        }
+
+        internal static string GreetingCue(WorldNpcDefinition speaker, bool pilot, bool quest)
+        {
+            if (quest) return "QGreeting";
+            if (speaker?.VoiceOverrides?.ContainsKey("Greeting") == true) return "Greeting";
+            if (pilot) return null;
+            // Shared vendor banks also belong to robot and monkey models. Their
+            // generic pitch is independent of the speaker's own written directions.
+            if (speaker is { IsVendor: true, VoiceOwner: string bank } &&
+                (bank.StartsWith("M_", StringComparison.OrdinalIgnoreCase) ||
+                 bank.StartsWith("F_", StringComparison.OrdinalIgnoreCase) ||
+                 bank.Equals("mvehicle", StringComparison.OrdinalIgnoreCase) ||
+                 bank.Equals("fvehicle", StringComparison.OrdinalIgnoreCase))) return null;
+            return "Greeting";
         }
 
         void RevealConversation()

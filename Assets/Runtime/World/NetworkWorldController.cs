@@ -45,14 +45,16 @@ namespace FFOne.World
         public float MouseSensitivity { get; set; } = 1;
         public bool InvertMouseY { get; set; }
         public JObject Preferences { get; set; } = SettingsPreferences.Defaults();
-        internal bool AllCharacterShadows => (int?)Preferences?["graphics"]?["shadow"] != 0;
+        Characters.PlayerContactShadow playerShadow;
+        internal bool UseContactShadows => (int?)Preferences?["graphics"]?["shadow"] == 0;
 
         internal void ApplyGraphics()
         {
             if (Stream) Stream.ApplyGraphics(Preferences?["graphics"]);
             if (projection) projection.ApplyGraphics(Preferences?["graphics"]);
+            if (playerShadow) playerShadow.enabled = UseContactShadows;
             if (Replicas)
-                foreach (var actor in Replicas.Actors) actor.SetContactShadow(AllCharacterShadows);
+                foreach (var actor in Replicas.Actors) actor.SetContactShadow(UseContactShadows, Replicas);
         }
         public byte MoveDirection { get; private set; }
         public Vector3 Velocity { get; private set; }
@@ -109,11 +111,12 @@ namespace FFOne.World
 
         internal void FocusAttack(NetworkEntityView enemy)
         {
-            if (!forcedFocus && cameraInput.CombatFocus && ValidFocus(enemy)) focusedEnemy = enemy;
+            if (!forcedFocus && cameraInput.CombatFocus) focusedEnemy = ValidFocus(enemy) ? enemy : null;
         }
 
-        static bool ValidFocus(NetworkEntityView enemy) =>
-            enemy && enemy.isActiveAndEnabled && enemy.Hostile && enemy.Entity is { Hidden: false, Hp: > 0 };
+        bool ValidFocus(NetworkEntityView enemy) =>
+            enemy && enemy.isActiveAndEnabled && enemy.Hostile && enemy.Entity is { Hidden: false, Hp: > 0 } &&
+            Player && LegacyGameplayCameraInput.InFocusRange(Player.position, enemy.transform.position);
 
         void ClearCameraFocus()
         {
@@ -129,10 +132,21 @@ namespace FFOne.World
                 ClearCameraFocus();
                 return;
             }
-            if (!ValidFocus(aim) && !ValidFocus(focusedEnemy)) return;
             if (ValidFocus(aim)) focusedEnemy = aim;
+            else if (!ValidFocus(focusedEnemy)) SelectCameraFocus(0);
+            if (!ValidFocus(focusedEnemy)) return;
             forcedFocus = true;
             cameraInput.ResetStickTimer();
+        }
+
+        void SelectCameraFocus(int direction)
+        {
+            if (!View || !Player || !Replicas) return;
+            var current = focusedEnemy ? focusedEnemy.transform.position + Vector3.up * (.5f * focusedEnemy.TargetHeight) : default;
+            var search = new LegacyGameplayCameraInput.FocusSearch(View, Player, worldHits, direction, current);
+            foreach (var actor in Replicas.Actors)
+                if (ValidFocus(actor) && search.Consider(actor.transform, actor.TargetHeight, actor.Definition.Radius))
+                    focusedEnemy = actor;
         }
 
         public static bool HasCoverage(int mapNumber, Vector3 position)
@@ -194,7 +208,8 @@ namespace FFOne.World
                 playerAttackUntil = 0;
                 motor = playerObject.AddComponent<CharacterController>();
                 playerObject.AddComponent<SliderGroundContact>().Owner = this;
-                playerObject.AddComponent<FFOne.Characters.PlayerContactShadow>();
+                playerShadow = playerObject.AddComponent<Characters.PlayerContactShadow>();
+                playerShadow.enabled = UseContactShadows;
                 NativePlayerMotor.Configure(motor);
                 UpdateCamera();
                 MapNumber = entry.MapNumber;
@@ -247,13 +262,13 @@ namespace FFOne.World
             CarrySlider();
             if (!Stream.CanMove) return;
             float delta = Mathf.Min(Time.deltaTime, .1f);
-            bool canMove = !playerDead && !BuffMovementBlocked && Application.isFocused;
-            bool canInput = canMove && !InputBlocked;
+            // Losing window focus suppresses new input without cancelling autorun.
+            bool canMove = !playerDead && !BuffMovementBlocked;
+            bool canInput = canMove && !InputBlocked && Application.isFocused;
             if (canInput && !ridingRoute) UpdateLook(readMouse, delta);
             freeCamera = canInput && GameplayInput.Held(GameplayAction.FreeCamera) &&
                 !GameplayInput.Held(GameplayAction.RightTurn) && !GameplayInput.Held(GameplayAction.LeftTurn);
-            float forward = canInput ? GameplayInput.Movement(GameplayAction.Up) - GameplayInput.Movement(GameplayAction.Down) : 0;
-            float side = canInput ? GameplayInput.Movement(GameplayAction.Right) - GameplayInput.Movement(GameplayAction.Left) : 0;
+            var (side, forward, stick) = canInput ? GameplayInput.Movement() : default;
             // L3 can be pressed while still pushing the stick. Cancel on the next
             // movement after release, not on the same held direction a frame later.
             bool steering = forward != 0 || side != 0;
@@ -295,12 +310,14 @@ namespace FFOne.World
             bool onFoot = !PersonalVehicleMounted && !chatFlight && !NativePlayerMotor.IsWater(surface);
             bool faceMovement = onFoot && !freeCamera && !ready && !InventoryOpen &&
                 ((bool?)Preferences?["display"]?["face_movement"] ?? true);
-            bool walking = onFoot && !ready && NativePlayerMotor.Walking(side, forward, canInput && keys?.altKey.isPressed == true);
+            var (walking, runBlend) = onFoot && !ready
+                ? NativePlayerMotor.Gait(side, forward, canInput && !stick && keys?.altKey.isPressed == true)
+                : (false, 1f);
             cameraInput.Follow(ref yaw, side, forward, delta,
-                canInput && !ready && !walking && !chatFlight && !freeCamera && !focusedEnemy);
+                canInput && !ready && !walking && !chatFlight && !freeCamera && !focusedEnemy, stick, PersonalVehicleMounted);
             avatar.SetWeaponHolstered(equippedWeaponId > 0 && !ready && Time.time >= weaponDrawnUntil &&
                 (bool?)Preferences?["display"]?["hide_idle_weapon"] == true);
-            Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta, grounded, walking, faceMovement);
+            Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta, grounded, runBlend, faceMovement);
             var before = Player.position;
             bool dashing = nanoDashTime > 0 && !playerDead && !BuffMovementBlocked;
             if (dashing)
@@ -459,9 +476,13 @@ namespace FFOne.World
         {
             var mouse = readMouse && Mouse.current != null
                 ? LegacyGameplayCameraInput.Look(Mouse.current.delta.ReadValue(), MouseSensitivity, InvertMouseY) : Vector2.zero;
-            var pad = Gamepad.current == null ? Vector2.zero :
-                GameplayInput.PadLook(delta, (float?)Preferences?["input"]?["pad_sensitivity"] ?? 5,
-                    (bool?)Preferences?["input"]?["pad_invert_y"] ?? false);
+            var pad = GameplayInput.PadLook(delta, (float?)Preferences?["input"]?["pad_sensitivity"] ?? 5,
+                (bool?)Preferences?["input"]?["pad_invert_y"] ?? false, out float horizontal);
+            if (forcedFocus && ValidFocus(focusedEnemy))
+            {
+                int step = cameraInput.FocusStep(horizontal);
+                if (step != 0) SelectCameraFocus(step);
+            }
             float turn = ((GameplayInput.Held(GameplayAction.RightTurn) ? 1 : 0) -
                 (GameplayInput.Held(GameplayAction.LeftTurn) ? 1 : 0)) * 100 * delta;
             Vector3? direction = ValidFocus(focusedEnemy)
@@ -543,7 +564,9 @@ namespace FFOne.World
             if (!HasCoverage(MapNumber, destination))
             { error = $"Server destination has no imported world at {x}, {y}, {z}."; MovementEnabled = false; return; }
             nextPoisonSample = 0;
+            var previousPosition = Player.position;
             NativePlayerMotor.Teleport(motor, destination);
+            if (LocalNano) LocalNano.MoveWithOwner(Player.position - previousPosition);
             StopSlope();
             vertical = 0; Jumping = false; Velocity = Vector3.zero; MoveDirection = 0;
             nanoDashTime = 0; nanoJumpFresh = false;
@@ -623,44 +646,25 @@ namespace FFOne.World
 
         internal NetworkEntityView Target(out Vector3? contact, float range = 50) => Target(out contact, out _, range);
 
-        internal NetworkEntityView Target(out Vector3? contact, out NetworkEntityView direct, float range = 50) =>
-            Target(out contact, out direct, out _, range);
-
-        internal NetworkEntityView Target(out Vector3? contact, out NetworkEntityView direct, out WeaponSelection selection, float range = 50)
+        internal NetworkEntityView Target(out Vector3? contact, out WeaponSelection selection, float range = 50)
         {
             contact = null;
-            direct = null;
             selection = default;
             if (!View || !Player || !Replicas) return null;
             var ray = View.ViewportPointToRay(new Vector3(.5f, .5f));
-            direct = RayTarget(ray, range, out contact);
-            var origin = Player.position;
-            // Preserve precise dialogue and player interaction. The camera can
-            // also intersect a speaker behind the avatar or too far to talk.
-            if (direct && !direct.Hostile)
-            {
-                var offset = direct.transform.position - origin;
-                if (!direct.IsNpc || offset.sqrMagnitude <= 8 * 8 &&
-                    Vector3.Dot(Vector3.ProjectOnPlane(ray.direction, Vector3.up), offset) >= 0) return direct;
-            }
+            var direct = RayTarget(ray, range, out contact);
+            if (!direct || !direct.Hostile) return direct;
 
             var weapon = equippedWeaponId > 0 ? WorldWeaponCatalog.Load().Find(equippedWeaponId) : null;
             if (weapon?.Projectile == true) return direct;
-            var cone = new WeaponTargetCone(origin, ray.direction, weapon, range);
-            selection = Replicas.SelectEnemies(cone, weapon?.Targets ?? 1);
-            var enemy = selection.Primary;
-            if (enemy == direct) return direct;
-            if (direct && direct.Hostile)
-            {
-                var feet = direct.transform.position;
-                var npc = direct.Definition;
-                if (!cone.CanSee(feet, npc.Height, npc.Radius)) direct = null;
-            }
-            // Keep an unobstructed manual target for inspection and Nano powers.
-            // InWeaponReach enforces the weapon cone independently at fire time.
-            if (!enemy && direct) return direct;
+            // The cone can add secondary hits only after the crosshair hits a
+            // valid primary. A distant direct hit remains available to Nano powers.
+            var cone = new WeaponTargetCone(Player.position, ray.direction, weapon, range);
+            selection = Replicas.SelectEnemies(direct, cone, weapon?.Targets ?? 1);
+            if (selection.Primary || cone.CanSee(direct.transform.position, direct.Definition.Height, direct.Definition.Radius))
+                return direct;
             contact = null;
-            return enemy;
+            return null;
         }
 
         NetworkEntityView RayTarget(Ray ray, float range, out Vector3? contact)

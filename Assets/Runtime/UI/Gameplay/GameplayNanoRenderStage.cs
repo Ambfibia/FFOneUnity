@@ -17,6 +17,7 @@ namespace FFOne.UI
     {
         const float PortraitFov = 45;
         static readonly Quaternion PortraitTilt = Quaternion.Euler(-10, 0, 0);
+        internal static readonly Vector3 BeltCameraPosition = Vector3.up * .3f + PortraitTilt * (Vector3.forward * .8f);
 
         sealed class Slot
         {
@@ -37,7 +38,7 @@ namespace FFOne.UI
         }
         readonly Slot[] slots = { new Slot(), new Slot(), new Slot() };
         bool disposed;
-        bool renderBeforePresent;
+        bool windowPreview;
 #if UNITY_EDITOR
         Scene previewScene;
 #endif
@@ -52,7 +53,7 @@ namespace FFOne.UI
         {
             var owner = new GameObject(stageName) { hideFlags = HideFlags.HideAndDontSave };
             var stage = owner.AddComponent<GameplayNanoRenderStage>();
-            stage.renderBeforePresent = true;
+            stage.windowPreview = true;
 #if UNITY_EDITOR
             if (!Application.isPlaying)
             {
@@ -125,7 +126,7 @@ namespace FFOne.UI
                         renderer.sharedMaterials = materials;
                     }
                     slot.Animation = slot.Model.GetComponentInChildren<Animation>();
-                    slot.CameraPosition = FitPortrait(slot.Model, slot.Animation, renderers);
+                    slot.CameraPosition = windowPreview ? FitPortrait(slot.Model, slot.Animation, renderers) : BeltCameraPosition;
                     if (slot.Animation)
                     {
                         foreach (AnimationState state in slot.Animation) state.wrapMode = WrapMode.Loop;
@@ -176,12 +177,16 @@ namespace FFOne.UI
                 else slot.ResizeStableFrames = 0;
                 if (resize)
                 {
-                    var next = PreviewRenderQuality.Create(size, renderBeforePresent ? name + " " + i : "Animated Nano HUD " + i);
+                    var next = PreviewRenderQuality.Create(size, windowPreview ? name + " " + i : "Animated Nano HUD " + i);
                     if (!next.Create()) { ReleaseObject(next); continue; }
                     var previous = slot.Texture;
                     slot.Texture = next;
                     slot.Camera.targetTexture = slot.Texture;
-                    if (!renderBeforePresent) target.image = slot.Texture;
+                    if (!windowPreview)
+                    {
+                        slot.Camera.projectionMatrix = BeltProjection(target.layout.size, slot.Camera.nearClipPlane, slot.Camera.farClipPlane);
+                        target.image = slot.Texture;
+                    }
                     slot.ResizeStableFrames = 0;
                     if (previous)
                     {
@@ -191,7 +196,7 @@ namespace FFOne.UI
                     }
                 }
                 slot.Camera.transform.position = slot.Model.transform.position + slot.CameraPosition + Vector3.up * slot.CameraOffset;
-                if (renderBeforePresent && target.image != slot.Texture)
+                if (windowPreview && target.image != slot.Texture)
                 {
                     var request = new UniversalRenderPipeline.SingleCameraRequest { destination = slot.Texture };
                     if (RenderPipeline.SupportsRenderRequest(slot.Camera, request))
@@ -202,12 +207,20 @@ namespace FFOne.UI
             }
         }
 
-        // Fit the square HUD, inventory and journal cameras once, before the first
+        // Extend only the top of the original square frustum. The belt, stamina
+        // drop and model scale stay anchored to the same pixels during a jump.
+        internal static Matrix4x4 BeltProjection(Vector2 size, float near, float far)
+        {
+            float half = near * Mathf.Tan(PortraitFov * .5f * Mathf.Deg2Rad);
+            return Matrix4x4.Frustum(-half, half, -half, half * (2 * size.y / size.x - 1), near, far);
+        }
+
+        // Fit the square inventory and journal cameras once, before the first
         // frame. Imported renderer bounds also include attacks and withdrawal.
         internal static Vector3 FitPortrait(GameObject model, Animation animation, Renderer[] renderers)
         {
             var focus = Vector3.up * .3f;
-            if (!animation) return focus + PortraitTilt * (Vector3.forward * .8f);
+            if (!animation) return BeltCameraPosition;
             var local = Matrix4x4.TRS(model.transform.position + focus, PortraitTilt, Vector3.one).inverse;
             float slope = Mathf.Tan(PortraitFov * .5f * Mathf.Deg2Rad) * .9f;
             float upper = 0, lower = 0, distance = .8f;

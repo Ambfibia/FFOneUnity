@@ -15,6 +15,80 @@ namespace FFOne.Tests
     public sealed class NativeEnvironmentEffectsTests
     {
         [Test]
+        public void WarpSmokeEncirclesTheHorizontalSpiralAtSeventyPercentOpacity()
+        {
+            foreach (var name in new[] { "x_com_apm", "x_com_dpm" })
+            {
+                var shape = ParticlePrefab(name).shape;
+                Assert.That(shape.shapeType, Is.EqualTo(ParticleSystemShapeType.Circle));
+                var normal = Quaternion.Euler(shape.rotation) * Vector3.forward;
+                Assert.That(Mathf.Abs(normal.y), Is.GreaterThan(.999f));
+                Assert.That(shape.radius, Is.EqualTo(4));
+            }
+            var material = ParticlePrefab("x_com_bpm").GetComponent<ParticleSystemRenderer>().sharedMaterial;
+            Assert.That(material.GetFloat("_SrcBlend"), Is.EqualTo((float)UnityEngine.Rendering.BlendMode.SrcAlpha));
+            Assert.That(material.GetFloat("_DstBlend"), Is.EqualTo((float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+            Assert.That(2 * material.GetColor("_TintColor").a, Is.EqualTo(.7f).Within(.001f));
+        }
+
+        [TestCase(63)]
+        [TestCase(368)]
+        public void RunParticlesRetainEncodedNeutralTint(int id)
+        {
+            var root = new GameObject("Run effect");
+            try
+            {
+                var spawned = NativeCombatEffect.Spawn(root.transform, id, 1, false, null, -1);
+                var block = new MaterialPropertyBlock();
+                spawned.GetComponentInChildren<ParticleSystemRenderer>().GetPropertyBlock(block);
+                Assert.That(block.GetVector("_TintColor"), Is.EqualTo(Vector4.one * .5f));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [TestCase(6, 10f / 3)]
+        [TestCase(7, 5f)]
+        [TestCase(4, 20f / 3)]
+        [TestCase(5, 25f / 3)]
+        public void GuideChangerProjectsTheFourPortraitsInSequence(int part, float peak)
+        {
+            const string folder = "Assets/Environment/StreetFurniture/Signs/BillboardSign/Prefabs/";
+            var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
+                folder + $"BillboardSign_Part{part:00}.prefab"));
+            try
+            {
+                var motion = root.GetComponentInChildren<WorldSceneAnimation>();
+                var board = motion.GetComponent<WorldBillboard>();
+                var renderer = root.GetComponentInChildren<MeshRenderer>();
+                Assert.True(motion.PlayAutomatically && motion.Clip.Looped);
+                Assert.False(motion.AnimateOnlyIfVisible, "All four portraits must share the same clock.");
+                Assert.That(board.Mode, Is.Zero);
+                Assert.AreSame(renderer.transform, board.Models.Single());
+                Assert.AreSame(renderer.transform, motion.Visibility.Single());
+                var normal = renderer.GetComponent<MeshFilter>().sharedMesh.normals[0];
+                Assert.Less(Vector3.Dot(board.transform.forward, renderer.transform.TransformDirection(normal)), -.99f);
+
+                // Sample the actual material without requiring a Game view repaint in edit mode.
+                motion.Visibility = System.Array.Empty<Transform>();
+                var player = new WorldAnimationPlayer(motion, null);
+                var material = renderer.sharedMaterial;
+                player.Update(peak);
+                float brightness = material.GetVector("_Emission").z;
+                Assert.That(brightness, Is.GreaterThan(1.25f));
+                player.Update(motion.Clip.Duration * .5f);
+                Assert.That(material.GetVector("_Emission").z, Is.LessThan(.05f));
+                player.Update(motion.Clip.Duration * .5f);
+                Assert.That(material.GetVector("_Emission").z, Is.EqualTo(brightness).Within(.001f));
+            }
+            finally
+            {
+                foreach (var owner in root.GetComponentsInChildren<WorldRendererMaterials>())
+                    LifecycleTest.Invoke(owner, "OnDestroy");
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
         public void PersistentHologramUsesEncodedTintBeforeParticleMultiplication()
         {
             // Exercise the non-graph fallback without changing the saved portrait.

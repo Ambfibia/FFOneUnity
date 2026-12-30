@@ -169,11 +169,10 @@ namespace FFOne.UI
 
     // Primary main.unity3d SHA256 01b544976b2d54355507cf30fe6dfada2b476b92b209a3d47c1499669ed9b4ef.
     // AssetLoader.FullScreen/DrawPercent + AssetLoaderSkin1377; DrawAll uses ScaleAndCrop.
-    // Textures: sharedassets0.assets181 LoadingWindow,605 LoadingBar,369 load.
-    // Keep the accepted previous-build load.png route intact; this explicit primary route is separate.
+    // Window and bar use the primary layout. Both localized backdrops use the green-jacket artwork.
     public static class RetrobutionLoadingPresentation
     {
-        public const string BackgroundAddress = "ui/en/gameplay/loading/retrobution-load";
+        public const string BackgroundAddress = "ui/en/gameplay/loading/load";
         internal const string RussianBackgroundAddress = "ui/ru/gameplay/loading/load";
 
         internal static async Task<Texture2D> LoadBackgroundAsync(string language, CancellationToken cancellation = default)

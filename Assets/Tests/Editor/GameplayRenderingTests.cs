@@ -13,6 +13,22 @@ namespace FFOne.Tests
 {
     public sealed class GameplayRenderingTests
     {
+        [Test]
+        public void WindowsWorldUsesTheSameForwardPlusBindingsAsTheFrontend()
+        {
+            // The streamed world pipeline is loaded separately from the player settings.
+            // A Forward renderer left the bundled terrain and toon shaders unbound on Vulkan.
+            foreach (var path in new[] { "Assets/Settings/Rendering/PC_RPAsset.asset", "Assets/World/Settings/RenderPipeline.asset" })
+            {
+                var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
+                Assert.That(pipeline, Is.Not.Null, path);
+                var renderer = pipeline.rendererDataList[0] as UniversalRendererData;
+                Assert.That(renderer, Is.Not.Null, path);
+                Assert.That(renderer.renderingMode, Is.EqualTo(RenderingMode.ForwardPlus), path);
+            }
+            Assert.That(PlayerSettings.GetGraphicsAPIs(BuildTarget.StandaloneWindows64), Does.Contain(GraphicsDeviceType.Vulkan));
+        }
+
         [TestCase("Assets/World/Settings/Renderer.asset")]
         [TestCase("Assets/Settings/Rendering/PC_Renderer.asset")]
         [TestCase("Assets/Settings/Rendering/Mobile_Renderer.asset")]

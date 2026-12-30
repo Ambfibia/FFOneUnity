@@ -10,6 +10,31 @@ namespace FFOne.UI
 {
     public sealed partial class SettingsWindow
     {
+        // The 170 px artwork includes its five ticks. Stretch only the gaps between them.
+        static readonly float[] TrackCuts = { 0, 12, 44, 49, 81, 86, 118, 123, 157, 170 };
+
+        static void DrawWideTrack(MeshGenerationContext context, Texture2D texture)
+        {
+            Rect rect = context.visualElement.contentRect;
+            var mesh = context.Allocate(TrackCuts.Length * 2, (TrackCuts.Length - 1) * 6, texture);
+            float extra = (rect.width - TrackCuts[^1]) / 4;
+            for (int i = 0; i < TrackCuts.Length; i++)
+            {
+                float x = rect.x + TrackCuts[i] + Mathf.Round(i / 2 * extra);
+                float u = TrackCuts[i] / TrackCuts[^1];
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x, rect.yMin, Vertex.nearZ), uv = new Vector2(u, 1), tint = Color.white });
+                mesh.SetNextVertex(new Vertex { position = new Vector3(x, rect.yMax, Vertex.nearZ), uv = new Vector2(u, 0), tint = Color.white });
+                if (i == 0) continue;
+                ushort top = (ushort)(i * 2);
+                mesh.SetNextIndex((ushort)(top - 2));
+                mesh.SetNextIndex(top);
+                mesh.SetNextIndex((ushort)(top - 1));
+                mesh.SetNextIndex((ushort)(top - 1));
+                mesh.SetNextIndex(top);
+                mesh.SetNextIndex((ushort)(top + 1));
+            }
+        }
+
         string captureAction, captureSlot;
         Button captureTrigger;
         double captureDeadline;
@@ -97,18 +122,22 @@ namespace FFOne.UI
             }
             B("default-bindings").clicked += () => { Preferences.ResetBindings(false); Refresh(); };
             B("default-gamepad").clicked += () => { Preferences.ResetBindings(true); Refresh(); };
-            var toggleCamera = B("camera-settings");
-            toggleCamera.clicked += () =>
+            BindControlsPage("camera-settings", "option-camera-open", "option-speed-open");
+            BindControlsPage("speed-settings", "option-speed-open", "option-camera-open");
+            BindSpeed("option-walk", "movement.walk_speed", NativePlayerMotor.MinWalkSpeed, NativePlayerMotor.MaxWalkSpeed);
+            BindSpeed("option-uphill", "movement.uphill_penalty", NativePlayerMotor.MinUphillPenalty, NativePlayerMotor.MaxUphillPenalty);
+            BindSpeed("option-rollback", "movement.rollback_acceleration", NativePlayerMotor.MinRollbackAcceleration, NativePlayerMotor.MaxRollbackAcceleration);
+            B("default-walk").clicked += () =>
             {
-                EndCapture();
-                window.ToggleInClassList("option-camera-open");
+                Preferences.Set("movement.walk_speed", NativePlayerMotor.DefaultWalkSpeed);
                 Refresh();
             };
-            refreshers.Add(() =>
+            B("default-board").clicked += () =>
             {
-                if (window.ClassListContains("option-camera-open"))
-                    toggleCamera.text = T("ui.option.controls.key_mapping", "KEY MAPPING");
-            });
+                Preferences.Set("movement.uphill_penalty", NativePlayerMotor.DefaultUphillPenalty);
+                Preferences.Set("movement.rollback_acceleration", NativePlayerMotor.DefaultRollbackAcceleration);
+                Refresh();
+            };
             var camera = FFView.RequireClass<VisualElement>(window, "option-camera");
             var values = camera.Query<Label>(className: "option-camera-value").ToList();
             int valueIndex = 0;
@@ -125,6 +154,50 @@ namespace FFOne.UI
                 e.StopImmediatePropagation();
             },TrickleDown.TrickleDown);
         }
+        void BindControlsPage(string role, string active, string other)
+        {
+            var button = B(role);
+            button.clicked += () =>
+            {
+                EndCapture();
+                window.RemoveFromClassList(other);
+                window.ToggleInClassList(active);
+                Refresh();
+            };
+            refreshers.Add(() =>
+            {
+                if (window.ClassListContains(active))
+                    button.text = T("ui.option.controls.key_mapping", "KEY MAPPING");
+            });
+        }
+
+        void BindSpeed(string role, string key, int minimum, int maximum)
+        {
+            const int step = 10;
+            var slider = FFView.RequireClass<Slider>(window, role);
+            var label = FFView.RequireClass<Label>(slider.parent, "option-camera-value");
+            slider.lowValue = minimum;
+            slider.highValue = maximum;
+            // A percentage-based nudge on the walking range would round back to the same speed.
+            slider.RegisterCallback<NavigationMoveEvent>(e =>
+            {
+                if (e.direction is not (NavigationMoveEvent.Direction.Left or NavigationMoveEvent.Direction.Right)) return;
+                slider.value += e.direction == NavigationMoveEvent.Direction.Left ? -step : step;
+                e.StopImmediatePropagation();
+            }, TrickleDown.TrickleDown);
+            slider.RegisterValueChangedCallback(e => Execute(() =>
+            {
+                Preferences.Set(key, Mathf.RoundToInt(e.newValue / step) * step);
+                Refresh();
+            }));
+            refreshers.Add(() =>
+            {
+                int speed = Preferences.Get<int>(key);
+                slider.SetValueWithoutNotify(speed);
+                label.text = speed.ToString();
+            });
+        }
+
         void BeginCapture(string action, string slot, Button trigger)
         {
             if (modalOpen || captureAction != null) return;

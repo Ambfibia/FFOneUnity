@@ -13,14 +13,18 @@ namespace FFOne.UI
         public Image Portrait { get; }
         internal VisualElement PlayerStatus => topLeft;
         internal VisualElement StatusEffects => statusStack;
+        internal VisualElement StatusCard => statusCard;
         internal readonly GameplayCompass Compass;
-        readonly VisualElement statusStack, statusCard;
+        readonly VisualElement statusStack, statusCard, statusDetails;
         readonly Image[] buffIcons = new Image[26];
         readonly float[] fractions = new float[26];
 
-        internal void SetStatusVisible(bool visible)
+        internal void SetStatusVisible(bool visible, float opacity = 1)
         {
+            statusDetails.style.opacity = opacity;
             statusCard.EnableInClassList("ui-suppressed", !visible);
+            var host = visible ? statusCard : statusStack;
+            if (buffStrip.parent != host) host.Add(buffStrip);
         }
         // The name box spans the full bar even as the fill shrinks.
         internal VisualElement HealthHint => name.parent;
@@ -45,7 +49,6 @@ namespace FFOne.UI
         readonly VisualElement playerBackground;
         readonly Label name, level;
         readonly EventCallback<GeometryChangedEvent> geometry;
-        GameplayUiState state;
         float fullHealthWidth, healthFraction, delayedHealth, hold;
         float? experienceFraction;
         bool healthInitialized;
@@ -60,6 +63,7 @@ namespace FFOne.UI
             buffStrip = FFView.InstantiateClass(BuffHudAddress, "gameplay-buffs");
             statusStack = FFView.RequireClass<VisualElement>(topLeft, "ff-status-stack");
             statusCard = FFView.RequireClass<VisualElement>(topLeft, "ff-status-card");
+            statusDetails = FFView.RequireClass<VisualElement>(statusCard, "ff-status-details");
             statusCard.Add(buffStrip);
             Compass = new GameplayCompass(statusStack);
             center = FFView.RequireClass<VisualElement>(View, "hud-projectile-crosshair");
@@ -80,6 +84,9 @@ namespace FFOne.UI
             // CnGuiCharacter_info uses pMenuSkin.label (Chalet), including the
             // level digits. Keep its accepted Cyrillic-capable replacement.
             FFWidgets.Font(name, true, 12); FFWidgets.Font(level, true, 12);
+            // The status card can start hidden. Its first layout can occur much
+            // later than the root's and must still establish the full HP width.
+            health.RegisterCallback<GeometryChangedEvent>(MeasureHealthBar);
             geometry = _ => Layout();
             View.RegisterCallback(geometry);
             parent.Add(View);
@@ -88,7 +95,6 @@ namespace FFOne.UI
 
         public void Bind(GameplayUiState snapshot)
         {
-            state = snapshot;
             name.text = snapshot.DisplayName;
             // CnGuiCharacter_info.Update formats the source level with Int32.ToString("00").
             level.text = snapshot.Level.ToString("00", CultureInfo.InvariantCulture);
@@ -268,16 +274,20 @@ namespace FFOne.UI
             }
             center.style.left = (int)width / 2; center.style.top = (int)height / 2;
             expFrame.style.width = width;
-            if (fullHealthWidth <= 0 && float.IsFinite(health.resolvedStyle.width) && health.resolvedStyle.width > 0)
-            {
-                fullHealthWidth = health.resolvedStyle.width;
-                if (state != null) SetHealth(state.HealthFraction);
-            }
             DrawExperience();
+        }
+
+        void MeasureHealthBar(GeometryChangedEvent change)
+        {
+            if (!(change.newRect.width > 0) || !float.IsFinite(change.newRect.width)) return;
+            fullHealthWidth = change.newRect.width;
+            health.UnregisterCallback<GeometryChangedEvent>(MeasureHealthBar);
+            if (healthInitialized) DrawHealth();
         }
 
         public void Dispose()
         {
+            health.UnregisterCallback<GeometryChangedEvent>(MeasureHealthBar);
             View.UnregisterCallback(geometry);
             if (Portrait.panel != null) Portrait.image = null;
             View.RemoveFromHierarchy();

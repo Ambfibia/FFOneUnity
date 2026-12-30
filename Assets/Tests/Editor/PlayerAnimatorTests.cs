@@ -235,6 +235,24 @@ namespace FFOne.Tests
 
         [TestCase("male")]
         [TestCase("female")]
+        public void ForwardStickNoiseKeepsCombatAndVehiclePosesStraight(string gender)
+        {
+            using var rig = new AnimatedRig(gender, true);
+            foreach (var prefix in new[] { "rifle", "scooter_", "board_" })
+            {
+                rig.Motion.UpdateLocomotion(.7f, .7f, true, false, prefix, prefix == "rifle", .5f);
+                Assert.That(rig.Animator.GetFloat("RightTurn"), Is.EqualTo(.5f), prefix);
+                foreach (float drift in new[] { -.08f, .08f })
+                {
+                    rig.Motion.UpdateLocomotion(drift, .97f, true, false, prefix, prefix == "rifle", .5f);
+                    Assert.That(rig.Animator.GetFloat("LeftTurn"), Is.Zero, prefix);
+                    Assert.That(rig.Animator.GetFloat("RightTurn"), Is.Zero, prefix);
+                }
+            }
+        }
+
+        [TestCase("male")]
+        [TestCase("female")]
         public void ScooterUsesItsOwnTurnLayersAndSwitchingToBoardRestoresOrdinaryTurns(string gender)
         {
             using var rig = new AnimatedRig(gender, true);
@@ -306,6 +324,47 @@ namespace FFOne.Tests
             Expect("riflerun", 30, true, combat: true);
             Expect("walk", 30, true);
             Expect("jump", 120, true, jump: true);
+        }
+
+        [TestCase(1, "male")]
+        [TestCase(2, "female")]
+        public void RemoteGaitCrossfadesBetweenTheSelectedCharactersOwnWalkAndRun(int genderCode, string gender)
+        {
+            var root = new GameObject("Remote gait");
+            try
+            {
+                var actor = root.AddComponent<NetworkEntityView>();
+                actor.Entity = new WorldEntity
+                {
+                    Kind = WorldEntityKind.Player, Hp = 100, Character = CreationCatalog.Preview(Draft(genderCode))
+                };
+                actor.Avatar = root.AddComponent<NativeAvatarPreview>();
+                actor.Avatar.Apply(actor.Entity.Character);
+                Assert.That(actor.Avatar.IsReady, Is.True, actor.Avatar.LastError);
+                var animator = actor.Avatar.PlayerAnimation.Animator;
+                string skeleton = AssetDatabase.GetAssetPath(Prefab(gender));
+                Assert.That(skeleton, Is.Not.Empty);
+
+                void Move(byte direction, int speed, string name, bool blend = false)
+                {
+                    actor.Entity.MoveDirection = direction;
+                    actor.Entity.Speed = speed;
+                    actor.PresentPlayerMovement();
+                    Assert.That(actor.LastClip, Is.EqualTo(name));
+                    animator.Update(Frame);
+                    if (blend) Assert.That(animator.IsInTransition(0), Is.True);
+                    for (int i = 0; i < 30; i++) animator.Update(Frame);
+                    var clip = animator.GetCurrentAnimatorClipInfo(0).Single().clip;
+                    Assert.That(NativePlayerAnimator.MotionName(clip), Is.EqualTo(name));
+                    Assert.That(AssetDatabase.GetAssetPath(clip), Is.EqualTo(skeleton), name);
+                }
+                Move(1, 300, "walk");
+                Move(1, 800, "run", true);
+                Move(1, 300, "walk", true);
+                Move(5, 400, "runback");
+                Move(0, 0, "stand1");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
         [TestCase("", false)]

@@ -47,11 +47,15 @@ namespace FFOne.UI
                         }
                         display.Remove("scale_ui");
                     }
+                    (merged["input"] as JObject)?.Remove("pad_profile");
                     Validate(merged);
-                    // Early profiles filled every preset with player-only shadows.
-                    // Choosing shadows manually moves the UI to Custom (5).
-                    if ((int)merged["graphics"]["detail"] < 3)
-                        merged["graphics"]["shadow"] = 1;
+                    // Old profiles used 0 for player-only circles and 1 for all shadows.
+                    if (saved["graphics"]?["exclusive"] == null)
+                    {
+                        int detail = (int)merged["graphics"]["detail"];
+                        merged["graphics"]["shadow"] = detail < 5 ? PresetShadows(detail) :
+                            (int)merged["graphics"]["shadow"] == 0 ? 0 : 2;
+                    }
                     var bindings = merged["input"]["bindings"];
                     foreach (var action in GameplayInput.Map.actions)
                     {
@@ -70,13 +74,14 @@ namespace FFOne.UI
         {
             var defaults = JObject.Parse(@"{
           'schema':'ffone.unity-options.v1', 'text_locale':'en', 'voice_locale':'en',
-          'graphics':{'width':1920,'height':1080,'windowed':false,'detail':2,'visibility':5,'particles':2,
-            'toon':true,'glow':true,'anisotropic':true,'fade':true,'vegetation':true,'shadow':1,'texture':0},
+          'graphics':{'width':1920,'height':1080,'windowed':false,'exclusive':false,'detail':2,'visibility':5,'particles':2,
+            'toon':true,'glow':true,'anisotropic':true,'fade':true,'vegetation':true,'shadow':2,'texture':0},
           'sound':{'master':5,'effects':5,'voice':5,'ambient':5,'music':5,
             'master_enabled':true,'effects_enabled':true,'voice_enabled':true,'ambient_enabled':true,'music_enabled':true},
           'display':{'my_name':false,'other_name':false,'group_name':false,'npc_name':false,'monster_name':false,
             'floating_numbers':false,'balloon':true,'ui_scale_factor':1.0,'game_hint':true,
-            'minimap':true,'player_status':true,'nano_hud':true,'compass':false,
+            'minimap':true,'player_status':true,'nano_hud':true,'compass':false,'objective':true,
+            'player_status_auto':false,'nano_hud_auto':false,'objective_auto':false,
             'nanocom_clock':true,'chat_timestamp':false,
             'npc_messages_in_chat':true,'combat_in_chat':false,'animated_nanos':true,
             'face_movement':true,'hide_idle_weapon':false},
@@ -86,8 +91,14 @@ namespace FFOne.UI
           'camera':{'follow':false,'combat_focus':false,'fov':45,
             'foot':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0},
             'vehicle':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0}},
-          'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5,'pad_profile':0}
+          'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5}
         }");
+            defaults["movement"] = new JObject
+            {
+                ["walk_speed"] = NativePlayerMotor.DefaultWalkSpeed,
+                ["uphill_penalty"] = NativePlayerMotor.DefaultUphillPenalty,
+                ["rollback_acceleration"] = NativePlayerMotor.DefaultRollbackAcceleration
+            };
             defaults["input"]["bindings"] = SettingsInputDefaults.Create();
             var resolution = FrontendLayout.DefaultResolution(displayWidth, displayHeight);
             defaults["graphics"]["width"] = resolution.x;
@@ -115,9 +126,8 @@ namespace FFOne.UI
         public void Reset(string group)
         {
             var bindings = Draft["input"]["bindings"].DeepClone();
-            var pad = Draft["input"]["pad_profile"].DeepClone();
             Draft[group] = Defaults(displayWidth, displayHeight)[group].DeepClone(); Clean = false;
-            if (group == "input") { Draft[group]["bindings"] = bindings; Draft[group]["pad_profile"] = pad; }
+            if (group == "input") Draft[group]["bindings"] = bindings;
             if (group == "sound") { Committed[group] = Draft[group].DeepClone(); Persist(); }
         }
         internal void ResetBindings(bool gamepad)
@@ -129,8 +139,14 @@ namespace FFOne.UI
                         Set("input.bindings." + action.Name + "." + slot.Name, (string)slot.Value);
             Set(gamepad ? "input.pad_invert_y" : "input.invert_y", false);
             Set(gamepad ? "input.pad_sensitivity" : "input.sensitivity", 5);
-            if (gamepad) Set("input.pad_profile", 0);
         }
+
+        // Remember the preferred fullscreen mode while windowed for the fullscreen shortcut.
+        internal static UnityEngine.FullScreenMode ScreenMode(JToken graphics) =>
+            (bool)graphics["windowed"] ? UnityEngine.FullScreenMode.Windowed :
+            (bool)graphics["exclusive"] ? UnityEngine.FullScreenMode.ExclusiveFullScreen : UnityEngine.FullScreenMode.FullScreenWindow;
+
+        static int PresetShadows(int detail) => detail switch { 0 => 3, 1 or 2 => 2, 3 => 1, _ => 0 };
 
         public void Preset(int index)
         {
@@ -140,7 +156,7 @@ namespace FFOne.UI
             Set("graphics.particles", new[] { 3, 3, 2, 1, 0 }[index]);
             foreach (var key in new[] { "toon", "glow" }) Set("graphics." + key, index < 4);
             foreach (var key in new[] { "anisotropic", "fade" }) Set("graphics." + key, index < 3);
-            Set("graphics.vegetation", index < 2); Set("graphics.shadow", index < 3 ? 1 : 0);
+            Set("graphics.vegetation", index < 2); Set("graphics.shadow", PresetShadows(index));
             Set("graphics.texture", index < 3 ? 0 : index - 2);
         }
         public void Apply() { Committed = Copy(Draft); Persist(); Clean = true; }
@@ -231,7 +247,7 @@ namespace FFOne.UI
             if ((string)value["text_locale"] != "en" && (string)value["text_locale"] != "ru" ||
                 (string)value["voice_locale"] != "en" && (string)value["voice_locale"] != "ru") throw new InvalidDataException("Unsupported options locale.");
             Range("graphics.width", 320, 16384); Range("graphics.height", 200, 16384); Range("graphics.detail", 0, 5);
-            Range("graphics.visibility", 0, 10, false); Range("graphics.particles", 0, 3); Range("graphics.shadow", 0, 1); Range("graphics.texture", 0, 2);
+            Range("graphics.visibility", 0, 10, false); Range("graphics.particles", 0, 3); Range("graphics.shadow", 0, 3); Range("graphics.texture", 0, 2);
             Range("display.ui_scale_factor", 0, 1, false);
             Range("chat.width", GameplayChatPresentation.MinimumWidth, GameplayChatPresentation.MaximumWidth, false);
             Range("chat.height", GameplayChatPresentation.MinimumHeight, GameplayChatPresentation.MaximumHeight, false);
@@ -244,7 +260,10 @@ namespace FFOne.UI
                 foreach (string axis in new[] { "near_x", "near_y", "mid_x", "mid_y", "far_x", "far_y" })
                     Range("camera." + mode + "." + axis, -150, 150);
             }
-            Range("input.sensitivity", 1, 10); Range("input.pad_sensitivity", 1, 10); Range("input.pad_profile", 0, 2);
+            Range("input.sensitivity", 1, 10); Range("input.pad_sensitivity", 1, 10);
+            Range("movement.walk_speed", NativePlayerMotor.MinWalkSpeed, NativePlayerMotor.MaxWalkSpeed);
+            Range("movement.uphill_penalty", NativePlayerMotor.MinUphillPenalty, NativePlayerMotor.MaxUphillPenalty);
+            Range("movement.rollback_acceleration", NativePlayerMotor.MinRollbackAcceleration, NativePlayerMotor.MaxRollbackAcceleration);
         }
         static void Put(JObject root, string key, JToken value)
         {

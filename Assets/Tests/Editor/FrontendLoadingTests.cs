@@ -37,18 +37,19 @@ namespace FFOne.Tests
         [Test]
         public void PrimaryLoadingArtHasItsOwnAddressWithoutReplacingAcceptedBackground()
         {
-            Assert.That(RetrobutionLoadingPresentation.BackgroundAddress, Is.EqualTo("ui/en/gameplay/loading/retrobution-load"));
+            Assert.That(RetrobutionLoadingPresentation.BackgroundAddress, Is.EqualTo("ui/en/gameplay/loading/load"));
             const string primary = "Assets/UI/Artwork/en/gameplay/loading/retrobution-load.png";
             using var input = File.OpenRead(primary);
             using var sha = SHA256.Create();
             string hash = System.BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
             Assert.That(hash, Is.EqualTo("a08ddd03d9d92815da5aafb628b24e08c27b9e2ce483762b0f225db7ab6bb6b9"),
                 "Primary main.unity3d sharedassets0.assets Texture2D369, exact PNG payload.");
-            Assert.That(ContentAssets.Load<Texture2D>("ui/en/gameplay/loading/load"), Is.Not.Null);
+            Assert.That(ContentAssets.Load<Texture2D>("ui/en/gameplay/loading/retrobution-load"), Is.Not.Null);
             Assert.That(ContentAssets.Load<Texture2D>(RetrobutionLoadingPresentation.BackgroundAddress), Is.Not.Null);
         }
 
-        [TestCase("en", "ui/en/gameplay/loading/retrobution-load")]
+        [TestCase("en", "ui/en/gameplay/loading/load")]
+        [TestCase(null, "ui/en/gameplay/loading/load")]
         [TestCase("ru", "ui/ru/gameplay/loading/load")]
         public async Task LoadingUsesThePublishedBackgroundForTheTextLocale(string locale, string address)
         {

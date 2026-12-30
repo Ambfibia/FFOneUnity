@@ -73,6 +73,38 @@ namespace FFOne.Tests
             LifecycleTest.Invoke(projection, "LateUpdate");
         }
 
+        [Test]
+        public void NightTintFollowsDistrictBordersAndInteriorMapsWithoutGlow()
+        {
+            var tint = typeof(WorldCameraProjection).GetField("atmosphereTint", BindingFlags.Instance | BindingFlags.NonPublic);
+            var effect = typeof(WorldCameraProjection).GetField("glow", BindingFlags.Instance | BindingFlags.NonPublic);
+            projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["glow"] = false });
+            Color Sample(float x, float z)
+            {
+                camera.transform.position = new Vector3(x * 512, 0, z * 512);
+                LifecycleTest.Invoke(projection, "LateUpdate");
+                return (Color)tint.GetValue(projection);
+            }
+            var districts = new[] { (4, 6), (4, 7), (5, 6), (5, 7), (6, 6) };
+            foreach (var (x, z) in districts)
+                Apply(District(x, z, 1, Color.gray, Color.gray, Color.white));
+
+            var night = Sample(4.5f, 6.5f);
+            Assert.That(night.r, Is.InRange(.5f, .85f));
+            Assert.That(Sample(4.5f, 7.5f), Is.EqualTo(night));
+            Assert.That(Sample(5.5f, 6.5f), Is.EqualTo(night));
+            Assert.That(Sample(5.5f, 7.5f), Is.EqualTo(night));
+            Assert.That(Sample(6, 6.5f).r, Is.EqualTo((night.r + 1) / 2).Within(.001f));
+            Assert.That(effect.GetValue(projection), Is.Not.Null);
+            Assert.That(Sample(6.5f, 6.5f), Is.EqualTo(Color.white));
+            Assert.That(effect.GetValue(projection), Is.Null);
+
+            stream.MapNumber = 10; // Eddy's Lair
+            Assert.That(Sample(6.5f, 6.5f).r, Is.InRange(.5f, .8f));
+            stream.MapNumber = 7; // Mandark's House shares the outdoor tile.
+            Assert.That(Sample(6.5f, 6.5f), Is.EqualTo(Color.white));
+        }
+
         [TestCase("map_12_01", .0036f)]
         [TestCase("map_12_14", 0f)]
         public void AdditiveSceneOwnsItsFogAndReadingItRestoresTheActiveScene(string id, float density)
@@ -276,6 +308,40 @@ namespace FFOne.Tests
                 Object.DestroyImmediate(other.gameObject);
                 Object.DestroyImmediate(material);
             }
+        }
+
+        [TestCase(1, LightShadows.Hard, 1024, 2, 30)]
+        [TestCase(2, LightShadows.Soft, 2048, 4, 50)]
+        [TestCase(3, LightShadows.Soft, 4096, 4, 80)]
+        public void WorldShadowsRespectGraphicsAndRestorePortraitLighting(int quality, LightShadows shadows,
+            int resolution, int cascades, int distance)
+        {
+            stream.sun = targetOwner.AddComponent<Light>();
+            stream.sun.type = LightType.Directional;
+            stream.sun.shadows = LightShadows.None;
+            var portrait = targetOwner.AddComponent<Camera>();
+            portrait.enabled = false;
+            projection.Configure(stream, false);
+            var pipeline = (UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
+            var previous = (pipeline.mainLightShadowmapResolution, pipeline.shadowCascadeCount, pipeline.shadowDistance);
+            var graphics = new Newtonsoft.Json.Linq.JObject { ["shadow"] = quality, ["glow"] = false };
+            projection.ApplyGraphics(graphics);
+            RenderCamera("BeforeRender", portrait);
+            Assert.That(stream.sun.shadows, Is.EqualTo(LightShadows.None));
+            RenderCamera("AfterRender", portrait);
+            RenderCamera("BeforeRender", camera);
+            Assert.That(stream.sun.shadows, Is.EqualTo(shadows));
+            Assert.That(pipeline.mainLightShadowmapResolution, Is.EqualTo(resolution));
+            Assert.That(pipeline.shadowDistance, Is.EqualTo(distance));
+            Assert.That(pipeline.shadowCascadeCount, Is.EqualTo(cascades));
+            RenderCamera("AfterRender", camera);
+            Assert.That((pipeline.mainLightShadowmapResolution, pipeline.shadowCascadeCount, pipeline.shadowDistance), Is.EqualTo(previous));
+            Assert.That(stream.sun.shadows, Is.EqualTo(LightShadows.None));
+            graphics["shadow"] = 0;
+            projection.ApplyGraphics(graphics);
+            RenderCamera("BeforeRender", camera);
+            Assert.That(stream.sun.shadows, Is.EqualTo(LightShadows.None));
+            RenderCamera("AfterRender", camera);
         }
 
         [Test]

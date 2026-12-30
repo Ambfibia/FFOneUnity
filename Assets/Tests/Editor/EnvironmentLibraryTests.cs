@@ -37,6 +37,59 @@ namespace FFOne.Tests
         static TerrainData SceneTerrain(string tile) => EnvironmentCellBinding.Read(tile,
             scene => NativeWorldColliderTests.AssertTerrain(scene).terrainData);
 
+        [TestCase("map_12_01", 184, 147)]
+        [TestCase("map_06_06", 220, 283)]
+        [TestCase("map_04_04", 256, 257)]
+        public void TerrainPaintStopsAtTheSidewalkFace(string tile, int x, int z)
+        {
+            var data = SceneTerrain(tile);
+            int width = data.alphamapWidth;
+            var mask = new byte[width * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+            int row = Mathf.FloorToInt(z * data.alphamapHeight / data.size.z);
+            int kerb = row * width + Mathf.RoundToInt(x * width / data.size.x);
+            Assert.That(mask[kerb - 1], Is.Zero, "Paving must keep its own paint.");
+            Assert.That(mask[kerb], Is.EqualTo(255), "Asphalt must not sample the paving across the kerb.");
+            Assert.That(mask[kerb + 1], Is.Zero, "Keep ordinary filtering in the road interior.");
+        }
+
+        [Test]
+        public void GroundAndActorsSupportMainLightShadows()
+        {
+            var pipeline = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>(
+                "Assets/World/Settings/RenderPipeline.asset");
+            Assert.That(pipeline.supportsMainLightShadows && pipeline.supportsSoftShadows, Is.True);
+            var ground = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
+            Assert.That(ground.enableInstancing, Is.True);
+            Assert.That(ground.shader.name, Is.EqualTo("FFOne/Ground"));
+            foreach (string name in new[] { "Ground", "GroundAdd", "NativeWorld", "NativeToon" })
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>($"Assets/Rendering/Shaders/{name}.shader");
+                Assert.That(shader, Is.Not.Null, name);
+                Assert.That(ShaderUtil.ShaderHasError(shader), Is.False, name);
+                var material = new Material(shader);
+                try
+                {
+                    if (name != "GroundAdd") Assert.That(material.FindPass("ShadowCaster"), Is.GreaterThanOrEqualTo(0), name);
+                    if (name.StartsWith("Ground", StringComparison.Ordinal))
+                        Assert.That(material.HasProperty("_RoadEdges"), Is.True, name);
+                }
+                finally { UnityEngine.Object.DestroyImmediate(material); }
+            }
+        }
+
+        [TestCase("GroundTile_Wilds_01_8x8", true)]
+        [TestCase("RockTile_Wilds_03_16x16", true)]
+        [TestCase("TileSoil_01_8x8", true)]
+        [TestCase("TileRoadBasic_02_4x4", false)]
+        [TestCase("PoisonTile_02_16x16", false)]
+        public void OnlyNaturalGroundLayersUseRandomUv(string name, bool expected)
+        {
+            var layer = AssetDatabase.LoadAssetAtPath<TerrainLayer>($"Assets/Environment/Terrain/Layers/{name}.terrainlayer");
+            Assert.That(layer, Is.Not.Null);
+            Assert.That(!layer.maskMapTexture && layer.maskMapRemapMin.z > .5f, Is.EqualTo(expected));
+        }
+
         [Test]
         public void TerrainBillboardUsesTheWorldShaderAndTutorialGrassTextures()
         {

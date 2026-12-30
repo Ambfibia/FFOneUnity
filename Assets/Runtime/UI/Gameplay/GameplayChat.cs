@@ -21,6 +21,8 @@ namespace FFOne.UI
         VisualElement chatWindow;
         Button resizeChat, chatToggle, quickChatButton;
         bool showChatInGame = true;
+        bool previewingChat;
+        ChatChannel DisplayedChannel => previewingChat ? ChatChannel.All : chatChannel;
         int resizePointer = -1;
         bool showChatTimestamp;
         readonly List<string> sentHistory = new();
@@ -105,6 +107,11 @@ namespace FFOne.UI
             if (showBalloons && frame.PacketType == ProtocolChat.Success)
                 GetWorldAnnotations().ShowPlayerBubble(message.PlayerId, message.Text);
             if (own) playSound?.Invoke("outgoing_chat");
+            else if (!showChatInGame)
+            {
+                var friend = social.Friends.FirstOrDefault(f => f != null && f.PlayerId == message.PlayerId);
+                if (friend?.Blocked != true && (friend != null || IsGroupMember(message.PlayerId))) chatPreview.Reveal();
+            }
             RefreshChat(chatView);
         }
 
@@ -419,6 +426,7 @@ namespace FFOne.UI
             if (interactionSuspended || prompt != null || gameGuide != null || !session.Snapshot.IsActive ||
                 session.Snapshot.IsTutorial || Windows.IsOpen && Windows.Current != GameplayWindow.NanoCom) return;
             showChatInGame = !showChatInGame;
+            chatPreview.Reset();
             CloseQuickChat();
             RefreshChatVisibility();
             if (Windows.Current == GameplayWindow.NanoCom) chatInput.Focus();
@@ -428,12 +436,24 @@ namespace FFOne.UI
             catch (UnauthorizedAccessException error) { Error?.Invoke(error.Message); }
         }
 
+        void UpdateChatPreview()
+        {
+            bool folded = !showChatInGame && !session.Snapshot.IsTutorial && !chatView.ClassListContains("ff-chat-root--active");
+            bool preview = folded && chatPreview.Visible;
+            chatWindow.style.opacity = folded ? chatPreview.Opacity : 1;
+            chatWindow.style.visibility = folded && !preview ? Visibility.Hidden : StyleKeyword.Null;
+            if (preview == previewingChat) return;
+            // All receives a copy of both social channels. Never change the
+            // selected recipient or channel just to display incoming messages.
+            previewingChat = preview;
+            if (chatChannel == ChatChannel.All) return;
+            UpdateChatTab();
+            RefreshChat(chatView);
+        }
+
         void RefreshChatVisibility()
         {
-            // Keep the history laid out so incoming lines and the scroll position
-            // stay current. Enter restores the controls, including the visibility toggle.
-            bool folded = !showChatInGame && !session.Snapshot.IsTutorial && !chatView.ClassListContains("ff-chat-root--active");
-            chatWindow.style.visibility = folded ? Visibility.Hidden : StyleKeyword.Null;
+            UpdateChatPreview();
             chatToggle.EnableInClassList("ff-chat-toggle--hidden", !showChatInGame);
             chatToggle.tooltip = showChatInGame
                 ? T("Hide chat during gameplay", "Скрыть чат во время игры")
@@ -467,7 +487,12 @@ namespace FFOne.UI
             if (chatView == null) return;
             GameplayChatPresentation.Localize(chatView, language);
             RefreshChatVisibility();
-            bool friend = chatChannel == ChatChannel.Friend, group = chatChannel == ChatChannel.Group;
+            UpdateChatTab();
+        }
+
+        void UpdateChatTab()
+        {
+            bool friend = DisplayedChannel == ChatChannel.Friend, group = DisplayedChannel == ChatChannel.Group;
             chatView.EnableInClassList("ff-chat-channel-friend", friend);
             chatView.EnableInClassList("ff-chat-channel-group", group);
             chatView.EnableInClassList("ff-chat-channel-all", !friend && !group);
@@ -504,7 +529,7 @@ namespace FFOne.UI
             RefreshBuddy();
             var list = chatList;
             list.Clear();
-            bool empty = chatChannel switch
+            bool empty = DisplayedChannel switch
             {
                 ChatChannel.Group => !GroupChatAvailable,
                 ChatChannel.Friend => !social.Friends.Any(f => f != null && !f.Blocked),
@@ -518,8 +543,8 @@ namespace FFOne.UI
             }
             UpdateChatSend();
             if (empty) return;
-            long buddy = chatChannel == ChatChannel.Friend ? SelectedChatFriend?.Uid ?? 0 : 0;
-            foreach (var line in chatHistory[(int)chatChannel])
+            long buddy = DisplayedChannel == ChatChannel.Friend ? SelectedChatFriend?.Uid ?? 0 : 0;
+            foreach (var line in chatHistory[(int)DisplayedChannel])
             {
                 if (buddy != 0 && line.Buddy != buddy) continue;
                 int? color = line.Source.HasValue ? chatColors[(int)line.Source.Value] : null;

@@ -30,7 +30,7 @@ namespace FFOne.World
             if (definition == null) throw new InvalidOperationException("Recall Point presentation is not initialized.");
             int id = selected ? SelectedEffect : definition.Effect;
             if (effect && EffectId == id) return;
-            var nextAssets = TutorialEffectAssets.Load(id, null);
+            var nextAssets = TutorialEffectAssets.Load(id, null, worldShader: true);
             var playback = nextAssets.Instantiate(transform);
             var next = playback.gameObject;
             next.name = "Recall Point effect " + id;

@@ -174,7 +174,10 @@ namespace FFOne.Tutorial
                 bool gameIcon = system.name.StartsWith("game_icon_", StringComparison.Ordinal);
                 // A/B/C cast warnings and projectiles share a neutral tint in the legacy gamma pass.
                 bool corruption = assets.WorldShader && (assets.Id is 530 or 531 or 532 or 592 or 18 or 830 or 831);
-                bool encodedTint = sourceParticles || gameIcon || corruption ||
+                // The Run power and both recall states use the same encoded
+                // neutral tint as service icons. A linear half-grey dims them twice.
+                bool worldMarker = assets.WorldShader && assets.Id is 63 or 368 or 446 or RecallPointPresentation.SelectedEffect;
+                bool encodedTint = sourceParticles || gameIcon || corruption || worldMarker ||
                     binding.TutorialMaterial &&
                     binding.TutorialMaterial.GetFloat("_LegacyAccumulationGain") > 1;
                 // The defeat burst stacks many dim green sprites in the original gamma pass.

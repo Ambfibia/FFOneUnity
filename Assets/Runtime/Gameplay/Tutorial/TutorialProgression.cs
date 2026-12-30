@@ -218,6 +218,7 @@ namespace FFOne.Tutorial
         static float HorizontalDistance(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
         void CombatProgress()
         {
+            if (Stage.Step is 6 or 7 && deaths == 0) EnsureCombatOpponent();
             switch (Stage.Step)
             {
                 case 0: SetStage(1, 1); break;
@@ -230,12 +231,18 @@ namespace FFOne.Tutorial
                         foreach (var actor in actors.Values)
                             if (actor && actor.RuntimeId is >= 1001 and <= 1003)
                                 foreach (var receiver in actor.Animations)
-                                    if (receiver.FinishingDeath) return;
+                                    if (receiver && receiver.FinishingDeath) return;
                         RemoveActor(1001); RemoveActor(1002); RemoveActor(1003);
                         SetStage(1, 5);
                     }
                     break;
-                case 5: if (SceneDone) SetStage(1, 6); break;
+                case 5:
+                    if (SceneDone)
+                    {
+                        EnsureCombatOpponent();
+                        SetStage(1, 6);
+                    }
+                    break;
                 // Direct legacy step write preserves the death edge on the first damage tick.
                 case 6:
                     if (deaths > 0) SetStage(1, 8);
@@ -247,6 +254,27 @@ namespace FFOne.Tutorial
                     break;
             }
         }
+        void EnsureCombatOpponent()
+        {
+            // The introductory shot and the fight normally share the same instance.
+            // If the shot retired its cast, restore the missing combatant at its authored skip mark.
+            const int opponent = 1005;
+            if (actors.TryGetValue(opponent, out var actor) && actor && actor.isActiveAndEnabled &&
+                actor.Hostile && actor.Hp > 0 && actor.Animations is { Length: > 0 } &&
+                actor.Animations[0] && actor.Animations[0].isActiveAndEnabled) return;
+
+            var scene = Array.Find(content.Cinematics, s => s.Scene == TutorialScene.BasicCombatB);
+            var member = Array.Find(scene.Cast, c => c.ActorId == opponent);
+            var pose = member.SkipMark;
+            var restored = SpawnActor(member.ActorId, member.NpcType, pose.position, pose.eulerAngles.y);
+            var position = restored.transform.position;
+            if (worldStream && worldStream.NpcFloor(position, actors[opponent].Height) is float floor)
+            {
+                position.y = floor;
+                restored.transform.position = position;
+            }
+        }
+
         void MinimapProgress()
         {
             switch (Stage.Step)

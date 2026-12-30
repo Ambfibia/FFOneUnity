@@ -35,11 +35,16 @@ namespace FFOne.Network
         public int SelectedSlot { get; private set; }
         public int PaymentFlag { get; private set; }
         public WorldEntry World => IsInWorld ? world : null;
+        // Only the game loop drains the queue. A loading screen can wait for the
+        // current batch without waiting for movement or chat traffic to stop.
+        internal long EventsRead { get; private set; }
+        internal long EventTail => EventsRead + events.Count;
         // Count discarded packets from previous shard connections against the same budget.
         internal bool TryDequeueEvent(out NetworkEvent value, ref int remaining)
         {
             while (remaining > 0 && events.TryDequeue(out value))
             {
+                EventsRead++;
                 remaining--;
                 if (IsCurrent(value)) return true;
             }

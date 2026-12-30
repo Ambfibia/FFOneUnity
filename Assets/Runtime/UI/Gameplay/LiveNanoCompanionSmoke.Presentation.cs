@@ -92,6 +92,8 @@ namespace FFOne.UI
         void ObserveAudio(string address, AudioSource source)
         {
             if (presentation == null || !source || !source.clip) return;
+            Check(source.dopplerLevel == 0 && source.spatialBlend == 0,
+                presentation.Phase + " " + address + " is independent of camera velocity and pan");
             var recording = new NanoAudioRecording(AudioSettings.outputSampleRate);
             var cue = new PlayedCue { Phase = presentation.Phase, Address = address, Clip = source.clip.name,
                 Source = source, Doppler = source.dopplerLevel, InitialSample = source.timeSamples, Recording = recording };

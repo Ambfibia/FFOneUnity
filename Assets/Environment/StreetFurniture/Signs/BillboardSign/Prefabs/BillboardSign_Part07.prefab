@@ -9,6 +9,8 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2578149239030226321}
+  - component: {fileID: 4938842366322319071}
+  - component: {fileID: 3009844670497048749}
   m_Layer: 0
   m_Name: Plane03_BillboardCamera
   m_TagString: Untagged
@@ -58,13 +60,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7597020115332491846}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2578149239030226321}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!33 &3940336946178264794
 MeshFilter:
   m_ObjectHideFlags: 0
@@ -154,3 +156,45 @@ Transform:
   - {fileID: 2578149239030226321}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4938842366322319071
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2909446641227427639}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b361e7e91e357398f9b2bc97cc792df8, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldBillboard
+  Mode: 0
+  Models:
+  - {fileID: 6184762894976386475}
+  Visibility: []
+--- !u!114 &3009844670497048749
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2909446641227427639}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba448e89433f46e7af52f387701f3791, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneAnimation
+  Clip: {fileID: 11400000, guid: ecddc6405ded5b919db218ae4123f22f, type: 2}
+  Rig: {fileID: 0}
+  Targets:
+  - Slot: 0
+    Path: Portrait
+    Billboard: {fileID: 0}
+    Models:
+    - {fileID: 6184762894976386475}
+  Visibility:
+  - {fileID: 6184762894976386475}
+  PlayAutomatically: 1
+  AnimateOnlyIfVisible: 0
+  AnimatePhysics: 0
+  Loop: 1

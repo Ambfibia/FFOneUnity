@@ -30,6 +30,9 @@ namespace FFOne.UI
                 NativeAvatarPreview.PreloadMovementVoicesAsync(character, (string)preferences.Committed["voice_locale"], cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/player/character_info", cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/ru/gameplay/player/character_info", cancellation),
+                ContentAssets.GetAsync<Texture2D>(GameplayTargetHud.Art + "combat-frame", cancellation),
+                ContentAssets.GetAsync<Texture2D>("ui/" + language + "/gameplay/shared/danger", cancellation),
+                ContentAssets.GetAsync<VisualTreeAsset>("ui/views/GameplayPrompt", cancellation),
                 GameplayRewardCounters.PreloadAsync(language, cancellation),
                 ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tables/xdt"), cancellation),
                 ContentAssets.GetAsync<StyleSheet>("ui/styles/Gameplay", cancellation)
@@ -38,7 +41,7 @@ namespace FFOne.UI
                 requests.Add(ContentAssets.GetAsync<Texture2D>(NanoCooldownOverlay.Address(i), cancellation));
             foreach (int id in TutorialOniProjectile.EffectIds)
                 requests.Add(TutorialEffectAssets.PreloadAsync(id, cancellation));
-            foreach (string view in new[] { "GameplayHud", "GameplayNanoHud", "Chat", "NanoCom", "MissionJournal", "MissionRow", "Inventory", "WorldMap", "QuitMenu" })
+            foreach (string view in new[] { "GameplayHud", "GameplayNanoHud", "Chat", "ChatRow", "NanoCom", "MissionJournal", "MissionRow", "Inventory", "WorldMap", "QuitMenu" })
                 requests.Add(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/" + view, cancellation));
             foreach (string art in new[] { "mission/journal/fmicon", "mission/npc/npcicon_exit" })
                 requests.Add(ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/" + art, cancellation));
@@ -48,7 +51,12 @@ namespace FFOne.UI
                 requests.Add(ContentAssets.GetAsync<Texture2D>(GameplayMinimap.Art + art, cancellation));
             if (character.Style.TutorialComplete)
             {
+                // The delayed guide call and new NPCs can arrive while a cell is loading.
+                // A synchronous icon lookup then waits for unrelated scene work as well.
+                requests.Add(ContentAssets.PreloadTexturesAsync("icons/entities/npc/", cancellation));
+                requests.Add(ContentAssets.PreloadTexturesAsync("ui/en/world-map/markers/", cancellation));
                 requests.Add(ContentAssets.GetAsync<AudioClip>("audio/sfx/nano/nano_creation_complete", cancellation));
+                requests.Add(ContentAssets.GetAsync<AudioClip>("audio/sfx/nano/nano_potion", cancellation));
                 requests.Add(ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/journal/world_icon", cancellation));
                 requests.Add(ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/missions/client-npc-waypoints"), cancellation));
                 foreach (string art in new[] { "new-mail", "zoom-in", "zoom-out" })

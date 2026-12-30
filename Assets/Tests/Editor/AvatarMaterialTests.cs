@@ -309,6 +309,27 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void RailCrossingTheCameraDoesNotBringFarFogToTheNearPlane()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("This render regression requires a graphics device.");
+            var material = new Material(Shader.Find("FFOne/NativeWorld"));
+            try
+            {
+                material.SetFloat("_Cull", 0);
+                material.SetFloat("_FixedFogMode", 1);
+                material.SetVector("_Color", Vector4.zero);
+                material.SetVector("_Emission", new Vector4(.5f, 0, 0, 1));
+                // Both ends lie outside the frustum. The pixel just to the right
+                // of the centre is seven metres ahead, not halfway to the horizon.
+                var near = RenderSurface(material, fog: new Vector4(0, 0, 1, .025f), depthSlope: 90);
+                Assert.That(near.r, Is.GreaterThan(.85f));
+                Assert.That(near.b, Is.LessThan(.02f));
+            }
+            finally { Object.DestroyImmediate(material); }
+        }
+
+        [Test]
         public void NanoStationScreensAnimateOverAStationaryBacking()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
@@ -317,6 +338,21 @@ namespace FFOne.Tests
             var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
             var sources = prefab.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials)
                 .Distinct().ToArray();
+            CheckStationScreens(suffix => sources.Single(m => m.mainTexture.name.Equals("dt_cpch_gm_machine_" + suffix,
+                System.StringComparison.OrdinalIgnoreCase)));
+        }
+
+        [Test]
+        public void GuideChangerUsesTheSameAnimatedPanelsAsTheNanoStation()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("This render regression requires a graphics device.");
+            const string path = "Assets/Environment/Interactive/Controls/GuideChanger/Materials/GuideChanger_GreatMachineMachine";
+            CheckStationScreens(suffix => AssetDatabase.LoadAssetAtPath<Material>(path + suffix + ".mat"));
+        }
+
+        static void CheckStationScreens(System.Func<string, Material> source)
+        {
             var grid = new Texture2D(4, 4, TextureFormat.RGBA32, false, true)
                 { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
             for (int y = 0; y < 4; y++)
@@ -342,9 +378,7 @@ namespace FFOne.Tests
 
             void CheckPanel(string suffix, int frame, int x, int y)
             {
-                var source = sources.Single(m => m.mainTexture.name.Equals("dt_cpch_gm_machine_" + suffix,
-                    System.StringComparison.OrdinalIgnoreCase));
-                var copy = new Material(source);
+                var copy = new Material(source(suffix));
                 try
                 {
                     copy.mainTexture = grid;
@@ -372,11 +406,11 @@ namespace FFOne.Tests
         static Vector3 Rgb(Color color) => new Vector3(color.r, color.g, color.b);
 
         static Color RenderSurface(Material material, float seconds = 0, Vector3 camera = default,
-            Vector4 fog = default, float? foliageDepth = null)
+            Vector4 fog = default, float? foliageDepth = null, float depthSlope = 0)
         {
             var mesh = new Mesh {
-                vertices = new[] { new Vector3(-.9f, -.9f, -1), new Vector3(.9f, -.9f, -1),
-                    new Vector3(.9f, .9f, -1), new Vector3(-.9f, .9f, -1) },
+                vertices = new[] { new Vector3(-.9f, -.9f, -1 + depthSlope), new Vector3(.9f, -.9f, -1 - depthSlope),
+                    new Vector3(.9f, .9f, -1 - depthSlope), new Vector3(-.9f, .9f, -1 + depthSlope) },
                 normals = Enumerable.Repeat(Vector3.forward, 4).ToArray(),
                 colors = Enumerable.Repeat(Color.white, 4).ToArray(),
                 uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up },

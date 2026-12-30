@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq;
 using System.Threading;
 using FFOne.Content;
+using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
@@ -13,6 +14,74 @@ namespace FFOne.Tests
     public sealed class RetrobutionAudioTests
     {
         RetrobutionAudioCatalog Catalog() => new(NativeData.Object("data/audio/retrobution-world"));
+
+        [Test]
+        public void SpeechAndNanoGainUsePlayerDistanceWithoutCameraMotion()
+        {
+            Assert.That(RetrobutionAudioController.SpeakerGain(0), Is.EqualTo(1));
+            Assert.That(RetrobutionAudioController.SpeakerGain(3), Is.EqualTo(1));
+            Assert.That(RetrobutionAudioController.SpeakerGain(6), Is.EqualTo(.5f));
+            Assert.That(RetrobutionAudioController.SpeakerGain(40), Is.EqualTo(.1f).Within(.0001f));
+            Assert.That(WorldNanoCompanion.NanoAttenuation(0), Is.EqualTo(1));
+            Assert.That(WorldNanoCompanion.NanoAttenuation(1), Is.EqualTo(1));
+            Assert.That(WorldNanoCompanion.NanoAttenuation(11), Is.EqualTo(.5f));
+            Assert.That(WorldNanoCompanion.NanoAttenuation(45), Is.EqualTo(1 / 4.9f).Within(.0001f));
+        }
+
+        [Test]
+        public void PotionSoundRequiresConfirmedUseOrPurchaseAndIgnoresSyncAndDrains()
+        {
+            Assert.That(ContentAssets.Load<AudioClip>("audio/sfx/nano/nano_potion")?.samples, Is.Positive);
+            Assert.True(FrontendController.PlayNanoPotionFor(ProtocolGameplay.ChargeNano, 50, 0));
+            Assert.False(FrontendController.PlayNanoPotionFor(ProtocolGameplay.ChargeNano, 50, 50));
+            Assert.True(FrontendController.PlayNanoPotionFor(ProtocolServices.BatteryBought, 50, 150));
+            Assert.False(FrontendController.PlayNanoPotionFor(ProtocolServices.BatteryBought, 50, 50));
+            Assert.False(FrontendController.PlayNanoPotionFor(ProtocolGameplay.Tick, 50, 10));
+            Assert.False(FrontendController.PlayNanoPotionFor(ProtocolGameplay.Tick, 10, 50));
+            Assert.False(FrontendController.PlayNanoPotionFor(ProtocolGameplay.Reward, 10, 50));
+        }
+
+        [Test]
+        public void PotionRewardsDoNotDuplicateExistingPickupSounds()
+        {
+            var session = GameplayUiValidationData.Session();
+            var sounds = new System.Collections.Generic.List<string>();
+            using var hud = new GameplayHudController(new UnityEngine.UIElements.VisualElement());
+            var counters = new GameplayRewardCounters(hud.View, new UnityEngine.UIElements.VisualElement(), "en", sounds.Add);
+            session.RewardReceived += counters.Receive;
+            try
+            {
+                var packet = new byte[36];
+                var before = session.Snapshot;
+                Protocol0104.Write32(packet, 0, before.Taros);
+                Protocol0104.Write32(packet, 4, before.FusionMatter);
+                Protocol0104.Write32(packet, 8, before.NanoBattery + 50);
+                Protocol0104.Write32(packet, 12, before.WeaponBattery);
+                session.ApplyFrame(new ProtocolFrame(ProtocolGameplay.Reward, packet));
+                session.ApplyFrame(new ProtocolFrame(ProtocolGameplay.Reward, packet));
+                Assert.That(sounds, Is.EqualTo(new[] { "nano_potion" }));
+                sounds.Clear();
+                Protocol0104.Write32(packet, 0, before.Taros + 1);
+                Protocol0104.Write32(packet, 8, before.NanoBattery + 100);
+                session.ApplyFrame(new ProtocolFrame(ProtocolGameplay.Reward, packet));
+                Assert.That(sounds, Is.EqualTo(new[] { "taros" }));
+            }
+            finally
+            {
+                session.RewardReceived -= counters.Receive;
+                counters.Remove();
+            }
+        }
+
+        [Test]
+        public void OnlyDamageEggsLowerTheirPickupSoundForThePlayersReaction()
+        {
+            Assert.That(ContentAssets.Load<AudioClip>("audio/sfx/ui/egg_pickup")?.samples, Is.Positive);
+            Assert.That(RetrobutionAudioController.EggPickupScale(183), Is.EqualTo(.25f));
+            Assert.That(RetrobutionAudioController.EggPickupScale(184), Is.EqualTo(.25f));
+            foreach (int skill in new[] { 0, 150, 154, 155, 185 })
+                Assert.That(RetrobutionAudioController.EggPickupScale(skill), Is.EqualTo(1), $"Skill {skill}");
+        }
 
         [Test]
         public void EggMachineUsesTheVoiceOfItsIdenticalVendors()
@@ -47,13 +116,30 @@ namespace FFOne.Tests
             Assert.That(lair.Instance, Is.True);
             Assert.That(catalog.Find(catalog.Music, center, true).Address, Is.EqualTo(lair.Address));
             Assert.That(catalog.Find(catalog.Music, center, false)?.Address, Is.Not.EqualTo(lair.Address));
-            foreach (int index in new[] { 60, 61, 62 })
+            Assert.That(ContentAssets.Load<AudioClip>("audio/music/midtown_v1")?.samples, Is.Positive);
+            foreach (int index in new[] { 60, 61, 62, 63 })
             {
-                Assert.That(catalog.Music[index].Address, Is.EqualTo("audio/music/midtown_v1"));
-                Assert.That(catalog.Music[index].Delay, Is.EqualTo(45));
+                var zone = catalog.Music[index];
+                var point = zone.Points.Aggregate(Vector2.zero, (a, p) => a + p) / zone.Points.Length;
+                var selected = catalog.Find(catalog.Music, point, false);
+                Assert.That(selected, Is.SameAs(zone));
+                Assert.That(RetrobutionAudioController.MusicAddress(selected, 0), Is.EqualTo("audio/music/midtown_v1"));
+                Assert.That(zone.Delay, Is.EqualTo(45));
             }
-            Assert.That(catalog.Music[63].Address, Is.EqualTo("audio/music/05_midtown"));
             Assert.That(catalog.Music[64].Address, Is.Null);
+        }
+
+        [Test]
+        public void AudioBoundaryIncludesLongEdgesAndIgnoresDistantExtensions()
+        {
+            var zone = new RetrobutionAudioCatalog.Zone {
+                Points = new[] { Vector2.zero, new Vector2(1000, 0), new Vector2(1000, 1000),
+                    new Vector2(0, 1000), Vector2.zero }
+            };
+            Assert.IsTrue(zone.NearBoundary(new Vector2(-50, 500), 50));
+            Assert.IsFalse(zone.NearBoundary(new Vector2(-51, 500), 50));
+            Assert.IsFalse(zone.NearBoundary(new Vector2(1020, 1050), 50));
+            Assert.IsTrue(zone.NearBoundary(new Vector2(-30, -40), 50));
         }
 
         [Test]

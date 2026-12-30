@@ -34,6 +34,7 @@ namespace FFOne.World
     {
         internal int NanoId { get; private set; }
         internal GameObject Model { get; private set; }
+        internal bool ModelPending => request != null && !Model;
         NativeModelAssets.Request request;
         Action<string> contentFailure;
         Func<string> voiceLocale;
@@ -83,6 +84,15 @@ namespace FFOne.World
 
         internal static bool IsLowStamina(int stamina, int maximum) =>
             maximum > 0 && stamina >= 0 && stamina * 5 < maximum;
+
+        // The model follows in world space. Carry its current orbit across a
+        // teleport even if the prefab is still loading, without replaying call.
+        internal void MoveWithOwner(Vector3 displacement)
+        {
+            if (!Model && request == null) return;
+            position += displacement;
+            if (Model) Model.transform.position = position;
+        }
 
         internal void SetNano(int id, int stamina = -1, bool exhausted = false)
         {

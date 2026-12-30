@@ -65,6 +65,9 @@ namespace FFOne.Editor
             var world = new GameObject("World");
             world.SetActive(false);
             var stream = world.AddComponent<WorldStreamer>();
+            stream.terrainMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
+            stream.sun = light.GetComponent<Light>();
+            stream.sun.shadowStrength = .65f;
             world.GetComponent<WorldNeighborWater>().Stream = stream;
 
             using (var serialized = new SerializedObject(frontend))

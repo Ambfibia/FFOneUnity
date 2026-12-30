@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Text.RegularExpressions;
 using FFOne.Content;
 using FFOne.Network;
@@ -118,7 +117,15 @@ namespace FFOne.UI
             Tile(7168, 512, "Goat's Junk Yard", "The Future"),
             Tile(512, 512, "Tech Square", "The Future"),
         };
-        public static Location Resolve(int serverX, int serverY) => Areas.FirstOrDefault(a => a.Bounds.Contains(new Vector2(serverX * .01f, serverY * .01f)));
+        public static Location Resolve(int serverX, int serverY) => Resolve(new Vector2(serverX * .01f, serverY * .01f));
+
+        internal static Location Resolve(Vector2 point)
+        {
+            foreach (var area in Areas)
+                if (area.Bounds.Contains(point)) return area;
+            return null;
+        }
+
         internal static Location RosterLocation(CharacterInfo character)
         {
             if (character.Style.AppearanceComplete && !character.Style.TutorialComplete &&

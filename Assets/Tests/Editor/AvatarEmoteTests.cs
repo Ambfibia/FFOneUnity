@@ -238,7 +238,13 @@ namespace FFOne.Tests
             var motion = avatar.PlayerAnimation.VoiceCue;
             Check(() => motion("jumpstart"), "jumpstart");
             Check(() => motion("riflejumpend"), gender == 1 ? "jumplnd" : "jmplnd");
+            var landing = reaction;
             Check(() => world.PlayPlayerDamageReaction(AvatarDamage.Hit), "hurt");
+            Assert.That(reaction, Is.Not.SameAs(landing));
+            Assert.That(landing.spatialBlend, Is.EqualTo(1));
+            Assert.That(reaction.spatialBlend, Is.Zero);
+            Assert.That(reaction.dopplerLevel, Is.Zero);
+            Assert.That(reaction.outputAudioMixerGroup.name, Is.EqualTo("SFX"));
             Check(() => world.PlayPlayerDamageReaction(AvatarDamage.Critical), "critical");
             Check(() => world.PlayPlayerDamageReaction(AvatarDamage.Infection), "goodmg");
 
@@ -246,6 +252,7 @@ namespace FFOne.Tests
             sound["voice_enabled"] = true;
             world.ApplyAvatarEffectsGain();
             Assert.That(reaction.volume, Is.Zero);
+            Assert.That(landing.volume, Is.Zero);
             address = null;
             motion("riflejumpstart");
             motion("jumpend");

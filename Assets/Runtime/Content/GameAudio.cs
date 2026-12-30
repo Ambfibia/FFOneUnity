@@ -38,6 +38,16 @@ namespace FFOne.Content
             return source;
         }
 
+        // The third-person listener can travel several metres in one camera turn.
+        // Distance for centered cues is measured by the caller from the avatar.
+        internal static AudioSource AddCenteredSource(GameObject owner, AudioBus bus)
+        {
+            var source = AddSource(owner, bus);
+            source.spatialBlend = 0;
+            source.dopplerLevel = 0;
+            return source;
+        }
+
         internal static void SetMasterGain(float gain)
         {
             // Channel gains and fades stay on their sources. The listener remains

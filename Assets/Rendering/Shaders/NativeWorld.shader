@@ -12,6 +12,8 @@ Shader "FFOne/NativeWorld"
         _Cutoff("Source alpha reference", Float) = .9
         [HideInInspector] _MainTexRotation("Texture rotation", Float) = 0
         [HideInInspector] _MainTexPivot("Texture pivot", Vector) = (0,0,0,0)
+        _MainTexMotion("UV speed XY, frame rate, loop frames", Vector) = (0,0,0,0)
+        _MainTexRowKeys("Four-row UV animation frames", Vector) = (0,0,0,0)
         [HideInInspector] _VertexColorAD("Vertex color", Float) = 0
         [HideInInspector] _AmbientEnabled("Fixed function ambient", Float) = 0
         [HideInInspector] _AlphaTest("Alpha test", Float) = 0
@@ -33,34 +35,39 @@ Shader "FFOne/NativeWorld"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        #include "WorldShadows.hlsl"
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
         CBUFFER_START(UnityPerMaterial)
-        float4 _MainTex_ST, _MainTexPivot, _Color, _Emission, _AmbColor;
+        float4 _MainTex_ST, _MainTexPivot, _MainTexMotion, _MainTexRowKeys, _Color, _Emission, _AmbColor;
         float _LateDstBlend, _MainTexRotation, _VertexColorAD, _AmbientEnabled, _AlphaTest, _DepthCutout, _Cutoff, _GlowMask, _FixedFogMode;
         float _AvatarVisibility, _DstBlend, _ZWrite;
         CBUFFER_END
+        #include "StationMotion.hlsl"
         float4 _FFWorldFog, _FFWorldAmbienceLight;
         UNITY_INSTANCING_BUFFER_START(FFWorldRange)
             UNITY_DEFINE_INSTANCED_PROP(float4, _FFObjectRange)
         UNITY_INSTANCING_BUFFER_END(FFWorldRange)
         struct Attributes { float4 positionOS:POSITION; float3 normalOS:NORMAL; float2 uv:TEXCOORD0; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-        struct Varyings { float4 positionCS:SV_POSITION; float2 uv:TEXCOORD0; float4 primary:TEXCOORD1; float eyeDepth:TEXCOORD2; nointerpolation float rangeLevel:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
+        struct Varyings { float4 positionCS:SV_POSITION; float2 uv:TEXCOORD0; float4 primary:TEXCOORD1; float eyeDepth:TEXCOORD2; nointerpolation float rangeLevel:TEXCOORD3; float3 positionWS:TEXCOORD4; UNITY_VERTEX_OUTPUT_STEREO };
         Varyings Vertex(Attributes input)
         {
             Varyings output;
             UNITY_SETUP_INSTANCE_ID(input);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
             float3 world=TransformObjectToWorld(input.positionOS.xyz);
+            output.positionWS = world;
             output.positionCS = TransformWorldToHClip(world);
-            output.eyeDepth=max(-TransformWorldToView(world).z,0);
+            // A long rail can cross behind the camera. Clamping its back
+            // vertices before near-plane clipping brings far fog up to the eye.
+            output.eyeDepth=-TransformWorldToView(world).z;
             float4 range=UNITY_ACCESS_INSTANCED_PROP(FFWorldRange,_FFObjectRange);
             output.rangeLevel=range.w>0 ? round(saturate((length(GetCameraPositionWS()-range.xyz)-(range.w-32))/32)*16) : 0;
             float3 normal = normalize(TransformObjectToWorldNormal(input.normalOS));
             float diffuse = max(dot(normal, normalize(float3(-.89370085,.30901706,.32528046))), 0);
             output.primary = float4(_Color.rgb * diffuse + _Emission.rgb + _AmbColor.rgb * .2 * _AmbientEnabled,_Color.a);
             if (_VertexColorAD > .5) output.primary = float4(input.color.rgb * (diffuse + .2) + _Emission.rgb,input.color.a);
-            output.uv = TRANSFORM_TEX(input.uv, _MainTex);
+            output.uv = TRANSFORM_TEX(input.uv, _MainTex) + AnimatedOffset();
             float s, c; sincos(radians(_MainTexRotation), s, c);
             float2 v = output.uv - _MainTexPivot.xy;
             output.uv = float2(v.x*c-v.y*s, v.x*s+v.y*c)+_MainTexPivot.xy;
@@ -86,7 +93,7 @@ Shader "FFOne/NativeWorld"
             // Blend One One their light must fade to black, even over opaque fog.
             bool additive = _DstBlend == 1;
             if (_FFWorldFog.a<=0 || (_FixedFogMode<.5 && !additive)) return surface;
-            float densityDepth=_FFWorldFog.a*input.eyeDepth;
+            float densityDepth=_FFWorldFog.a*max(input.eyeDepth,0);
             float amount=max(1-exp(-densityDepth*densityDepth),saturate(input.rangeLevel/16));
             float3 target=additive || _FixedFogMode>1.5 ? float3(0,0,0) : _FFWorldFog.rgb;
             surface.rgb=SRGBToLinear(lerp(LinearToSRGB(surface.rgb),target,amount));
@@ -100,6 +107,8 @@ Shader "FFOne/NativeWorld"
             // The terrain and legacy vertex colors are lit in encoded space.
             // An unbound environment (e.g. isolated prefab preview) is neutral.
             float3 light=lerp(1.0, _FFWorldAmbienceLight.rgb, saturate(_FFWorldAmbienceLight.a));
+            if (_DstBlend != 1 && (_ZWrite > .5 || _DepthCutout > .5))
+                light *= WorldShadowTint(input.positionWS);
             float alpha=sample.a*(_VertexColorAD>.5 ? input.primary.a : 1);
             if (_GlowMask>.5)
             {
@@ -135,6 +144,24 @@ Shader "FFOne/NativeWorld"
             if (glow) surface.a = 1;
             return FixedFog(surface,input);
         }
+        Varyings ShadowVertex(Attributes input)
+        {
+            Varyings output = Vertex(input);
+            output.positionCS = WorldShadowPosition(output.positionWS, TransformObjectToWorldNormal(input.normalOS));
+            return output;
+        }
+        half4 ShadowFragment(Varyings input):SV_Target
+        {
+            if (_DstBlend == 1 || _LateDstBlend == 1 || (_ZWrite < .5 && _DepthCutout < .5)) discard;
+            RangeDither(input);
+            if (_DepthCutout > .5 || _AlphaTest > .5 || _DstBlend != 0)
+            {
+                half alpha = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv).a;
+                if (_VertexColorAD > .5) alpha *= input.primary.a;
+                if (alpha <= (_AlphaTest > .5 ? _Cutoff : .5)) discard;
+            }
+            return 0;
+        }
         ENDHLSL
         Pass
         {
@@ -148,6 +175,8 @@ Shader "FFOne/NativeWorld"
             #pragma target 4.5
             #pragma vertex Vertex
             #pragma fragment MainFragment
+            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_instancing
             ENDHLSL
         }
@@ -163,7 +192,22 @@ Shader "FFOne/NativeWorld"
             #pragma target 4.5
             #pragma vertex Vertex
             #pragma fragment TransparentFragment
+            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_instancing
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On ColorMask 0 Cull [_Cull]
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex ShadowVertex
+            #pragma fragment ShadowFragment
+            #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             ENDHLSL
         }
     }

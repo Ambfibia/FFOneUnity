@@ -8,6 +8,7 @@ Shader "Hidden/FFOne/WorldGlow"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
         TEXTURE2D_X(_FFGlowTexture);
+        float3 _FFWorldTint;
 
         float4 Encoded(float2 uv)
         {
@@ -33,12 +34,23 @@ Shader "Hidden/FFOne/WorldGlow"
         float4 Blur1(Varyings input) : SV_Target { return float4(SRGBToLinear(Tap(input.texcoord, 1.5).rgb), 0); }
         float4 Blur2(Varyings input) : SV_Target { return float4(SRGBToLinear(Tap(input.texcoord, 2.5).rgb), 0); }
         float4 Blur3(Varyings input) : SV_Target { return float4(SRGBToLinear(Tap(input.texcoord, 3.5).rgb), 0); }
+        float3 DistrictLight(float3 encoded)
+        {
+            // Preserve low values on dark walls and the silhouettes in front
+            // of them. Bright ground and props receive the full district tint.
+            float level = max(encoded.r, max(encoded.g, encoded.b));
+            return encoded * lerp(1.0, _FFWorldTint, smoothstep(.04, .5, level));
+        }
+        float4 TintOnly(Varyings input) : SV_Target
+        {
+            float4 c = Encoded(input.texcoord);
+            return float4(SRGBToLinear(DistrictLight(c.rgb)), c.a);
+        }
         float4 Compose(Varyings input) : SV_Target
         {
             float4 c = Encoded(input.texcoord);
             float3 glow = SAMPLE_TEXTURE2D_X(_FFGlowTexture, sampler_LinearClamp, input.texcoord).rgb;
-            // World shaders already multiply by the ambience light in encoded space.
-            return float4(SRGBToLinear(saturate(c.rgb + LinearToSRGB(glow) * 3.6)), c.a);
+            return float4(SRGBToLinear(saturate(DistrictLight(c.rgb) + LinearToSRGB(glow) * 3.6)), c.a);
         }
         ENDHLSL
         Pass
@@ -81,6 +93,13 @@ Shader "Hidden/FFOne/WorldGlow"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Compose
+            ENDHLSL
+        }
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment TintOnly
             ENDHLSL
         }
     }

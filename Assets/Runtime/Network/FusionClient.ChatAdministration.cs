@@ -77,7 +77,7 @@ namespace FFOne.Network
                 case "unsummon" when count == 1 || count == 0 && selectedNpc > 0:
                     return new ProtocolFrame(0x13000046, ProtocolTravel.Words(count == 1 ? Number(args[0], 1) : selectedNpc));
                 case "invisible" or "invulnerable" or "gmmarker" when count == 0:
-                    int flag = name == "invisible" ? 2 : name == "invulnerable" ? 4 : 1;
+                    int flag = name == "invisible" ? ProtocolWorld.InvisibleToMobsFlag : name == "invulnerable" ? 4 : 1;
                     return new ProtocolFrame(0x1300006a, ProtocolTravel.Words(playerId, flag));
                 case "rateT" or "rateF" when count is 0 or 2:
                     return new ProtocolFrame(0x130000a3, ProtocolTravel.Words(count == 0 ? 0 : 1, name == "rateT" ? 0 : 1,

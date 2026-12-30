@@ -262,17 +262,31 @@ namespace FFOne.Tests
             Assert.That(first, Is.InRange(3f, 4f));
             Assert.That(second, Is.InRange(1f, 2f));
             Assert.That(World.WorldJumpPad.Advance(8, 2.5f, false, 0), Is.EqualTo(8));
-            Assert.That(World.WorldJumpPad.Advance(-.2f, 2.5f, false, dt), Is.EqualTo(-.25f).Within(.0001f));
-            Assert.That(World.WorldJumpPad.Advance(-2, 2.5f, false, dt), Is.EqualTo(-2 - NativePlayerMotor.Gravity * dt).Within(.0001f));
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(120)]
+        public void DescendingFromAPadAlwaysUsesNormalGravityAndTerminalSpeed(int fps)
+        {
+            float velocity = 0, dt = 1f / fps;
+            for (int i = 0; i < 2 * fps; i++)
+            {
+                float next = NativePlayerMotor.AdvanceJump(velocity, dt);
+                Assert.That(WorldJumpPad.Advance(velocity, 3 + i * dt, true, dt), Is.EqualTo(next));
+                Assert.That(WorldJumpPad.Advance(velocity, 3 + i * dt, false, dt), Is.EqualTo(next));
+                velocity = next;
+            }
+            Assert.That(velocity, Is.EqualTo(-NativePlayerMotor.Gravity));
         }
 
         [Test]
         public void WalkUsesStickMagnitudeAndFreeFacingPreservesWorldDirection()
         {
-            Assert.That(NativePlayerMotor.Walking(0, 0, true), Is.False);
-            Assert.That(NativePlayerMotor.Walking(0, 1, true), Is.True);
-            Assert.That(NativePlayerMotor.Walking(.3f, .4f, false), Is.True);
-            Assert.That(NativePlayerMotor.Walking(.5f, .5f, false), Is.False);
+            Assert.That(NativePlayerMotor.Gait(0, 0, true).walking, Is.False);
+            Assert.That(NativePlayerMotor.Gait(0, 1, true).walking, Is.True);
+            Assert.That(NativePlayerMotor.Gait(.3f, .4f, false).walking, Is.True);
+            Assert.That(NativePlayerMotor.Gait(.5f, .5f, false).walking, Is.False);
             foreach (var axes in new[] { Vector2.left, Vector2.down, Vector2.right, new Vector2(.35f, -.75f) })
             {
                 float side = axes.x, forward = axes.y;
@@ -281,6 +295,53 @@ namespace FFOne.Tests
                 Assert.That(Vector3.Distance(Quaternion.Euler(0, heading, 0) * Vector3.forward, expected), Is.LessThan(.0001f));
                 Assert.That(new Vector2(side, forward), Is.EqualTo(Vector2.up));
             }
+        }
+
+        [Test]
+        public void StickRampsContinuouslyFromWalkToRunAndAltKeepsKeyboardAtWalkSpeed()
+        {
+            float Speed(float side, float forward, bool alt = false) =>
+                NativePlayerMotor.GroundSpeed(forward, NativePlayerMotor.Gait(side, forward, alt).runBlend);
+            Assert.That(Speed(0, .3f), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(Speed(.36f, .48f), Is.EqualTo(Speed(0, .6f)).Within(.0001f));
+            Assert.That(Speed(0, .6f), Is.EqualTo(5f).Within(.0001f));
+            Assert.That(Speed(0, -.6f), Is.EqualTo(3f).Within(.0001f));
+            Assert.That(Speed(0, -1), Is.EqualTo(4));
+            Assert.That(Speed(0, 1), Is.EqualTo(NativePlayerMotor.RunSpeed));
+            Assert.That(Speed(1, 1, true), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(Speed(0, -1, true), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            float previous = Speed(0, .3f);
+            for (int i = 31; i <= 100; i++)
+            {
+                float speed = Speed(0, i / 100f);
+                Assert.That(speed - previous, Is.InRange(0f, .25f));
+                previous = speed;
+            }
+        }
+
+        [Test]
+        public void MotionSettingsConvertCentimetresToMetresAndClampImportedValues()
+        {
+            var options = new Newtonsoft.Json.Linq.JObject();
+            Assert.That(NativePlayerMotor.ConfiguredWalkSpeed(options), Is.EqualTo(2f));
+            Assert.That(NativePlayerMotor.ConfiguredUphillPenalty(options), Is.EqualTo(7.2f).Within(.0001f));
+            Assert.That(NativePlayerMotor.ConfiguredRollbackAcceleration(options), Is.EqualTo(5f));
+            options["movement"] = new Newtonsoft.Json.Linq.JObject
+            {
+                ["walk_speed"] = 150, ["uphill_penalty"] = 960, ["rollback_acceleration"] = 340
+            };
+            float speed = NativePlayerMotor.ConfiguredWalkSpeed(options);
+            Assert.That(NativePlayerMotor.GroundSpeed(1, 0, speed), Is.EqualTo(1.5f));
+            Assert.That(NativePlayerMotor.GroundSpeed(1, .5f, speed), Is.EqualTo(4.75f));
+            Assert.That(NativePlayerMotor.GroundSpeed(1, 1, speed), Is.EqualTo(8f));
+            Assert.That(NativePlayerMotor.ConfiguredUphillPenalty(options), Is.EqualTo(9.6f).Within(.0001f));
+            Assert.That(NativePlayerMotor.ConfiguredRollbackAcceleration(options), Is.EqualTo(3.4f).Within(.0001f));
+            options["movement"]["walk_speed"] = -1;
+            options["movement"]["uphill_penalty"] = -40;
+            options["movement"]["rollback_acceleration"] = 2500;
+            Assert.That(NativePlayerMotor.ConfiguredWalkSpeed(options), Is.EqualTo(1f));
+            Assert.That(NativePlayerMotor.ConfiguredUphillPenalty(options), Is.Zero);
+            Assert.That(NativePlayerMotor.ConfiguredRollbackAcceleration(options), Is.EqualTo(20f));
         }
 
         [Test]

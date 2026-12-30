@@ -105,7 +105,7 @@ namespace FFOne.UI
             return actions[(int)action];
         }
 
-        internal static UnityEngine.Vector2 PadLook(float delta, float sensitivity, bool invert)
+        internal static UnityEngine.Vector2 PadLook(float delta, float sensitivity, bool invert, out float horizontal)
         {
             float Axis(GameplayAction action)
             {
@@ -116,7 +116,8 @@ namespace FFOne.UI
                 return value;
             }
             float scale = UnityEngine.Mathf.Clamp(sensitivity, 1, 10) * .2f * delta;
-            return new UnityEngine.Vector2((Axis(GameplayAction.CameraRight) - Axis(GameplayAction.CameraLeft)) * 90 * scale,
+            horizontal = Axis(GameplayAction.CameraRight) - Axis(GameplayAction.CameraLeft);
+            return new UnityEngine.Vector2(horizontal * 90 * scale,
                 (Axis(GameplayAction.CameraUp) - Axis(GameplayAction.CameraDown)) * (invert ? 60 : -60) * scale);
         }
 
@@ -170,15 +171,27 @@ namespace FFOne.UI
             return UnityEngine.Mathf.Max(0, axis);
         }
 
-        internal static float Movement(GameplayAction action)
+        internal static (float side, float forward, bool stick) Movement(bool up = true, bool down = true, bool strafe = true)
         {
-            var input = Action(action);
-            if (!input.enabled) return 0;
-            float value = 0;
-            foreach (var control in input.controls)
-                if (control is ButtonControl button && IsAvailable(control))
-                    value = UnityEngine.Mathf.Max(value, MovementValue(button));
-            return value;
+            bool stick = false;
+            float side = strafe ? Axis(GameplayAction.Right) - Axis(GameplayAction.Left) : 0;
+            float forward = (up ? Axis(GameplayAction.Up) : 0) - (down ? Axis(GameplayAction.Down) : 0);
+            return (side, forward, stick);
+
+            float Axis(GameplayAction action)
+            {
+                var input = Action(action);
+                if (!input.enabled) return 0;
+                float value = 0;
+                foreach (var control in input.controls)
+                {
+                    if (control is not ButtonControl button || !IsAvailable(control)) continue;
+                    float axis = MovementValue(button);
+                    if (axis > 0 && button.parent is StickControl) stick = true;
+                    value = UnityEngine.Mathf.Max(value, axis);
+                }
+                return value;
+            }
         }
 
         internal static bool Held(GameplayAction action)

@@ -225,12 +225,12 @@ namespace FFOne.UI
             var trip=selectedTrip;
             if (Windows.View != root || travelToken.IsCancellationRequested || !TravelAvailable || trip == null ||
                 !Unlocked(trip.Type, trip.To) || session.Snapshot.Taros < Fare(trip)) return;
-            playSound?.Invoke("transportation_warp");
-            ServiceVoice?.Invoke(travelNpc,"ClickMove");
+            var departure = ServiceVoice?.Invoke(travelNpc, "ClickMove") ?? Task.CompletedTask;
             // Capture the route before closing the operator. TripFail is reported outside the window.
             int npc = travelNpc.Id;
             bool turbo = turboTravel;
-            var request = BeginTravel(ProtocolTravel.TripOk, () => travelClient.TravelAsync(npc, trip.Id, turbo, travelToken));
+            var request = BeginTravel(ProtocolTravel.TripOk, () => travelClient.TravelAsync(npc, trip.Id, turbo, travelToken),
+                trip.Type == 2 ? departure : null);
             ClearConversation();
             Windows.Close();
             await request;

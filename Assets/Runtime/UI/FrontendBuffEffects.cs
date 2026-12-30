@@ -59,7 +59,8 @@ namespace FFOne.UI
                     if (worldShinies) worldShinies.Apply(shiny);
                 }
             if (worldShinies && frame.PacketType is ProtocolShiny.PickupOk or ProtocolShiny.PickupFail)
-                worldShinies.Acknowledged(frame, PlayUiSound, (skill, buff) => gameplayUi?.ShowEggPickup(skill, buff));
+                worldShinies.Acknowledged(frame, skill => audio?.PlayEggPickup(skill),
+                    (skill, buff) => gameplayUi?.ShowEggPickup(skill, buff));
             gameplayUi?.ReceiveItemUse(frame);
             if (ProtocolItemUse.TryDecode(frame, out var item)) ApplyBuffConditions(item.Effects);
             if (ProtocolBuff.TryNanoCondition(frame, gameplayState.Snapshot.PlayerId, out int nanoCondition))

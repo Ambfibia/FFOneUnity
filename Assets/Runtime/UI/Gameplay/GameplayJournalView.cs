@@ -186,7 +186,6 @@ namespace FFOne.UI
             row.userData = (icon, rule?.JournalNpc ?? 0, language);
             var selection = FFView.RequireClass<Button>(row, "ff-select-mission");
             selection.SetEnabled(select != null);
-            if (select != null) selection.clicked += select;
             var tracking = FFView.RequireClass<Button>(row, "ff-track-mission");
             tracking.SetEnabled(track != null);
             tracking.style.display = track != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -203,6 +202,18 @@ namespace FFOne.UI
             {
                 tracking.clicked += track;
                 if (!tracked) selection.userData = tracking;
+            }
+            if (select != null)
+            {
+                selection.clickable.clickedWithEventInfo += evt =>
+                {
+                    // Reuse the tracking action only on the second click of the same expanded row.
+                    if (evt is IPointerEvent pointer && pointer.pointerType == UnityEngine.UIElements.PointerType.mouse &&
+                        pointer.button == 0 && pointer.clickCount == 2 && row.ClassListContains("ff-mission-row--selected") &&
+                        !tracked && track != null && tracking.enabledInHierarchy)
+                        track();
+                    else select();
+                };
             }
             (destination ?? FFView.RequireClass<ScrollView>(root, "ff-journal-list")).Add(row);
             return row;

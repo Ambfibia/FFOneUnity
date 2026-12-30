@@ -219,7 +219,11 @@ namespace FFOne.UI
             ui.ApplyDisplayPreferences(nanoOptions);
             yield return null; yield return new WaitForEndOfFrame();
             for (int i = 0; i < 3; i++)
-                Require(container.Q<Image>($"nano-{i}-portrait").image is Texture2D, "Static Nano icon missing: " + i);
+            {
+                var icon = container.Q<Image>($"nano-{i}-portrait");
+                Require(icon.image is Texture2D && Mathf.Abs(icon.worldBound.height - 72 * scale) < .8f,
+                    "Static Nano icon missing or stretched: " + i);
+            }
             Capture("nano-static");
             nanoOptions["display"]["animated_nanos"] = true;
             ui.ApplyDisplayPreferences(nanoOptions);
@@ -1123,7 +1127,7 @@ namespace FFOne.UI
 
             int requestedMentor = 0;
             ui.RequestMentor = id => { requestedMentor = id; return Task.CompletedTask; };
-            ui.OpenMentor(23, 1);
+            ui.OpenMentor(1175, 1);
             yield return null; yield return null; yield return new WaitForEndOfFrame();
             Capture("mentor-warning");
             SubmitHit(ui.Windows.View.Q<Button>("mentor-yes"));
@@ -1173,7 +1177,7 @@ namespace FFOne.UI
             Require(guideMessage.panel != null && guideMessage.resolvedStyle.display == DisplayStyle.Flex,
                 "Closing the journal must restore the same guide message.");
 
-            ui.OpenMentor(18, 1);
+            ui.OpenMentor(3035, 1);
             yield return null; yield return null;
             var change = ui.Windows.View;
             SubmitHit(FFView.RequireClass<Button>(FFView.RequireClass<VisualElement>(change, "mentor-card-mojo"), "mentor-card-toggle"));
@@ -1270,15 +1274,9 @@ namespace FFOne.UI
                 var guideMenu = WaitForConversation();
                 while (guideMenu.MoveNext()) yield return guideMenu.Current;
                 yield return null; yield return new WaitForEndOfFrame();
-                var missionRow = ui.Windows.View.Q<Button>("travel-missions");
-                Require(missionRow != null, "Guide NPC service menu omitted its mission action.");
-                var missionIcon = FFView.RequireClass<VisualElement>(missionRow, GameplayUiController.MissionServiceIcon);
-                var otherIcon = ui.Windows.View.Query<Image>(className: "npc-service-icon").ToList().First(i => i.image);
-                var page = FFView.RequireClass<VisualElement>(missionIcon, "npc-service-page");
-                Require(missionIcon.layout.size == otherIcon.layout.size && page.layout.height > 0 &&
-                        missionIcon.worldBound.Contains(page.worldBound.center),
-                    "The mission and other service icons should have equal dimensions.");
-                Capture("npc-mission-service");
+                Require(ui.Windows.View.Q<Button>("travel-missions") == null && ui.Windows.View.Q<Button>("npc-mentor") != null,
+                    "The time machine must not offer an empty mission list.");
+                Capture("npc-time-machine-service");
                 ui.CloseWindow();
 
                 var services = CaptureNpcServices(local, locale);
@@ -1889,16 +1887,21 @@ namespace FFOne.UI
                 ui.Windows.Current == GameplayWindow.NpcServices && !ui.TravelBusy, "Missing transport and mission menu.");
             var reveal = WaitForConversation();
             while (reveal.MoveNext()) yield return reveal.Current;
-            var greeting = FFView.RequireClass<VisualElement>(container, "world-speech--ordinary");
-            var tail = FFView.RequireClass<VisualElement>(greeting, "world-speech-tail");
-            greeting.AddToClassList("world-annotation--visible");
-            yield return null; yield return null;
-            GameplayWorldAnnotations.PlaceAnnotation(greeting, container, new Vector3(.5f, .45f, 1), 38, tail, true);
-            yield return null; yield return new WaitForEndOfFrame();
-            Require(FFView.RequireClass<Label>(greeting, "world-speech-copy").text ==
-                (locale == "ru" ? "Куда хочешь отправиться?" : "Where are you headed?"),
-                "The operator with an empty XDT greeting needs a localized speech bubble.");
+            Require(container.Q(className: "world-speech--ordinary") == null,
+                "The operator with an empty XDT greeting must not invent a speech bubble.");
             Capture("npc-transport-greeting");
+            var missionRow = ui.Windows.View.Q<Button>("npc-missions");
+            var missionIcon = FFView.RequireClass<VisualElement>(missionRow, GameplayUiController.MissionServiceIcon);
+            var otherIcon = ui.Windows.View.Query<Image>(className: "npc-service-icon").ToList().First(i => i.image);
+            var page = FFView.RequireClass<VisualElement>(missionIcon, "npc-service-page");
+            Require(missionIcon.layout.size == otherIcon.layout.size && page.layout.height > 0 &&
+                    missionIcon.worldBound.Contains(page.worldBound.center),
+                "The mission and other service icons should have equal dimensions.");
+            Capture("npc-mission-service");
+            SubmitHit(missionRow);
+            yield return null; yield return new WaitForEndOfFrame();
+            Require(ui.CloseWindow() && ui.Windows.Current == GameplayWindow.NpcServices, "Esc bypassed the operator menu.");
+            yield return null; yield return new WaitForEndOfFrame();
             SubmitHit(ui.Windows.View.Q<Button>("npc-missions"));
             yield return null; yield return new WaitForEndOfFrame();
             Require(ui.Windows.Current == GameplayWindow.NpcMissions && ui.ConversationNpcId == contact.Id,
@@ -1917,6 +1920,12 @@ namespace FFOne.UI
             yield return null; yield return new WaitForEndOfFrame();
             SubmitHit(FFView.RequireClass<Button>(ui.Windows.View, "npc-mission-corner"));
             yield return null; yield return new WaitForEndOfFrame();
+            var greeting = FFView.RequireClass<VisualElement>(container, "world-speech--quest");
+            var tail = FFView.RequireClass<VisualElement>(greeting, "world-speech-tail");
+            greeting.AddToClassList("world-annotation--visible");
+            yield return null; yield return null;
+            GameplayWorldAnnotations.PlaceAnnotation(greeting, container, new Vector3(.5f, .45f, 1), 38, tail, true);
+            yield return null; yield return new WaitForEndOfFrame();
             Require(ui.Windows.Current == GameplayWindow.NpcServices && ui.ConversationNpcId == contact.Id &&
                 !ui.TravelBusy && greeting.ClassListContains("world-speech--quest") &&
                 FFView.RequireClass<Label>(greeting, "world-speech-copy").text ==
@@ -1925,10 +1934,9 @@ namespace FFOne.UI
             Hit(ui.Windows.View.Q<Button>("npc-use-service"));
             Hit(ui.Windows.View.Q<Button>("npc-dismiss"));
             Capture("npc-transport-return");
-            SubmitHit(ui.Windows.View.Q<Button>("npc-missions"));
-            yield return null; yield return new WaitForEndOfFrame();
-            Require(ui.CloseWindow() && ui.Windows.Current == GameplayWindow.NpcServices, "Esc bypassed the operator menu.");
-            yield return null; yield return new WaitForEndOfFrame();
+            Require((ui.Windows.View.Q<Button>("npc-missions") != null) ==
+                GameplayUiController.HasNpcMissions(contact.NpcType, WorldMissionCatalog.Load(), session.Snapshot),
+                "The operator must only offer missions while there is something in the list.");
             SubmitHit(ui.Windows.View.Q<Button>("npc-dismiss"));
             Require(!ui.Windows.IsOpen && ui.ConversationNpcId == null, "Closing the operator did not release the conversation.");
             greeting.RemoveFromClassList("world-annotation--visible");
@@ -2560,8 +2568,10 @@ namespace FFOne.UI
                 Require(Mathf.Abs(clip.resolvedStyle.height - 72) < .1f && clip.worldBound.height > 0,
                     "Nano portrait clip lost its source height before first layout: " + slot);
                 Require(Mathf.Abs(portrait.worldBound.width - 72 * sourceScale) < .8f &&
-                    Mathf.Abs(portrait.worldBound.height - 72 * sourceScale) < .8f,
-                    "Nano portrait has a texture but no source-sized rendered geometry: " + slot);
+                    Mathf.Abs(portrait.worldBound.height - 160 * sourceScale) < .8f &&
+                    Mathf.Abs(portrait.worldBound.yMax - clip.worldBound.yMax) < .8f &&
+                    clip.resolvedStyle.overflow == Overflow.Visible,
+                    "Nano portrait must extend above the belt without moving its lower edge: " + slot);
                 AvatarPixelEvidence(portrait, "nano-model-" + slot);
                 int selectedStyles = 0;
                 for (int style = 0; style < 3; style++)

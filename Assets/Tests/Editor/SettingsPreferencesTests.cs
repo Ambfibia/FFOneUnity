@@ -10,25 +10,64 @@ namespace FFOne.Tests
     public sealed class SettingsPreferencesTests
     {
         [Test]
-        public void StandardGraphicsEnableNpcShadowsAndKeepCustomChoice()
+        public void GraphicsPresetsChooseDynamicShadowQualityAndKeepCustomChoice()
         {
             string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
             try
             {
                 var prefs = new SettingsPreferences(file);
-                Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(1));
-                for (int i = 0; i < 5; i++)
+                Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(2));
+                int[] levels = { 3, 2, 2, 1, 0 };
+                for (int i = 0; i < levels.Length; i++)
                 {
                     prefs.Preset(i);
-                    Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(i < 3 ? 1 : 0));
+                    Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(levels[i]));
                 }
-                prefs.Set("graphics.detail", 2);
-                prefs.Apply();
-                Assert.That(new SettingsPreferences(file).Get<int>("graphics.shadow"), Is.EqualTo(1));
                 prefs.Set("graphics.detail", 5);
-                prefs.Set("graphics.shadow", 0);
+                foreach (int level in new[] { 0, 1, 2, 3 })
+                {
+                    prefs.Set("graphics.shadow", level);
+                    prefs.Apply();
+                    Assert.That(new SettingsPreferences(file).Get<int>("graphics.shadow"), Is.EqualTo(level));
+                }
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
+        [Test]
+        public void OldProfilesKeepWindowedAndBindingsAndGainMovementDefaults()
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var data = SettingsPreferences.Defaults();
+                data.Remove("movement");
+                ((JObject)data["graphics"]).Remove("exclusive");
+                data["graphics"]["windowed"] = true;
+                data["graphics"]["shadow"] = 0;
+                data["input"]["pad_profile"] = 2;
+                data["input"]["bindings"]["Up"]["primary"] = "<Keyboard>/p";
+                File.WriteAllText(file, data.ToString());
+                var prefs = new SettingsPreferences(file);
+                Assert.That(prefs.LoadError, Is.Null);
+                Assert.That(prefs.Get<int>("graphics.shadow"), Is.EqualTo(2));
+                Assert.That(prefs.Committed["input"]["pad_profile"], Is.Null);
+                Assert.That(prefs.Get<string>("input.bindings.Up.primary"), Is.EqualTo("<Keyboard>/p"));
+                Assert.That(SettingsPreferences.ScreenMode(prefs.Draft["graphics"]), Is.EqualTo(UnityEngine.FullScreenMode.Windowed));
+                Assert.That(prefs.Get<int>("movement.walk_speed"), Is.EqualTo(200));
+                prefs.Set("graphics.exclusive", true);
+                prefs.Set("graphics.windowed", false);
+                prefs.Set("movement.walk_speed", 210);
+                prefs.Set("movement.uphill_penalty", 1210);
+                prefs.Set("movement.rollback_acceleration", 320);
                 prefs.Apply();
-                Assert.That(new SettingsPreferences(file).Get<int>("graphics.shadow"), Is.Zero);
+                prefs = new SettingsPreferences(file);
+                Assert.That(SettingsPreferences.ScreenMode(prefs.Draft["graphics"]), Is.EqualTo(UnityEngine.FullScreenMode.ExclusiveFullScreen));
+                Assert.That(prefs.Get<int>("movement.walk_speed"), Is.EqualTo(210));
+                Assert.That(prefs.Get<int>("movement.uphill_penalty"), Is.EqualTo(1210));
+                Assert.That(prefs.Get<int>("movement.rollback_acceleration"), Is.EqualTo(320));
+                prefs.Reset("graphics");
+                Assert.That(SettingsPreferences.ScreenMode(prefs.Draft["graphics"]), Is.EqualTo(UnityEngine.FullScreenMode.FullScreenWindow));
             }
             finally { if (File.Exists(file)) File.Delete(file); }
         }

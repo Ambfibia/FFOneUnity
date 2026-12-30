@@ -67,9 +67,9 @@ namespace FFOne.UI
                     "the real Recall Point marker is inside the unchanged gameplay camera view");
                 await Frames(12); Capture(worldTexture, "recall-point-446");
 
-                Check(frontend.LiveUi.OpenNpcTravel(actor.Entity, actor.Definition), "native Recall Point interaction opens its registration action");
                 received.Remove(ProtocolRecall.Success);
-                Submit(frontend.LiveUi.Windows.View.Q<Button>("recall-register"));
+                Check(frontend.LiveUi.OpenNpcTravel(actor.Entity, actor.Definition) && !frontend.LiveUi.Windows.IsOpen,
+                    "native Recall Point interaction registers directly without opening a dialog");
                 var selectedMesh = new Mesh();
                 try
                 {
@@ -79,8 +79,9 @@ namespace FFOne.UI
                         "RustyFusion accepts the real Recall registration and its decoded NPC identity selects authored ES811");
                 }
                 finally { Destroy(selectedMesh); }
-                Check(!frontend.LiveUi.Windows.View.Q<Button>("recall-register").enabledInHierarchy,
-                    "acknowledged Recall registration disables the native Register action");
+                Check(frontend.LiveUi.OpenNpcTravel(actor.Entity, actor.Definition) &&
+                    !frontend.LiveUi.Windows.IsOpen && !frontend.LiveUi.TravelBusy,
+                    "the selected Recall Point does not submit another registration or open a dialog");
                 await Frames(12); Capture(worldTexture, "recall-point-811-registered"); Capture(uiTexture, "recall-registration");
                 var selectedEffect = presentation.EffectRoot;
                 received.Remove(ProtocolRecall.Success);

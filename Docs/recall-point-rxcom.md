@@ -119,7 +119,7 @@ point and reject a missing registration or one from another instance. Committed
 NPC portal warps clear registrations for both leaders and group passengers;
 instance changes through `set_instance_id` and GM portal transfers clear them as
 well. A rejected warp preserves the point. No world-entry field or database
-column is invented. Four focused server regressions cover exact ACK identity,
+column is invented. Focused server regressions cover exact ACK identity,
 idempotence/replacement, eleven rejection cases, actual Recall skill coordinates
 expiry on instance change, and the real empty-target Nano request using original
 Nano 9 and tune 25 with its exact cost and cooldown.
@@ -132,10 +132,11 @@ from the accepted table and sends the original empty self-target request.
 Successful self Recall retains `GOTO_SUCC` without an invalid empty skill-result
 trailer, while charging its authored stamina cost and cooldown exactly once.
 
-Unity exposes the native Recall Point interaction through a `recall-register`
-button. It sends `FusionClient.RegisterRecallPointAsync`, waits for the exact
-success/failure ABI, and disables the button only after the accepted identity is
-received. `NetworkWorldEntities` selects ES811 only from a validated decoded
+The client and shard require one of the three carried Nanos to be tuned for
+Recall or Group Recall (skill type 27 or 28). Direct interaction sends
+`FusionClient.RegisterRecallPointAsync` without a dialog. The client ignores
+interactions while registration is pending or the same point is selected.
+`NetworkWorldEntities` selects ES811 only from a validated decoded
 server success, preserves ES811 on failure, and clears it on a validated NPC warp.
 Protocol regressions reject zero identities, truncated and trailing replies.
 
@@ -144,9 +145,9 @@ at `(130715, 223861, -16066)`, between the normal instance entry and exit checks
 It moves through `FrontendController.LiveMoveTo`, waits for the actual NPC type
 1386 in server interest, checks the renderless body and empty Box transform, and
 requires both ES446 particle surfaces to generate real mesh data with supported
-materials. It captures `recall-point-446.png`, submits the actual registration
-button and requires a RustyFusion success, the exact selected NPC identity,
-rendered ES811, and the disabled acknowledged action. It captures
+materials. It captures `recall-point-446.png`, interacts with the point and
+requires a RustyFusion success, the exact selected NPC identity, rendered ES811,
+and no duplicate request on a second interaction. It captures
 `recall-point-811-registered.png` and `recall-registration.png`, then checks a
 repeat server registration preserves the particle owner and an unknown NPC
 receives a real failure without changing selection. It returns the player to the

@@ -9,6 +9,8 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 5472367547593721016}
+  - component: {fileID: 4142122148014113122}
+  - component: {fileID: 3467108289321806925}
   m_Layer: 0
   m_Name: Plane01_BillboardCamera
   m_TagString: Untagged
@@ -90,13 +92,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4728293101340632507}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 5472367547593721016}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!33 &3390438426861392622
 MeshFilter:
   m_ObjectHideFlags: 0
@@ -154,3 +156,45 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &4142122148014113122
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3842655297637481172}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b361e7e91e357398f9b2bc97cc792df8, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldBillboard
+  Mode: 0
+  Models:
+  - {fileID: 7991859685693887915}
+  Visibility: []
+--- !u!114 &3467108289321806925
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3842655297637481172}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba448e89433f46e7af52f387701f3791, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneAnimation
+  Clip: {fileID: 11400000, guid: 0c00d8b2731c522296ef95ee23b0816a, type: 2}
+  Rig: {fileID: 0}
+  Targets:
+  - Slot: 0
+    Path: Portrait
+    Billboard: {fileID: 0}
+    Models:
+    - {fileID: 7991859685693887915}
+  Visibility:
+  - {fileID: 7991859685693887915}
+  PlayAutomatically: 1
+  AnimateOnlyIfVisible: 0
+  AnimatePhysics: 0
+  Loop: 1

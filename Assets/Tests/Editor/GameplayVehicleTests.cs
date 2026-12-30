@@ -521,10 +521,10 @@ namespace FFOne.Tests
         public void VehicleGradeFollowsTravelAndJumpPenaltyDoesNotStack()
         {
             var normal = (Vector3.up + Vector3.forward).normalized;
-            Assert.That(PersonalVehicleMotion.SpeedMultiplier(normal, Vector3.forward, false, false), Is.EqualTo(1.2f).Within(.0001f));
-            Assert.That(PersonalVehicleMotion.SpeedMultiplier(normal, Vector3.back, false, false), Is.EqualTo(.8f).Within(.0001f));
-            Assert.That(PersonalVehicleMotion.SpeedMultiplier(normal, Vector3.right, false, true), Is.EqualTo(1.1f).Within(.0001f));
             var motion = new PersonalVehicleMotion();
+            Assert.That(motion.Step(0, 1, 0, 10, true, 1, normal).z, Is.EqualTo(10 * 1.2f * 1.35f).Within(.0001f));
+            Assert.That(motion.Step(0, 1, 180, 10, true, 1, normal).z, Is.EqualTo(-(10 - 7.2f) * 1.35f).Within(.0001f));
+            Assert.That(motion.Step(1, 0, 0, 10, true, 1, normal, egg: true).x, Is.EqualTo(10 * 1.1f * .9f).Within(.0001f));
             motion.Reset(Vector3.forward * 10);
             for (int i = 0; i < 12; i++)
                 motion.Step(0, 0, 0, 10, false, 1f / 60, Vector3.up, jumping: true);
@@ -534,6 +534,45 @@ namespace FFOne.Tests
             Assert.IsTrue(buff.FromEgg(1));
             buff.Apply(new BuffUpdate { Id = 1, Source = 1, Operation = 3, Condition = 1 }, 1);
             Assert.IsFalse(buff.FromEgg(1));
+        }
+
+        [Test]
+        public void UphillPenaltySubtractsTheSameSpeedFromEveryBoardAndScalesWithGrade()
+        {
+            float Speed(float speed, float degrees, float penalty)
+            {
+                var motion = new PersonalVehicleMotion();
+                var normal = Quaternion.Euler(-degrees, 0, 0) * Vector3.up;
+                for (int i = 0; i < 240; i++)
+                    motion.Step(0, 1, 0, speed, true, 1f / 60, normal, uphillPenalty: penalty);
+                return motion.Momentum.z / 1.35f;
+            }
+            Assert.That(Speed(9, 45, 7.2f), Is.EqualTo(1.8f).Within(.001f));
+            Assert.That(Speed(12, 45, 7.2f), Is.EqualTo(4.8f).Within(.001f));
+            Assert.That(Speed(9, 22.5f, 7.2f), Is.EqualTo(5.4f).Within(.001f));
+            Assert.That(Speed(9, 45, 0), Is.EqualTo(9).Within(.001f));
+            Assert.That(Speed(9, 45, 9), Is.EqualTo(0).Within(.001f));
+            Assert.That(Speed(9, 0, 20), Is.EqualTo(9).Within(.001f));
+        }
+
+        [TestCase(30)] [TestCase(60)] [TestCase(120)]
+        public void ImpassableClimbStopsThenAcceleratesDownhillDespiteHeldForward(int fps)
+        {
+            var motion = new PersonalVehicleMotion();
+            motion.Reset(Vector3.forward * 8);
+            var normal = (Vector3.up + Vector3.back).normalized;
+            Vector3 Step(float forward) => motion.Step(0, forward, 0, 9, true, 1f / fps, normal,
+                uphillPenalty: 12, rollbackAcceleration: 4);
+            Assert.That(Step(1), Is.EqualTo(Vector3.zero));
+            for (int i = 0; i < fps; i++) Step(1);
+            Assert.That(motion.Momentum.z, Is.EqualTo(-4f).Within(.001f));
+            for (int i = 0; i < fps; i++) Step(0);
+            Assert.That(motion.Momentum.z, Is.EqualTo(-8f).Within(.001f));
+            for (int i = 0; i < 3 * fps; i++) Step(1);
+            Assert.That(motion.Momentum.z, Is.EqualTo(-10.8f).Within(.001f));
+            motion.Reset();
+            Assert.That(Step(0), Is.EqualTo(Vector3.zero));
+            Assert.That(motion.Step(0, 1, 0, 9, true, .1f, Vector3.up).z, Is.GreaterThan(0));
         }
 
         [TestCase(30)] [TestCase(60)] [TestCase(120)] [TestCase(240)]

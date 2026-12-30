@@ -218,7 +218,8 @@ namespace FFOne.Tutorial
                 if (worldStream.ColliderCount == 0) throw new InvalidOperationException("Tutorial scenery has no collision geometry.");
                 token.ThrowIfCancellationRequested(); Physics.SyncTransforms();
                 motor = playerRoot.AddComponent<CharacterController>();
-                playerRoot.AddComponent<FFOne.Characters.PlayerContactShadow>();
+                playerShadow = playerRoot.AddComponent<Characters.PlayerContactShadow>();
+                playerShadow.enabled = useContactShadows;
                 NativePlayerMotor.Configure(motor);
                 avatar = playerRoot.AddComponent<NativeAvatarPreview>(); avatar.Apply(character);
                 avatar.MotionVoiceSettings = () => (AvatarVoiceLocale, avatarVoiceGain, sound.volume);

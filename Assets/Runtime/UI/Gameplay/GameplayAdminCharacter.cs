@@ -20,6 +20,7 @@ namespace FFOne.UI
             "speed" when locationDebugWorld => locationDebugWorld.ChatRunSpeed,
             "jump" when locationDebugWorld => locationDebugWorld.ChatJumpSpeed,
             "fly" when locationDebugWorld => locationDebugWorld.ChatFlight ? 1 : 0,
+            "invisible" => session.Snapshot.InvisibleToMobs ? 1 : 0,
             _ => -1
         };
 
@@ -34,6 +35,15 @@ namespace FFOne.UI
                 throw new InvalidOperationException(T("Character unavailable.", "Персонаж недоступен."));
 
             int target = AdminCharacterTarget(key, current, amount, language == "ru");
+            if (key == "invisible")
+            {
+                // The GM packet toggles the bit. Never send another toggle to confirm an existing state.
+                if (target != current)
+                    await AwaitChatReply(() => SendWorldChat("/invisible"), ProtocolWorld.SpecialStateSuccess,
+                        p => MatchesAdminValueReply(key, player, target, p));
+                return target == 1 ? T("Mobs now ignore you.", "Мобы вас не замечают.") :
+                    T("Mobs can see you again.", "Мобы снова вас видят.");
+            }
             if (key == "fly")
             {
                 if (target == 1 && !locationDebugWorld.CanFly)
@@ -77,6 +87,7 @@ namespace FFOne.UI
                         throw new ArgumentException(ru ? $"Укажите скорость от 0 до {max} см/с." : $"Enter a speed from 0 to {max} cm/s.");
                     return amount;
                 case "fly":
+                case "invisible":
                     if (amount is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(amount));
                     return amount;
                 case "batteryW":
@@ -97,6 +108,10 @@ namespace FFOne.UI
 
         internal static bool MatchesAdminValueReply(string key, int player, int target, byte[] payload)
         {
+            if (key == "invisible")
+                return payload.Length == 8 && Protocol0104.Read32(payload, 0) == player &&
+                    payload[4] == ProtocolWorld.InvisibleToMobsFlag &&
+                    ((payload[5] & ProtocolWorld.InvisibleToMobsFlag) != 0) == (target == 1);
             if (key == "level")
                 return payload.Length == 8 && Protocol0104.Read32(payload, 0) == player && Protocol0104.Read16(payload, 4) == target;
             int kind = key switch { "batteryW" => 2, "batteryN" => 3, "fm" => 4, "taro" => 5, "speed" => 6, "jump" => 7, _ => 0 };

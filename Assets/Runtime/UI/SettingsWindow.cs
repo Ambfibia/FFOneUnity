@@ -70,18 +70,24 @@ namespace FFOne.UI
                 ("ui.option.graphics.detail.custom_value", "Custom"));
             BindChoice("shadow", new[]
             {
-                ("ui.option.graphics.shadow.player_only_value", "PlayerOnly"),
-                ("ui.option.graphics.shadow.all_characters_value", "AllCharacters")
+                ("ui.option.graphics.shadow.none", "No dynamic shadows"),
+                ("ui.option.common.low", "Low"), ("ui.option.common.medium", "Medium"), ("ui.option.common.high", "High")
             }, () => Preferences.Get<int>("graphics.shadow"), i => SetGraphics("graphics.shadow", i));
             BindChoice("texture", new[]
             {
                 ("ui.option.common.high", "High"), ("ui.option.common.medium", "Medium"), ("ui.option.common.low", "Low")
             }, () => Preferences.Get<int>("graphics.texture"), i => SetGraphics("graphics.texture", i));
-            BindChoice("pad-profile", new[]
+            BindChoice("screen-mode", new[]
             {
-                ("ui.option.controls.pad.xbox360", "XBox 360"), ("ui.option.controls.pad.rumblepad2", "RumblePad 2"),
-                ("ui.option.controls.pad.playstation2", "PS2")
-            }, () => Preferences.Get<int>("input.pad_profile"), i => Preferences.Set("input.pad_profile", i));
+                ("ui.option.graphics.windowed", "Windowed"),
+                ("ui.option.graphics.borderless", "Borderless window"),
+                ("ui.option.graphics.fullscreen", "Fullscreen")
+            }, () => Preferences.Get<bool>("graphics.windowed") ? 0 : Preferences.Get<bool>("graphics.exclusive") ? 2 : 1,
+            i =>
+            {
+                Preferences.Set("graphics.windowed", i == 0);
+                if (i != 0) Preferences.Set("graphics.exclusive", i == 2);
+            });
             var languages = new[] { ("ui.option.language.english", "ENGLISH"), ("ui.option.language.russian", "RUSSIAN") };
             foreach (var (role, key) in new[] { ("text-locale", "text_locale"), ("voice-locale", "voice_locale") })
             {
@@ -152,17 +158,37 @@ namespace FFOne.UI
         }
         void BindRadio(Button button)
         {
-            bool enabled = button.name.EndsWith("-on", StringComparison.Ordinal);
-            string key = button.name.Substring(0, button.name.Length - (enabled ? 3 : 4));
+            string key = button.name.Substring(0, button.name.LastIndexOf('-'));
+            bool automatic = button.ClassListContains("option-hud-auto");
+            bool enabled = automatic || button.name.EndsWith("-on", StringComparison.Ordinal);
+            string autoKey = button.parent.ClassListContains("option-hud-modes") ? key + "_auto" : null;
             button.clicked += () => Execute(() =>
             {
                 if (key.StartsWith("graphics.")) SetGraphics(key, enabled); else Preferences.Set(key, enabled);
+                if (autoKey != null) Preferences.Set(autoKey, automatic);
                 Refresh();
             });
-            refreshers.Add(() => button.EnableInClassList("selected", Preferences.Get<bool>(key) == enabled));
+            refreshers.Add(() =>
+            {
+                bool selected = Preferences.Get<bool>(key) == enabled;
+                if (enabled && autoKey != null) selected &= Preferences.Get<bool>(autoKey) == automatic;
+                button.EnableInClassList("selected", selected);
+                if (automatic) button.tooltip = T("ui.option." + key + "_auto", "Auto");
+            });
         }
         void BindSlider(Slider slider)
         {
+            if (slider.ClassListContains("option-speed-slider") || slider.ClassListContains("option-camera-fov"))
+            {
+                var track = FFView.RequireClass<VisualElement>(slider, Slider.trackerUssClassName);
+                var texture = FFWidgets.Texture("ui/en/option/slider-track");
+                if (texture)
+                {
+                    track.AddToClassList("option-wide-track");
+                    track.generateVisualContent += context => DrawWideTrack(context, texture);
+                }
+            }
+            if (slider.ClassListContains("option-speed-slider")) return;
             if (slider.ClassListContains("option-scale-factor"))
             {
                 const string scaleKey = "display.ui_scale_factor";
@@ -204,13 +230,11 @@ namespace FFOne.UI
                     (Preferences.Get<int>("graphics.width"), Preferences.Get<int>("graphics.height")) })
                 .Distinct().OrderBy(m => m.Item1).ThenBy(m => m.Item2).ToArray();
             var button = B("resolution");
-            refreshers.Add(() => button.text = $"{Preferences.Get<int>("graphics.width")} x {Preferences.Get<int>("graphics.height")}" +
-                (Preferences.Get<bool>("graphics.windowed") ? " (" + T("ui.option.graphics.browser", "Browser") + ")" : ""));
-            button.clicked += () => Choose(button, new[] { T("ui.option.graphics.browser", "Browser") }
-                .Concat(modes.Select(m => $"{m.Item1} x {m.Item2}")).ToArray(), i =>
+            refreshers.Add(() => button.text = $"{Preferences.Get<int>("graphics.width")} x {Preferences.Get<int>("graphics.height")}");
+            button.clicked += () => Choose(button, modes.Select(m => $"{m.Item1} x {m.Item2}").ToArray(), i =>
             {
-                Preferences.Set("graphics.windowed", i == 0);
-                if (i > 0) { Preferences.Set("graphics.width", modes[i-1].Item1); Preferences.Set("graphics.height", modes[i-1].Item2); }
+                Preferences.Set("graphics.width", modes[i].Item1);
+                Preferences.Set("graphics.height", modes[i].Item2);
                 Refresh();
             });
         }

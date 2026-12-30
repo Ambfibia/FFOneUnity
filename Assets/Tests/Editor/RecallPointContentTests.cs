@@ -112,6 +112,16 @@ namespace FFOne.Tests
 
         [Test] public void RecallPointUsesAuthoredIconEffectsAtOriginalRootFallback()
         {
+            void CheckTint(Transform group)
+            {
+                var block = new MaterialPropertyBlock();
+                foreach (var renderer in group.GetComponentsInChildren<ParticleSystemRenderer>())
+                {
+                    Assert.That(renderer.sharedMaterial.shader.name, Is.EqualTo("FFOne/WorldParticle"));
+                    renderer.GetPropertyBlock(block);
+                    Assert.That(block.GetVector("_TintColor"), Is.EqualTo(Vector4.one * .5f));
+                }
+            }
             var actor = new GameObject("Recall Point test");
             try
             {
@@ -119,6 +129,7 @@ namespace FFOne.Tests
                 presentation.Initialize(WorldNpcCatalog.Load().Find(1386), null);
                 Assert.AreEqual(446, presentation.EffectId);
                 var unselected = presentation.EffectRoot;
+                CheckTint(unselected);
                 presentation.SetSelected(false);
                 Assert.AreSame(unselected, presentation.EffectRoot, "Repeated server state must not restart the authored particles.");
                 Assert.That(presentation.EffectRoot.localPosition.y, Is.EqualTo(1.08f).Within(.00001f));
@@ -126,6 +137,7 @@ namespace FFOne.Tests
                 Assert.AreEqual(2, presentation.EffectRoot.GetComponentsInChildren<ParticleSystemRenderer>().Length);
                 presentation.SetSelected(true);
                 Assert.AreEqual(811, presentation.EffectId);
+                CheckTint(presentation.EffectRoot);
                 Assert.IsFalse(unselected, "Replacing a marker must release the old particle owner.");
                 Assert.AreEqual(1, actor.transform.childCount);
                 Assert.AreEqual(2, presentation.EffectRoot.GetComponentsInChildren<ParticleSystemRenderer>().Length);

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using FFOne.Content;
 using FFOne.Network;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -13,7 +12,15 @@ namespace FFOne.UI
         readonly Dictionary<VisualElement, (ItemContainer container, int slot)> itemSlots = new();
         Func<ItemContainer, int, ItemContainer, int, Task> moveItem;
         public Func<int, Task> DeleteItem { private get; set; }
-        int deletingSlot = -1;
+        sealed class InventoryDeletion
+        {
+            public long Owner;
+            public GameplayItemState Item;
+        }
+
+        // 0104 echoes only the slot. Keep an independent snapshot for each outstanding click.
+        readonly Dictionary<int, InventoryDeletion> pendingDeletes = new();
+        int deletePromptFrame = -1;
         (ItemContainer container, int slot)? dragSource;
         Button dragOwner;
         int dragPointer;
@@ -29,6 +36,7 @@ namespace FFOne.UI
 
         bool CanStartDrag(ItemContainer container, int index)
         {
+            if (InventoryDeleteMode) return container == ItemContainer.Inventory && CanDeleteInMode(index);
             if (dragOwner != null || disposed || interactionSuspended || prompt != null || MailBusy || TravelBusy ||
                 VehicleBusy || inventoryPending || servicePending != 0 || serviceClosing || ItemAt(container, index).IsEmpty) return false;
             // Trade sends an offer and leaves the inventory untouched until settlement.
@@ -40,19 +48,32 @@ namespace FFOne.UI
         {
             itemSlots[slot] = (container, index);
             icon ??= slot.Q<Image>();
+            GameplayItemState pressedItem = default;
+            long pressedOwner = 0;
             BindItemUse(slot, container, index);
             slot.RegisterCallback<NavigationSubmitEvent>(evt => {
+                if (InventoryDeleteMode)
+                {
+                    evt.StopImmediatePropagation();
+                    if (container == ItemContainer.Inventory && Windows.View.Contains(slot) && CanDeleteInMode(index))
+                        _ = RequestInventoryDelete(ItemAt(container, index));
+                    return;
+                }
                 if (ShowInventoryItem(slot, container, index)) evt.StopPropagation();
             }, TrickleDown.TrickleDown);
             slot.RegisterCallback<PointerDownEvent>(evt => {
                 if (evt.button != 0 || !CanStartDrag(container, index)) return;
                 if (container != ItemContainer.Bank && !PersonalInventoryOpen) playSound?.Invoke("button");
-                dragSource = (container, index); dragOwner = slot; dragPointer = evt.pointerId; dragStart = evt.position;
+                pressedItem = ItemAt(container, index);
+                pressedOwner = session.Snapshot.CharacterUid;
+                dragSource = (container, index);
+                dragOwner = slot; dragPointer = evt.pointerId; dragStart = evt.position;
                 slot.CapturePointer(evt.pointerId);
             }, TrickleDown.TrickleDown);
             slot.RegisterCallback<PointerMoveEvent>(evt => {
                 if (dragOwner != slot || evt.pointerId != dragPointer || !dragSource.HasValue) return;
                 if (dragImage == null && Vector2.Distance(dragStart, evt.position) < 4) return;
+                if (InventoryDeleteMode) { CancelItemDrag(); return; }
                 if (dragImage == null)
                 {
                     if (PersonalInventoryOpen) playSound?.Invoke("button");
@@ -66,6 +87,13 @@ namespace FFOne.UI
                 bool dragged = dragImage != null || Vector2.Distance(dragStart, evt.position) >= 4;
                 VisualElement target = parent.panel?.Pick(evt.position);
                 CancelItemDrag();
+                if (pressedOwner != session.Snapshot.CharacterUid || !pressedItem.Equals(ItemAt(container, index))) return;
+                if (InventoryDeleteMode)
+                {
+                    if (!dragged && slot.worldBound.Contains(evt.position) && CanDeleteInMode(index))
+                        _ = RequestInventoryDelete(pressedItem);
+                    return;
+                }
                 if (!dragged) { ShowInventoryItem(slot, container, index); return; }
                 if (TryTradeDrop(target, from.container, from.slot)) return;
                 var trash = Windows.View?.Q<Button>(className: "inventory-trash");
@@ -88,25 +116,105 @@ namespace FFOne.UI
 
         GameplayItemState ItemAt(ItemContainer container, int index) => session.Items(container)[index];
 
-        bool CanEditInventory => !disposed && !interactionSuspended && !inventoryPending && !itemUsePending &&
+        bool InventoryReady => !disposed && !interactionSuspended && !itemUsePending &&
             !MailBusy && !TravelBusy && !VehicleBusy && !TradeWindowActive && servicePending == 0 && !serviceClosing && !serviceFaulted;
+
+        bool CanEditInventory => InventoryReady && !inventoryPending;
 
         bool CanDeleteItem => DeleteItem != null && CanEditInventory &&
             (PersonalInventoryOpen || Windows.Current == GameplayWindow.Service);
 
+        bool InventoryDeleteMode => PersonalInventoryOpen && Windows.View.userData is InventorySlots { DeleteOwner: not null };
+
+        bool CanDeleteInMode(int index)
+        {
+            if (!InventoryReady || DeleteItem == null || WindowChangedThisFrame || dragOwner != null ||
+                prompt != null || gameGuide != null || ActiveInventoryDetail != null || pendingDeletes.ContainsKey(index) ||
+                inventoryPending && (pendingDeletes.Count == 0 || float.IsPositiveInfinity(inventoryDeadline)) ||
+                ((InventorySlots)Windows.View.userData).DeleteOwner != session.Snapshot.CharacterUid) return false;
+            var item = ItemAt(ItemContainer.Inventory, index);
+            return !item.IsEmpty && item.MetadataComplete;
+        }
+
+        void SetInventoryDeleteMode(VisualElement root, InventorySlots slots, long? owner)
+        {
+            CancelItemDrag();
+            slots.DeleteOwner = owner;
+            root.EnableInClassList("inventory-delete-mode", owner.HasValue);
+        }
+
+        void ToggleInventoryDeleteMode(VisualElement root, InventorySlots slots, Button trash)
+        {
+            if (!PersonalInventoryOpen || Windows.View != root || root.ClassListContains("inventory-show-nanos") ||
+                prompt != null || gameGuide != null || slots.ActiveDetail != null || dragOwner != null) return;
+            if (slots.DeleteOwner.HasValue)
+            {
+                SetInventoryDeleteMode(root, slots, null);
+                return;
+            }
+            if (!CanDeleteItem) return;
+            long owner = session.Snapshot.CharacterUid;
+            ShowPrompt(InventoryText("popup.delete_mode_title"), InventoryText("popup.delete_mode_body"), null, _ =>
+            {
+                if (CanDeleteItem && Windows.View == root && session.Snapshot.CharacterUid == owner &&
+                    !root.ClassListContains("inventory-show-nanos"))
+                {
+                    SetInventoryDeleteMode(root, slots, owner);
+                    // Return pad focus to the toggle, never to an arbitrary item.
+                    slots.DetailOpener = trash;
+                }
+                return Task.CompletedTask;
+            }, null, confirmOnSubmit: true);
+            prompt.View.AddToClassList("gameplay-prompt--destructive");
+            TrackDeletePrompt();
+        }
+
+        void TrackDeletePrompt()
+        {
+            deletePromptFrame = Time.frameCount;
+            prompt.View.RegisterCallback<NavigationSubmitEvent>(evt =>
+            {
+                if (deletePromptFrame == Time.frameCount) evt.StopImmediatePropagation();
+            }, TrickleDown.TrickleDown);
+            prompt.Closed += () =>
+            {
+                deletePromptFrame = -1;
+                // The same Enter/Start must not toggle NanoCom or select a bag slot.
+                lastWindowChangeFrame = Time.frameCount;
+            };
+        }
+
         internal void ConfirmInventoryDelete(int index)
         {
-            if (!CanDeleteItem || prompt != null || index < 0 || index >= session.Snapshot.Inventory.Count) return;
+            if (!CanDeleteItem || InventoryDeleteMode || prompt != null || index < 0 || index >= session.Snapshot.Inventory.Count) return;
             var expected = ItemAt(ItemContainer.Inventory, index);
             if (expected.IsEmpty || !expected.MetadataComplete) return;
             var window = Windows.View; long owner = session.Snapshot.CharacterUid;
             var item = GameplayUiCatalog.Load().Item(expected, language);
-            ShowPrompt(LocalizationCatalog.Lookup("ui.inventory.popup.confirm_delete", language), "", null, async _ => {
-                if (!CanDeleteItem || Windows.View != window || session.Snapshot.CharacterUid != owner || !expected.Equals(ItemAt(ItemContainer.Inventory, index))) return;
-                deletingSlot = index; inventoryPending = true; inventoryDeadline = Time.unscaledTime + 10;
-                try { await DeleteItem(index); }
-                catch { deletingSlot = -1; inventoryPending = false; throw; }
-            }, null, item?.IconAddress, deleteItem: true, quantity: expected.ItemType == 7 ? expected.Quantity : 0);
+            ShowPrompt(InventoryText("popup.confirm_delete"), "", null, _ =>
+                CanDeleteItem && Windows.View == window && session.Snapshot.CharacterUid == owner &&
+                    expected.Equals(ItemAt(ItemContainer.Inventory, index)) ? RequestInventoryDelete(expected) : Task.CompletedTask,
+                null, item?.IconAddress, deleteItem: true, quantity: expected.ItemType == 7 ? expected.Quantity : 0,
+                confirmOnSubmit: true);
+            TrackDeletePrompt();
+        }
+
+        async Task RequestInventoryDelete(GameplayItemState item)
+        {
+            var request = new InventoryDeletion { Owner = session.Snapshot.CharacterUid, Item = item };
+            pendingDeletes.Add(item.Slot, request);
+            inventoryDeadline = Time.unscaledTime + 10;
+            inventoryPending = true;
+            FindInventorySlots(Windows.View)?.Bag[item.Slot].Button.AddToClassList("inventory-delete-pending");
+            try { await DeleteItem(item.Slot); }
+            catch (Exception error)
+            {
+                if (disposed || !pendingDeletes.TryGetValue(item.Slot, out var live) || live != request) return;
+                pendingDeletes.Remove(item.Slot);
+                inventoryPending = pendingDeletes.Count != 0;
+                FindInventorySlots(Windows.View)?.Bag[item.Slot].Button.RemoveFromClassList("inventory-delete-pending");
+                Error?.Invoke(error.Message);
+            }
         }
 
         public async Task RequestItemMove(ItemContainer from, int fromSlot, ItemContainer to, int toSlot)
@@ -141,10 +249,18 @@ namespace FFOne.UI
                 session.ApplyFrame(frame);
                 return;
             }
-            if (update.Kind == InventoryUpdateKind.Delete && update.FromSlot != deletingSlot) throw new ProtocolException("Item deletion reply does not match the requested slot.");
+            if (update.Kind == InventoryUpdateKind.Delete)
+            {
+                if (!pendingDeletes.TryGetValue(update.FromSlot, out var request) ||
+                    request.Owner != session.Snapshot.CharacterUid ||
+                    !request.Item.Equals(ItemAt(ItemContainer.Inventory, update.FromSlot)))
+                    throw new ProtocolException("Item deletion reply does not match the requested item.");
+                pendingDeletes.Remove(update.FromSlot);
+                inventoryPending = pendingDeletes.Count != 0;
+            }
             var before = session.Snapshot;
             if (!session.ApplyFrame(frame)) return;
-            if (update.Kind == InventoryUpdateKind.Delete) { deletingSlot = -1; inventoryPending = false; RefreshService(); }
+            if (update.Kind == InventoryUpdateKind.Delete) RefreshService();
             if (update.Kind != InventoryUpdateKind.Move) return;
             if (pendingMove.HasValue)
             {
@@ -171,6 +287,13 @@ namespace FFOne.UI
 
         void TickInventory()
         {
+            if (deletePromptFrame >= 0 && deletePromptFrame != Time.frameCount && prompt?.View.enabledInHierarchy == true &&
+                UnityEngine.InputSystem.Gamepad.current?.startButton.wasPressedThisFrame == true)
+            {
+                using var submit = NavigationSubmitEvent.GetPooled();
+                submit.target = prompt.View;
+                prompt.View.SendEvent(submit);
+            }
             if (!inventoryPending || Time.unscaledTime < inventoryDeadline) return;
             if (openingChest >= 0)
             {
@@ -178,7 +301,7 @@ namespace FFOne.UI
                 Error?.Invoke(T("Crate opening is awaiting the server. Re-enter the world to synchronize.", "Открытие ящика ожидает сервера. Войдите в мир заново для синхронизации."));
                 return;
             }
-            if (deletingSlot >= 0)
+            if (pendingDeletes.Count != 0)
             {
                 inventoryDeadline = float.PositiveInfinity;
                 Error?.Invoke(T("Item deletion is awaiting the server. Re-enter the world to synchronize.", "Удаление ожидает ответа сервера. Войдите в мир заново для синхронизации."));

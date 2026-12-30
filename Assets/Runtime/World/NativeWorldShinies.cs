@@ -23,7 +23,7 @@ namespace FFOne.World
             internal ShinyInterest Interest;
             internal Definition Definition;
             internal GameObject Root;
-            internal bool Touched;
+            internal bool Touched, Loading;
         }
         static Dictionary<int, Definition> definitions;
         readonly Dictionary<int, Egg> eggs = new();
@@ -31,6 +31,17 @@ namespace FFOne.World
         NativeBuffPresentation playerBuffs;
         Egg pending;
         bool treasureSight;
+
+        internal bool ModelsPending
+        {
+            get
+            {
+                if (!world) return false;
+                foreach (var egg in eggs.Values)
+                    if (egg.Loading && egg.Interest.Map == world.MapNumber) return true;
+                return false;
+            }
+        }
 
         internal void Initialize(NetworkWorldController owner)
         {
@@ -103,6 +114,7 @@ namespace FFOne.World
 
         async Task LoadModel(Egg egg, CancellationToken cancellation)
         {
+            egg.Loading = true;
             try
             {
                 var prefab = await NativeModelAssets.PreloadAsync(egg.Definition.Resource, cancellation);
@@ -117,6 +129,7 @@ namespace FFOne.World
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (world) world.Replicas?.ContentFailure("E.G.G. model: " + error.Message); }
+            finally { egg.Loading = false; }
         }
 
         void Show(Egg egg)
@@ -152,7 +165,7 @@ namespace FFOne.World
             }
         }
 
-        internal void Acknowledged(ProtocolFrame reply, Action<string> play, Action<int, int> onPickedUp = null)
+        internal void Acknowledged(ProtocolFrame reply, Action<int> playPickup, Action<int, int> onPickedUp = null)
         {
             // The reply has no entity ID. Tick permits only one outstanding
             // pickup, which survives the preceding removal of the egg model.
@@ -163,7 +176,7 @@ namespace FFOne.World
             if (reply.PacketType == ProtocolShiny.PickupFail) return;
             if (buff > 0 && playerBuffs) playerBuffs.ReplayActiveInstant(buff);
             onPickedUp?.Invoke(skill, buff);
-            play("egg_pickup");
+            playPickup(skill);
             var at = WorldCoordinates.FromServer(egg.Interest.X, egg.Interest.Y, egg.Interest.Z);
             var definition = WorldCombatEffects.Find(egg.Definition.PickupEffect);
             if (definition)

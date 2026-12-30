@@ -57,6 +57,9 @@ namespace FFOne.Tests
             var root = new GameObject("moving support");
             try
             {
+                // Keep the full rotation inside map_00_00. At the world origin the
+                // rider crosses Z=0 at 45 degrees and the coverage guard rolls back.
+                root.transform.position = new Vector3(16, 0, 16);
                 var world = root.AddComponent<NetworkWorldController>();
                 var stream = root.AddComponent<WorldStreamer>();
                 var platform = new GameObject("deck", typeof(BoxCollider));
@@ -73,7 +76,7 @@ namespace FFOne.Tests
                 else platform.AddComponent<MovingWorldPlatform>();
                 var player = new GameObject("passenger");
                 player.transform.SetParent(root.transform, false);
-                player.transform.position = new Vector3(1, .1f, 1);
+                player.transform.localPosition = new Vector3(1, .1f, 1);
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -92,7 +95,7 @@ namespace FFOne.Tests
                 var local = platform.transform.InverseTransformPoint(player.transform.position);
                 for (int i = 1; i <= 360; i++)
                 {
-                    platform.transform.SetPositionAndRotation(new Vector3(i * .05f, 3 * Mathf.Sin(i * .06f), 0),
+                    platform.transform.SetLocalPositionAndRotation(new Vector3(i * .05f, 3 * Mathf.Sin(i * .06f), 0),
                         Quaternion.Euler(0, i, 0));
                     Physics.SyncTransforms();
                     carry.Invoke(world, null);
@@ -139,7 +142,8 @@ namespace FFOne.Tests
             Assert.IsTrue(native.enabled); Assert.IsFalse(native.convex); Assert.IsFalse(native.isTrigger);
             Assert.AreSame(mesh, native.sharedMesh);
             Assert.IsTrue(UnityEditor.PhysicsEditorMeshExtensions.HasPreBakeCollisionMesh(mesh, native.convex));
-            StringAssert.EndsWith(".collision.glb", UnityEditor.AssetDatabase.GetAssetPath(mesh));
+            Assert.AreEqual("Assets/Environment/Vehicles/Buses/DowntownBus/Models/DowntownBus_Collider.glb",
+                UnityEditor.AssetDatabase.GetAssetPath(mesh));
             Assert.IsFalse(UnityEditor.AssetDatabase.LoadAllAssetsAtPath(UnityEditor.AssetDatabase.GetAssetPath(prefab)).OfType<Mesh>().Any());
             foreach (var filter in prefab.GetComponentsInChildren<MeshFilter>(true))
                 StringAssert.EndsWith(".glb", UnityEditor.AssetDatabase.GetAssetPath(filter.sharedMesh));
@@ -149,6 +153,41 @@ namespace FFOne.Tests
             CollectionAssert.AreEqual(mesh.triangles, native.sharedMesh.triangles);
             CollectionAssert.AreEqual(mesh.vertices, native.sharedMesh.vertices);
         }
+        [Test]
+        public void SliderFadesAllSurfacesTogetherWhileTheDeckRemainsSolid()
+        {
+            var bus = UnityEngine.Object.Instantiate(NativeModelAssets.Load(ProtocolSlider.Model));
+            try
+            {
+                var view = bus.AddComponent<NetworkEntityView>();
+                var deck = bus.GetComponentInChildren<MeshCollider>();
+                var renderers = bus.GetComponentsInChildren<Renderer>(true);
+                var block = new MaterialPropertyBlock();
+                foreach (var renderer in renderers)
+                {
+                    Assert.True(renderer.sharedMaterials.All(m => m.HasProperty("_AvatarVisibility")));
+                    block.SetFloat("_Outline", .25f);
+                    renderer.SetPropertyBlock(block);
+                }
+
+                void Step(float delta, float expected)
+                {
+                    Assert.AreEqual(expected == 1, view.StepModelFade(renderers, true, delta));
+                    Assert.True(deck.enabled && !deck.isTrigger);
+                    foreach (var renderer in renderers)
+                    {
+                        renderer.GetPropertyBlock(block);
+                        Assert.AreEqual(expected, block.GetFloat("_AvatarVisibility"));
+                        Assert.AreEqual(.25f, block.GetFloat("_Outline"));
+                    }
+                }
+                Step(0, 0);
+                Step(.175f, .5f);
+                Step(.175f, 1);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(bus); }
+        }
+
         [TestCase(true)] [TestCase(false)]
         public void PassengerUsesBusPositionFromTheSameFrameRegardlessOfInterestArrivalOrder(bool passengerFirst)
         {

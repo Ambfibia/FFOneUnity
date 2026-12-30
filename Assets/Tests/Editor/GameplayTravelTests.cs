@@ -13,6 +13,120 @@ namespace FFOne.Tests
     public sealed class GameplayTravelTests
     {
         [Test]
+        public void TimeLabRosterChangesOnlyOnPastWarpAndOwnLevelConfirmation()
+        {
+            using var client = new FusionClient();
+            var session = GameplayUiValidationData.Session();
+            var traveler = new CharacterInfo { Uid = 9001, Slot = client.SelectedSlot, Level = 1 };
+            var other = new CharacterInfo { Uid = 9002, Slot = client.SelectedSlot + 1 };
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            typeof(FusionClient).GetField("characters", flags).SetValue(client, new[] { traveler, other });
+            using var ui = new GameplayUiController(new VisualElement(), session, "ru", null, null);
+            ui.ConfigureTravel(client, default, GameplayUiValidationData.Entry());
+            void Warp(int id)
+            {
+                var dest = WorldTravelCatalog.Load().Warps.Single(w => w.Id == id);
+                var frame = new ProtocolFrame(ProtocolTravel.WarpOk, ProtocolTravel.Words(dest.X, dest.Y, dest.Z, 4, 0, 0, 0, 0, 0));
+                session.ApplyFrame(frame);
+                ui.ReceiveTravel(frame);
+                session.Relocate(dest.Map, dest.X, dest.Y, dest.Z);
+            }
+            Warp(28);
+            Assert.False(traveler.Style.Payzone);
+            Assert.AreEqual(1, traveler.Level);
+            ui.ReceiveTravel(new ProtocolFrame(ProtocolTravel.WarpFail, ProtocolTravel.Words(1)));
+            Warp(29);
+            Assert.False(GameplayUiController.HasPastCharacter(client.Characters, other.Slot));
+            Warp(28);
+            Warp(76);
+            Assert.True(GameplayUiController.HasPastCharacter(client.Characters, other.Slot));
+            Assert.False(GameplayUiController.HasPastCharacter(client.Characters, traveler.Slot));
+            void Level(int id) => ui.ReceiveTravel(new ProtocolFrame(ProtocolWorld.PlayerLevelChanged, ProtocolTravel.Words(id, 4)));
+            Level(session.Snapshot.PlayerId + 1);
+            Assert.AreEqual(1, traveler.Level);
+            Level(session.Snapshot.PlayerId);
+            Assert.AreEqual(4, traveler.Level);
+        }
+
+        [TestCase(707)]
+        [TestCase(728)]
+        [TestCase(731)]
+        [TestCase(732)]
+        [TestCase(1171)]
+        [TestCase(3392)]
+        public void VisitingAGuideDoesNotOfferChangingGuides(int type)
+        {
+            using var client = new FusionClient();
+            using var ui = new GameplayUiController(new VisualElement(), GameplayUiValidationData.Session(), "ru", null, null);
+            ui.ConfigureTravel(client, default, GameplayUiValidationData.Entry());
+            var npc = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 10, Hp = 1, NpcType = type };
+            if (ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(type)))
+                Assert.IsNull(ui.Windows.View.Q<Button>("npc-mentor"));
+            ui.OpenMentor(type, 1);
+            Assert.AreNotEqual(GameplayWindow.Mentor, ui.Windows.Current);
+        }
+
+        [TestCase(3035)]
+        [TestCase(1175)]
+        public void GuideMachinesOfferTheirActionWithoutAnEmptyMissionList(int type)
+        {
+            using var client = new FusionClient();
+            using var ui = new GameplayUiController(new VisualElement(), GameplayUiValidationData.Session(), "ru", null, null);
+            ui.ConfigureTravel(client, default, GameplayUiValidationData.Entry());
+            var npc = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 10, Hp = 1, NpcType = type };
+            Assert.True(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(type)));
+            Assert.NotNull(ui.Windows.View.Q<Button>("npc-mentor"));
+            Assert.IsNull(ui.Windows.View.Q<Button>("travel-missions"));
+            ui.OpenMentor(type, 1);
+            Assert.AreEqual(GameplayWindow.Mentor, ui.Windows.Current);
+        }
+
+        [Test]
+        public void RecallRegistrationNeedsACarriedRecallPowerAndNeverOpensADialog()
+        {
+            using var client = new FusionClient();
+            var session = GameplayUiValidationData.Session();
+            using var ui = new GameplayUiController(new VisualElement(), session, "ru", null, null);
+            var entry = GameplayUiValidationData.Entry();
+            entry.MapNumber = 75;
+            var bytes = entry.RawLoadData;
+            Protocol0104.Write16(bytes, 1444 + 9 * 6, 9);
+            Protocol0104.Write16(bytes, 1446 + 9 * 6, 25);
+            session.SetWorld(entry);
+            ui.ConfigureTravel(client, default, entry);
+            var npc = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 569, Hp = 1, NpcType = 1386 };
+            Assert.False(GameplayUiController.CarriesRecallNano(session.Snapshot), "The Nano is in the bank");
+            Assert.True(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(1386)));
+            Assert.False(ui.TravelBusy);
+            Assert.False(ui.Windows.IsOpen);
+            Protocol0104.Write16(bytes, 1666 + 2, 9);
+            Protocol0104.Write16(bytes, 1446 + 9 * 6, 26);
+            session.SetWorld(entry);
+            Assert.False(GameplayUiController.CarriesRecallNano(session.Snapshot), "Different power on the same Nano");
+            Protocol0104.Write16(bytes, 1446 + 9 * 6, 25);
+            session.SetWorld(entry);
+            Assert.True(GameplayUiController.CarriesRecallNano(session.Snapshot));
+            Assert.True(WorldSkillCatalog.Load().Find(255).IsRecall, "Group Recall");
+        }
+
+        [TestCase("M_KNDOp2_Armor", true, false, null)]
+        [TestCase("M_Dexbot1_Gear", true, false, null)]
+        [TestCase("M_Monkey2_Gear", true, false, null)]
+        [TestCase("fvehicle", true, false, null)]
+        [TestCase("MonkeyTransport1", false, true, null)]
+        [TestCase("NumTwo", true, false, "Greeting")]
+        [TestCase("Fatima", true, false, "Greeting")]
+        [TestCase("M_KNDOp2_Armor", false, false, "Greeting")]
+        public void ServiceGreetingsKeepCharacterAndQuestVoices(string bank, bool vendor, bool pilot, string expected)
+        {
+            var speaker = new WorldNpcDefinition { IsVendor = vendor, VoiceOwner = bank };
+            Assert.That(GameplayUiController.GreetingCue(speaker, pilot, false), Is.EqualTo(expected));
+            Assert.That(GameplayUiController.GreetingCue(speaker, pilot, true), Is.EqualTo("QGreeting"));
+            speaker.VoiceOverrides = new() { ["Greeting"] = default };
+            Assert.That(GameplayUiController.GreetingCue(speaker, pilot, false), Is.EqualTo("Greeting"));
+        }
+
+        [Test]
         public void BarberPreviewUncoversHairAndEyesWithoutUnequippingThePlayer()
         {
             var draft = new CharacterInfo();
@@ -162,6 +276,22 @@ namespace FFOne.Tests
                 Assert.AreEqual(1, TutorialEffectPlayback.WarpFade(1.5f));
             }
             finally { UnityEngine.Object.DestroyImmediate(player); }
+        }
+
+        [Test]
+        public void SkywayExhaustAddsLightWithoutDrawingOpaqueBlackCones()
+        {
+            var mount = NativeModelAssets.Load("characters/player/traversal/item_broom_01/item_broom_01");
+            var exhaust = mount.GetComponentsInChildren<UnityEngine.MeshRenderer>(true)
+                .Select(renderer => renderer.sharedMaterial)
+                .Where(material => material.mainTexture.name == "bubble_tie_02").ToArray();
+            Assert.That(exhaust, Has.Length.EqualTo(3));
+            foreach (var material in exhaust)
+            {
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.One, material.GetInt("_SrcBlend"));
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.One, material.GetInt("_DstBlend"));
+                Assert.AreEqual(0, material.GetInt("_ZWrite"));
+            }
         }
 
         [Test] public void WarpCarriesConsumedInventoryPostStateAndWallet()

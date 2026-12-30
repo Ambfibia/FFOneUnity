@@ -62,6 +62,9 @@ namespace FFOne.Content
         }
 
         [SerializeField] Animator animator;
+        [SerializeField] Transform groundAnchor;
+        [SerializeField] float groundAnchorHeight;
+        internal bool HasGroundAnchor => groundAnchor;
         public TutorialAnimationSound[] AnimationSounds = Array.Empty<TutorialAnimationSound>();
         public TutorialFaceTexture[] Faces = Array.Empty<TutorialFaceTexture>();
         [SerializeField] AnimationClip[] sequenceMotions = Array.Empty<AnimationClip>();
@@ -78,7 +81,7 @@ namespace FFOne.Content
         int state, currentLayer, loopingActionLayer, activeAttackLayer, activeWoundLayer;
         int movementHoldLayer, movementHoldState;
         bool reachedEnd;
-        AudioSource audioSource;
+        AudioSource audioSource, animationVoice;
         readonly Dictionary<(Renderer Renderer, int Slot), Texture> replacedFaces = new();
 
         public Animator Animator => animator ? animator : animator = GetComponent<Animator>();
@@ -358,6 +361,14 @@ namespace FFOne.Content
 
         void LateUpdate()
         {
+            // The parked vehicle clips lift the entire chassis. Constrain only
+            // its vertical translation, retaining the suspension and body roll.
+            if (groundAnchor)
+            {
+                var point = transform.InverseTransformPoint(groundAnchor.position);
+                point.y = groundAnchorHeight;
+                groundAnchor.position = transform.TransformPoint(point);
+            }
             if ((activeAttackLayer == 0 && activeWoundLayer == 0) || !Animator.isInitialized) return;
             // An Empty additive state can keep the previous motion's final offsets in
             // its pose stream. Drop its weight before the next frame is rendered.
@@ -468,7 +479,10 @@ namespace FFOne.Content
                 }
                 var clip = await ContentAssets.GetAsync<AudioClip>(address, destroyCancellationToken);
                 if (!this || !isActiveAndEnabled || !clip) return;
-                if (TutorialEvents && TutorialEvents.Owner) TutorialEvents.Owner.PlayAnimationSound(clip, transform.position);
+                if (listener && address.StartsWith("audio/voice/", StringComparison.Ordinal) &&
+                    (EventWorld || TutorialEvents && TutorialEvents.Owner && !TutorialEvents.Owner.IsCinematic))
+                    PlayVoice(clip, listener);
+                else if (TutorialEvents && TutorialEvents.Owner) TutorialEvents.PlayAnimationSound(clip);
                 else PlaySound(clip, IsMobFootstep(address, moving));
             }
             catch (OperationCanceledException) { }
@@ -486,6 +500,27 @@ namespace FFOne.Content
             return cue.Contains("_Walk") || cue.Contains("_Run");
         }
 
+        internal const float MobSoundGain = .7f;
+
+        internal static float SoundGain(bool hostile, float stepGain)
+        {
+            // Nearby walkers already share one sound. Do not attenuate their steps twice.
+            return hostile && stepGain == 1 ? MobSoundGain : stepGain;
+        }
+
+        void PlayVoice(AudioClip clip, Transform listener)
+        {
+            // Animation cues can include voices and footsteps on the same actor.
+            // Preserve the linear 2..40 m attenuation without repanning the voice.
+            float gain = Mathf.InverseLerp(40, 2, Vector3.Distance(listener.position, transform.position));
+            bool hostile = EventWorld ? EventActor && EventActor.Hostile : TutorialEvents.Definition.Hostile;
+            gain *= SoundGain(hostile, 1) * (EventWorld
+                ? FrontendController.AudioGain(EventWorld.Preferences, "voice") : TutorialEvents.Owner.AnimationVoiceGain);
+            if (gain <= 0) return;
+            if (!animationVoice) animationVoice = GameAudio.AddCenteredSource(gameObject, AudioBus.Voice);
+            animationVoice.PlayOneShot(clip, gain);
+        }
+
         void PlaySound(AudioClip clip, bool footstep)
         {
             var world = EventWorld;
@@ -495,7 +530,7 @@ namespace FFOne.Content
             TutorialAnimationSound.ConfigureSpatialAudio(audioSource, 40, offset);
             audioSource.volume = FrontendController.AudioGain(world.Preferences, "effects");
             float gain = footstep && world.Replicas ? world.Replicas.MobFootstepGain(EventActor) : 1;
-            audioSource.PlayOneShot(clip, gain);
+            audioSource.PlayOneShot(clip, SoundGain(EventActor && EventActor.Hostile, gain));
         }
 
         public void FFOneFaceOn(AnimationEvent cue)

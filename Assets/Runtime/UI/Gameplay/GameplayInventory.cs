@@ -40,6 +40,7 @@ namespace FFOne.UI
             public readonly VisualElement ItemDetail;
             public VisualElement ActiveDetail;
             public Button DetailOpener;
+            public long? DeleteOwner;
 
             public InventorySlots(VisualElement root)
             {
@@ -101,7 +102,15 @@ namespace FFOne.UI
 
             var closeButton = FFView.RequireClass<Button>(root, "inventory-close");
             closeButton.clicked += close ?? (() => Windows.Close());
-            FFView.RequireClass<Button>(root, "inventory-trash").SetEnabled(!readOnly && DeleteItem != null);
+            var trash = FFView.RequireClass<Button>(root, "inventory-trash");
+            if (close == null && !readOnly)
+            {
+                var caption = FFView.RequireClass<Label>(root, "inventory-delete-caption");
+                caption.text = InventoryText("delete_mode");
+                FFWidgets.AutoFit(caption);
+                trash.tooltip = caption.text;
+                trash.clicked += () => ToggleInventoryDeleteMode(root, slots, trash);
+            }
             var equipmentTab = FFView.RequireClass<Button>(root, "inventory-equipment-tab");
             var nanoTab = FFView.RequireClass<Button>(root, "inventory-nanos-tab");
             BindTabArtwork(equipmentTab, FFView.RequireClass<VisualElement>(root, "inventory-inactive-equipment"));
@@ -118,11 +127,13 @@ namespace FFOne.UI
             {
                 if (nano != nanoSelected)
                 {
+                    SetInventoryDeleteMode(root, slots, null);
                     slots.DetailOpener = null;
                     playSound?.Invoke("tab_click01");
                     if (nano) CheckFirstUse(40);
                 }
                 nanoSelected = nano;
+                trash.SetEnabled(!nano && !readOnly && DeleteItem != null);
                 root.EnableInClassList("inventory-show-nanos", nano);
                 equipmentTab.EnableInClassList("inventory-tab-selected", !nano);
                 nanoTab.EnableInClassList("inventory-tab-selected", nano);
@@ -302,7 +313,7 @@ namespace FFOne.UI
                 _ = RequestItemMove(container, index, equipped ? FFOne.Network.ItemContainer.Inventory : FFOne.Network.ItemContainer.Equipment,
                     button == secondary ? 7 : destination);
             });
-            if (!chest) playSound?.Invoke("button");
+            playSound?.Invoke("button");
             return true;
         }
 
@@ -329,6 +340,8 @@ namespace FFOne.UI
             slot.tooltip = "";
             var content = catalog.Item(item, language);
             slot.EnableInClassList("inventory-item-occupied", !item.IsEmpty);
+            slot.EnableInClassList("inventory-delete-pending", container == FFOne.Network.ItemContainer.Inventory &&
+                pendingDeletes.ContainsKey(item.Slot));
             slot.EnableInClassList("inventory-item-combined", item.AppearanceId != 0);
             slot.EnableInClassList("inventory-item-restricted", container == FFOne.Network.ItemContainer.Inventory &&
                 (item.ItemType is >= 0 and <= 6 or 10) && content?.UnavailableTo(session.Snapshot) == true);

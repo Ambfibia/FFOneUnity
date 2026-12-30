@@ -504,12 +504,42 @@ namespace FFOne.UI
             return offset.sqrMagnitude < 74 * 74;
         }
 
+        static bool EquipmentVendor(WorldNpcDefinition npc) =>
+            npc is { IsVendor: true, MapIcon: >= 4 and <= 7, AmbientOnly: false, Hostile: false } &&
+            string.IsNullOrEmpty(npc.MapIconAddress);
+
+        void PrepareCompassLocations(GameplayCompass compass, int zone)
+        {
+            if (zone >= 0 && serverPlacements == null)
+            {
+                LoadAuthoredPlacements();
+                if (!presenceSent.HasValue && !mapSnapshotStarted && Time.unscaledTime > lastPresenceRequest + 3)
+                    _ = RequestMapPresence();
+            }
+            // Use the whole placement snapshot before culling live actors by minimap range.
+            var placements = zone < 0 ? null : serverPlacements ?? authoredPlacements;
+            if (compassPlacements == placements) return;
+            compassPlacements = placements;
+            recallPoints.Clear();
+            compass.ClearShops();
+            if (placements == null) return;
+            var npcs = WorldNpcCatalog.Load();
+            foreach (var entry in placements)
+            {
+                var npc = npcs.Find(entry.type);
+                if (npc?.Category == 17) recallPoints.Add(entry.position);
+                if (EquipmentVendor(npc)) compass.RecordVendor(npc.MapIcon, entry.position);
+            }
+        }
+
         void UpdateNearbyMarkers(NetworkWorldController world, GameplayUiState state, IReadOnlyCollection<ShinyInterest> shinies)
         {
             RefreshMissionIcons();
             Vector3 player = state.WorldPosition;
             var compass = Hud.Compass;
             compass.Begin(cameraHeading, language);
+            int zone = CurrentMapZone();
+            if (compass.Visible) PrepareCompassLocations(compass, zone);
             Vector3? goal = null, recall = null;
             float nearestRecall = float.PositiveInfinity;
             void ConsiderRecall(Vector3 point)
@@ -537,7 +567,8 @@ namespace FFOne.UI
                 if (compass.Visible && entity.MapIcon && !npc.Hostile && !destination)
                 {
                     if (npc.Category == 17) ConsiderRecall(position);
-                    else if (NpcIcon(npc, status, radar) is > 0 and <= 34)
+                    else if (NpcIcon(npc, status, radar) is > 0 and <= 34 &&
+                        !(status == NpcMissionStatus.None && EquipmentVendor(npc) && compass.GroupedVendor(npc.MapIcon, position)))
                         compass.Add(position - player, NpcMapTexture(npc, status, radar), status == NpcMissionStatus.Offer);
                 }
                 if (destination && (!goal.HasValue ||
@@ -553,7 +584,6 @@ namespace FFOne.UI
                 foreach (var shiny in shinies)
                     if (TryShinyMarker(shiny, world.MapNumber, player, minimapRatio, out var offset))
                         minimap.AddMarker(offset, MinimapIcon(ShinyMapIcon));
-            int zone = CurrentMapZone();
             var live = objectiveEnemies.Count > 0 ? goal : null;
             if (liveEnemyGoal != live)
             {
@@ -579,6 +609,7 @@ namespace FFOne.UI
                     minimap.AddMarker(mark.offset, WaypointTexture(mark.edge ? 3 : 2, i), mark.angle);
                 }
             }
+            objectiveMarker = goal;
             UpdateWorldWaypoint(world, objectiveWaypoint ? goal : null);
             // Draw the tracked destination in place of its question mark. All other
             // ready contacts keep their own markers when the selection changes.
@@ -591,21 +622,7 @@ namespace FFOne.UI
             {
                 if (zone >= 0)
                 {
-                    if (serverPlacements == null)
-                    {
-                        LoadAuthoredPlacements();
-                        if (!presenceSent.HasValue && !mapSnapshotStarted && Time.unscaledTime > lastPresenceRequest + 3)
-                            _ = RequestMapPresence();
-                    }
-                    var placements = serverPlacements ?? authoredPlacements;
-                    if (compassPlacements != placements)
-                    {
-                        compassPlacements = placements;
-                        recallPoints.Clear();
-                        var npcs = WorldNpcCatalog.Load();
-                        foreach (var entry in placements)
-                            if (npcs.Find(entry.type)?.Category == 17) recallPoints.Add(entry.position);
-                    }
+                    compass.AddCarts(player, MinimapIcon(10));
                     foreach (var point in recallPoints)
                         if (RetrobutionMapLayout.Zone(0, point) == zone) ConsiderRecall(point);
                 }

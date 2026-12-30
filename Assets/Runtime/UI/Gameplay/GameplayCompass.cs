@@ -4,15 +4,43 @@ using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
-    // One full turn across the strip. A second lane keeps the objective and
-    // recall point readable even when they share exactly the same bearing.
+    // At a diagonal heading the two adjacent cardinals mark the ends of the strip.
     internal sealed class GameplayCompass
     {
+        const float HalfAngle = 45, Center = 115, Radius = 114, IconWidth = 16;
         readonly VisualElement root;
         readonly List<Label> directions;
         readonly List<Image> markers;
         readonly List<(float angle, float distance, Texture2D texture, bool quest)> candidates = new();
-        readonly List<Vector2> occupied = new();
+        readonly List<float> occupied = new();
+        readonly Dictionary<(string zone, string district), (int mask, int count, Vector3 sum)> shops = new();
+
+        internal void ClearShops() => shops.Clear();
+
+        internal void RecordVendor(int icon, Vector3 point)
+        {
+            // The same district names occur in both timelines. Only the four equipment
+            // icons (weapon, shirt, trousers, shoes) contribute to the cart location.
+            if (icon is < 4 or > 7) return;
+            var area = CharacterLocations.Resolve(new Vector2(point.x, point.z));
+            if (area == null) return;
+            var key = (area.Zone, area.District);
+            var group = shops.GetValueOrDefault(key);
+            shops[key] = (group.mask | (1 << (icon - 4)), group.count + 1, group.sum + point);
+        }
+
+        internal bool GroupedVendor(int icon, Vector3 point)
+        {
+            if (icon is < 4 or > 7) return false;
+            var area = CharacterLocations.Resolve(new Vector2(point.x, point.z));
+            return area != null && shops.TryGetValue((area.Zone, area.District), out var group) && group.mask == 15;
+        }
+
+        internal void AddCarts(Vector3 player, Texture2D cart)
+        {
+            foreach (var group in shops.Values)
+                if (group.mask == 15) Add(group.sum / group.count - player, cart, false);
+        }
         float yaw;
         internal bool Visible { get; private set; }
 
@@ -30,7 +58,7 @@ namespace FFOne.UI
         }
 
         internal static float Bearing(Vector3 delta) => Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
-        internal static float Project(float heading, float bearing) => 115 + Mathf.DeltaAngle(heading, bearing) * (114f / 180);
+        internal static float Project(float heading, float bearing) => Center + Mathf.DeltaAngle(heading, bearing) * (Radius / HalfAngle);
         internal static bool InRange(float distanceSquared, bool offer) =>
             distanceSquared <= (offer ? 150 * 150 : 70 * 70);
 
@@ -62,28 +90,30 @@ namespace FFOne.UI
         {
             if (!Visible) return;
             if (goal.HasValue) Place(Bearing(goal.Value), target);
-            if (recall.HasValue) Place(Bearing(recall.Value), revive);
+            if (recall.HasValue) Place(Bearing(recall.Value), revive, recallPoint: true);
             candidates.Sort((a, b) => a.quest == b.quest ? a.distance.CompareTo(b.distance) : b.quest.CompareTo(a.quest));
             foreach (var item in candidates) Place(item.angle, item.texture);
             for (int i = occupied.Count; i < markers.Count; i++) markers[i].style.display = DisplayStyle.None;
         }
 
-        void Place(float bearing, Texture2D texture)
+        void Place(float bearing, Texture2D texture, bool recallPoint = false)
         {
-            if (!texture) return;
+            if (!texture || Mathf.Abs(Mathf.DeltaAngle(yaw, bearing)) > HalfAngle) return;
             float x = Project(yaw, bearing);
-            int lanes = 0;
-            foreach (var point in occupied)
-                if (Mathf.Abs(point.x - x) < 17) lanes |= point.y == 0 ? 1 : 2;
-            if (lanes == 3) return;
-            int y = lanes == 1 ? 18 : 0;
             int slot = occupied.Count;
             if (slot >= markers.Count) return;
-            occupied.Add(new Vector2(x, y));
+            foreach (float other in occupied)
+            {
+                if (Mathf.Abs(other - x) >= IconWidth) continue;
+                if (!recallPoint) return;
+                // Keep the recall point beside a coincident objective, towards the strip centre.
+                x = other + (other < Center ? IconWidth : -IconWidth);
+            }
+            occupied.Add(x);
             var marker = markers[slot];
             marker.image = texture;
             marker.style.display = DisplayStyle.Flex;
-            marker.style.translate = new Translate(x, y);
+            marker.style.translate = new Translate(x, 0);
         }
     }
 }

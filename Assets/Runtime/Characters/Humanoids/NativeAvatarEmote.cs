@@ -37,12 +37,13 @@ namespace FFOne.Content
         string emoteLocale, firstEmoteSound, secondEmoteSound;
         float emoteVolume;
         // Cancelling a dance stops its call, but must let jumps and hits finish.
-        AudioSource avatarVoice, reactionVoice, emoteVoice, danceMusic;
+        AudioSource avatarVoice, reactionVoice, damageVoice, emoteVoice, danceMusic;
 
         internal void SetEffectsGain(float gain)
         {
             emoteVolume = gain;
             if (reactionVoice) reactionVoice.volume = gain;
+            if (damageVoice) damageVoice.volume = gain;
             if (emoteVoice) emoteVoice.volume = gain;
             if (danceMusic) danceMusic.volume = gain;
         }
@@ -258,7 +259,10 @@ namespace FFOne.Content
                 AvatarDamage.Critical => "critical",
                 _ => "hurt"
             };
-            PlayAvatarVoice(cue + UnityEngine.Random.Range(1, 3).ToString("00"), locale, volume, ref reactionVoice);
+            // Local damage can coincide with a centered pickup effect. Keep it
+            // audible at every camera distance without changing motion sounds.
+            if (!damageVoice) damageVoice = GameAudio.AddCenteredSource(gameObject, AudioBus.SFX);
+            PlayAvatarVoice(cue + UnityEngine.Random.Range(1, 3).ToString("00"), locale, volume, ref damageVoice);
         }
 
         internal Func<(string locale, float voice, float effects)> MotionVoiceSettings;
@@ -325,7 +329,9 @@ namespace FFOne.Content
             string address = "audio/voice/" + (locale == "ru" ? "ru" : "en") + route;
             var clip = ContentAssets.Load<AudioClip>(address);
             if (!clip && locale == "ru") { address = "audio/voice/en" + route; clip = ContentAssets.Load<AudioClip>(address); }
-            PlayAvatarClip(address, clip, volume, ref source, bus);
+            // The second Russian hurt take measures -33 dB RMS, the others -16 to -20 dB.
+            float scale = address == "audio/voice/ru/f_avatar/avatar_hurt02" ? 5.6f : 1f;
+            PlayAvatarClip(address, clip, volume, ref source, bus, scale);
         }
 
         void PlayAvatarClip(string address, AudioClip clip, float volume, ref AudioSource source,

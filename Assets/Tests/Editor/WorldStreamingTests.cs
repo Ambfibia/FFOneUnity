@@ -191,6 +191,109 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(128)]
+        [TestCase(512)]
+        public void ReducedHorizonKeepsTheSliderTrackOutOfItsOwnDistanceFade(int length)
+        {
+            const string folder = "Assets/Environment/Infrastructure/Roads/Expressway/Prefabs/";
+            var tile = new GameObject("Slider track");
+            try
+            {
+                var model = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
+                    folder + $"Expressway_{length}_Part01.prefab"), tile.transform);
+                var renderer = model.GetComponentInChildren<MeshRenderer>();
+                model.transform.position += new Vector3(1000, 10, 1000) - renderer.bounds.center;
+                var plaza = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                plaza.transform.SetParent(tile.transform);
+                plaza.transform.position = renderer.bounds.center;
+                plaza.transform.localScale = new Vector3(512, 2, 256);
+                var surface = plaza.GetComponent<MeshRenderer>();
+                surface.sharedMaterial = renderer.sharedMaterial;
+                var driver = tile.AddComponent<WorldObjectRange>();
+                LifecycleTest.Invoke(driver, "Awake");
+                LifecycleTest.Invoke(driver, "Start");
+                var block = new MaterialPropertyBlock();
+                float horizon = WorldCameraProjection.GameplayHorizon(0);
+                driver.SetHorizon(horizon, 0);
+                surface.GetPropertyBlock(block);
+                Assert.AreEqual(horizon, block.GetVector("_FFObjectRange").w, "Wide geometry keeps the selected horizon.");
+                renderer.GetPropertyBlock(block);
+                var range = block.GetVector("_FFObjectRange");
+                if (length == 128) Assert.AreEqual(horizon, range.w, "Short sections keep the selected horizon.");
+                foreach (int side in new[] { -1, 1 })
+                {
+                    var camera = renderer.bounds.center + Vector3.right * (side * (length * .5f - 1));
+                    driver.UpdateResidency(camera, true);
+                    Assert.IsFalse(renderer.forceRenderingOff);
+                    Assert.Less(Vector3.Distance(camera, range), range.w - 32);
+                }
+                driver.SetHorizon(WorldObjectRange.DefaultHorizon, 5);
+                renderer.GetPropertyBlock(block);
+                Assert.AreEqual(WorldObjectRange.DefaultHorizon, block.GetVector("_FFObjectRange").w);
+            }
+            finally
+            {
+                if (tile.TryGetComponent<WorldObjectRange>(out var range)) LifecycleTest.Invoke(range, "OnDestroy");
+                Object.DestroyImmediate(tile);
+            }
+        }
+
+        [Test]
+        public void PendingSceneryKeepsAnimationMaterialsAndResumesAfterDisable()
+        {
+            var tile = new GameObject("Incoming tile");
+            var source = new Material(Shader.Find("FFOne/NativeWorld"));
+            source.SetFloat("_DepthCutout", 0);
+            source.SetFloat("_LateDstBlend", 10);
+            var range = tile.AddComponent<WorldObjectRange>();
+            Renderer Model()
+            {
+                var model = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                model.transform.SetParent(tile.transform);
+                model.transform.position = new Vector3(1000, 10, 1000);
+                var renderer = model.GetComponent<Renderer>();
+                renderer.sharedMaterial = source;
+                return renderer;
+            }
+            try
+            {
+                var animated = Model();
+                var scenery = Model();
+                var moving = Model();
+                LifecycleTest.Invoke(range, "CaptureModels");
+                var instance = WorldRendererMaterials.For(animated)[0];
+                WorldObjectRange.MarkDynamic(moving.transform);
+                LifecycleTest.Invoke(range, "Start");
+                Assert.IsTrue(range.Preparing);
+                Assert.IsTrue(scenery.forceRenderingOff);
+                Assert.IsFalse(moving.forceRenderingOff);
+                LifecycleTest.Invoke(range, "OnDisable");
+                Assert.IsFalse(scenery.forceRenderingOff);
+                LifecycleTest.Invoke(range, "OnEnable");
+                Assert.IsTrue(scenery.forceRenderingOff);
+                range.SetHorizon(340, 5);
+                for (int i = 0; i < 3 && range.Preparing; i++) LifecycleTest.Invoke(range, "PrepareBatch");
+                Assert.IsNull(range.PreparationError);
+                Assert.IsFalse(range.Preparing);
+                Assert.AreSame(instance, animated.sharedMaterial);
+                Assert.IsFalse(instance.GetShaderPassEnabled("FFCharacterOutline"));
+                Assert.IsTrue(source.GetShaderPassEnabled("FFCharacterOutline"));
+                range.UpdateResidency(scenery.transform.position, true);
+                Assert.IsFalse(scenery.forceRenderingOff);
+                range.UpdateResidency(scenery.transform.position + Vector3.right * 500, true);
+                Assert.IsTrue(scenery.forceRenderingOff);
+                Assert.IsFalse(moving.forceRenderingOff);
+            }
+            finally
+            {
+                foreach (var owner in tile.GetComponentsInChildren<WorldRendererMaterials>())
+                    LifecycleTest.Invoke(owner, "OnDestroy");
+                LifecycleTest.Invoke(range, "OnDestroy");
+                Object.DestroyImmediate(tile);
+                Object.DestroyImmediate(source);
+            }
+        }
+
         [Test]
         public void SiblingPartsShareRangeOnlyWithinTheirTileAndKeepIndividualCpuLimits()
         {

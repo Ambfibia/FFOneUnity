@@ -97,6 +97,12 @@ namespace FFOne.UI
 
         internal void ShowCooldown(int slot, float fraction) => slots[slot].Cooldown.Set(fraction);
 
+        internal void SetOpacity(float opacity)
+        {
+            View.style.opacity = opacity;
+            View.style.visibility = opacity > 0 ? StyleKeyword.Null : Visibility.Hidden;
+        }
+
         internal void SetVisible(bool value)
         {
             if (visible == value) return;
@@ -108,6 +114,7 @@ namespace FFOne.UI
         {
             if (animated == value) return;
             animated = value;
+            View.EnableInClassList("ff-nano-static", !animated);
             if (animated)
                 foreach (var slot in slots) slot.Portrait.image = null;
             if (lastState != null) Bind(lastState);

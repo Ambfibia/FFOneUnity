@@ -161,7 +161,7 @@ namespace FFOne.UI
                     {
                         await PrepareWeaponAim(target, weapon.mode);
                         frames.Clear(); peerFrames.Clear(); hp = target.Entity.Hp;
-                        var focus = frontend.LiveWorld.Target(out _, out _, out var selection);
+                        var focus = frontend.LiveWorld.Target(out _, out var selection);
                         Check(focus == target && frontend.LiveWorld.InWeaponReach(focus, WorldWeaponCatalog.Load().Find(weapon.id)),
                             "native weapon family " + weapon.mode + " acquires the intended mob within the weapon cone");
                         Check(frontend.LiveFireWeapon(focus, selection), "native weapon family " + weapon.mode + " uses the normal gameplay attack path");
@@ -268,7 +268,7 @@ namespace FFOne.UI
                     var at = player + shot.forward * shot.distance + Vector3.up;
                     world.View.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(at - eye));
                     await Frames(6);
-                    var focus = world.Target(out _, out _, out var selection);
+                    var focus = world.Target(out _, out var selection);
                     var ids = selection.Ids();
                     Check(focus && focus == selection.Primary && ids.Length == 3 && ids.Distinct().Count() == 3,
                         name + " selects three unique enemies");

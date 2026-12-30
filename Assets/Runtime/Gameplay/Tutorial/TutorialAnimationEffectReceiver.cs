@@ -17,7 +17,10 @@ namespace FFOne.Tutorial
         TutorialActor dying;
         int idleCycles;
         bool deathEffectPlayed;
-        internal bool FinishingDeath => completion == Completion.Despawn && dying;
+        float deathDeadline;
+        // The last defeated actor must not block the next encounter if its
+        // Animator stops evaluating or never delivers the end of the state.
+        internal bool FinishingDeath => dying && Time.time < deathDeadline;
         NativeNpcAnimator animation;
         bool paused;
         Completion completion;
@@ -52,6 +55,7 @@ namespace FFOne.Tutorial
                     NativeCombatEffect.PresentIdleSplash(Effects.transform, actor.transform, actor.Radius, actor.Height, Owner.ViewCamera);
             }
             dying = after == Completion.Despawn ? actor : null;
+            if (dying) deathDeadline = Time.time + fade + animation.CurrentMotion.length / speed;
             deathEffectPlayed = false;
             return true;
         }
@@ -80,15 +84,15 @@ namespace FFOne.Tutorial
                 return;
             }
             // DeadMotion runs only for a kill. Scripted deaths have their own Timeline cues.
-            if (FinishingDeath)
+            if (dying)
             {
-                if (paused || !animation.CurrentMotion) return;
-                if (!deathEffectPlayed && (animation.ReachedEnd || animation.MotionTime >= animation.CurrentMotion.length - 1))
+                bool finished = !FinishingDeath || animation.ReachedEnd;
+                if (!deathEffectPlayed && (finished || animation.CurrentMotion && animation.MotionTime >= animation.CurrentMotion.length - 1))
                 {
                     deathEffectPlayed = true;
                     Owner.PresentSpawnDeath(dying);
                 }
-                if (animation.ReachedEnd) Owner.RemoveActor(dying.RuntimeId);
+                if (finished && Owner.Actor(dying.RuntimeId) == dying.gameObject) Owner.RemoveActor(dying.RuntimeId);
                 return;
             }
             if (completion != Completion.Replay && completion != Completion.Ready) return;
@@ -133,7 +137,12 @@ namespace FFOne.Tutorial
             var sound = Definition?.AnimationSounds.FirstOrDefault(s => s.Cue == parameter);
             if (sound == null || sound.Variants.Length == 0) throw new InvalidOperationException("Unprepared animation sound: " + parameter);
             var clip = sound.SelectClip(Owner && Owner.VoiceRussian);
-            if (clip && Owner) Owner.PlayAnimationSound(clip, transform.position);
+            PlayAnimationSound(clip);
+        }
+
+        internal void PlayAnimationSound(AudioClip clip)
+        {
+            if (clip && Owner) Owner.PlayAnimationSound(clip, transform.position, NativeNpcAnimator.SoundGain(Definition.Hostile, 1));
         }
     }
 }

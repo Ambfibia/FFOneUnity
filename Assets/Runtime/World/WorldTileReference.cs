@@ -1,5 +1,9 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.ResourceProviders;
@@ -54,6 +58,47 @@ namespace FFOne.World
             (uint)x < GridSize && (uint)z < GridSize && Matches(IdAt(x, z), null);
 
         public static bool HasCollision(int x, int z) => Published(x, z) && !Matches(IdAt(x, z), NoCollisionLabel);
+
+        // Unity can hold the asset loader lock while it reads the packed scene.
+        // Warm only this cell's local scene file before handing it to Addressables.
+        internal Task PrefetchSceneAsync(CancellationToken cancellation)
+        {
+            foreach (var locator in Addressables.ResourceLocators)
+            {
+                if (!locator.Locate(SceneAddress, typeof(SceneInstance), out var scenes) ||
+                    scenes.Count != 1 || !scenes[0].HasDependencies) continue;
+                foreach (var dependency in scenes[0].Dependencies)
+                {
+                    if (dependency.Data is not AssetBundleRequestOptions) continue;
+                    var path = Addressables.ResourceManager.TransformInternalId(dependency);
+                    // Packed Play Mode uses a project-relative path. Remote and archive
+                    // URLs must go through their own providers without a file probe.
+                    if (string.IsNullOrEmpty(path) || path.Contains("://") ||
+                        !path.EndsWith(".bundle", StringComparison.OrdinalIgnoreCase) ||
+                        Path.GetFileName(path).IndexOf("_scenes_", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    return Task.Run(() => ReadAhead(path, cancellation), cancellation);
+                }
+            }
+            return Task.CompletedTask;
+        }
+
+        static void ReadAhead(string path, CancellationToken cancellation)
+        {
+            try
+            {
+                using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (file.Length > 16 * 1024 * 1024) return;
+                var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+                try
+                {
+                    while (!cancellation.IsCancellationRequested && file.Read(buffer, 0, buffer.Length) != 0) { }
+                }
+                finally { ArrayPool<byte>.Shared.Return(buffer); }
+            }
+            // Read-ahead is optional. The scene provider owns loading and diagnostics.
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
 
 #if UNITY_EDITOR
         internal static Func<string, string, bool> EditorSceneMatches;

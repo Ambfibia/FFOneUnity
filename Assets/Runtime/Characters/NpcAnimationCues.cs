@@ -65,10 +65,15 @@ namespace FFOne.Content
             return byMotion.TryGetValue((controller, motion), out var events) ? events : Array.Empty<AnimationEvent>();
         }
 
+        // Keep the lookup weak: leaving a district must still unload the clip and its bundle.
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<AnimationClip, HashSet<string>> bound = new();
+
         internal void Bind(string controller, AnimationClip clip)
         {
             var events = ForMotion(controller, NativeNpcAnimator.MotionName(clip));
             if (events.Count == 0) return;
+            var controllers = bound.GetOrCreateValue(clip);
+            if (controllers.Contains(controller)) return;
             // Every instance of a mob can share this loaded clip. Keep any existing
             // authored events, and add each missing event only once per clip.
             var existing = clip.events;
@@ -76,6 +81,7 @@ namespace FFOne.Content
                 if (!existing.Any(e => e.functionName == cue.functionName && e.stringParameter == cue.stringParameter &&
                     Mathf.Approximately(e.time, cue.time)))
                     clip.AddEvent(cue);
+            controllers.Add(controller);
         }
     }
 }

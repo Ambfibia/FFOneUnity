@@ -172,6 +172,8 @@ namespace FFOne.UI
 
         internal void ShowNanoCooldown(int slot, float fraction)
         {
+            if (fraction > 0) coolingNanoSlots |= 1 << slot;
+            else coolingNanoSlots &= ~(1 << slot);
             NanoHud.ShowCooldown(slot, fraction);
             if (slot == session.Snapshot.ActiveNanoSlot) hudStatus.Cooldown.Set(fraction);
         }
@@ -181,7 +183,7 @@ namespace FFOne.UI
             var nano = state.ActiveNanoSlot >= 0 && state.ActiveNanoSlot < state.NanoSlots.Count
                 ? state.Nanos.FirstOrDefault(value => value.Id == state.NanoSlots[state.ActiveNanoSlot]) : default;
             int? max = nano.IsOwned ? GameplayUiCatalog.Load().Nano(nano.Id)?.NanoMaxStamina : null;
-            hudStatus.BindNano(showNanoHud ? nano.Id : 0, nano.SkillId, max > 0 ? (float)nano.Stamina / max.Value : 0);
+            hudStatus.BindNano(nanoVisibility.Enabled ? nano.Id : 0, nano.SkillId, max > 0 ? (float)nano.Stamina / max.Value : 0);
         }
     }
 }

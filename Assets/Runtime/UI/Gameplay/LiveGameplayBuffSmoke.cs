@@ -258,9 +258,24 @@ namespace FFOne.UI
                 "full-health egg expires", 8);
             Check(!Heals(full).Any() && frontend.LiveState.Snapshot.Hp == maxHp, "no fictitious healing at full HP");
 
-            await Collect(630432, 183, 0);
-            await Wait(() => frontend.LiveState.Snapshot.Hp > 0 && frontend.LiveState.Snapshot.Hp < maxHp,
-                "damage egg makes room for genuine healing", 5);
+            var actor = frontend.LiveWorld.Player.GetComponent<NativeAvatarPreview>();
+            int cries = 0;
+            void ObserveDamage(string address, AudioSource source)
+            {
+                if (!address.Contains("avatar_hurt")) return;
+                cries++;
+                Check(source.volume > 0 && source.spatialBlend == 0 && source.outputAudioMixerGroup.name == "SFX",
+                    "the local hurt voice stays audible independently of camera distance");
+            }
+            actor.VoicePlayed += ObserveDamage;
+            try
+            {
+                await Collect(630432, 183, 0);
+                await Wait(() => frontend.LiveState.Snapshot.Hp > 0 && frontend.LiveState.Snapshot.Hp < maxHp,
+                    "damage egg makes room for genuine healing", 5);
+                Check(cries == 1, "damage egg plays one hurt voice across pickup and skill result");
+            }
+            finally { if (actor) actor.VoicePlayed -= ObserveDamage; }
             int woundedHp = frontend.LiveState.Snapshot.Hp;
             int start = await Collect(healX, 150, ProtocolBuff.Heal);
             await Wait(() => Heals(start).Count() >= 2, "respawned egg delivers both periodic healing packets", 6);
@@ -307,9 +322,9 @@ namespace FFOne.UI
             var center = target.GetComponent<Collider>().bounds.center;
             var muzzle = world.Player.position + Vector3.up;
             world.View.transform.SetPositionAndRotation(muzzle, Quaternion.LookRotation(center - muzzle));
-            var aim = world.Target(out _, out var direct);
-            target = FrontendController.NanoEnemy(skill, direct, aim, world.Player.position);
-            Check(target && target.Hostile && mobs.Any(m => m != target && Vector3.Distance(target.transform.position, m.transform.position) < skill.Area),
+            target = world.Target();
+            Check(FrontendController.CanTargetEnemy(skill, target, world.Player.position, world.Player.forward) &&
+                mobs.Any(m => m != target && Vector3.Distance(target.transform.position, m.transform.position) < skill.Area),
                 "crosshair acquires a real hostile Nano target with a second mob within its authored area");
             int first = frames.Count, peerFirst = peerFrames.Count;
             frontend.LiveCastActiveNano();

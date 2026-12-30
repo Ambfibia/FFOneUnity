@@ -52,6 +52,7 @@ Shader "FFOne/NativeToon"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "FusionMasks.hlsl"
+        #include "WorldShadows.hlsl"
         TEXTURE2D(_IrisWhite);
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
@@ -67,30 +68,12 @@ Shader "FFOne/NativeToon"
         float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
         float4 _ParticleTint, _IrisTint;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode, _DstBlend, _FFLateGlow;
+        float _ZWrite;
         CBUFFER_END
         float4 _FFWorldFog;
         struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; };
         struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; float2 fusionUV : TEXCOORD4; };
-        float2 AnimatedOffset()
-        {
-            float2 offset = frac(_Time.y * _MainTexMotion.xy);
-            if (_MainTexMotion.w > 0)
-            {
-                // Retrobution Effects #2018 and #2040, Board_10. Each transition
-                // lasts one frame. The neighbouring hold keys have zero tangent,
-                // the step keys half a row/frame and the final key a full row/frame.
-                float frame = fmod(_Time.y * _MainTexMotion.z, _MainTexMotion.w);
-                float4 delta = frame - _MainTexRowKeys;
-                float4 t = saturate(delta + 1);
-                float4 before = saturate(delta + 2);
-                float4 after = saturate(delta);
-                float4 rows = t*t*(3 - 2*t) + .5*(t*(1-t)*(1-t) - before*before*(1-before));
-                rows -= float4(.5,.5,.5,1) * t*t*(1-t);
-                rows.xyz += .5 * after.xyz*(1-after.xyz)*(1-after.xyz);
-                offset.y -= dot(rows, float4(.25,.25,.25,.25));
-            }
-            return offset;
-        }
+        #include "StationMotion.hlsl"
         Varyings Vertex(Attributes input)
         {
             Varyings output;
@@ -226,6 +209,8 @@ Shader "FFOne/NativeToon"
                 color += _RimColor.rgb * pow(1 - saturate(facing), _RimPower) * _RimIntensity;
             }
             else color = encoded * input.primary.rgb * 2;
+            if (_ZWrite > .5 && _DstBlend != 1 && _ParticleCard < .5 && _FFLateGlow < .5)
+                color *= WorldShadowTint(input.positionWS);
             #if defined(_ADDITIONAL_LIGHTS)
             // A short impact light lifts the existing cel colours without moving
             // the main light's shade bands, brightening ink or relighting cards.
@@ -264,6 +249,23 @@ Shader "FFOne/NativeToon"
             if (_Comic > .5) encoded = max(encoded, float3(.075, .045, .20));
             return half4(SRGBToLinear(FixedFog(encoded, input.positionWS)), _OutlineColor.a);
         }
+        Varyings ShadowVertex(Attributes input)
+        {
+            Varyings output = Vertex(input);
+            output.positionCS = WorldShadowPosition(output.positionWS, output.normalWS);
+            return output;
+        }
+        half4 ShadowFragment(Varyings input) : SV_Target
+        {
+            if (_ZWrite < .5 || _DstBlend == 1 || _ParticleCard > .5 || _FFLateGlow > .5) discard;
+            ApplyAvatarVisibility(input.positionCS.xy);
+            half alpha = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex,
+                input.uv + float2(0, _Time.x * _Speed * _FusionEffect)).a;
+            if (_FusionMatter > .5) alpha = _Color.a;
+            if (_Toon > .5) alpha = saturate(alpha * _Color.a * 2);
+            if (alpha * _AnimatedAlpha <= (_Cutoff >= 0 ? _Cutoff : .5)) discard;
+            return 0;
+        }
         ENDHLSL
         Pass
         {
@@ -276,6 +278,8 @@ Shader "FFOne/NativeToon"
             HLSLPROGRAM
             #pragma vertex Vertex
             #pragma fragment Fragment
+            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _CLUSTER_LIGHT_LOOP
             ENDHLSL
@@ -290,6 +294,17 @@ Shader "FFOne/NativeToon"
             HLSLPROGRAM
             #pragma vertex OutlineVertex
             #pragma fragment OutlineFragment
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On ColorMask 0 Cull [_Cull]
+            HLSLPROGRAM
+            #pragma vertex ShadowVertex
+            #pragma fragment ShadowFragment
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             ENDHLSL
         }
     }

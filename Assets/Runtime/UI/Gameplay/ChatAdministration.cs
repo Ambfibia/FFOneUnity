@@ -35,7 +35,7 @@ namespace FFOne.UI
             Add("summonshiny", ru ? "Создаёт предмет для подбора рядом с вами." : "Spawns a pickup near you.",
                 ru ? "<тип>" : "<type>", "60");
             Add("unsummon", ru ? "Убирает призванного NPC по прицелу или ID." : "Removes a summoned NPC by aim or ID.", "[NPC ID]", "42");
-            Add("invisible", ru ? "Переключает невидимость." : "Toggles invisibility.");
+            Add("invisible", ru ? "Переключает невидимость для мобов. Другие игроки вас видят." : "Toggles invisibility to mobs. Other players can still see you.");
             Add("invulnerable", ru ? "Переключает неуязвимость." : "Toggles invulnerability.");
             Add("gmmarker", ru ? "Показывает или скрывает значок GM." : "Toggles the GM marker.");
             Add("rateT", ru ? "Показывает или меняет процент награды в таро." : "Shows or sets Taros reward rates.", "[0–4 0–1000]", "1 100");
@@ -151,7 +151,7 @@ namespace FFOne.UI
                     string state = p[4] switch
                     {
                         1 => ru ? "Значок GM" : "GM marker",
-                        2 => ru ? "Невидимость" : "Invisibility",
+                        ProtocolWorld.InvisibleToMobsFlag => ru ? "Невидимость для мобов" : "Invisible to mobs",
                         4 => ru ? "Неуязвимость" : "Invulnerability",
                         64 => (ru ? "Запрет чата для ID " : "Mute for ID ") + Word(0),
                         _ => null

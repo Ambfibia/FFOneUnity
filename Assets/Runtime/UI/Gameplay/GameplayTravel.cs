@@ -28,10 +28,8 @@ namespace FFOne.UI
         string travelStatus = "";
         public bool TravelBusy => travelPending != 0 || travelFaulted || travelRiding || crocWaiting;
         internal bool AwaitingTransport => travelPending == ProtocolTravel.TripOk;
-        VisualElement arrivalCover;
-        float arrivalStart;
         internal Func<int, NetworkEntityView> ResolveServiceNpc;
-        internal Action<WorldEntity,string> ServiceVoice;
+        internal Func<WorldEntity, string, Task> ServiceVoice;
         internal Func<WorldEntity, CancellationToken, Task<bool>> SyncWarpPosition;
         internal Action<bool> RetainWarpActors;
         public void ConfigureTravel(FusionClient client, CancellationToken token, WorldEntry entry)
@@ -47,24 +45,46 @@ namespace FFOne.UI
         bool TravelAvailable => travelClient != null && !disposed && !interactionSuspended && !TravelBusy && !MailBusy && !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive &&
             trade?.Snapshot.Phase != GameplayTradePhase.OutgoingOffer && trade?.Snapshot.Phase != GameplayTradePhase.IncomingOffer && session.Snapshot.Hp > 0;
         bool InFuture(GameplayUiState state) => timeLab != null && state.IsActive && !state.IsTutorial &&
-            (state.MapNumber == timeLab.Map || CurrentMapZone() == RetrobutionMapLayout.Future);
+            state.MapNumber == 0 && CurrentMapZone() == RetrobutionMapLayout.Future;
 
         internal static bool HasPastCharacter(IReadOnlyList<Network.CharacterInfo> characters, int selectedSlot) =>
             characters.Any(character => character.Slot != selectedSlot && character.Style.Payzone);
 
-        bool TrySkipFuture()
+        bool CanVisitTimeLab => TravelAvailable && !VehicleBusy && !expandedInvitation &&
+            prompt == null && gameGuide == null && Windows.Current == GameplayWindow.NanoCom;
+
+        void VisitTimeLab()
         {
-            if (!InFuture(session.Snapshot) || session.Snapshot.MapNumber != 0 || !TravelAvailable ||
-                VehicleBusy || Windows.IsOpen || expandedInvitation || prompt != null || gameGuide != null ||
-                !HasPastCharacter(travelClient.Characters, travelClient.SelectedSlot)) return false;
+            if (!InFuture(session.Snapshot) || !CanVisitTimeLab) return;
+            if (!HasPastCharacter(travelClient.Characters, travelClient.SelectedSlot))
+            {
+                Error?.Invoke(FFOne.Content.LocalizationCatalog.Lookup("ui.nanocom.time_lab.requires_past", language));
+                return;
+            }
+            ClearWarpCountdown();
             timeLabPending = true;
             _ = BeginTravel(ProtocolTravel.WarpOk, () => travelClient.WarpToTimeLabAsync(travelToken, true));
-            return true;
         }
+
+        internal static bool CarriesRecallNano(GameplayUiState state) =>
+            state.Nanos.Any(nano => nano.IsOwned && state.NanoSlots.Contains(nano.Id) &&
+                WorldSkillCatalog.Load().Find(nano.SkillId)?.IsRecall == true);
 
         public bool OpenNpcTravel(WorldEntity npc, WorldNpcDefinition definition)
         {
-            if (npc == null || npc.Hidden || !npc.Interactable || definition == null || !TravelAvailable) return false;
+            if (npc == null || npc.Hidden || !npc.Interactable || definition == null) return false;
+            // A Recall Point never opens a conversation, including while a registration is pending.
+            if (definition.Category == 17)
+            {
+                if (TravelAvailable && session.Snapshot.MapNumber != 0 && selectedRecallPoint != npc.Id &&
+                    CarriesRecallNano(session.Snapshot))
+                {
+                    travelNpc = npc;
+                    _ = BeginTravel(ProtocolRecall.Success, () => travelClient.RegisterRecallPointAsync(npc.Id, travelToken));
+                }
+                return true;
+            }
+            if (!TravelAvailable) return false;
             if (definition.Category is 13 or 14) { OpenRaceNpc(npc,definition.Category); return true; }
             transportHub = travelCatalog.Locations.FirstOrDefault(l => l.Npc == npc.NpcType);
             selectedTrip = null; turboTravel = false;
@@ -82,7 +102,7 @@ namespace FFOne.UI
                         () => travelClient.RegisterTransportAsync(npc.Id, hub.Type, hub.Id, travelToken));
                 return true;
             }
-            if (!hasWarps && !definition.IsGroupNpc && definition.Category != 17 && !IsMentorCategory(definition.Category)) return false;
+            if (!hasWarps && !definition.IsGroupNpc && !IsGuideMachine(npc.NpcType)) return false;
             travelNpc = npc; crocView = false; travelStatus = ""; Windows.Open(GameplayWindow.Travel); return true;
         }
         public void OpenCroc(WorldEntity npc = null)
@@ -94,13 +114,31 @@ namespace FFOne.UI
             travelStatus = "";
             Windows.Open(GameplayWindow.Travel);
         }
-        internal async Task BeginTravel(uint expected, Func<Task> action)
+        internal async Task BeginTravel(uint expected, Func<Task> action, Task boardingAudio = null)
         {
             if (!TravelAvailable) return;
-            travelPending = expected; travelDeadline = Time.unscaledTime + 12; travelStatus = T("Waiting for server…", "Ожидание сервера…"); RefreshTravel();
+            travelPending = expected;
+            travelDeadline = float.PositiveInfinity;
+            travelStatus = T("Waiting for server…", "Ожидание сервера…");
+            RefreshTravel();
             if (AwaitingTransport) InputGateChanged?.Invoke();
             if (expected == ProtocolTravel.WarpOk) RetainWarpActors?.Invoke(true);
-            try { await action(); }
+            try
+            {
+                if (boardingAudio != null)
+                {
+                    // Skyway movement starts on the shard as soon as it receives the request.
+                    await boardingAudio;
+                    double earliestDeparture = Time.realtimeSinceStartupAsDouble + .5;
+                    while (!disposed && !travelToken.IsCancellationRequested &&
+                        Time.realtimeSinceStartupAsDouble < earliestDeparture) await Task.Yield();
+                    if (disposed || travelToken.IsCancellationRequested || travelPending != expected) return;
+                    if (session.Snapshot.Hp <= 0) { EndTravelRequest(); return; }
+                }
+                travelDeadline = Time.unscaledTime + 12;
+                await action();
+            }
+            catch (OperationCanceledException) when (travelToken.IsCancellationRequested) { }
             catch (Exception e) { if (!disposed) FaultTravel(e.Message); }
         }
         void EndTravelRequest(bool warpAccepted = false)
@@ -173,34 +211,8 @@ namespace FFOne.UI
                 GameplayInput.Pressed(GameplayAction.Fire2) || GameplayInput.Held(GameplayAction.Fire2);
         }
 
-        internal void ShowTeleportArrival()
-        {
-            if (disposed) return;
-            if (arrivalCover == null)
-            {
-                arrivalCover = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-warp-bars");
-                arrivalCover.pickingMode = PickingMode.Position;
-                layers.Add(arrivalCover, UiLayer.Cinematic);
-            }
-            arrivalStart = Time.unscaledTime;
-            arrivalCover.style.backgroundColor = Color.black;
-            InputGateChanged?.Invoke();
-        }
-
         void TickTravel()
         {
-            if (arrivalCover != null)
-            {
-                float elapsed = Time.unscaledTime - arrivalStart;
-                if (elapsed >= 1.3f)
-                {
-                    arrivalCover.RemoveFromHierarchy();
-                    arrivalCover = null;
-                    InputGateChanged?.Invoke();
-                }
-                else if (elapsed > 1)
-                    arrivalCover.style.backgroundColor = new Color(0, 0, 0, 1 - Mathf.InverseLerp(1, 1.3f, elapsed));
-            }
             if (warpCountdown != null)
             {
                 float remaining = warpAwayDeadline - Time.unscaledTime;
@@ -225,6 +237,12 @@ namespace FFOne.UI
         }
         public void ReceiveTravel(ProtocolFrame f)
         {
+            if (f.PacketType == ProtocolWorld.PlayerLevelChanged && travelCharacter != null)
+            {
+                var level = ProtocolWorld.ReadPlayerLevel(f.Payload);
+                if (level.PlayerId == session.Snapshot.PlayerId) travelCharacter.Level = level.Level;
+                return;
+            }
             if (ReceiveMentor(f)) return;
             if (ReceiveMapPresence(f)) return;
             if (ProtocolRecall.TryDecode(f, out var recall))
@@ -234,9 +252,8 @@ namespace FFOne.UI
                 if (!recall.Failed) selectedRecallPoint = recall.NpcId;
                 if (travelPending == ProtocolRecall.Success)
                 {
-                    travelPending = 0;
-                    travelStatus = recall.Failed ? T("Unable to register this Recall Point.", "Не удалось зарегистрировать точку возврата.") : T("Recall Point registered!", "Точка возврата зарегистрирована!");
-                    RefreshTravel();
+                    EndTravelRequest();
+                    if (recall.Failed) Error?.Invoke(T("Unable to register this Recall Point.", "Не удалось зарегистрировать точку возврата."));
                 }
             }
             if (ProtocolTravel.TryDecode(f, out var u))
@@ -281,7 +298,6 @@ namespace FFOne.UI
                 {
                     timeLabPending = false;
                     if (u.Failed) Error?.Invoke(T("Unable to travel to the time machine.", "Переход к машине времени недоступен."));
-                    else if (travelCharacter != null) travelCharacter.Level = session.Snapshot.Level;
                 }
                 if (u.Failed && u.Type == ProtocolTravel.RegisterFail)
                     Error?.Invoke(T("Unable to register this station.", "Не удалось зарегистрировать станцию."));
@@ -337,15 +353,12 @@ namespace FFOne.UI
             // Some XDT warp sources also run a shop or a membership bank.
             AddCommerceAction(rows, npc, definition);
             int category = definition.Category;
-            if (IsMentorCategory(category))
+            if (IsGuideMachine(npc.NpcType))
             {
                 string text = category == 23 ? MentorText("warp.action") : MentorText("action." + (session.Snapshot.Guide == 5 ? "choose" : "change"));
                 rows.Add(("npc-mentor", text, category == 23 ? quest+"npcicon_warp" : "ui/en/gameplay/journal/npcicon_guide",
-                    () => OpenMentor(category, travelClient.PaymentFlag)));
+                    () => OpenMentor(npc.NpcType, travelClient.PaymentFlag)));
             }
-            if (category == 17)
-                rows.Add(("recall-register", T("REGISTER", "ЗАРЕГИСТРИРОВАТЬ"), quest+"npcicon_warp",
-                    () => _ = BeginTravel(ProtocolRecall.Success, () => travelClient.RegisterRecallPointAsync(npc.Id, travelToken))));
             var warps = travelCatalog.Warps.Where(w => w.Npc == npc.NpcType && !(category == 23 && w.Id == 76)).ToArray();
             var availability = new Dictionary<NpcWarp,bool>();
             var names = NpcWarpNames(warps, language, session.Snapshot.MapNumber);
@@ -359,7 +372,7 @@ namespace FFOne.UI
             if (definition.IsGroupNpc)
                 rows.Add(("npc-group-action", T("INVITE","ПРИГЛАСИТЬ"), "ui/en/gameplay/system/messicon_group", () =>
                     _ = SocialSend(() => social.Npcs.Any(n => n.Id == npc.Id) ? travelClient.KickNpcAsync(npc.Id, travelToken) : travelClient.InviteNpcAsync(npc.Id, travelToken))));
-            if (category != 17 && (IsMentorCategory(category) || ShowServiceMissions(npc)))
+            if (ShowServiceMissions(npc))
                 rows.Add(("travel-missions", T("MISSIONS","ЗАДАНИЯ"), MissionServiceIcon, () => OpenNpcConversation(npc)));
             rows.Add(("npc-dismiss", T("CLOSE","ЗАКРЫТЬ"), quest+"npcicon_exit", () => Windows.Close()));
             var controls = new Dictionary<string, Button>();
@@ -372,14 +385,7 @@ namespace FFOne.UI
                     ? FFOne.Content.LocalizationCatalog.Lookup("content.tabledata.message.message.111.sz_string", language)
                     : travelStatus;
                 foreach (var row in rows) controls[row.id].SetEnabled(!TravelBusy);
-                if (IsMentorCategory(category)) controls["npc-mentor"].SetEnabled(!TravelBusy && session.Snapshot.Guide is >= 1 and <= 5);
-                if (category == 17)
-                {
-                    var register = controls["recall-register"];
-                    bool selected = selectedRecallPoint == npc.Id;
-                    register.text = selected ? T("REGISTERED","ЗАРЕГИСТРИРОВАНО") : T("REGISTER","ЗАРЕГИСТРИРОВАТЬ");
-                    register.SetEnabled(!TravelBusy && !selected);
-                }
+                if (IsGuideMachine(npc.NpcType)) controls["npc-mentor"].SetEnabled(!TravelBusy && session.Snapshot.Guide is >= 1 and <= 5);
                 foreach (var warp in warps) controls["npc-warp-" + warp.Id].SetEnabled(!TravelBusy && availability[warp] &&
                     session.Snapshot.Level >= warp.Level && session.Snapshot.Taros >= warp.Cost);
                 if (definition.IsGroupNpc)

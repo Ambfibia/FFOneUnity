@@ -5,13 +5,15 @@ namespace FFOne.Tutorial
 {
     public sealed partial class TutorialController
     {
-        bool allCharacterShadows = true;
+        Characters.PlayerContactShadow playerShadow;
+        bool useContactShadows;
         bool showComputressHints = true;
         bool tutorialBalloons = true;
         bool tutorialAnimatedNanos = true, tutorialNpcMessagesInChat = true;
         bool tutorialClock = true;
         bool tutorialChatTimestamp;
         bool faceMovement = true, hideIdleWeapon;
+        float walkSpeed = NativePlayerMotor.WalkSpeed;
         UnityEngine.Vector2? tutorialChatSize;
 
         public void ApplyPreferences(JObject options, bool musicEnabled = true)
@@ -19,9 +21,10 @@ namespace FFOne.Tutorial
             Russian = (string)options["text_locale"] == "ru";
             if (worldStream) worldStream.ApplyGraphics(options["graphics"]);
             if (projection) projection.ApplyGraphics(options["graphics"]);
-            allCharacterShadows = (int?)options["graphics"]?["shadow"] != 0;
+            useContactShadows = (int?)options["graphics"]?["shadow"] == 0;
+            if (playerShadow) playerShadow.enabled = useContactShadows;
             foreach (var actor in actors.Values)
-                if (actor && actor.ContactShadow) actor.ContactShadow.enabled = allCharacterShadows;
+                if (actor && actor.ContactShadow) actor.ContactShadow.enabled = useContactShadows;
             showComputressHints = (bool?)options["display"]?["game_hint"] ?? true;
             tutorialBalloons = (bool?)options["display"]?["balloon"] ?? true;
             tutorialAnimatedNanos = (bool?)options["display"]?["animated_nanos"] ?? true;
@@ -30,6 +33,7 @@ namespace FFOne.Tutorial
             tutorialNpcMessagesInChat = (bool?)options["display"]?["npc_messages_in_chat"] ?? true;
             tutorialChatTimestamp = (bool?)options["display"]?["chat_timestamp"] ?? false;
             faceMovement = (bool?)options["display"]?["face_movement"] ?? true;
+            walkSpeed = NativePlayerMotor.ConfiguredWalkSpeed(options);
             hideIdleWeapon = (bool?)options["display"]?["hide_idle_weapon"] ?? false;
             if (options["chat"] is JObject chat)
             {

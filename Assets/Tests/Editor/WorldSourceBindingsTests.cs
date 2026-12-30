@@ -353,7 +353,7 @@ namespace FFOne.Tests
         [Test]
         public void CoordinateAddressesMatchEveryAuthoredCellAndAllBarrierMarkers()
         {
-            int visuals = 0, colliders = 0, clips = 0, effects = 0;
+            int visuals = 0, colliders = 0, clips = 0, effects = 0, guidePortraits = 0;
             int water = 0, fusionMatter = 0, sidewalks = 0;
             var sidewalkTiles = new HashSet<string>();
             var checkedTiles = new HashSet<string>();
@@ -431,6 +431,7 @@ namespace FFOne.Tests
                 var barriers = cell.GetComponentsInChildren<WorldBarrierPanel>(true);
                 var animations = cell.GetComponentsInChildren<WorldSceneAnimation>(true);
                 clips += animations.Length;
+                guidePortraits += animations.Count(a => a.Clip.name.StartsWith("GuideChanger", System.StringComparison.Ordinal));
                 effects += barriers.Length + cell.GetComponentsInChildren<WorldSceneEffect>(true).Length;
                 foreach (var panel in barriers)
                 {
@@ -448,7 +449,8 @@ namespace FFOne.Tests
             Assert.AreEqual(59476 + sidewalks, colliders);
             Assert.AreEqual(86, water);
             Assert.AreEqual(65, fusionMatter);
-            Assert.AreEqual(17865, clips);
+            Assert.AreEqual(5 * 4, guidePortraits);
+            Assert.AreEqual(17865, clips - guidePortraits);
             Assert.AreEqual(3788, effects);
             Assert.AreEqual(260, checkedTrees.Count);
             Assert.AreEqual(7411, trees - movingTrees);

@@ -32,6 +32,12 @@ namespace FFOne.Tests
                     if (track is ControlTrack) continue;
                     Assert.That(director.GetGenericBinding(track), Is.Not.Null, track.name);
                     if (track is AudioTrack) director.ClearGenericBinding(track);
+                    // The activation mixer may be destroyed a frame after the actor
+                    // has already been transferred into gameplay by ReleaseCast.
+                    if (track is ActivationTrack activation && stage.Cast.Any(member =>
+                        member.KeepOnExit && member.Mark.gameObject == director.GetGenericBinding(track)))
+                        Assert.That(activation.postPlaybackState, Is.EqualTo(ActivationTrack.PostPlaybackState.LeaveAsIs),
+                            track.name);
                     if (track is AnimationTrack)
                         foreach (var clip in track.GetClips()) Assert.That(clip.animationClip, Is.Not.Null, clip.displayName);
                 }

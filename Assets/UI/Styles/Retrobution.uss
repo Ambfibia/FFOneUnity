@@ -11105,6 +11105,11 @@
 }
 .ff-trade-send-area > Button { left:0; right:0; top:0; bottom:0; }
 
+/* Keep the tutorial arrow anchored to the original square. Only the animated
+   camera image extends above the belt to leave room for tall and jumping Nanos. */
+.ff-nano-portrait-anchor { top:12px; width:72px; height:72px; overflow:visible; }
+.ff-nano-portrait { bottom:0; left:0; width:100%; height:160px; }
+.ff-nano-static .ff-nano-portrait { height:100%; }
 .ff-battery-count {
     position:absolute; left:25px; right:4px; top:0; bottom:0; margin:0; padding:0;
     -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:10px;

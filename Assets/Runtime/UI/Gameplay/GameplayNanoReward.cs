@@ -23,7 +23,7 @@ namespace FFOne.UI
         Vector3 rewardCameraPosition, rewardOffset;
         Quaternion rewardCameraRotation;
         int rewardNano, pendingRewardSkill;
-        float rewardStartedAt, revealedAt, rewardAckAt, rewardRequestedAt;
+        float rewardStartedAt, revealedAt, rewardAckAt, rewardRequestedAt, rewardVoiceEndedAt;
         bool creationEffectShown, creationTrailsShown, rewardRecoveryChecked;
 
         void RecoverUntunedNanos()
@@ -168,8 +168,9 @@ namespace FFOne.UI
             if (frame.PacketType != 0x31000029 || Protocol0104.Read16(frame.Payload, 0) != rewardNano) return;
             pendingRewardSkill = Protocol0104.Read16(frame.Payload, 2);
             rewardAckAt = Time.unscaledTime;
-            rewardPanel.style.display = DisplayStyle.None;
-            rewardPreview.ShowSkill(rewardNano,pendingRewardSkill);
+            rewardVoiceEndedAt = rewardAckAt;
+            rewardPanel.SetEnabled(false);
+            rewardPreview.ShowSkill(rewardNano, pendingRewardSkill);
         }
 
         void ResetRewardSelection(string message)
@@ -225,8 +226,15 @@ namespace FFOne.UI
                 rewardPanel.style.display = DisplayStyle.Flex;
                 FFWidgets.FocusWindow(rewardView);
             }
-            if (rewardAckAt >= 0 && now - rewardAckAt >= 1 &&
-                (rewardPreview.SkillPresentationFinished || !rewardPreview.Model || now - rewardAckAt > 8)) EndNanoReward();
+            if (rewardAckAt >= 0)
+            {
+                if (rewardPreview.VoicePending) rewardVoiceEndedAt = -1;
+                else if (rewardVoiceEndedAt < 0) rewardVoiceEndedAt = now;
+                bool finished = rewardPreview.SkillPresentationFinished ||
+                    !rewardPreview.Model && !rewardPreview.ModelPending || now - rewardAckAt > 8;
+                if (finished && now - rewardAckAt >= 1 && rewardVoiceEndedAt >= 0 && now - rewardVoiceEndedAt >= .5f)
+                    EndNanoReward();
+            }
             else if (pendingRewardSkill != 0 && rewardAckAt < 0 && now-rewardRequestedAt > 12)
                 ResetRewardSelection(T("No tuning response.","Нет ответа на настройку."));
         }

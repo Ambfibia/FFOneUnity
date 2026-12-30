@@ -15,7 +15,7 @@ namespace FFOne.UI
 
         internal void QuickUsePadItem(VisualElement slot)
         {
-            if (!PersonalInventoryOpen || !CanEditInventory || ActiveInventoryDetail != null || prompt != null ||
+            if (!PersonalInventoryOpen || InventoryDeleteMode || !CanEditInventory || ActiveInventoryDetail != null || prompt != null ||
                 gameGuide != null || dragOwner != null || slot == null || !slot.enabledInHierarchy ||
                 !itemSlots.TryGetValue(slot, out var source) || !Windows.View.Contains(slot) ||
                 slot.panel?.GetCapturingElement(PointerId.mousePointerId) != null) return;
@@ -47,6 +47,7 @@ namespace FFOne.UI
             GameplayItemState? pendingSale = null;
             if (container == ItemContainer.Inventory || container == ItemContainer.Equipment)
                 slot.RegisterCallback<PointerDownEvent>(evt => {
+                    if (InventoryDeleteMode && evt.button == 1) { evt.StopImmediatePropagation(); return; }
                     if (evt.button != 1 || evt.shiftKey) return;
                     if (container == ItemContainer.Inventory && Windows.Current == GameplayWindow.Service)
                     {
@@ -82,7 +83,7 @@ namespace FFOne.UI
                 pendingSale = null;
                 slot.ReleasePointer(evt.pointerId);
                 evt.StopImmediatePropagation();
-                if (evt.shiftKey || !slot.worldBound.Contains(evt.position)) return;
+                if (InventoryDeleteMode || evt.shiftKey || !slot.worldBound.Contains(evt.position)) return;
                 if (sale.HasValue)
                 {
                     if (Windows.Current == GameplayWindow.Service && !serviceBank && CanEditInventory &&
@@ -92,12 +93,16 @@ namespace FFOne.UI
                 else _ = OpenInventoryChest(index);
             }, TrickleDown.TrickleDown);
             slot.AddManipulator(new ContextualMenuManipulator(evt => {
-                if (Windows.Current == GameplayWindow.Service && !evt.shiftKey) return;
+                if (InventoryDeleteMode || Windows.Current == GameplayWindow.Service && !evt.shiftKey) return;
                 var item = ItemAt(container, index);
                 if (item.IsEmpty) return;
                 if (item.ItemType == 9 && !evt.shiftKey && PersonalInventoryOpen && serviceClient != null) return;
                 if (DeleteItem != null && item.MetadataComplete && Windows.Current != GameplayWindow.Trade && Windows.Current != GameplayWindow.Mail)
-                    evt.menu.AppendAction(T("Delete", "Удалить"), action => ConfirmInventoryDelete(index),
+                    evt.menu.AppendAction(T("Delete", "Удалить"), action =>
+                        {
+                            if (Windows.View?.Contains(slot) == true && item.Equals(ItemAt(container, index)))
+                                ConfirmInventoryDelete(index);
+                        },
                         CanDeleteItem && prompt == null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 if (item.ItemType != 7 || useInventoryItem == null) return;
                 var row = GameplayUiCatalog.Load().Item(7, item.ItemId, language);

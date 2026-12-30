@@ -119,7 +119,8 @@ to use GOTO.
 
 ## Personal Future skip
 
-Backquote (Ё) in the Future overworld uses the 32-byte time-lab request
+The left side of the Enter menu in the Future overworld offers the time
+machine shortcut. It uses the 32-byte time-lab request
 `0x13000088`. Its eight little-endian i32 words are
 `[0, 0x40000000, 4, 0, 4, 0, 0, 0]`. The regular time-lab button keeps
 the second word at zero and the usual level and group rules.
@@ -127,14 +128,24 @@ the second word at zero and the usual level and group rules.
 The shard checks the authenticated account for another saved character with
 `PayZoneFlag` set. The requesting character must have finished the tutorial
 and still be in the Future. Only that character takes route 28. The shard
-raises the level to at least 4, completes growth missions 504, 512 and 516
-and grants missing Nanos 2, 3 and 4. Existing tuning and FM are preserved.
+authorizes guide selection below level 4 at console 1175 in that specific
+lab instance. Leaving via the return portal or logging out discards this
+authorization and preserves the character's level, missions and Nanos.
+Guide changes outside the lab require the Guide Changer (3035) and level 4.
+The guide request carries only the guide ID, so the shard checks proximity
+to the machine. The client can retry departure with a previously chosen guide.
 
-The shard sends level, task removal, mission completion (`0x310000de`, one
-i32 mission ID) and Nano creation updates as needed before `WarpOk`. A
-rejected skip returns `WarpFail` without these changes. The client offers
-free first tuning after loading the lab. Choosing a guide and taking route
-76 sets the Past flag through the ordinary time machine flow.
+The shard commits the Past flag and position on route 76. For a shortcut
+traveler the same transaction raises the level to at least 4, completes growth
+missions 504, 512 and 516 and grants missing Nanos 2, 3 and 4. It preserves
+existing tuning and FM. Any next Nano mission earned with banked FM is
+included in the same transaction. Rejected warps leave progression unchanged.
+The client updates its roster's Past flag on the corresponding `WarpOk`.
+After acknowledging `LOADING_COMPLETE`, the shard sends any task removals,
+level change, mission completions (`0x310000de`, one i32 mission ID) and Nano
+creation updates once, followed by the next mission start if applicable.
+The client uses its own level confirmation for the
+roster level. A reconnect loads committed progress from the saved player.
 
 ## Extended mission journal
 

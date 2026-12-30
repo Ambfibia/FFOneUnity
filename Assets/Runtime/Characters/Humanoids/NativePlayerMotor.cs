@@ -1,4 +1,5 @@
 using FFOne.World;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace FFOne
@@ -13,13 +14,33 @@ namespace FFOne
         const float SlideSpeed = 2;
         const float GroundProbeLift = .1f;
         const float ContactTolerance = .005f;
-        public static float GroundSpeed(float forward) => forward < 0 ? RunSpeed * .5f : RunSpeed;
-        internal const float WalkSpeed = 3;
+        // The settings and item tables use centimetres. Physics uses metres.
+        public const int MinWalkSpeed = 100, MaxWalkSpeed = 400, DefaultWalkSpeed = 200;
+        public const int MinUphillPenalty = 0, MaxUphillPenalty = 2400, DefaultUphillPenalty = 720;
+        public const int MinRollbackAcceleration = 10, MaxRollbackAcceleration = 2000, DefaultRollbackAcceleration = 500;
+        internal const float WalkSpeed = DefaultWalkSpeed * .01f;
 
-        internal static bool Walking(float side, float forward, bool alt)
+        internal static float ConfiguredWalkSpeed(JToken preferences) =>
+            Mathf.Clamp((int?)preferences?["movement"]?["walk_speed"] ?? DefaultWalkSpeed, MinWalkSpeed, MaxWalkSpeed) * .01f;
+
+        internal static float ConfiguredUphillPenalty(JToken preferences) =>
+            Mathf.Clamp((int?)preferences?["movement"]?["uphill_penalty"] ?? DefaultUphillPenalty, MinUphillPenalty, MaxUphillPenalty) * .01f;
+
+        internal static float ConfiguredRollbackAcceleration(JToken preferences) =>
+            Mathf.Clamp((int?)preferences?["movement"]?["rollback_acceleration"] ?? DefaultRollbackAcceleration,
+                MinRollbackAcceleration, MaxRollbackAcceleration) * .01f;
+
+        public static float GroundSpeed(float forward, float runBlend = 1, float walkSpeed = WalkSpeed) =>
+            Mathf.Lerp(walkSpeed, forward < 0 ? RunSpeed * .5f : RunSpeed, runBlend);
+
+        // Sample before FaceMovement normalizes the direction. The speed ramp
+        // straddles the point where the animator crossfades between the two gaits.
+        internal static (bool walking, float runBlend) Gait(float side, float forward, bool alt)
         {
-            float strength = side * side + forward * forward;
-            return strength > 0 && (alt || strength < .6f * .6f);
+            float strength = Mathf.Sqrt(side * side + forward * forward);
+            if (strength == 0) return (false, 1);
+            if (alt) return (true, 0);
+            return (strength < .6f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.42f, .78f, strength)));
         }
 
         // Network direction and the animator use avatar-local axes. Once the

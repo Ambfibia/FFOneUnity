@@ -53,7 +53,11 @@ namespace FFOne.Tests
                 voice.volume = 0;
                 Field("voice").SetValue(controller, voice);
                 type.GetProperty(nameof(controller.Player)).SetValue(controller, player.transform);
-                type.GetProperty(nameof(controller.ViewCamera)).SetValue(controller, host.AddComponent<Camera>());
+                // The controller hosts the stage. Moving that same transform to a camera
+                // shot would also translate and rotate every landing mark in the scene.
+                var cameraRoot = new GameObject("Tutorial camera");
+                cameraRoot.transform.SetParent(host.transform, false);
+                type.GetProperty(nameof(controller.ViewCamera)).SetValue(controller, cameraRoot.AddComponent<Camera>());
                 type.GetProperty(nameof(controller.Stage)).SetValue(controller, step);
                 type.GetProperty(nameof(controller.PanPlayer)).SetValue(controller, pan);
                 if (prefab.WeaponOnSkip)
@@ -103,6 +107,26 @@ namespace FFOne.Tests
                         Assert.That(controller.Actor(actor.RuntimeId), Is.SameAs(actor.gameObject));
                         Assert.That(actor.ForceUpdate, Is.False);
                         Assert.That(actor.gameObject.activeInHierarchy, Is.True);
+                    }
+                    if (scene == TutorialScene.BasicCombatB)
+                    {
+                        var mark = prefab.Cast.Single(c => c.ActorId == 1005).SkipMark;
+                        void AssertOpponent()
+                        {
+                            var monster = controller.Actor(1005);
+                            Assert.That(monster && monster.activeInHierarchy, Is.True, "Exit at " + at);
+                            var actor = monster.GetComponent<TutorialActor>();
+                            Assert.That(controller.CanTarget(actor), Is.True);
+                            Assert.That(actor.NpcType, Is.EqualTo(2675));
+                            Assert.That(monster.GetComponent<CapsuleCollider>().enabled, Is.True);
+                            Assert.That(monster.GetComponentsInChildren<SkinnedMeshRenderer>().Any(r => r.enabled), Is.True);
+                            Assert.That(Vector3.Distance(monster.transform.position, mark.position), Is.LessThan(6), "Combat landing");
+                        }
+                        AssertOpponent();
+                        // Model the cast being retired before the first playable frame.
+                        controller.RemoveActor(1005);
+                        type.GetMethod("EnsureCombatOpponent", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(controller, null);
+                        AssertOpponent();
                     }
                 }
             }

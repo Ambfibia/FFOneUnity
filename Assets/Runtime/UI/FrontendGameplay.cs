@@ -110,9 +110,15 @@ namespace FFOne.UI
             }
             gameplayUi.ServiceVoice = (npc, cue) =>
             {
-                if (npc == null || !networkWorld || !networkWorld.Replicas) return;
+                if (npc == null || !networkWorld || !networkWorld.Replicas || !audio || !CurrentWorldOperation(operation))
+                    return Task.CompletedTask;
                 var actor = networkWorld.Replicas.FindNpc(npc.Id);
-                PlayNpcVoice(npc.NpcType, cue, actor ? actor.transform : null);
+                var speaker = actor ? actor.transform : null;
+                var definition = WorldNpcCatalog.Load().Find(npc.NpcType);
+                float gain = AudioGain(preferences.Committed, "voice");
+                return cue == "ClickMove"
+                    ? audio.PlayTransportDeparture(definition, VoiceLanguage, gain, operation.Token, speaker)
+                    : audio.PlayNpcVoice(definition, cue, VoiceLanguage, gain, operation.Token, speaker);
             };
 
             gameplayUi.NanoRewardWorld = networkWorld;
@@ -255,8 +261,14 @@ namespace FFOne.UI
 
             networkWorld.SetPlayerDead(state.Hp <= 0);
 
-            if (!networkWorld.LocalNano || worldTransition) return;
+            if (!networkWorld.LocalNano || worldTransition && (LoadingPhase != FrontendLoadingPhase.Scene ||
+                LoadingStage is not (FrontendLoadingStage.FutureArea or FrontendLoadingStage.PastArea))) return;
 
+            ApplyWorldNano(state);
+        }
+
+        void ApplyWorldNano(GameplayUiState state)
+        {
             int slot = state.ActiveNanoSlot;
 
             networkWorld.LocalNano.SetWeapon(state.Equipment[0].ItemId);
@@ -395,11 +407,10 @@ namespace FFOne.UI
             bool targetBlocked = worldBlocked || gameplayUi.InputBlocked || !Application.isFocused;
 
             Vector3? contact = null;
-            NetworkEntityView direct = null;
             WeaponSelection selection = default;
-            var aimTarget = targetBlocked ? null : networkWorld.Target(out contact, out direct, out selection);
-            var nanoTarget = !targetBlocked && TryGetReadyNanoSkill(out _, out _, out var power)
-                ? NanoEnemy(power, direct, aimTarget, networkWorld.Player.position, networkWorld.Player.forward) : null;
+            var aimTarget = targetBlocked ? null : networkWorld.Target(out contact, out selection);
+            var nanoTarget = aimTarget && TryGetReadyNanoSkill(out _, out _, out var power) &&
+                CanTargetEnemy(power, aimTarget, networkWorld.Player.position, networkWorld.Player.forward) ? aimTarget : null;
 
             gameplayUi.UpdateTarget(aimTarget, networkWorld?.Player, networkWorld?.View, targetBlocked,
                 !targetBlocked && (networkWorld.HasZiplineTarget || networkWorld.HasLauncherTarget), nanoTarget, selection);
@@ -417,7 +428,7 @@ namespace FFOne.UI
             bool projectileBlocked = targetBlocked || gameplayUi.WeaponChangePending || networkWorld.SliderId != 0;
             if (projectileBlocked) CancelProjectileInput();
             else if (GameplayInput.Pressed(GameplayAction.CameraFocus))
-                networkWorld.ToggleCameraFocus(ValidEnemy(direct) ? direct : aimTarget);
+                networkWorld.ToggleCameraFocus(aimTarget);
 
             if (GameplayInput.Pressed(GameplayAction.VehicleToggle) && !gameplayCommandSending)
 
@@ -460,7 +471,7 @@ namespace FFOne.UI
 
             {
 
-                if (!projectileBlocked) TickProjectileInput(direct);
+                if (!projectileBlocked) TickProjectileInput(aimTarget);
 
                 return;
 
@@ -533,7 +544,7 @@ namespace FFOne.UI
                 CancelProjectileInput();
                 if (GameplayInput.Pressed(GameplayAction.Fire1)) TryTalkToNpc(aimTarget);
             }
-            else if (!projectileBlocked && !TickProjectileInput(direct) && GameplayInput.Held(GameplayAction.Fire1))
+            else if (!projectileBlocked && !TickProjectileInput(aimTarget) && GameplayInput.Held(GameplayAction.Fire1))
                 TryFireWeapon(aimTarget, selection, contact: contact);
         }
 
@@ -632,7 +643,7 @@ namespace FFOne.UI
 
             int[] targets; int focus;
 
-            if (skill.Type == 27 || skill.Type == 28) { focus = 0; targets = Array.Empty<int>(); }
+            if (skill.IsRecall) { focus = 0; targets = Array.Empty<int>(); }
 
             else if (skill.TargetType == 1)
 
@@ -697,8 +708,8 @@ namespace FFOne.UI
             NetworkEntityView primary = null;
             if (!centeredOnCaster)
             {
-                var aim = networkWorld.Target(out _, out var direct);
-                primary = NanoEnemy(skill, direct, aim, origin, networkWorld.Player.forward);
+                var aim = networkWorld.Target();
+                if (CanTargetEnemy(skill, aim, origin, networkWorld.Player.forward)) primary = aim;
             }
 
             focus = 0;
@@ -740,11 +751,6 @@ namespace FFOne.UI
 
 
         }
-
-        // A manually aimed Nano power can reach past a closer automatic weapon target.
-        internal static NetworkEntityView NanoEnemy(WorldSkillDefinition skill, NetworkEntityView direct,
-            NetworkEntityView aim, Vector3 origin, Vector3 facing = default) =>
-            CanTargetEnemy(skill, direct, origin, facing) ? direct : CanTargetEnemy(skill, aim, origin, facing) ? aim : null;
 
         internal static bool CanTargetEnemy(WorldSkillDefinition skill, NetworkEntityView actor, Vector3 origin, Vector3 facing = default) =>
             skill is { Passive: false, TargetType: 1, TargetingType: 1 or 3 or 5 or 6 } &&
@@ -918,6 +924,10 @@ namespace FFOne.UI
 
 
 
+        internal static bool PlayNanoPotionFor(uint packetType, int before, int after) =>
+            packetType == ProtocolGameplay.ChargeNano && after < before ||
+            packetType == ProtocolServices.BatteryBought && after > before;
+
         void HandleGameplayEvent(NetworkEvent value)
 
         {
@@ -947,6 +957,12 @@ namespace FFOne.UI
                     gameplayState.ApplyFrame(value.Frame);
 
                 var after = gameplayState.Snapshot;
+
+                // A tick, drain, failed request or repeated post-state is not a potion use.
+                if (value.Frame.PacketType == ProtocolGameplay.ChargeNano && after.NanoBattery < before.NanoBattery)
+                    gameplayUi?.NanoPotionConsumed();
+                if (PlayNanoPotionFor(value.Frame.PacketType, before.NanoBattery, after.NanoBattery))
+                    PlayUiSound("nano_potion");
 
                 // Include revives in place and preserve the living player's Warp Away cue.
                 if (before.PlayerId == after.PlayerId && after.Hp > 0 &&

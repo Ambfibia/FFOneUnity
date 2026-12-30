@@ -138,6 +138,7 @@ namespace FFOne.UI
             // A launcher can override the actual mode while the saved value already
             // matches the requested one, so the graphics change event may be a no-op.
             Screen.SetResolution(Screen.width, Screen.height,
+                preferences != null ? SettingsPreferences.ScreenMode(preferences.Committed["graphics"]) :
                 nextFullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
             if (selectionRoot != null) RefreshSelectionControls(nextFullscreen);
         }

@@ -11,6 +11,7 @@ namespace FFOne.World
         public int Id, Type, TargetType, TargetingType, TargetCount, TargetEffect;
         public float Range, Area, Angle, Cooldown, Duration;
         public bool Passive;
+        internal bool IsRecall => Type is 27 or 28;
         public int[] MovementPower;
         internal int StaminaCost, BoostedStaminaCost;
 

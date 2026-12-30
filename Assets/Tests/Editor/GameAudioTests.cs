@@ -11,6 +11,23 @@ namespace FFOne.Tests
     public sealed class GameAudioTests
     {
         [Test]
+        public void CenteredNpcAndNanoSourcesKeepTheirMixerRoutingWithoutCameraEffects()
+        {
+            var owner = new GameObject("Centered actor sound");
+            try
+            {
+                foreach (var bus in new[] { AudioBus.Voice, AudioBus.SFX })
+                {
+                    var source = GameAudio.AddCenteredSource(owner, bus);
+                    Assert.That(source.outputAudioMixerGroup.name, Is.EqualTo(bus.ToString()));
+                    Assert.That(source.spatialBlend, Is.Zero);
+                    Assert.That(source.dopplerLevel, Is.Zero);
+                }
+            }
+            finally { Object.DestroyImmediate(owner); }
+        }
+
+        [Test]
         public void SourcesUseThePublishedMixerAndUiIsASubgroupOfEffects()
         {
             var mixer = Resources.Load<AudioMixer>("FFOneAudio");

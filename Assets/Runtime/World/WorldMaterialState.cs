@@ -91,6 +91,7 @@ namespace FFOne.World
             using var pooled = UnityEngine.Pool.ListPool<Material>.Get(out var slots);
             foreach (var renderer in renderers)
             {
+                if (!renderer) continue;
                 if (renderer is SkinnedMeshRenderer) supportsRange = false;
                 renderer.GetSharedMaterials(slots);
                 bool changed = false;

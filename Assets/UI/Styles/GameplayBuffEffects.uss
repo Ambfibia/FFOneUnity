@@ -1,9 +1,12 @@
 /* Right of the level, above the active Nano. Extra rows grow the status stack. */
 .ff-status-stack { position:absolute; top:0; left:0; width:255px; }
+.ff-status-details { position:absolute; left:0; top:0; right:0; bottom:0; }
 .ff-status-card { min-height:80px; padding-top:36px; padding-bottom:31px; }
 .gameplay-buffs {
     margin-left:126px; width:126px; flex-direction:row; flex-wrap:wrap;
 }
+.ff-status-stack > .gameplay-buffs { margin-left:6px; width:auto; flex-wrap:nowrap; }
+.ff-status-stack > .gameplay-buffs > .gameplay-buff-cell { margin-top:4px; }
 .gameplay-buff-cell { width:18px; flex-shrink:0; align-items:center; }
 .gameplay-buff-back {
     width: 17px; height: 17px; margin-top: 1px;

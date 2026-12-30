@@ -24,26 +24,28 @@ namespace FFOne.World
             if (!applied || previous != mounted)
             {
                 StopSlope();
+                cameraInput.StopFollowing();
                 vehicleMotion.Reset(mounted > 0 ? Velocity : default);
                 ConfigureVehicleEngine(mounted);
                 if (applied && (previous == 0) != (mounted == 0))
                     PlayMotionCue(avatar, mounted > 0 ? "vehicles/vehicle_geton" : "vehicles/vehicle_getoff", 1);
             }
         }
-        float GroundSpeed(float forward, bool walking = false) =>
-            BuffGroundSpeed((walking ? NativePlayerMotor.WalkSpeed : NativePlayerMotor.GroundSpeed(forward)) *
+        float GroundSpeed(float forward, float runBlend = 1) =>
+            BuffGroundSpeed(NativePlayerMotor.GroundSpeed(forward, runBlend, NativePlayerMotor.ConfiguredWalkSpeed(Preferences)) *
                 runSpeed / NativePlayerMotor.RunSpeed);
 
-        Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true, bool walking = false, bool faceMovement = false)
+        Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true, float runBlend = 1, bool faceMovement = false)
         {
             if (!PersonalVehicleMounted)
             {
                 return Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized *
-                    GroundSpeed(faceMovement ? 1 : forward, walking);
+                    GroundSpeed(faceMovement ? 1 : forward, runBlend);
             }
             vehicleFloor = grounded && !Jumping ? Stream.VehicleGroundNormal(Player.position) : Vector3.up;
             var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, grounded, delta,
-                vehicleFloor, Jumping, Buffs.FromEgg(1));
+                vehicleFloor, Jumping, Buffs.FromEgg(1), NativePlayerMotor.ConfiguredUphillPenalty(Preferences),
+                NativePlayerMotor.ConfiguredRollbackAcceleration(Preferences));
             if ((side != 0 || forward != 0) && movement.sqrMagnitude > .001f)
                 foreach (var hit in worldHits.Ray(new Ray(Player.position + Vector3.up, movement.normalized), .5f, QueryTriggerInteraction.Ignore))
                 {

@@ -8,6 +8,15 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiState
     {
+        internal bool InvisibleToMobs { get; private set; }
+
+        internal GameplayUiState WithMobInvisibility(bool enabled)
+        {
+            var next = (GameplayUiState)MemberwiseClone();
+            next.InvisibleToMobs = enabled;
+            return next;
+        }
+
         internal GameplayUiState WithHealth(int hp, int? weaponBattery = null)
         {
             if (hp < 0 || weaponBattery < 0) throw new ProtocolException("Invalid combat health/battery.");

@@ -201,20 +201,21 @@
 
 .ff-minimap-face { position:absolute; top:0; left:0; width:187px; height:183px; }
 .ff-minimap-district { white-space: normal; -unity-text-align:middle-center; }
-.ff-map-collapsed .ff-current-objective { top:15px; }
-.ff-map-collapsed .ff-race-hud { top:42px; }
+/* Reserve the NanoCom card (4px + 122px) and a 6px gap, even while it slides in. */
+.ff-map-collapsed .ff-current-objective { top:132px; }
+.ff-map-collapsed .ff-race-hud { top:159px; }
 .ff-active-nano-info { position:absolute; }
 .ff-status-card > .ff-active-nano-info { bottom:1px; right:0; }
 .ff-status-stack > .ff-active-nano-info { position:relative; margin-left:6px; margin-top:4px; }
 .ff-compass {
-    width:248px; height:54px; margin-left:6px; margin-top:5px;
+    width:248px; height:17px; margin-left:6px; margin-top:5px;
     background-color:rgba(8,38,86,.86); border-width:1px; border-color:rgb(37,194,228);
-    border-radius:8px; overflow:hidden;
+    border-radius:4px; overflow:hidden;
 }
 .ff-compass-cardinal {
-    position:absolute; width:16px; height:15px; top:0; margin:0; padding:0;
+    position:absolute; width:16px; height:15px; top:0; left:0; margin:0; padding:0;
     color:rgb(189,248,255); -unity-text-align:middle-center; font-size:11px;
 }
 .ff-compass-axis { position:absolute; left:122px; top:0; bottom:0; width:2px; background-color:rgba(255,230,59,.8); }
-.ff-compass-icons { position:absolute; left:0; top:15px; right:0; bottom:0; }
-.ff-compass-icon { position:absolute; width:17px; height:17px; left:0; top:0; }
+.ff-compass-icons { position:absolute; left:0; top:0; right:0; bottom:0; }
+.ff-compass-icon { position:absolute; width:16px; height:15px; left:0; top:0; }

@@ -98,7 +98,9 @@ namespace FFOne.World
             system.randomSeed = Seed(seed, definition.Id + index);
             emission = system.emission;
             emission.enabled = false;
-            NativeParticleEmitter.ApplyMaterial(system, material, true, hologram, hologram);
+            // The overhead warp spiral and portraits are single persistent cards.
+            // Keep their encoded neutral tint through the doubled particle stage.
+            NativeParticleEmitter.ApplyMaterial(system, material, true, persistent, hologram);
             system.Simulate(0, false, true, false);
             emitters.Add(new Emitter
             {

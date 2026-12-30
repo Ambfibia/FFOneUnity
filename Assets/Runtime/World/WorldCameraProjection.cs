@@ -27,10 +27,16 @@ namespace FFOne.World
         Scene skyOwner;
         CameraClearFlags previousClearFlags;
         WorldGlowPass glow;
+        Color atmosphereTint = Color.white;
         WorldUnderwaterPass underwater;
         float gameplayHorizon = WorldObjectRange.DefaultHorizon;
         float requestedHorizon = WorldObjectRange.DefaultHorizon;
         bool tutorial, hasAtmosphere, glowEnabled;
+        int shadowQuality = 2;
+        UniversalRenderPipelineAsset shadowPipeline;
+        (int resolution, int cascades, float distance) previousQuality;
+        Light shadowLight;
+        LightShadows previousShadows;
         Vector4 fog, light, previousShaderFog, previousShaderLight;
         bool previousFog;
         FogMode previousMode;
@@ -69,13 +75,17 @@ namespace FFOne.World
             gameplayHorizon = GameplayHorizon((float?)graphics["visibility"] ?? 5);
             ApplyHorizon();
             glowEnabled = (bool?)graphics["glow"] ?? true;
+            shadowQuality = (int?)graphics["shadow"] ?? 2;
             UpdateGlow();
         }
 
         void UpdateGlow()
         {
-            if (glowEnabled && isActiveAndEnabled)
+            if ((glowEnabled || atmosphereTint != Color.white) && isActiveAndEnabled)
+            {
                 glow ??= new WorldGlowPass(view);
+                glow.Configure(glowEnabled, atmosphereTint);
+            }
             else
             {
                 glow?.Dispose();
@@ -125,6 +135,7 @@ namespace FFOne.World
             Immersion immersion = default;
             if (camera == view)
             {
+                BeginWorldShadows();
                 if (!tutorial) Apply(view);
                 // A corner of the near plane can touch the liquid before the lens does.
                 var eye = view.transform.position;
@@ -148,8 +159,48 @@ namespace FFOne.World
             Shader.SetGlobalVector(LightId, camera == view && hasAtmosphere ? light : Vector4.one);
         }
 
+        // The world shares its light and pipeline with portraits and the character creator.
+        // Scope both to this render, including the early exit when the camera is disabled.
+        void BeginWorldShadows()
+        {
+            if (!stream || !stream.sun || shadowLight) return;
+            shadowLight = stream.sun;
+            previousShadows = shadowLight.shadows;
+            shadowLight.shadows = shadowQuality switch
+            {
+                0 => LightShadows.None,
+                1 => LightShadows.Hard,
+                _ => LightShadows.Soft
+            };
+            if (shadowQuality == 0 || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset)
+                return;
+            shadowPipeline = asset;
+            previousQuality = (asset.mainLightShadowmapResolution, asset.shadowCascadeCount, asset.shadowDistance);
+            (int resolution, int cascades, float distance) = shadowQuality switch
+            {
+                1 => (1024, 2, 30f),
+                3 => (4096, 4, 80f),
+                _ => (2048, 4, 50f)
+            };
+            asset.mainLightShadowmapResolution = resolution;
+            asset.shadowCascadeCount = cascades;
+            asset.shadowDistance = distance;
+        }
+
         void AfterRender(ScriptableRenderContext context, Camera camera)
         {
+            if (camera == view)
+            {
+                if (shadowLight) shadowLight.shadows = previousShadows;
+                shadowLight = null;
+                if (shadowPipeline)
+                {
+                    shadowPipeline.mainLightShadowmapResolution = previousQuality.resolution;
+                    shadowPipeline.shadowCascadeCount = previousQuality.cascades;
+                    shadowPipeline.shadowDistance = previousQuality.distance;
+                    shadowPipeline = null;
+                }
+            }
             if (!cameraRestore.Remove(camera.GetEntityId(), out var previous)) return;
             Shader.SetGlobalFloat(ImmersionId, previous.immersion);
             Shader.SetGlobalVector(FogId, previous.fog);
@@ -265,14 +316,18 @@ namespace FFOne.World
             float x = position.x / WorldTileReference.Size - .5f, z = position.z / WorldTileReference.Size - .5f;
             int ix = Mathf.FloorToInt(x), iz = Mathf.FloorToInt(z);
             float tx = Mathf.Clamp01((x - ix - .25f) * 2), tz = Mathf.Clamp01((z - iz - .25f) * 2);
-            float total = 0, density = 0;
+            float total = 0, density = 0, night = 0;
             Color color = Color.clear, background = Color.clear, illumination = Color.clear;
             for (int dx = 0; dx < 2; dx++)
             for (int dz = 0; dz < 2; dz++)
             {
                 float weight = (dx == 0 ? 1 - tx : tx) * (dz == 0 ? 1 - tz : tz);
-                if (weight == 0 || !lighting.TryGetValue(new Vector2Int(ix + dx, iz + dz), out var entry)) continue;
+                var cell = new Vector2Int(ix + dx, iz + dz);
+                if (weight == 0 || !lighting.TryGetValue(cell, out var entry)) continue;
                 total += weight;
+                // Endsville, the Nuclear Plant and both cemetery cells share a
+                // night sky. Blend their filter at the same border as the fog.
+                if (cell.x is 4 or 5 && cell.y is 6 or 7) night += weight;
                 density += entry.density * weight;
                 color += entry.fog * weight;
                 background += entry.sky * weight;
@@ -286,6 +341,13 @@ namespace FFOne.World
                 illumination /= total;
             }
             else background = illumination = Color.white;
+
+            var districtTint = tutorial ? Color.white : AtmosphereTint(stream.MapNumber, total > 0 ? night / total : 0);
+            if (districtTint != atmosphereTint)
+            {
+                atmosphereTint = districtTint;
+                UpdateGlow();
+            }
 
             // Disabled fog must bypass the horizon density floor.
             density = density > 0 ? Mathf.Max(density, Mathf.Sqrt(-Mathf.Log(.02f)) / view.farClipPlane) : 0;
@@ -305,6 +367,21 @@ namespace FFOne.World
                 tint.a = .85f;
                 sky.SetColor(TintId, tint);
             }
+        }
+
+        internal static Color AtmosphereTint(int map, float night)
+        {
+            if (map > 0)
+            {
+                // The indoor block also contains caves and control centres
+                // without "lair" in their names. Outdoor race instances share
+                // the lighting of their overworld cell.
+                var travel = WorldTravelCatalog.Load();
+                if (travel.LairMaps.Contains(map) ||
+                    travel.Maps.TryGetValue(map, out var cell) && cell.X >= 12 && cell.Z >= 12)
+                    return new Color(.68f, .78f, .82f);
+            }
+            return Color.Lerp(Color.white, new Color(.75f, .81f, .9f), night);
         }
 
         public static void Apply(Camera camera)
@@ -352,6 +429,8 @@ namespace FFOne.World
             Shader.SetGlobalVector(LightId, previousShaderLight);
             if (view) view.backgroundColor = previousBackground;
             hasAtmosphere = false;
+            atmosphereTint = Color.white;
+            if (glow != null) UpdateGlow();
         }
 
         void OnDestroy()

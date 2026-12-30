@@ -37,7 +37,7 @@ namespace FFOne.UI
         CancellationTokenSource lifetime;
         float nextScan, musicGain = .5f, ambientGain = .5f;
         bool musicEnabled = true, creatorWanted, modeSelected;
-        Vector2 position;
+        Vector3? playerPosition;
         bool instance;
         int worldMap;
         const string LairAmbience = "audio/ambient/ambient_fusion_lairs";
@@ -57,8 +57,7 @@ namespace FFOne.UI
         AudioSource NewSource(string label, AudioBus bus)
         {
             var root = new GameObject(label); root.transform.SetParent(transform, false);
-            var source = GameAudio.AddSource(root, bus);
-            source.spatialBlend = 0; return source;
+            return GameAudio.AddCenteredSource(root, bus);
         }
 
         public async Task InitializeAsync(CancellationToken cancellation)
@@ -81,30 +80,53 @@ namespace FFOne.UI
         public void SetEffectsGain(float gain) => UiEffects.volume = .7f * gain;
 
         // SoundUtil.ButtonSound chooses a fresh sample at each accepted control action.
-        public void PlayUi(string cue)
+        public void PlayUi(string cue) => PlayUiClip(cue);
+
+        // The shard sends the pickup and its hit together. Leave room for the
+        // avatar reaction, which only plays if the local player actually lost HP.
+        internal static float EggPickupScale(int skill) =>
+            skill > 0 && WorldSkillCatalog.Load().Find(skill)?.Type == 1 ? .25f : 1f;
+
+        internal void PlayEggPickup(int skill) => PlayUiClip("egg_pickup", EggPickupScale(skill));
+
+        AudioClip PlayUiClip(string cue, float scale = 1)
         {
-            if (!UiEffects || UiEffects.volume <= 0 || AudioListener.volume <= 0) return;
+            if (!UiEffects || UiEffects.volume <= 0 || AudioListener.volume <= 0) return null;
             if (cue == "button") cue = "mouse_click0" + UnityEngine.Random.Range(1, 6);
             string folder = cue switch {
                 "taros" => "environment",
                 "hologramoff" => "character_creation",
-                "nano_creation" or "nano_creation_complete" => "nano",
+                "nano_creation" or "nano_creation_complete" or "nano_potion" => "nano",
                 "transportation_warp" or "resurrectm_warp" or "dexbot_warp" or "fusionmatter" or "sfx_bouncetech" or "sfx_poisondamage" => "world_events",
                 _ => "ui"
             };
             string address = "audio/sfx/" + folder + "/" + cue;
             var clip = ContentAssets.Load<AudioClip>(address);
-            if (!clip) return;
-            UiEffects.PlayOneShot(clip);
+            if (!clip) return null;
+            UiEffects.PlayOneShot(clip, scale);
 #if UNITY_EDITOR || DEBUG
             UiCuePlayed?.Invoke(address);
 #endif
+            return clip;
+        }
+
+        internal async Task PlayTransportDeparture(WorldNpcDefinition npc, string locale, float gain,
+            CancellationToken cancellation, Transform speaker)
+        {
+            // PlayOneShot shares the UI bus with unrelated clicks. Measure just this take.
+            var effect = PlayUiClip("transportation_warp");
+            double effectEnd = Time.realtimeSinceStartupAsDouble + (effect ? effect.length / Mathf.Max(.01f, UiEffects.pitch) : 0);
+            await PlayServiceVoice(npc?.VoiceOwner, "ClickMove", locale, gain, cancellation, speaker,
+                npc?.VoiceAddress("ClickMove", locale), waitForEnd: true);
+            while (this && !cancellation.IsCancellationRequested && Time.realtimeSinceStartupAsDouble < effectEnd)
+                await Task.Yield();
         }
 
         sealed class Voice
         {
             public readonly AudioSource Source;
             public Transform Speaker;
+            public float Gain;
             public int Request;
             public bool Loading;
 
@@ -134,10 +156,6 @@ namespace FFOne.UI
             if (idle == null)
             {
                 var source = NewSource("Retrobution service voice", AudioBus.Voice);
-                source.spatialBlend = 1;
-                source.minDistance = 3;
-                source.maxDistance = 30;
-                source.dopplerLevel = 0;
                 idle = new Voice(source);
                 npcVoices.Add(idle);
             }
@@ -231,7 +249,7 @@ namespace FFOne.UI
             PlayServiceVoice(npc?.VoiceOwner, cue, locale, gain, cancellation, speaker, npc?.VoiceAddress(cue, locale));
 
         internal async Task PlayServiceVoice(string owner, string cue, string locale, float gain, CancellationToken cancellation,
-            Transform speaker = null, string address = null)
+            Transform speaker = null, string address = null, bool waitForEnd = false)
         {
             // Closing a conversation must also cancel a pending greeting when there is no farewell take.
             if (cue == "Farewell") StopConversationVoice(speaker);
@@ -250,23 +268,34 @@ namespace FFOne.UI
             {
                 var clip = await ContentAssets.GetAsync<AudioClip>(address, cancellation);
                 if (!clip || request != voice.Request || !voice.Source || cancellation.IsCancellationRequested) return;
-                if (voice.Speaker is not null)
-                {
-                    if (!voice.Speaker) return;
-                    voice.Source.transform.position = voice.Speaker.position + Vector3.up;
-                }
+                if (voice.Speaker is not null && !voice.Speaker) return;
                 voice.Source.Stop();
                 // CommOut is gated by voice preferences but played by SoundUtil as a UI effect.
-                voice.Source.volume = cue == "CommOut" ? UiEffects.volume : gain;
+                voice.Gain = cue == "CommOut" ? UiEffects.volume : gain;
+                if (voice.Speaker) UpdateSpeaker(voice);
+                else voice.Source.volume = voice.Gain;
                 voice.Source.clip = clip;
                 voice.Source.Play();
 #if UNITY_EDITOR || DEBUG
                 if (voice.Speaker) NpcVoicePlayed?.Invoke(voice.Speaker, address, voice.Source);
 #endif
+                while (waitForEnd && request == voice.Request && voice.Source && voice.Source.isPlaying &&
+                    !cancellation.IsCancellationRequested) await Task.Yield();
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (this && request == voice.Request) Debug.LogWarning("NPC voice " + owner + " / " + cue + ": " + error.Message); }
             finally { if (request == voice.Request) voice.Loading = false; }
+        }
+
+        internal static float SpeakerGain(float distance) => 3f / Mathf.Clamp(distance, 3, 30);
+
+        void UpdateSpeaker(Voice voice)
+        {
+            var origin = voice.Speaker.position;
+            voice.Source.transform.position = origin + Vector3.up;
+            float distance = CurrentMode == Mode.World && playerPosition.HasValue
+                ? Vector3.Distance(origin, playerPosition.Value) : 0;
+            voice.Source.volume = voice.Gain * SpeakerGain(distance);
         }
 
         void LateUpdate()
@@ -276,7 +305,7 @@ namespace FFOne.UI
                 if (voice.Speaker is null) continue;
                 if (!voice.Speaker) voice.Stop();
                 else if (!voice.Loading && !voice.Source.isPlaying) voice.Speaker = null;
-                else voice.Source.transform.position = voice.Speaker.position + Vector3.up;
+                else UpdateSpeaker(voice);
             }
         }
 
@@ -317,7 +346,7 @@ namespace FFOne.UI
         {
             // Published polygons retain Unity X/Z. The native Rust X reflection
             // belongs to Bevy coordinates and must not be applied in Unity.
-            position = new Vector2(value.x, value.z);
+            playerPosition = value;
             if (instance != inInstance || worldMap != mapNumber || relocated) { instance = inInstance; worldMap = mapNumber; nextScan = 0; Ambient.ResetZone(); }
         }
 
@@ -353,10 +382,26 @@ namespace FFOne.UI
         public async Task PreloadWorldAsync(Vector3 value, bool inInstance, CancellationToken cancellation, int mapNumber = 0)
         {
             var point = new Vector2(value.x, value.z);
-            var addresses = new[] { MusicAddress(Catalog.Find(Catalog.Music, point, inInstance), mapNumber),
+            var addresses = new HashSet<string> { MusicAddress(Catalog.Find(Catalog.Music, point, inInstance), mapNumber),
                 AmbientAddress(Catalog.Find(Catalog.Ambient, point, inInstance), mapNumber) };
-            await Task.WhenAll(addresses.Where(address => address != null).Distinct()
-                .Select(address => ContentAssets.GetAsync<AudioClip>(address, cancellation)));
+            if (!inInstance)
+            {
+                // Include the audible boundaries in the next cell and its loading band.
+                const float radius = WorldTileReference.Size + WorldStreamer.LoadDistance;
+                foreach (var zone in Catalog.Music.Concat(Catalog.Ambient))
+                    if (!zone.Instance && zone.Address != null && zone.NearBoundary(point, radius))
+                        addresses.Add(zone.Address);
+            }
+            addresses.Remove(null);
+            var clips = await Task.WhenAll(addresses.Select(address => ContentAssets.GetAsync<AudioClip>(address, cancellation)));
+            foreach (var clip in clips)
+            {
+                // The published bundles defer decoding to the first Play. Keep that work
+                // on the loading screen and let it repaint between synchronous decodes.
+                if (!clip || clip.loadState != AudioDataLoadState.Unloaded) continue;
+                await Awaitable.NextFrameAsync(cancellation);
+                if (!clip.LoadAudioData()) Debug.LogWarning("Unable to prepare world audio " + clip.name);
+            }
         }
 
         void Update()
@@ -374,6 +419,8 @@ namespace FFOne.UI
 
         void RefreshWorldAudio(float now)
         {
+            var player = playerPosition.GetValueOrDefault();
+            var position = new Vector2(player.x, player.z);
             var music = Catalog.Find(Catalog.Music, position, instance);
             // A quiet zone or a gap in the catalog must release the previous track.
             Bgm.SelectWorldMusic(MusicAddress(music, worldMap), now);
@@ -406,6 +453,18 @@ namespace FFOne.UI
             public float Delay;
             public string Address;
             public Vector2[] Points;
+            internal bool NearBoundary(Vector2 point, float radius)
+            {
+                for (int i = 0, j = Points.Length - 1; i < Points.Length; j = i++)
+                {
+                    var offset = point - Points[j];
+                    var edge = Points[i] - Points[j];
+                    float t = edge.sqrMagnitude > 0 ? Mathf.Clamp01(Vector2.Dot(offset, edge) / edge.sqrMagnitude) : 0;
+                    if ((offset - edge * t).sqrMagnitude <= radius * radius) return true;
+                }
+                return false;
+            }
+
             public bool Contains(Vector2 point)
             {
                 bool inside = false;

@@ -30,15 +30,17 @@
         <ff:SettingsLocalizedLabel style="position: absolute; left: 500px; top: 28px; width: 100px; height: 24px;" text="SOUND" localization-key="ui.option.sound.title" class="option-title" picking-mode="Ignore" />
         <ff:SettingsLocalizedButton name="default-graphics" style="position: absolute; left: 235px; top: 30px; width: 220px; height: 25px;" text="DEFAULT GRAPHICS" localization-key="ui.option.graphics.defaults" class="option-role-default-graphics ff-button option-button" />
         <ff:SettingsLocalizedButton name="default-sound" style="position: absolute; left: 715px; top: 30px; width: 220px; height: 25px;" text="DEFAULT SOUND" localization-key="ui.option.sound.defaults" class="option-role-default-sound ff-button option-button" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 24px; top: 80px; width: 156px; height: 25px;" text="SCREEN MODE:" localization-key="ui.option.graphics.screen_mode" class="option-label" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 24px; top: 113px; width: 156px; height: 25px;" text="DETAIL LEVEL:" localization-key="ui.option.graphics.detail_level" class="option-label" picking-mode="Ignore" />
+        <ff:SettingsLocalizedLabel text="RESOLUTION" localization-key="ui.option.graphics.resolution" class="option-label option-video-label option-resolution-row" picking-mode="Ignore" />
+        <ff:SettingsLocalizedLabel text="SCREEN MODE" localization-key="ui.option.graphics.screen_mode" class="option-label option-video-label option-screen-row" picking-mode="Ignore" />
+        <ff:SettingsLocalizedLabel text="DETAIL LEVEL" localization-key="ui.option.graphics.detail_level" class="option-label option-video-label option-detail-row" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 200px; width: 150px; height: 25px;" text="VISIBILITY:" localization-key="ui.option.graphics.visibility" class="option-label" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 235px; width: 150px; height: 25px;" text="PARTICLE EFFECT DENSITY:" localization-key="ui.option.graphics.particle_density" class="option-label" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 437px; width: 150px; height: 25px;" text="SHADOWS:" localization-key="ui.option.graphics.shadows" class="option-label" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 468px; width: 150px; height: 25px;" text="TEXTURE QUALITY:" localization-key="ui.option.graphics.texture_quality" class="option-label" picking-mode="Ignore" />
         <ff:SettingsLocalizedLabel style="position: absolute; left: 40px; top: 170px; width: 325px; height: 25px;" text="CUSTOM DETAIL LEVEL" localization-key="ui.option.graphics.custom_detail" class="option-cyan" picking-mode="Ignore" />
-        <ui:Button name="resolution" style="position: absolute; left: 200px; top: 82px; width: 223px; height: 21px;" text="" class="option-role-resolution ff-button option-dropdown" />
-        <ui:Button name="detail" style="position: absolute; left: 200px; top: 115px; width: 223px; height: 21px;" text="" class="option-role-detail ff-button option-dropdown" />
+        <ui:Button name="resolution" class="option-role-resolution ff-button option-dropdown option-video-choice option-resolution-row" />
+        <ui:Button class="option-role-screen-mode ff-button option-dropdown option-video-choice option-screen-row" />
+        <ui:Button name="detail" class="option-role-detail ff-button option-dropdown option-video-choice option-detail-row" />
         <ui:Button name="shadow" style="position: absolute; left: 200px; top: 437px; width: 223px; height: 21px;" text="" class="option-role-shadow ff-button option-dropdown" />
         <ui:Button name="texture" style="position: absolute; left: 200px; top: 468px; width: 223px; height: 21px;" text="" class="option-role-texture ff-button option-dropdown" />
         <ui:Slider low-value="0" high-value="10" name="graphics.visibility" style="position: absolute; left: 238px; top: 197px; width: 160px; height: 27px;" class="option-slider" />
@@ -231,19 +233,32 @@
             <ui:Button name="display.minimap-off" class="ff-button option-radio" />
             <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
-          <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
+          <ui:VisualElement class="option-hud-setting option-hud-modes" picking-mode="Ignore">
             <ff:SettingsLocalizedLabel text="PLAYER STATUS" localization-key="ui.option.game_ui.player_status" class="option-label" picking-mode="Ignore" />
             <ui:Button name="display.player_status-on" class="ff-button option-radio" />
             <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
             <ui:Button name="display.player_status-off" class="ff-button option-radio" />
             <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.player_status-auto" class="ff-button option-radio option-hud-auto" />
+            <ff:SettingsLocalizedLabel text="Auto" localization-key="ui.option.common.auto" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
-          <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
+          <ui:VisualElement class="option-hud-setting option-hud-modes" picking-mode="Ignore">
             <ff:SettingsLocalizedLabel text="NANO DISPLAY" localization-key="ui.option.game_ui.nano_hud" class="option-label" picking-mode="Ignore" />
             <ui:Button name="display.nano_hud-on" class="ff-button option-radio" />
             <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
             <ui:Button name="display.nano_hud-off" class="ff-button option-radio" />
             <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.nano_hud-auto" class="ff-button option-radio option-hud-auto" />
+            <ff:SettingsLocalizedLabel text="Auto" localization-key="ui.option.common.auto" class="option-small" picking-mode="Ignore" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-hud-setting option-hud-modes" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="CURRENT OBJECTIVE" localization-key="ui.option.game_ui.objective" class="option-label" picking-mode="Ignore" />
+            <ui:Button name="display.objective-on" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.objective-off" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="display.objective-auto" class="ff-button option-radio option-hud-auto" />
+            <ff:SettingsLocalizedLabel text="Auto" localization-key="ui.option.common.auto" class="option-small" picking-mode="Ignore" />
           </ui:VisualElement>
           <ui:VisualElement class="option-hud-setting" picking-mode="Ignore">
             <ff:SettingsLocalizedLabel text="COMPASS" localization-key="ui.option.game_ui.compass" class="option-label" picking-mode="Ignore" />
@@ -305,40 +320,44 @@
         </ui:VisualElement>
       </ui:VisualElement>
       <ui:VisualElement name="page-controls" style="position: absolute; left: 20px; top: 60px; width: 960px; height: 520px;" class="option-page option-page-controls" picking-mode="Ignore">
-        <ui:VisualElement style="position: absolute; left: 10px; top: 20px; width: 935px; height: 45px;" class="option-sky" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 10px; top: 160px; width: 935px; height: 45px;" class="option-sky" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 10px; top: 50px; width: 650px; height: 90px;" class="option-flat" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 560px; top: 64px; width: 385px; height: 76px;" class="option-flat" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 10px; top: 190px; width: 650px; height: 320px;" class="option-flat" picking-mode="Ignore" />
-        <ui:VisualElement style="position: absolute; left: 460px; top: 204px; width: 485px; height: 306px;" class="option-flat" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 28px; width: 200px; height: 24px;" text="INPUT CONTROLS" localization-key="ui.option.controls.input_controls" class="option-title" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 168px; width: 225px; height: 24px;" text="KEY MAPPING" localization-key="ui.option.controls.key_mapping" class="option-title option-controls-mapping" picking-mode="Ignore" />
-        <ff:SettingsLocalizedButton name="default-input" style="position: absolute; left: 690px; top: 30px; width: 250px; height: 25px;" text="DEFAULT INPUT CONTROLS" localization-key="ui.option.controls.default_input_controls" class="option-role-default-input ff-button option-button" />
-        <ff:SettingsLocalizedButton text="CAMERA SETTINGS" localization-key="ui.option.controls.camera_settings" class="option-role-camera-settings ff-button option-button option-controls-switch" />
-        <ff:SettingsLocalizedButton text="RESET KEYBOARD AND MOUSE" localization-key="ui.option.controls.reset_keyboard" class="option-role-default-bindings ff-button option-button option-controls-mapping option-reset-keyboard" />
-        <ff:SettingsLocalizedButton text="RESET GAMEPAD" localization-key="ui.option.controls.reset_gamepad" class="option-role-default-gamepad ff-button option-button option-controls-mapping option-reset-gamepad" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 88px; width: 200px; height: 25px;" text="INVERT CAMERA Y-AXIS:" localization-key="ui.option.controls.invert_camera_y" class="option-label" picking-mode="Ignore" />
-        <ui:Button name="input.invert_y-on" style="position: absolute; left: 250px; top: 88px; width: 22px; height: 21px;" text="" class="ff-button option-radio" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 272px; top: 88px; width: 38px; height: 21px;" text="Yes" localization-key="ui.option.common.yes" class="option-small" picking-mode="Ignore" />
-        <ui:Button name="input.invert_y-off" style="position: absolute; left: 310px; top: 88px; width: 22px; height: 21px;" text="" class="ff-button option-radio" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 332px; top: 88px; width: 38px; height: 21px;" text="No" localization-key="ui.option.common.no" class="option-small" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 30px; top: 128px; width: 200px; height: 25px;" text="PAD INVERT Y-AXIS:" localization-key="ui.option.controls.pad_invert_y" class="option-label" picking-mode="Ignore" />
-        <ui:Button name="input.pad_invert_y-on" style="position: absolute; left: 250px; top: 128px; width: 22px; height: 21px;" text="" class="ff-button option-radio" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 272px; top: 128px; width: 38px; height: 21px;" text="Yes" localization-key="ui.option.common.yes" class="option-small" picking-mode="Ignore" />
-        <ui:Button name="input.pad_invert_y-off" style="position: absolute; left: 310px; top: 128px; width: 22px; height: 21px;" text="" class="ff-button option-radio" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 332px; top: 128px; width: 38px; height: 21px;" text="No" localization-key="ui.option.common.no" class="option-small" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 450px; top: 88px; width: 200px; height: 25px;" text="CAMERA SENSITIVITY:" localization-key="ui.option.controls.camera_sensitivity" class="option-label" picking-mode="Ignore" />
-        <ui:Slider low-value="1" high-value="10" name="input.sensitivity" style="position: absolute; left: 702px; top: 85px; width: 148px; height: 27px;" class="option-slider" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 655px; top: 84px; width: 40px; height: 24px;" text="Low" localization-key="ui.option.common.low" class="option-small option-slider-range-start" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 855px; top: 84px; width: 40px; height: 24px;" text="High" localization-key="ui.option.common.high" class="option-small" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 450px; top: 128px; width: 200px; height: 25px;" text="PAD SENSITIVITY:" localization-key="ui.option.controls.pad_sensitivity" class="option-label" picking-mode="Ignore" />
-        <ui:Slider low-value="1" high-value="10" name="input.pad_sensitivity" style="position: absolute; left: 702px; top: 125px; width: 148px; height: 27px;" class="option-slider" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 655px; top: 124px; width: 40px; height: 24px;" text="Low" localization-key="ui.option.common.low" class="option-small option-slider-range-start" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 855px; top: 124px; width: 40px; height: 24px;" text="High" localization-key="ui.option.common.high" class="option-small" picking-mode="Ignore" />
-        <ff:SettingsLocalizedLabel style="position: absolute; left: 20px; top: 188px; width: 210px; height: 25px;" text="Selected Gamepad :" localization-key="ui.option.controls.selected_gamepad" class="option-controls-mapping option-label" picking-mode="Ignore" />
-        <ui:Button name="pad-profile" style="position: absolute; left: 250px; top: 190px; width: 223px; height: 21px;" text="" class="option-controls-mapping option-role-pad-profile ff-button option-dropdown" />
-        <ui:Label name="capture-prompt" style="position: absolute; left: 30px; top: 210px; width: 800px; height: 20px;" text="" class="option-controls-mapping option-role-capture-prompt option-small" picking-mode="Ignore" />
-        <ui:ScrollView name="key-mappings" style="position: absolute; left: 25px; top: 230px; width: 900px; height: 260px;" class="option-controls-mapping option-role-key-mappings option-list">
+        <ui:VisualElement class="option-sky option-controls-header" picking-mode="Ignore">
+          <ff:SettingsLocalizedLabel text="INPUT CONTROLS" localization-key="ui.option.controls.input_controls" class="option-title" picking-mode="Ignore" />
+          <ff:SettingsLocalizedButton text="MOVEMENT" localization-key="ui.option.controls.group.movement" class="option-role-speed-settings ff-button option-button option-speed-switch" />
+          <ff:SettingsLocalizedButton text="CAMERA SETTINGS" localization-key="ui.option.controls.camera_settings" class="option-role-camera-settings ff-button option-button" />
+          <ff:SettingsLocalizedButton name="default-input" text="DEFAULT INPUT CONTROLS" localization-key="ui.option.controls.default_input_controls" class="option-role-default-input ff-button option-button" />
+        </ui:VisualElement>
+        <ui:VisualElement class="option-flat option-input-panel" picking-mode="Ignore">
+          <ui:VisualElement class="option-input-row" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="INVERT CAMERA Y-AXIS:" localization-key="ui.option.controls.invert_camera_y" class="option-label option-invert-label" picking-mode="Ignore" />
+            <ui:Button name="input.invert_y-on" text="" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Yes" localization-key="ui.option.common.yes" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="input.invert_y-off" text="" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="No" localization-key="ui.option.common.no" class="option-small" picking-mode="Ignore" />
+            <ff:SettingsLocalizedLabel text="CAMERA SENSITIVITY:" localization-key="ui.option.controls.camera_sensitivity" class="option-label option-sensitivity-label" picking-mode="Ignore" />
+            <ff:SettingsLocalizedLabel text="Low" localization-key="ui.option.common.low" class="option-small option-slider-range-start" picking-mode="Ignore" />
+            <ui:Slider low-value="1" high-value="10" name="input.sensitivity" class="option-slider" />
+            <ff:SettingsLocalizedLabel text="High" localization-key="ui.option.common.high" class="option-small" picking-mode="Ignore" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-input-row" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel text="PAD INVERT Y-AXIS:" localization-key="ui.option.controls.pad_invert_y" class="option-label option-invert-label" picking-mode="Ignore" />
+            <ui:Button name="input.pad_invert_y-on" text="" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="Yes" localization-key="ui.option.common.yes" class="option-small" picking-mode="Ignore" />
+            <ui:Button name="input.pad_invert_y-off" text="" class="ff-button option-radio" />
+            <ff:SettingsLocalizedLabel text="No" localization-key="ui.option.common.no" class="option-small" picking-mode="Ignore" />
+            <ff:SettingsLocalizedLabel text="PAD SENSITIVITY:" localization-key="ui.option.controls.pad_sensitivity" class="option-label option-sensitivity-label" picking-mode="Ignore" />
+            <ff:SettingsLocalizedLabel text="Low" localization-key="ui.option.common.low" class="option-small option-slider-range-start" picking-mode="Ignore" />
+            <ui:Slider low-value="1" high-value="10" name="input.pad_sensitivity" class="option-slider" />
+            <ff:SettingsLocalizedLabel text="High" localization-key="ui.option.common.high" class="option-small" picking-mode="Ignore" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="option-flat option-controls-body" picking-mode="Ignore" />
+        <ui:VisualElement class="option-sky option-controls-header option-controls-mapping" picking-mode="Ignore">
+          <ff:SettingsLocalizedLabel text="KEY MAPPING" localization-key="ui.option.controls.key_mapping" class="option-title" picking-mode="Ignore" />
+          <ff:SettingsLocalizedButton text="RESET KEYBOARD AND MOUSE" localization-key="ui.option.controls.reset_keyboard" class="option-role-default-bindings ff-button option-button option-reset-keyboard" />
+          <ff:SettingsLocalizedButton text="RESET GAMEPAD" localization-key="ui.option.controls.reset_gamepad" class="option-role-default-gamepad ff-button option-button" />
+        </ui:VisualElement>
+        <ui:Label name="capture-prompt" text="" class="option-controls-mapping option-role-capture-prompt option-small" picking-mode="Ignore" />
+        <ui:ScrollView name="key-mappings" class="option-controls-mapping option-role-key-mappings option-list">
           <ui:VisualElement class="option-mappings" picking-mode="Ignore">
             <ui:VisualElement class="option-mapping-group option-mapping-movement" style="position:absolute; left:0; top:0px; right:0; height:300px;">
               <ui:VisualElement class="option-side" style="position:absolute; left:10px; top:35px; width:900px; height:280px;" picking-mode="Ignore" />
@@ -411,12 +430,38 @@
             </ui:VisualElement>
           </ui:VisualElement>
         </ui:ScrollView>
-        <ui:VisualElement class="option-camera" picking-mode="Ignore">
-          <ui:VisualElement class="option-camera-row">
-            <ff:SettingsLocalizedLabel class="option-title option-camera-heading" text="CAMERA SETTINGS" localization-key="ui.option.controls.camera_settings" />
-            <ff:SettingsLocalizedButton class="option-role-default-camera ff-button option-button" text="RESET CAMERA" localization-key="ui.option.controls.reset_camera" />
+        <ui:VisualElement class="option-speed" picking-mode="Ignore">
+          <ui:VisualElement class="option-sky option-controls-header" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel class="option-title" text="ON FOOT" localization-key="ui.option.speed.foot" />
+            <ff:SettingsLocalizedButton class="option-role-default-walk ff-button option-button option-speed-reset" text="RESET TO DEFAULT" localization-key="ui.option.speed.reset" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row option-walk-row">
+            <ff:SettingsLocalizedLabel class="option-label option-speed-label" text="WALK SPEED (cm/s)" localization-key="ui.option.speed.walk" />
+            <ui:Slider class="option-slider option-speed-slider option-walk" />
+            <ui:Label class="option-small option-camera-value" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-sky option-controls-header" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel class="option-title" text="VEHICLE" localization-key="ui.option.speed.vehicle" />
+            <ff:SettingsLocalizedButton class="option-role-default-board ff-button option-button option-speed-reset" text="RESET TO DEFAULT" localization-key="ui.option.speed.reset" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row option-board-row">
+            <ff:SettingsLocalizedLabel class="option-label option-speed-label" text="MAX. UPHILL SPEED LOSS (cm/s)" localization-key="ui.option.speed.uphill" />
+            <ui:Slider class="option-slider option-speed-slider option-uphill" />
+            <ui:Label class="option-small option-camera-value" />
           </ui:VisualElement>
           <ui:VisualElement class="option-camera-row">
+            <ff:SettingsLocalizedLabel class="option-label option-speed-label" text="ROLLBACK ACCELERATION (cm/s²)" localization-key="ui.option.speed.rollback" />
+            <ui:Slider class="option-slider option-speed-slider option-rollback" />
+            <ui:Label class="option-small option-camera-value" />
+          </ui:VisualElement>
+          <ff:SettingsLocalizedLabel class="option-small option-speed-hint" text="If the speed loss exceeds your board's speed, you will roll back even while holding forward." localization-key="ui.option.speed.hint" />
+        </ui:VisualElement>
+        <ui:VisualElement class="option-camera" picking-mode="Ignore">
+          <ui:VisualElement class="option-sky option-controls-header" picking-mode="Ignore">
+            <ff:SettingsLocalizedLabel class="option-title" text="CAMERA SETTINGS" localization-key="ui.option.controls.camera_settings" />
+            <ff:SettingsLocalizedButton class="option-role-default-camera ff-button option-button" text="RESET CAMERA" localization-key="ui.option.controls.reset_camera" />
+          </ui:VisualElement>
+          <ui:VisualElement class="option-camera-row option-camera-first-row">
             <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="CAMERA FOLLOW" localization-key="ui.option.controls.follow" />
             <ui:Button name="camera.follow-on" class="ff-button option-radio" />
             <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />

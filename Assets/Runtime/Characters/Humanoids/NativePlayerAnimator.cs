@@ -143,8 +143,7 @@ namespace FFOne.Content
             bool swimming = inWater && grounded && !launched;
             if (walking && grounded && !launched && !swimming && !ready && Play("walk")) return;
             int stance = swimming ? Swimming : Math.Max(0, Array.IndexOf(Stances, prefix));
-            int x = Math.Sign(side);
-            int z = Math.Sign(forward);
+            var (x, z) = World.WorldCoordinates.PoseAxes(side, forward);
             bool enter = animator.GetInteger(Stance) != stance;
             if (!animator.GetBool(Locomotion))
             {
@@ -174,7 +173,7 @@ namespace FFOne.Content
                 animator.SetTrigger(PlayMotion);
             }
             if (swimming || airborne) SetMovementDirection(0, 0, 1);
-            else SetMovementDirection(side, forward, delta);
+            else SetMovementDirection(x, z, delta);
         }
 
         internal void ResetLocomotion()

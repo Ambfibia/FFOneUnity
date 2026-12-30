@@ -21,7 +21,7 @@ Shader "FFOne/WorldParticle"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
             half4 _TintColor;
-            float _LegacyAccumulationGain;
+            float _LegacyAccumulationGain, _DstBlend;
             float _FFSteppedPalette, _FFLateGlow;
             float4 _FFParticleColor0, _FFParticleColor1, _FFParticleColor2, _FFParticleColor3, _FFParticleColor4;
             CBUFFER_END
@@ -65,9 +65,12 @@ Shader "FFOne/WorldParticle"
                 half3 encoded = saturate(LinearToSRGB(texel.rgb) * value.color.rgb);
                 half alpha = saturate(texel.a * value.color.a);
                 if (alpha <= .01) discard;
-                // Exact native fixed-function particle stage: black Exp2 fog in gamma colour space.
+                // Additive lights fade to black. Alpha-blended cards fade out
+                // over the scene so the distant spiral cannot paint a black disc.
                 float depthDensity = max(_FFWorldFog.a,0) * value.eyeDepth;
-                encoded *= exp(-depthDensity * depthDensity);
+                half visibility = exp(-depthDensity * depthDensity);
+                if (_DstBlend == 10) alpha *= visibility;
+                else encoded *= visibility;
                 half3 accumulated = min(SRGBToLinear(encoded) * _LegacyAccumulationGain, half3(1,1,1));
                 return half4(accumulated,alpha);
             }

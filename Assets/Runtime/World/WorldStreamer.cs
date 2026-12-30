@@ -29,12 +29,18 @@ namespace FFOne.World
             internal bool AdmissionFinished;
             internal int Visuals, Colliders;
             internal Terrain Terrain;
+            internal Texture2D RoadEdges;
             internal SurfaceInfection Surface;
 
             internal void Deactivate()
             {
                 foreach (var root in Roots)
                     if (root) root.SetActive(false);
+                if (RoadEdges)
+                {
+                    Destroy(RoadEdges);
+                    RoadEdges = null;
+                }
             }
 
             internal void ReleaseScene(AsyncOperationHandle<SceneInstance> handle)
@@ -114,6 +120,8 @@ namespace FFOne.World
         internal bool Tutorial { get; set; }
 
         public Camera View;
+        [SerializeField] internal Material terrainMaterial;
+        [SerializeField] internal Light sun;
         public Vector3 Anchor;
         public bool Optimized = true;
         public bool NeighborhoodOnly;
@@ -149,13 +157,31 @@ namespace FFOne.World
         public int ResidentTiles => tiles.Count;
         public int PendingTiles => tiles.Values.Count(t => !t.Ready || t.Retiring);
         public int PendingSceneLoads => tiles.Values.Count(t => t.SceneRequested && t.SceneLease.IsValid() && !t.SceneLease.IsDone);
+        // Visual animations bind from their own Update. Share one time window across
+        // the incoming scenes so a dense neighbourhood cannot spend it per object.
+        int animationFrame = -1;
+        double animationDeadline;
+
+        internal bool TryBeginAnimationSetup()
+        {
+            if (animationFrame != Time.frameCount)
+            {
+                animationFrame = Time.frameCount;
+                animationDeadline = Time.realtimeSinceStartupAsDouble + .002;
+            }
+            return Time.realtimeSinceStartupAsDouble < animationDeadline;
+        }
+
         public int VisualCount { get; private set; }
         public int ColliderCount { get; private set; }
         public int MaximumObservedRoots { get; private set; }
         public string[] LoadedTileIds => tiles.Values.Where(t => t.Ready && !t.Retiring).Select(t => t.Reference.Id).OrderBy(id => id).ToArray();
         public string[] LoadedSceneTileIds => PresentedScenes.Select(scene => WorldTileReference.SceneId(scene.name)).OrderBy(id => id).ToArray();
-        public bool IsReady => initialized && string.IsNullOrEmpty(LastError) &&
-            (neighborWater == null || neighborWater.Ready) && RequiredTilesReady(false);
+        bool EnvironmentReady => initialized && string.IsNullOrEmpty(LastError) &&
+            (neighborWater == null || neighborWater.Ready);
+        public bool IsReady => EnvironmentReady && RequiredTilesReady(false);
+        // A teleport must also cover the far corners of a wide camera frustum.
+        internal bool DestinationReady => EnvironmentReady && RequiredTilesReady(false, fullView: true);
 
         // Entry waits for the full horizon. A distant load or retirement must not freeze
         // a running player. Check both sides of a cell border.
@@ -164,15 +190,14 @@ namespace FFOne.World
         WorldTilePlan plan;
         readonly List<Tile> retiring = new(MaximumRoots);
 
-        bool RequiredTilesReady(bool movement)
+        bool RequiredTilesReady(bool movement, bool fullView = false)
         {
             plan.Refresh(this, ViewRadius);
             bool covered = false;
             foreach (var target in plan.Required)
             {
-                // Wide-screen prefetch must not extend the loading screen.
-                if (target.Distance >= LoadDistance * LoadDistance ||
-                    movement && target.Distance > WorldTilePlan.CollisionMarginSquared) break;
+                if (!fullView && target.Distance >= LoadDistance * LoadDistance) break;
+                if (movement && target.Distance > WorldTilePlan.CollisionMarginSquared) break;
                 if (!TilePresented(target.Tile.Id)) return false;
                 covered = true;
             }
@@ -343,6 +368,11 @@ namespace FFOne.World
             try
             {
                 TraceScene("request " + id);
+                if (CanMove)
+                {
+                    await tile.Reference.PrefetchSceneAsync(cancellation);
+                    if (tile.Retiring || cancellation.IsCancellationRequested) return;
+                }
                 // Keep scene integration cheap during background loads at a traversable border.
                 if (CanMove && !previousLoadPriority.HasValue && Application.backgroundLoadingPriority != ThreadPriority.Low)
                 {
@@ -374,6 +404,32 @@ namespace FFOne.World
 
                 // Allow Unity to run Start before the player can enter this scene.
                 await Awaitable.NextFrameAsync(cancellation);
+                // Each environment prepares its own renderers. Keep the scene lease pending
+                // until it is safe to present, without holding up movement in resident cells.
+                foreach (var root in tile.Roots)
+                {
+                    if (tile.Retiring || cancellation.IsCancellationRequested) return;
+                    foreach (var range in root.GetComponentsInChildren<WorldObjectRange>())
+                    {
+                        while (range && range.isActiveAndEnabled && range.Preparing)
+                        {
+                            if (tile.Retiring || cancellation.IsCancellationRequested) return;
+                            await Awaitable.NextFrameAsync(cancellation);
+                        }
+                        if (range && range.PreparationError != null)
+                            throw new InvalidOperationException("Failed to prepare scenery in " + id, range.PreparationError);
+                    }
+                    foreach (var animation in root.GetComponentsInChildren<WorldSceneAnimation>())
+                    {
+                        while (animation && animation.isActiveAndEnabled && animation.Preparing)
+                        {
+                            if (tile.Retiring || cancellation.IsCancellationRequested) return;
+                            await Awaitable.NextFrameAsync(cancellation);
+                        }
+                        if (animation && animation.PreparationError != null)
+                            throw new InvalidOperationException("Failed to bind animation in " + id, animation.PreparationError);
+                    }
+                }
                 if (tile.Retiring || cancellation.IsCancellationRequested) return;
                 TraceScene("activated " + id);
                 Present(tile);
@@ -394,6 +450,11 @@ namespace FFOne.World
         void Present(Tile tile)
         {
             tile.Terrain = tile.Scene.RequireTerrain(out var ground);
+            if (terrainMaterial)
+            {
+                tile.Terrain.materialTemplate = terrainMaterial;
+                tile.RoadEdges = GroundControl.Bind(tile.Terrain);
+            }
             // TerrainLit is packed separately from the scenes. A material built without
             // instancing can lack the instanced pass even when the terrain requests it.
             var material = tile.Terrain.materialTemplate;

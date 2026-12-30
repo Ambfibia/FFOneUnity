@@ -11,9 +11,11 @@ namespace FFOne.World
     {
         IEnumerator LoadSlider((WorldEntityKind, int) key, NetworkEntityView view)
         {
+            view.LoadingModel = true;
             var request = NativeModelAssets.LoadAsync(ProtocolSlider.Model); requests[key] = request;
             yield return request;
             if (!views.TryGetValue(key, out var current) || current != view) yield break;
+            view.LoadingModel = false;
             if (!(request.asset is GameObject prefab)) { ContentFailure("Slider model cannot load."); yield break; }
             var model = Instantiate(prefab, view.transform, false);
             view.LegacyAnimation = model.GetComponentInChildren<Animation>(); view.Animate("stand1");
@@ -24,6 +26,9 @@ namespace FFOne.World
             var colliders = node.GetComponentsInChildren<MeshCollider>(true);
             if (colliders.Length == 0 || colliders.Any(c => !c.sharedMesh || !c.enabled || c.isTrigger || c.convex))
             { ContentFailure("Slider native Unity collision is missing or invalid."); yield break; }
+            // Network interest begins at a cell boundary. Fade only the visuals so the deck
+            // can support a passenger immediately, even when loading into a moving bus.
+            view.FadeModel(true);
         }
     }
 

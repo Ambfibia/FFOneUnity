@@ -171,6 +171,9 @@ namespace FFOne.Tests
                 var left = Mob(2, 5 * Vector3.left, "walk");
                 var back = Mob(3, 5 * Vector3.back, "run");
                 Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(1f / 3));
+                Assert.That(NativeNpcAnimator.SoundGain(source.Hostile, replicas.MobFootstepGain(source)), Is.EqualTo(1f / 3));
+                Assert.That(NativeNpcAnimator.SoundGain(source.Hostile, 1), Is.EqualTo(.7f));
+                Assert.That(NativeNpcAnimator.SoundGain(false, 1), Is.EqualTo(1f));
                 source.Definition.Team = 1;
                 Assert.That(replicas.MobFootstepGain(source), Is.EqualTo(1f));
                 source.Definition.Team = 2;
@@ -294,6 +297,17 @@ namespace FFOne.Tests
         [TestCase(2501, 729243, 106240, -5356, -53.059f)]
         [TestCase(717, 433785, 379489, -5228, -52.727f)]
         public void BridgeGuardsAndWiltStandOnTheirTerrain(int type, int x, int y, int z, float floor)
+            => AssertNpcGrounding(type, x, y, z, floor, "npc_wilt_idle");
+
+        [TestCase(2586, 423698, 379472, -5269, -52.740f, null)]
+        [TestCase(1183, 742514, 743581, -4965, -50.163f, "npc_numbuh_two_future")]
+        [TestCase(746, 633483, 498847, -7979, -79.809f, "npc_courage")]
+        [TestCase(2920, 352163, 339812, -5715, -57.199f, "npc_passenger_car")]
+        [TestCase(2923, 307729, 326679, -5724, -57.250f, "npc_pickup_truck")]
+        public void BankersSpeakersAndParkedVehiclesUseTheirAuthoredTerrain(int type, int x, int y, int z, float floor, string rig)
+            => AssertNpcGrounding(type, x, y, z, floor, rig);
+
+        static void AssertNpcGrounding(int type, int x, int y, int z, float floor, string rig)
         {
             var host = new GameObject("Overworld");
             host.SetActive(false);
@@ -308,6 +322,7 @@ namespace FFOne.Tests
                 view.Definition = WorldNpcCatalog.Load().Find(type);
                 view.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = type, Hp = 1, X = x, Y = y, Z = z };
                 view.Destination = npc.transform.position = WorldCoordinates.FromServer(x, y, z);
+                GameObject model = null;
                 if (view.Definition.HnpcAppearance >= 0)
                 {
                     view.Avatar = npc.AddComponent<NativeAvatarPreview>();
@@ -316,15 +331,16 @@ namespace FFOne.Tests
                 }
                 else
                 {
-                    var model = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
-                        "Assets/Characters/NPCs/npc_wilt_idle/Prefabs/npc_wilt_idle.prefab"), npc.transform, false);
-                    model.transform.localScale = Vector3.one * view.Definition.Scale;
+                    model = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
+                        $"Assets/Characters/NPCs/{rig}/Prefabs/{rig}.prefab"), npc.transform, false);
+                    view.NpcAnimator = model.GetComponent<NativeNpcAnimator>();
                 }
                 int column = x / 51200, row = y / 51200;
                 using var cell = new GroundingTestCell();
                 cell.AddTerrain($"map_{column:00}_{row:00}");
                 cell.Present(stream);
-                view.BindNpcRig(world);
+                view.BindNpcRig(world, model ? model.transform : null);
+                if (model) Assert.That(model.transform.localScale.x, Is.EqualTo(type == 746 ? 1f : view.Definition.Scale));
                 Assert.That(view.FollowsFloor, Is.True);
                 Assert.That(npc.transform.position.y, Is.EqualTo(floor).Within(.02f));
                 Assert.That(view.FloorHeight(stream, npc.transform.position), Is.EqualTo(floor).Within(.02f));
@@ -392,6 +408,8 @@ namespace FFOne.Tests
         }
 
         [TestCase(771, "npc_mandark", 0, true)]
+        [TestCase(704, "npc_numbuh_two", 0, true)]
+        [TestCase(769, "npc_numbuh_two_future", 0, true)]
         [TestCase(771, "npc_mandark", 12, false)]
         [TestCase(730, "npc_computress", 0, false)]
         [TestCase(773, "npc_buttercup", 0, false)]
@@ -402,6 +420,42 @@ namespace FFOne.Tests
             var definition = WorldNpcCatalog.Load().Find(type);
             var bones = prefab.GetComponentsInChildren<Transform>(true);
             Assert.That(NetworkEntityView.IsStandingSpeaker(definition, map, prefab.transform, bones), Is.EqualTo(expected));
+        }
+
+        [TestCase("npc_passenger_car")]
+        [TestCase("npc_pickup_truck")]
+        public void ParkedVehicleKeepsItsTyresNearTheRoadDuringIdle(string rig)
+        {
+            string folder = $"Assets/Characters/NPCs/{rig}";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{folder}/Prefabs/{rig}.prefab");
+            var model = Object.Instantiate(prefab);
+            var mesh = new Mesh();
+            try
+            {
+                var animator = model.GetComponent<NativeNpcAnimator>();
+                var renderer = model.GetComponentInChildren<SkinnedMeshRenderer>();
+                var clip = AssetDatabase.LoadAllAssetsAtPath($"{folder}/Models/{rig}.glb").OfType<AnimationClip>()
+                    .First(c => c.name.StartsWith("stand1", StringComparison.Ordinal));
+                Assert.That(animator.HasGroundAnchor, Is.True);
+                model.transform.SetPositionAndRotation(new Vector3(3521.63f, -57.2f, 3398.12f), Quaternion.Euler(0, 125, 0));
+                model.transform.localScale = Vector3.one * .95f;
+                foreach (float time in new[] { 0f, .5f, 1.5f, 2.5f, 3f })
+                {
+                    clip.SampleAnimation(model, time);
+                    LifecycleTest.Invoke(animator, "LateUpdate");
+                    renderer.BakeMesh(mesh);
+                    float bottom = mesh.vertices.Min(v => renderer.transform.TransformPoint(v).y);
+                    Assert.That(bottom, Is.EqualTo(model.transform.position.y).Within(.06f), $"time {time}");
+                    LifecycleTest.Invoke(animator, "LateUpdate");
+                    renderer.BakeMesh(mesh);
+                    Assert.That(mesh.vertices.Min(v => renderer.transform.TransformPoint(v).y), Is.EqualTo(bottom).Within(.001f));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(model);
+            }
         }
 
         [Test]
@@ -560,7 +614,7 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void WeaponAimChoosesNearestVisibleEnemiesAndKeepsManualNanoAim()
+        public void WeaponAimRequiresDirectHitBeforeSelectingExtraEnemies()
         {
             var root = new GameObject("Weapon cone");
             try
@@ -590,9 +644,9 @@ namespace FFOne.Tests
                 var outside = Enemy(5, 2, 4);
                 Physics.SyncTransforms();
 
-                Assert.AreSame(close, world.Target(out var contact, out var direct, out var selection));
-                Assert.IsNull(contact, "Do not send the camera ray's hit point on a different mob to the attack effect.");
-                Assert.AreSame(far, direct);
+                Assert.AreSame(far, world.Target(out var contact, out var selection));
+                Assert.That(contact.Value.z - root.transform.position.z, Is.InRange(11.5f, 12f));
+                Assert.AreSame(far, selection.Primary);
                 Assert.True(world.InWeaponReach(close, rifle), "The player capsule and the ground do not obstruct the weapon.");
                 Assert.False(world.InWeaponReach(outside, rifle));
                 var sword = new WorldWeaponDefinition { EquipType = 1, Range = 2, Angle = 90 };
@@ -606,30 +660,33 @@ namespace FFOne.Tests
                 Assert.False(Reticle(sword));
                 far.transform.localPosition = Vector3.forward * 12;
                 Physics.SyncTransforms();
-                CollectionAssert.AreEqual(new[] { 1, 2, 3 }, selection.Ids());
-                Assert.AreSame(left, selection.Secondary);
-                Assert.AreSame(right, selection.Tertiary);
+                CollectionAssert.AreEqual(new[] { 4, 1, 2 }, selection.Ids());
+                Assert.AreSame(close, selection.Secondary);
+                Assert.AreSame(left, selection.Tertiary);
                 hand.SetValue(world, 564);
-                Assert.AreSame(close, world.Target(out _, out _, out selection));
-                CollectionAssert.AreEqual(new[] { 1, 2, 3 }, selection.Ids(), "The scattergun keeps the nearest three in the cone.");
+                Assert.AreSame(far, world.Target(out _, out selection));
+                CollectionAssert.AreEqual(new[] { 4, 1, 2 }, selection.Ids(), "The scattergun keeps the direct hit plus two nearby enemies.");
                 hand.SetValue(world, 621);
-                Assert.AreSame(close, world.Target(out _, out _, out selection));
-                CollectionAssert.AreEqual(new[] { 1 }, selection.Ids(), "Switching to a pistol clears the extra locks.");
+                Assert.AreSame(far, world.Target(out _, out selection));
+                CollectionAssert.AreEqual(new[] { 4 }, selection.Ids(), "Switching to a pistol clears the extra locks.");
                 var skill = new WorldSkillDefinition { TargetType = 1, TargetingType = 1, Range = 15 };
-                Assert.AreSame(far, UI.FrontendController.NanoEnemy(skill, direct, close, player.transform.position));
+                Assert.True(UI.FrontendController.CanTargetEnemy(skill, world.Target(), player.transform.position));
                 skill.Range = 6;
-                Assert.AreSame(close, UI.FrontendController.NanoEnemy(skill, direct, close, player.transform.position));
+                Assert.False(UI.FrontendController.CanTargetEnemy(skill, world.Target(), player.transform.position));
                 hand.SetValue(world, 365);
-                Assert.AreSame(far, world.Target(out _, out _, out selection), "Projectile aim stays on the camera ray.");
+                Assert.AreSame(far, world.Target(out _, out selection), "Projectile aim stays on the camera ray.");
                 CollectionAssert.IsEmpty(selection.Ids());
                 hand.SetValue(world, 43);
-                Assert.AreSame(far, world.Target(out _, out _, out selection), "The distant ray still supports Nano aim.");
+                Assert.AreSame(far, world.Target(out _, out selection), "The distant ray still supports Nano aim.");
                 CollectionAssert.IsEmpty(selection.Ids(), "A sword does not mark distant targets.");
                 left.transform.localPosition = new Vector3(-2, 0, 2);
                 right.transform.localPosition = new Vector3(2, 0, 2);
+                Physics.SyncTransforms();
+                Assert.AreSame(far, world.Target(out _, out selection));
+                CollectionAssert.IsEmpty(selection.Ids(), "The sword cannot substitute a closer target to the side.");
                 close.transform.localPosition = Vector3.forward * 2;
                 Physics.SyncTransforms();
-                Assert.AreSame(close, world.Target(out _, out _, out selection));
+                Assert.AreSame(close, world.Target(out _, out selection));
                 CollectionAssert.AreEqual(new[] { 1, 2, 3 }, selection.Ids(), "The sword covers both flanks and breaks distance ties by ID.");
                 hand.SetValue(world, 420);
                 right.transform.localPosition = new Vector3(2, 0, 9);
@@ -637,9 +694,14 @@ namespace FFOne.Tests
                 left.Entity.Hp = 0;
                 far.gameObject.SetActive(false);
                 Physics.SyncTransforms();
-                Assert.AreSame(right, world.Target(out contact, out _, out selection));
-                CollectionAssert.AreEqual(new[] { 3 }, selection.Ids(), "Hidden, dead, inactive and out-of-cone mobs drop out immediately.");
+                Assert.IsNull(world.Target(out contact, out selection), "A miss cannot select an enemy in the cone.");
+                CollectionAssert.IsEmpty(selection.Ids());
                 Assert.IsNull(contact);
+                right.transform.localPosition = Vector3.forward * 9;
+                Physics.SyncTransforms();
+                Assert.AreSame(right, world.Target(out contact, out selection));
+                CollectionAssert.AreEqual(new[] { 3 }, selection.Ids(), "Hidden, dead, inactive and out-of-cone mobs drop out immediately.");
+                Assert.IsNotNull(contact);
 
                 right.transform.localPosition = new Vector3(0, 0, -2);
                 Physics.SyncTransforms();
@@ -648,7 +710,7 @@ namespace FFOne.Tests
                 right.transform.localPosition = new Vector3(0, 0, 4);
                 Child("Low wall", new Vector3(0, .6f, 2)).AddComponent<BoxCollider>().size = new Vector3(6, 1.2f, .2f);
                 Physics.SyncTransforms();
-                Assert.IsNull(world.Target(out _, out _, out selection), "The camera can see over this wall but the weapon cannot.");
+                Assert.IsNull(world.Target(out _, out selection), "The camera can see over this wall but the weapon cannot.");
                 CollectionAssert.IsEmpty(selection.Ids());
                 Assert.False(world.InWeaponReach(right, rifle));
 
@@ -1048,6 +1110,11 @@ namespace FFOne.Tests
         [TestCase(-1, -1, 6)]
         [TestCase(-1, 0, 7)]
         [TestCase(-1, 1, 8)]
+        [TestCase(.05f, .97f, 1)]
+        [TestCase(-.05f, .97f, 1)]
+        [TestCase(.2f, .4f, 2)]
+        [TestCase(-.9f, .07f, 7)]
+        [TestCase(-.1f, -.6f, 5)]
         public void DirectionUsesLegacyCompassKeys(float side, float forward, byte expected)
             => Assert.AreEqual(expected, WorldCoordinates.Direction(side, forward));
 

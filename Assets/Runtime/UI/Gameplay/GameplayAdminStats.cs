@@ -15,6 +15,12 @@ namespace FFOne.UI
             Bind("speed", T("Run speed", "Скорость бега"), T("cm/s  ·  Default 800", "см/с  ·  Обычно 800"), 100);
             Bind("jump", T("Jump height", "Высота прыжка"), "", 50);
             Bind("fly", T("Flight", "Полёт"), T("Space up, Shift down", "Пробел вверх, Shift вниз"), 1);
+            bool allowInvisibility = ChatCommandCatalog.Find("/invisible", language).Available('/', chatUserLevel);
+            panel.EnableInClassList("ff-admin-stats--gm", allowInvisibility);
+            if (allowInvisibility)
+                Bind("invisible", T("Invisible to mobs", "Невидимость для Мобов"),
+                    T("Other players can see you", "Другие игроки вас видят"), 1);
+            else FFView.RequireClass<VisualElement>(panel, "ff-admin-stat-invisible").AddToClassList("ff-admin-hidden");
             Bind("taro", T("Taros", "Таро"), T("Add to balance", "Добавить к балансу"), 100, 1000);
             Bind("fm", T("Fusion Matter", "Материя слияния"), T("Add to balance", "Добавить к балансу"), 100, 500);
             Bind("batteryW", T("Weapon boosts", "Бусты оружия"), T("Up to 9999", "До 9999"), 100, 100);
@@ -40,6 +46,7 @@ namespace FFOne.UI
                 var field = Find<TextField>("value");
                 var less = Find<Button>("less");
                 var more = Find<Button>("more");
+                bool toggle = key is "fly" or "invisible";
                 int minimum = key == "level" || grant > 0 ? 1 : 0;
                 int previous = int.MinValue;
                 int Maximum(int value) => key switch
@@ -74,7 +81,7 @@ namespace FFOne.UI
                     if (!apply.enabledInHierarchy || panel.ClassListContains("ff-admin-hidden")) return;
                     int value = CurrentAdminValue(key);
                     int amount = value == 0 ? 1 : 0;
-                    if (key != "fly" && !int.TryParse(field.value, out amount)) return;
+                    if (!toggle && !int.TryParse(field.value, out amount)) return;
                     await execute(key, amount);
                     if (panel.panel != null && !disposed) Refresh();
                 }
@@ -86,7 +93,7 @@ namespace FFOne.UI
                     previous = value;
                     row.SetEnabled(value >= 0);
                     if (value < 0) { current.text = "—"; return; }
-                    if (key == "fly")
+                    if (toggle)
                     {
                         bool on = value != 0;
                         current.text = on ? T("ON", "ВКЛ") : T("OFF", "ВЫКЛ");

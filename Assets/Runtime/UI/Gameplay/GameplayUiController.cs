@@ -48,7 +48,7 @@ namespace FFOne.UI
         GameplayUiState boundState = GameplayUiState.Empty;
         int lastWindowChangeFrame = -1;
         internal bool WindowChangedThisFrame => lastWindowChangeFrame == Time.frameCount;
-        Button menuLeave, menuVehicle, menuWarp, menuMap, menuCancelRace;
+        Button menuLeave, menuVehicle, menuWarp, menuMap, menuCancelRace, menuTimeLab;
         Label menuVehicleCaption, menuWarpCaption;
         public GameplayHudController Hud { get; }
         public GameplayNanoHudController NanoHud { get; }
@@ -59,7 +59,7 @@ namespace FFOne.UI
             gameGuide == null && !mentorDeparture && !expandedInvitation;
         public bool InputBlocked => Windows.IsOpen || OverlayBlocksInput;
         bool OverlayBlocksInput => rewardPreview || prompt != null || gameGuide != null || mentorDeparture ||
-            AwaitingTransport || arrivalCover != null || expandedInvitation;
+            AwaitingTransport || expandedInvitation;
         internal bool UsesComputer => IsComputerWindow(Windows.Current);
         internal bool UsesInventoryLoop => Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos
             or GameplayWindow.Service or GameplayWindow.Trade or GameplayWindow.Mail ||
@@ -84,7 +84,7 @@ namespace FFOne.UI
             rewardCounters = new GameplayRewardCounters(Hud.View, layers.Host(UiLayer.Notification), language, playSound);
             NanoHud = new GameplayNanoHudController(layers.Host(UiLayer.Hud));
             hudStatus = new GameplayHudStatus(Hud.View, layers.Host(UiLayer.CombatFrame), "hud", language);
-            hudStatus.AttachToStatus(Hud.StatusEffects, true);
+            hudStatus.AttachToStatus(Hud.StatusCard);
             targetHud = new GameplayTargetHud(Hud.View, "hud");
             Hud.View.RegisterCallback<GeometryChangedEvent>(_ => {
                 targetHud.Layout();
@@ -216,7 +216,7 @@ namespace FFOne.UI
             }
             else
             {
-                menuLeave = menuVehicle = menuWarp = menuMap = menuCancelRace = null;
+                menuLeave = menuVehicle = menuWarp = menuMap = menuCancelRace = menuTimeLab = null;
                 menuVehicleCaption = menuWarpCaption = null;
                 Hud.View.Add(minimap.View);
                 PlaceMinimap();
@@ -276,6 +276,7 @@ namespace FFOne.UI
             TickFirstUse(delta);
             TickMissionCalls();
             Hud.Tick(delta);
+            TickHudVisibility(delta, objectiveMarker, conversationNpc != null || missionDialog || missionDialogue != null);
             TickLocationCaption(delta);
             // Reward notifications live above the HUD, which hides itself during conversations.
             bool showRewards = conversationNpc == null && Windows.Current != GameplayWindow.NanoCom &&
@@ -295,7 +296,7 @@ namespace FFOne.UI
             TickRace();
             TickVehicle();
             // The motor owns aiming and cancellation. Keep timers running without opening a window.
-            if (launcherHud != null || CrocInProgress || AwaitingTransport || arrivalCover != null) return;
+            if (launcherHud != null || CrocInProgress || AwaitingTransport) return;
             if (Windows.Current == GameplayWindow.Race && raceScreen == RaceScreen.Result) return;
             if (Windows.Current == GameplayWindow.Barber || rewardPreview || expandedInvitation || gameGuide != null || buddyEntry != null || Windows.Current == GameplayWindow.Mentor || externalModal || disposed || Time.frameCount == lastWindowChangeFrame || !session.Snapshot.IsActive || prompt != null || TradeWindowActive || ServiceActive) return;
             if (UnityEngine.InputSystem.Gamepad.current?.startButton.wasPressedThisFrame == true && GameplayInput.Pressed(GameplayAction.Menu))
@@ -306,7 +307,6 @@ namespace FFOne.UI
             if (Windows.IsOpen && UnityEngine.InputSystem.Gamepad.current?.dpad.ReadValue().sqrMagnitude > .2f) return;
             for (var focus = parent.panel?.focusController.focusedElement as VisualElement; focus != null; focus = focus.parent)
                 if (focus is TextField) return;
-            if (!InputBlocked && keyboard?.backquoteKey.wasPressedThisFrame == true && TrySkipFuture()) return;
             if (!Windows.IsOpen && minimap.UpdateClockInput()) playSound?.Invoke("tab_click01");
             if (GameplayInput.Pressed(GameplayAction.Menu)) Windows.Toggle(GameplayWindow.NanoCom);
             else if (GameplayInput.Pressed(GameplayAction.Inventory)) Windows.Toggle(GameplayWindow.Inventory);
@@ -383,6 +383,7 @@ namespace FFOne.UI
             Hud.Bind(state);
             if (!state.IsActive || boundState.PlayerId != state.PlayerId || boundState.CharacterUid != state.CharacterUid)
             {
+                ResetHudVisibility();
                 lastOverworldLocation = null;
                 HideLocationCaption();
                 handInLetters.Clear();
@@ -622,6 +623,7 @@ namespace FFOne.UI
             if (objectiveChanged)
             {
                 mapProjectionDirty = true;
+                int? previousTask = trackedQuest?.TaskId;
                 objectiveMissionId = state.CurrentMissionId;
                 objectiveQuests = state.RunningQuests;
                 objectiveInventory = state.QuestInventory;
@@ -635,15 +637,22 @@ namespace FFOne.UI
                 objectiveWaypoint = rule?.HasMapMarker == true && rule.WaypointNpc > 0;
                 objectiveNpcType = rule?.HasMapMarker != true ? 0 : rule.WaypointNpc > 0 ? rule.WaypointNpc : rule.EndNpc;
                 trackedObjective = trackedQuest == null ? null : GameplayUiCatalog.Load().Mission(trackedQuest.TaskId, language);
+                // Compare the visible progress without the ticking deadline. Unrelated
+                // loot and a fresh copy of the same quest list do not extend the timer.
+                string summary = GameplayMissionProgression.TrackerText(trackedObjective, language, trackedQuest, state.QuestInventory);
+                if (previousTask != trackedQuest?.TaskId) objectiveMarker = null;
+                if (trackedObjective != null && (previousTask != trackedQuest.TaskId || summary != objectiveSummary))
+                    objectiveVisibility.Reveal();
+                objectiveSummary = summary;
             }
             // PC_LOAD carries no remaining time. Only a live START grant can supply a deadline.
             int? seconds = trackedQuest?.GrantedTimeSeconds > 0 ? MissionTimeRemaining?.Invoke(trackedQuest.TaskId) : null;
             if (objectiveChanged || trackedSeconds != seconds)
             {
                 trackedSeconds = seconds;
-                trackedProgress = GameplayMissionProgression.TrackerText(trackedObjective, language, trackedQuest, state.QuestInventory, seconds);
+                trackedProgress = !seconds.HasValue ? objectiveSummary : GameplayMissionProgression.TrackerText(trackedObjective, language, trackedQuest, state.QuestInventory, seconds);
             }
-            minimap.SetObjective(trackedObjective, !Windows.IsOpen, trackedProgress);
+            UpdateObjectiveVisibility();
             mailAlarm.style.display = showFace && Time.unscaledTime < mailAlarmUntil && Windows.Current != GameplayWindow.NanoCom ? DisplayStyle.Flex : DisplayStyle.None;
             if (Time.unscaledTime < mailAlarmUntil) mailAlarm.tintColor = new Color(1, 1, 1, Mathf.Abs(Mathf.Cos(Time.time * Mathf.PI * 2)));
         }
@@ -657,6 +666,8 @@ namespace FFOne.UI
             if (Windows.Current != GameplayWindow.NanoCom || menuLeave == null) return;
             menuLeave.SetEnabled(SocialAvailable && !socialSending && social.Members.Count > 0);
             menuWarp.SetEnabled(CanWarpAway);
+            menuTimeLab.parent.EnableInClassList("nanocom-shortcuts--future", InFuture(session.Snapshot));
+            menuTimeLab.SetEnabled(CanVisitTimeLab);
             menuCancelRace.parent.EnableInClassList("nanocom-shortcuts--racing", raceRunning);
             menuCancelRace.SetEnabled(CanCancelRace);
             menuWarpCaption.text = warpCountdown != null ? T("CANCEL", "ОТМЕНА") : T("WARP AWAY", "ТЕЛЕПОРТАЦИЯ");
@@ -673,6 +684,10 @@ namespace FFOne.UI
             });
             menuLeave = Bind("leave", () => _ = SocialSend(() => socialClient.LeaveGroupAsync(socialToken)));
             menuWarp = Bind("warp-away", ToggleWarpAway);
+            menuTimeLab = Bind("time-lab", VisitTimeLab);
+            var timeLabCaption = FFView.RequireClass<Label>(menuTimeLab, "nanocom-label-time-lab");
+            timeLabCaption.text = LocalizationCatalog.Lookup("ui.nanocom.time_lab.action", language);
+            FFWidgets.AutoFit(timeLabCaption, buttonLabel: true);
             menuVehicle = Bind("vehicle", () => { Windows.Close(); _ = ToggleVehicle(); });
             menuCancelRace = Bind("race-cancel", ConfirmRaceCancellation);
             var cancelCaption = FFView.RequireClass<Label>(menuCancelRace, "nanocom-label-race-cancel");
@@ -740,7 +755,6 @@ namespace FFOne.UI
             DisposeVehicle();
             EndNanoReward();
             ClearWarpCountdown();
-            arrivalCover?.RemoveFromHierarchy();
             DisposeMissionDialogue();
             ClearAdminMissionEdits();
             presenceTimer?.Pause();

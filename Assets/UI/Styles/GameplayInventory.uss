@@ -132,6 +132,19 @@
 .inventory-close { left:400px; top:5px; width:30px; height:30px; }
 
 .inventory-trash { left:390px; top:555px; width:32px; height:32px; }
+.inventory-delete-caption {
+    display:none; left:205px; top:5px; width:164px; height:16px;
+    color:rgb(255,215,154); -unity-text-align:middle-right; font-size:10px; white-space:nowrap;
+}
+.inventory-delete-mode .inventory-delete-caption { display:flex; }
+.inventory-delete-mode .inventory-trash > .retro-background,
+.inventory-delete-mode .inventory-bag-slot.inventory-item-occupied > .retro-background {
+    -unity-background-image-tint-color:rgb(255,108,94);
+}
+.inventory-delete-mode .inventory-bag-slot.inventory-item-occupied:hover > .retro-background {
+    -unity-background-image-tint-color:rgb(255,57,39);
+}
+.inventory-bag-slot.inventory-delete-pending { opacity:.4; }
 
 .inventory-help { left:390px; top:590px; width:32px; height:32px; }
 

@@ -15,7 +15,7 @@ namespace FFOne.UI
         GameplayWorldAnnotations worldAnnotations;
         bool showMyName, showPlayerNames, showGroupNames, showNpcNames, showMonsterNames;
         bool showDamageNumbers, showCombatChat;
-        bool showBalloons = true, showNanoHud = true, showMinimap = true;
+        bool showBalloons = true, showMinimap = true;
 
         internal void ApplyWorldDisplayPreferences(JObject preferences)
         {
@@ -29,13 +29,8 @@ namespace FFOne.UI
             showCombatChat = (bool?)display?["combat_in_chat"] ?? false;
             showBalloons = (bool?)display?["balloon"] ?? true;
             showMinimap = (bool?)display?["minimap"] ?? true;
-            bool status = (bool?)display?["player_status"] ?? true;
-            showNanoHud = (bool?)display?["nano_hud"] ?? true;
-            Hud.SetStatusVisible(status);
             Hud.Compass.SetVisible((bool?)display?["compass"] ?? false);
-            hudStatus.AttachToStatus(Hud.StatusEffects, status);
-            NanoHud.SetVisible(showNanoHud);
-            BindActiveNano(session.Snapshot);
+            ApplyHudVisibility(display);
             UpdateMinimap();
             NanoHud.SetAnimated((bool?)display?["animated_nanos"] ?? true);
             worldAnnotations?.ApplyToggles(showDamageNumbers, showBalloons);

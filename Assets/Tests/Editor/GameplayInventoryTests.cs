@@ -261,7 +261,8 @@ namespace FFOne.Tests
             sounds.Clear();
             Assert.That(ui.ShowInventoryItem(slot, ItemContainer.Inventory, 0), Is.True);
             var detail = ui.ActiveInventoryDetail;
-            Assert.That(sounds, Is.Empty);
+            CollectionAssert.AreEqual(new[] { "button" }, sounds);
+            sounds.Clear();
             await ui.OpenInventoryChest(0, detail);
             Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 2).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
             ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestFailed, new byte[8]));

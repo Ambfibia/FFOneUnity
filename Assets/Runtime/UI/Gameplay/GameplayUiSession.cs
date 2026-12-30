@@ -138,6 +138,13 @@ namespace FFOne.UI
         public bool ApplyFrame(ProtocolFrame frame)
         {
             if (!Snapshot.IsActive) return false;
+            if (frame.PacketType == ProtocolWorld.SpecialStateSuccess)
+            {
+                var state = ProtocolWorld.ReadSpecialState(frame.Payload);
+                if (state.Id != Snapshot.PlayerId || frame.Payload[4] != ProtocolWorld.InvisibleToMobsFlag) return false;
+                Publish(Snapshot.WithMobInvisibility((state.SpecialStateFlags & ProtocolWorld.InvisibleToMobsFlag) != 0));
+                return true;
+            }
             if (frame.PacketType == ProtocolWorld.PlayerLevelChanged)
             {
                 var change = ProtocolWorld.ReadPlayerLevel(frame.Payload);

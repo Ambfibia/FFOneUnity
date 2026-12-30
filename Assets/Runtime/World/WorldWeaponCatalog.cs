@@ -12,16 +12,20 @@ namespace FFOne.World
     // ordered selection for the HUD, the request and all local hit effects.
     internal struct WeaponSelection
     {
-        (NetworkEntityView actor, float distance) first, second, third;
-        internal NetworkEntityView Primary => first.actor;
+        (NetworkEntityView actor, float distance) second, third;
+        internal NetworkEntityView Primary { get; }
         internal NetworkEntityView Secondary => second.actor;
         internal NetworkEntityView Tertiary => third.actor;
 
-        internal void Consider(NetworkEntityView actor, float distance, int limit)
+        internal WeaponSelection(NetworkEntityView primary)
+        {
+            this = default;
+            Primary = primary;
+        }
+
+        internal void ConsiderExtra(NetworkEntityView actor, float distance, int limit)
         {
             var candidate = (actor, distance);
-            if (Before(candidate, first)) (first, candidate) = (candidate, first);
-            if (limit < 2 || !candidate.actor) return;
             if (Before(candidate, second)) (second, candidate) = (candidate, second);
             if (limit >= 3 && candidate.actor && Before(candidate, third)) third = candidate;
         }

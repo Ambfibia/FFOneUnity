@@ -498,6 +498,112 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void TargetFlickSelectsOneNeighbourUntilTheStickReturnsOrReverses()
+        {
+            var camera = new LegacyGameplayCameraInput();
+            Assert.That(camera.FocusStep(.3f), Is.Zero);
+            Assert.That(camera.FocusStep(.8f), Is.EqualTo(1));
+            Assert.That(camera.FocusStep(.4f), Is.Zero);
+            Assert.That(camera.FocusStep(1), Is.Zero);
+            Assert.That(camera.FocusStep(-.9f), Is.EqualTo(-1));
+            Assert.That(camera.FocusStep(-.1f), Is.Zero);
+            Assert.That(camera.FocusStep(-.9f), Is.EqualTo(-1));
+            camera.ResetStickTimer();
+            Assert.That(camera.FocusStep(-.9f), Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void TargetFlickStaysOnTheRequestedSideAndSkipsHiddenOrDistantTargets()
+        {
+            var root = new GameObject("Camera focus");
+            try
+            {
+                root.transform.position = new Vector3(-8000, 8000, -8000);
+                Transform Child(string name, Vector3 offset)
+                {
+                    var obj = new GameObject(name).transform;
+                    obj.SetParent(root.transform, false);
+                    obj.localPosition = offset;
+                    return obj;
+                }
+                var player = Child("Player", Vector3.zero);
+                var camera = Child("View", new Vector3(0, 1, -5)).gameObject.AddComponent<Camera>();
+                camera.aspect = 1.5f;
+                var current = Child("Current", new Vector3(2, 0, 8));
+                var left = Child("Left of current", new Vector3(1, 0, 8));
+                var right = Child("Right of current", new Vector3(3, 0, 8));
+                var far = Child("Beyond focus range", new Vector3(3, 0, 10));
+                var hidden = Child("Behind wall", new Vector3(2.5f, 0, 8));
+                var wall = Child("Wall", new Vector3(1.25f, 1, 1.5f)).gameObject.AddComponent<BoxCollider>();
+                wall.size = new Vector3(.2f, 3, .2f);
+                Physics.SyncTransforms();
+                var center = current.position + Vector3.up;
+                var search = new LegacyGameplayCameraInput.FocusSearch(camera, player, new WorldCastBuffer(), 1, center);
+                Assert.False(search.Consider(current, 2, .5f));
+                Assert.False(search.Consider(left, 2, .5f));
+                Assert.False(search.Consider(far, 2, .5f));
+                Assert.False(search.Consider(hidden, 2, .5f));
+                Assert.True(search.Consider(right, 2, .5f));
+                search = new LegacyGameplayCameraInput.FocusSearch(camera, player, new WorldCastBuffer(), -1, center);
+                Assert.False(search.Consider(right, 2, .5f));
+                Assert.True(search.Consider(left, 2, .5f), "Left is relative to the selected target, even during a pan.");
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void FocusEndsBeyondOneThousandServerUnitsFromThePlayer()
+        {
+            var player = new Vector3(42, -7, 83);
+            Assert.True(LegacyGameplayCameraInput.InFocusRange(player, player + new Vector3(6, 0, 8)));
+            Assert.False(LegacyGameplayCameraInput.InFocusRange(player, player + Vector3.forward * 10.01f));
+            Assert.False(LegacyGameplayCameraInput.InFocusRange(player, player + new Vector3(6, 1, 8)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MountingReleasesTheFollowHeadingAndPreventsAutomaticTurns(bool stick)
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("camera.follow", true);
+            prefs.Apply();
+            var camera = new LegacyGameplayCameraInput();
+            camera.Configure(prefs);
+            float yaw = 0;
+            camera.Follow(ref yaw, 1, 0, .1f, true);
+            Assert.That(yaw, Is.GreaterThan(0));
+            Assert.That(camera.MovementYaw(yaw), Is.Zero);
+            float before = yaw;
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick, mounted: true);
+            Assert.That(yaw, Is.EqualTo(before));
+            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(yaw));
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick, mounted: false);
+            Assert.That(yaw, Is.GreaterThan(before));
+        }
+
+        [Test]
+        public void FollowingAStickUsesTheTurningCameraAsItsMovementBasis()
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("camera.follow", true);
+            prefs.Apply();
+            var camera = new LegacyGameplayCameraInput();
+            camera.Configure(prefs);
+            float yaw = 0;
+            camera.Follow(ref yaw, 1, 0, .1f, true);
+            Assert.That(camera.MovementYaw(yaw), Is.Zero);
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick: true);
+            Assert.That(yaw, Is.GreaterThan(0));
+            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(yaw));
+            float previous = yaw;
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick: true);
+            Assert.That(camera.MovementYaw(yaw), Is.GreaterThan(previous));
+            previous = yaw;
+            camera.Follow(ref yaw, 0, 1, .1f, true, stick: true);
+            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(previous));
+        }
+
+        [Test]
         public void FollowingHeldStrafePreservesItsOriginalWorldDirection()
         {
             var prefs = new SettingsPreferences();

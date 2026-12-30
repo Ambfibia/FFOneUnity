@@ -292,6 +292,16 @@ namespace FFOne.UI
             int wallet = frontend.LiveState.Snapshot.Taros; Submit(route);
             Submit(frontend.LiveUi.Windows.View.Q<Button>("transport-go"));
             await Wait(() => frontend.LiveState.Snapshot.Taros == wallet - 93 && !frontend.LiveUi.Windows.IsOpen, "native SCAMPER trip applies its fare and closes the route window");
+            await VerifyWarpDeparture("transport-departure");
+            await Wait(() => frontend.LoadingPhase != FrontendLoadingPhase.Hidden, "SCAMPER shows the destination loading screen");
+            double opened = Time.realtimeSinceStartupAsDouble;
+            await Frames(2);
+            Capture(uiTexture, "transport-loading");
+            await Wait(() => frontend.LoadingPhase == FrontendLoadingPhase.Hidden && frontend.LiveWorld.MovementEnabled,
+                "SCAMPER restores input after loading the destination");
+            Check(Time.realtimeSinceStartupAsDouble - opened >= 1 && frontend.LiveWorld.Stream.DestinationReady &&
+                !frontend.LiveWorld.Replicas.ModelsPending && !frontend.LiveWorld.LocalNano.ModelPending,
+                "The loading screen stayed up for at least one second and covered all destination actors and cells");
             await Frames(4);
             Check(welcome.panel != null && welcome.resolvedStyle.display == DisplayStyle.Flex,
                 "the original welcome returns after the transport window closes");
@@ -303,18 +313,19 @@ namespace FFOne.UI
             Check(frontend.LiveUi.Unlocked(2, 11), "Skyway destination registered at first contact");
             await Wait(() => !frontend.LiveUi.TravelBusy, "native Skyway destination registers");
             int farewells = 0;
-            void RecordClose(WorldEntity npc, string cue)
+            var destinationUi = frontend.LiveUi;
+            var playVoice = destinationUi.ServiceVoice;
+            destinationUi.ServiceVoice = (npc, cue) =>
             {
                 if (npc.NpcType == 2591 && cue == "Farewell") farewells++;
-            }
-            var destinationUi = frontend.LiveUi;
-            destinationUi.ServiceVoice += RecordClose;
+                return playVoice(npc, cue);
+            };
             try
             {
                 Submit(FFView.RequireClass<Button>(destinationUi.Windows.View, "transport-close"));
                 Check(!destinationUi.Windows.IsOpen && farewells == 1, "Manual Skyway close requests exactly one farewell");
             }
-            finally { destinationUi.ServiceVoice -= RecordClose; }
+            finally { destinationUi.ServiceVoice = playVoice; }
             await frontend.LiveMoveTo(444813, 346594, -5264);
             await Wait(() => frontend.LiveWorld.IsReady && frontend.LiveWorld.Replicas.Actors.Any(a => a.Entity.NpcType == 995), "native world admits the actual Skyway source cell");
             await Open(995);
@@ -329,12 +340,15 @@ namespace FFOne.UI
             Capture(worldTexture, "skyway-before-boarding");
             wallet = frontend.LiveState.Snapshot.Taros;
             var departures = new System.Collections.Generic.List<string>();
-            void RecordDeparture(WorldEntity npc, string cue)
+            var boardingUi = frontend.LiveUi;
+            var playDeparture = boardingUi.ServiceVoice;
+            double finished = double.PositiveInfinity;
+            boardingUi.ServiceVoice = async (npc, cue) =>
             {
                 if (npc.NpcType == 995) departures.Add(cue);
-            }
-            var boardingUi = frontend.LiveUi;
-            boardingUi.ServiceVoice += RecordDeparture;
+                await playDeparture(npc, cue);
+                if (cue == "ClickMove") finished = Time.realtimeSinceStartupAsDouble;
+            };
             try
             {
                 Submit(boardingUi.Windows.View.Q<Button>("transport-trip-78"));
@@ -342,9 +356,10 @@ namespace FFOne.UI
                 Check(!boardingUi.Windows.IsOpen && boardingUi.TravelBusy, "Skyway closes the route window on departure input");
                 await Wait(() => frontend.LiveWorld.Riding && boardingUi.TravelBusy && !boardingUi.Windows.IsOpen,
                     "native Skyway flight locks ground movement and financial actions");
+                Check(Time.realtimeSinceStartupAsDouble >= finished + .5, "Boarding waited for voice and effect plus half a second");
                 Check(departures.SequenceEqual(new[] { "ClickMove" }), "Skyway departure plays one take without a farewell");
             }
-            finally { boardingUi.ServiceVoice -= RecordDeparture; }
+            finally { boardingUi.ServiceVoice = playDeparture; }
             await Wait(() => frontend.LiveWorld.Riding && frontend.LiveState.Snapshot.ActiveNanoSlot < 0 &&
                 frontend.LiveWorld.LocalNano?.NanoId == 0 && !frontend.LiveWorld.LocalNano.Model,
                 "Skyway boarding recalls the visible Nano in the client and on the server");

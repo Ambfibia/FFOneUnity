@@ -105,15 +105,14 @@ namespace FFOne.UI
             {
                 if (appliedGraphics == null ? applySavedResolution : ((int)graphics["width"] != (int)appliedGraphics["width"] ||
                     (int)graphics["height"] != (int)appliedGraphics["height"] ||
-                    (bool)graphics["windowed"] != (bool)appliedGraphics["windowed"]))
+                    SettingsPreferences.ScreenMode(graphics) != SettingsPreferences.ScreenMode(appliedGraphics)))
                 {
                     int width = (int)graphics["width"], height = (int)graphics["height"];
-                    bool windowed = (bool)graphics["windowed"];
-                    var mode = windowed ? FullScreenMode.Windowed : FullScreenMode.FullScreenWindow;
+                    var mode = SettingsPreferences.ScreenMode(graphics);
                     // Reapplying the active mode can recreate the swap chain on Windows.
                     if (Screen.width != width || Screen.height != height || Screen.fullScreenMode != mode)
                     {
-                        bool restoringWindow = appliedGraphics == null && windowed && Screen.fullScreen;
+                        bool restoringWindow = appliedGraphics == null && mode == FullScreenMode.Windowed && Screen.fullScreen;
                         Screen.SetResolution(width, height, mode);
                         if (restoringWindow) StartCoroutine(RestoreWindowSize(width, height));
                     }

@@ -103,10 +103,13 @@ namespace FFOne.UI
             if (reward.IsTutorial) return;
             if (reward.Taros > previous.Taros) playSound?.Invoke("taros");
             if (reward.FusionMatter > previous.FusionMatter) playSound?.Invoke("fusionmatter");
+            bool potionOnly = reward.NanoBattery > previous.NanoBattery &&
+                reward.Taros <= previous.Taros && reward.FusionMatter <= previous.FusionMatter;
             foreach (var item in reward.Inventory)
             {
                 var before = previous.Inventory[item.Slot];
                 if (!item.IsGainOver(before)) continue;
+                potionOnly = false;
                 // RustyFusion replaces the chest in place before confirming its opening.
                 // That confirmation owns the sound even when the reward is equipment.
                 if (before.ItemType != 9)
@@ -117,6 +120,7 @@ namespace FFOne.UI
                 if (item.ItemType == 9 && GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.ChestKind == 0)
                     crates.Enqueue(1);
             }
+            if (potionOnly) playSound?.Invoke("nano_potion");
             potions.Enqueue(reward.NanoBattery - previous.NanoBattery);
             boosts.Enqueue(reward.WeaponBattery - previous.WeaponBattery);
             fusionMatter.Receive(previous.FusionMatter, reward.FusionMatter, initialized);

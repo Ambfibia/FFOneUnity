@@ -24,20 +24,29 @@ namespace FFOne.UI
         float mentorReplyDeadline;
         internal Func<int, Task> RequestMentor { private get; set; }
         static bool IsMentorCategory(int category) => category >= 18 && category <= 23;
+        // The Guide Changer and Dexter both use XDT category 19.
+        const int GuideChanger = 3035, TimeMachineConsole = 1175;
+        static bool IsGuideMachine(int type) => type is GuideChanger or TimeMachineConsole;
         string MentorText(string key) => LocalizationCatalog.Lookup("ui.guide." + key, language);
 
-        internal void OpenMentor(int category, int paymentFlag)
+        internal void OpenMentor(int type, int paymentFlag)
         {
-            if (!IsMentorCategory(category) || disposed || interactionSuspended || prompt != null || mentorPending != 0 || TravelBusy) return;
-            if (category == 23 && paymentFlag != 1)
+            if (!IsGuideMachine(type) || disposed || interactionSuspended || prompt != null || mentorPending != 0 || mentorDeparture || TravelBusy) return;
+            if (type == TimeMachineConsole && paymentFlag != 1)
             {
                 if (paymentFlag == 0) Error?.Invoke(T("Membership is required to travel to the past.", "Для путешествия в прошлое требуется подписка."));
                 return;
             }
             mentorOwned = session.Snapshot.Guide;
             if (mentorOwned < 1 || mentorOwned > 5) return;
+            // The guide was already acknowledged if a previous departure was interrupted.
+            if (type == TimeMachineConsole && mentorOwned != 5)
+            {
+                _ = FirstMentorWarp();
+                return;
+            }
             mentorSelected = mentorOwned == 5 ? 0 : mentorOwned;
-            mentorWarning = mentorOwned == 5 && category == 23;
+            mentorWarning = type == TimeMachineConsole;
             mentorConfirm = false;
             Windows.Open(GameplayWindow.Mentor);
         }

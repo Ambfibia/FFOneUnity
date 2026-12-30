@@ -12,8 +12,10 @@ namespace FFOne.World
     internal sealed class WorldGlowPass : ScriptableRenderPass, IDisposable
     {
         static readonly int Glow = Shader.PropertyToID("_FFGlowTexture");
+        static readonly int Tint = Shader.PropertyToID("_FFWorldTint");
         readonly Camera view;
         readonly Material material;
+        bool glowEnabled;
 
         internal WorldGlowPass(Camera camera)
         {
@@ -22,6 +24,12 @@ namespace FFOne.World
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
             requiresIntermediateTexture = true;
             RenderPipelineManager.beginCameraRendering += Enqueue;
+        }
+
+        internal void Configure(bool glow, Color tint)
+        {
+            glowEnabled = glow;
+            if (material) material.SetVector(Tint, tint);
         }
 
         void Enqueue(ScriptableRenderContext context, Camera camera)
@@ -45,6 +53,12 @@ namespace FFOne.World
             desc.name = "FF world composite";
             desc.clearBuffer = false;
             var result = graph.CreateTexture(desc);
+            if (!glowEnabled)
+            {
+                graph.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(scene, result, material, 6), "FF world tint");
+                resources.cameraColor = result;
+                return;
+            }
             desc.width = Mathf.Max(1, desc.width / 4);
             desc.height = Mathf.Max(1, desc.height / 4);
             desc.msaaSamples = MSAASamples.None;

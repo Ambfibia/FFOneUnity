@@ -16,6 +16,8 @@ namespace FFOne.World
                 owner = renderer.gameObject.AddComponent<WorldRendererMaterials>();
             if (owner.instances == null)
             {
+                // Clone the final cell materials so later batches cannot replace animated slots.
+                WorldObjectRange.PrepareModel(renderer.transform);
                 owner.target = renderer;
                 owner.originals = renderer.sharedMaterials;
                 owner.instances = new Material[owner.originals.Length];

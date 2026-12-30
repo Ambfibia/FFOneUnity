@@ -85,6 +85,12 @@ namespace FFOne.UI
             combatDanger.style.display = combat ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        internal void SetNanoOpacity(float opacity)
+        {
+            activeNanoInfo.style.opacity = opacity;
+            activeNanoInfo.style.visibility = opacity > 0 ? StyleKeyword.Null : Visibility.Hidden;
+        }
+
         internal void BindNano(int id, int skill, float fraction)
         {
             activeNanoInfo.style.display = id > 0 ? DisplayStyle.Flex : DisplayStyle.None;
@@ -108,10 +114,9 @@ namespace FFOne.UI
         }
 
         bool stacked;
-        internal void AttachToStatus(VisualElement stack, bool showStatus)
+        internal void AttachToStatus(VisualElement target)
         {
             stacked = true;
-            var target = showStatus ? FFView.RequireClass<VisualElement>(stack, "ff-status-card") : stack;
             if (activeNanoInfo.parent != target) target.Add(activeNanoInfo);
         }
 

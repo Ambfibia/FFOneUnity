@@ -32,10 +32,9 @@ namespace FFOne.UI
         void HandleTravelFrame(ProtocolFrame frame)
         {
             if (!networkWorld || !ProtocolTravel.TryDecode(frame, out var u) || u.Failed) return;
-            if (u.Type == ProtocolTravel.WarpOk) { _ = FinishWarpAsync(u); return; }
-            if (u.Type == ProtocolTravel.TripOk && u.Transport == 1)
+            if (u.Type == ProtocolTravel.WarpOk || u.Type == ProtocolTravel.TripOk && u.Transport == 1)
             {
-                TeleportTo(networkWorld.MapNumber, u.X, u.Y, u.Z);
+                _ = FinishWarpAsync(u);
                 return;
             }
             if (u.PlayerId != gameplayState.Snapshot.PlayerId) return;
@@ -52,11 +51,12 @@ namespace FFOne.UI
         }
         void TeleportTo(int map, int x, int y, int z)
         {
-            ApplyServerRelocation(map, x, y, z);
-            gameplayUi?.ShowTeleportArrival();
+            // A follow-up position correction belongs to the transition already on screen.
+            if (worldTransition) ApplyServerRelocation(map, x, y, z);
+            else _ = FinishWarpAsync(new TravelUpdate { Map = map, X = x, Y = y, Z = z });
         }
 
-        async Task PresentWarpDepartureAsync(CancellationToken cancellation)
+        async Task PresentWarpDepartureAsync(bool portal, CancellationToken cancellation)
         {
             var layers = UiLayers.For(Root);
             var hud = layers.Host(UiLayer.Hud);
@@ -70,15 +70,13 @@ namespace FFOne.UI
             {
                 hud.style.display = notices.style.display = DisplayStyle.None;
                 flash = NativeCombatEffect.SpawnWarp(networkWorld.Player, networkWorld.View);
-                PlayUiSound("dexbot_warp");
-                float start = Time.realtimeSinceStartup;
-                float elapsed = 0;
-                while (elapsed < TutorialEffectPlayback.WarpDuration + 1f)
+                // S.C.A.M.P.E.R. already played the operator's take and transport cue.
+                if (portal) PlayUiSound("dexbot_warp");
+                double cut = Time.realtimeSinceStartupAsDouble + TutorialEffectPlayback.WarpDuration - .001;
+                while (Time.realtimeSinceStartupAsDouble < cut)
                 {
-                    bars.style.backgroundColor = new Color(0, 0, 0, TutorialEffectPlayback.WarpFade(elapsed));
                     await Task.Yield();
                     cancellation.ThrowIfCancellationRequested();
-                    elapsed = Time.realtimeSinceStartup - start;
                 }
             }
             finally
@@ -90,59 +88,120 @@ namespace FFOne.UI
             }
         }
 
+        async Task EnterPortalAsync(TravelUpdate destination, FusionClient active, CancellationToken cancellation)
+        {
+            // Only portals require LOADING_COMPLETE. Clear source actors before reusing their IDs.
+            networkWorld.LocalNano?.Clear();
+            networkWorld.Replicas?.ClearWarpSource();
+            await movementTask;
+            cancellation.ThrowIfCancellationRequested();
+            bool instance = WorldTravelCatalog.Load().Warps.Any(w => w.Map != 0 && w.X == destination.X &&
+                w.Y == destination.Y && w.Z == destination.Z);
+            var entry = await active.CompleteWarpAsync(destination, instance, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            if (networkWorld.MapNumber == 0 && entry.MapNumber != 0)
+                rosterReturnPosition = WorldCoordinates.ToServer(gameplayState.Snapshot.WorldPosition);
+            networkWorld.RelocateMap(entry.MapNumber, entry.X, entry.Y, entry.Z);
+            gameplayState.Relocate(entry.MapNumber, entry.X, entry.Y, entry.Z);
+            foreach (var packet in entry.BootstrapPackets)
+                HandleGameplayEvent(new NetworkEvent(true, packet));
+        }
+
+        async Task WaitForDestinationAsync(double visibleSince, CancellationToken cancellation)
+        {
+            double deadline = Time.realtimeSinceStartupAsDouble + 120;
+            while (Time.realtimeSinceStartupAsDouble - visibleSince < 1)
+            {
+                await Task.Yield();
+                cancellation.ThrowIfCancellationRequested();
+            }
+            // Drain the initial interest packets, including arrivals during the minimum display time.
+            // Later unrelated traffic should never extend a transfer.
+            long tail = Session.EventTail;
+            bool Ready() => Session.EventsRead >= tail && deferredGameplayEvents.Count == 0 &&
+                networkWorld.Stream.DestinationReady && (!worldShinies || !worldShinies.ModelsPending) &&
+                !networkWorld.Replicas.ModelsPending && !networkWorld.LocalNano.ModelPending;
+            while (true)
+            {
+                if (!string.IsNullOrEmpty(networkWorld.LastError)) throw new InvalidOperationException(networkWorld.LastError);
+                if (Time.realtimeSinceStartupAsDouble > deadline) throw new TimeoutException("Destination scene did not load.");
+                if (!Ready())
+                {
+                    await Task.Yield();
+                    cancellation.ThrowIfCancellationRequested();
+                    continue;
+                }
+                await WaitForWorldPresentationAsync(networkWorld.View, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (Ready()) return;
+            }
+        }
+
         async Task FinishWarpAsync(TravelUpdate destination)
         {
             if (worldTransition || worldLifetime == null) return;
-            worldTransition = true; var operation = worldLifetime; var active = Session;
+            worldTransition = true;
+            var operation = worldLifetime;
+            var active = Session;
+            var cancellation = operation.Token;
             try
             {
-                // Only WarpOk commits the departure, including for group passengers.
+                bool portal = destination.Type == ProtocolTravel.WarpOk;
+                bool transport = destination.Type == ProtocolTravel.TripOk;
                 gameplayUi.Windows.Close();
-                SetBusy(true); SetStatus("");
+                SetBusy(true);
+                SetStatus("");
                 movementPending = lastMovementWasMoving = false;
-                networkWorld.BeginWarpDeparture();
-                await PresentWarpDepartureAsync(operation.Token);
-                if (!CurrentWorldOperation(operation)) return;
-                await ShowLoadingAsync(IsFuture(destination.X, destination.Y, SelectedCharacter) ? FrontendLoadingStage.FutureAssets : FrontendLoadingStage.PastAssets);
-                if (!CurrentWorldOperation(operation)) return;
-                // The overlay has rendered. Retire the source cast before LOADING_COMPLETE
-                // can populate the destination with the same network identities.
-                networkWorld.LocalNano?.Clear();
-                networkWorld.Replicas?.ClearWarpSource();
-                await movementTask;
-                if (!CurrentWorldOperation(operation)) return;
-                bool instance = WorldTravelCatalog.Load().Warps.Any(w => w.Map != 0 && w.X == destination.X && w.Y == destination.Y && w.Z == destination.Z);
-                var entry = await active.CompleteWarpAsync(destination, instance, operation.Token);
-                if (!CurrentWorldOperation(operation)) return;
-                // RustyFusion persists the last exterior position when exiting from a private instance.
-                if (networkWorld.MapNumber == 0 && entry.MapNumber != 0)
-                    rosterReturnPosition = WorldCoordinates.ToServer(gameplayState.Snapshot.WorldPosition);
-                networkWorld.RelocateMap(entry.MapNumber, entry.X, entry.Y, entry.Z);
-                gameplayState.Relocate(entry.MapNumber, entry.X, entry.Y, entry.Z);
-                foreach (var f in entry.BootstrapPackets) HandleGameplayEvent(new NetworkEvent(true, f));
-                if (audio) await audio.PreloadWorldAsync(WorldCoordinates.FromServer(entry.X, entry.Y, entry.Z), entry.MapNumber != 0, operation.Token, entry.MapNumber);
-                if (!CurrentWorldOperation(operation)) return;
-                SetLoadingProgress(1, 1);
-                await ShowLoadingAsync(IsFuture(entry.X, entry.Y, SelectedCharacter) ? FrontendLoadingStage.FutureArea : FrontendLoadingStage.PastArea, false);
-                // Let the streamer retire the preceding map before its readiness is observed.
-                await Task.Yield();
-                if (!CurrentWorldOperation(operation)) return;
-                float started = Time.realtimeSinceStartup;
-                while (!networkWorld.IsReady)
+                networkWorld.MovementEnabled = false;
+                if (portal || transport)
                 {
-                    operation.Token.ThrowIfCancellationRequested();
-                    if (!string.IsNullOrEmpty(networkWorld.LastError)) throw new InvalidOperationException(networkWorld.LastError);
-                    if (Time.realtimeSinceStartup - started > 120) throw new TimeoutException("Destination scene did not load.");
-                    await Task.Yield(); if (!CurrentWorldOperation(operation)) return;
+                    if (transport) networkWorld.Replicas.RetainWarpActors(true);
+                    networkWorld.BeginWarpDeparture();
+                    await PresentWarpDepartureAsync(portal, cancellation);
+                    cancellation.ThrowIfCancellationRequested();
                 }
-                lastMovementPosition = movementPosition = networkWorld.Player.position; lastMovementAt = nextMovementAt = Time.unscaledTime;
-                await WaitForWorldPresentationAsync(networkWorld.View, operation.Token);
-                if (!CurrentWorldOperation(operation)) return;
+
+                bool future = IsFuture(destination.X, destination.Y, SelectedCharacter);
+                var loading = ShowLoadingAsync(future ? FrontendLoadingStage.FutureAssets : FrontendLoadingStage.PastAssets);
+                if (!portal && !transport)
+                {
+                    // Apply position packets in arrival order, before yielding to any later correction.
+                    ApplyServerRelocation(destination.Map, destination.X, destination.Y, destination.Z);
+                    gameplayState.Relocate(destination.Map, destination.X, destination.Y, destination.Z);
+                }
+                await loading;
+                cancellation.ThrowIfCancellationRequested();
+                double visibleSince = Time.realtimeSinceStartupAsDouble;
+                if (portal) await EnterPortalAsync(destination, active, cancellation);
+                if (transport)
+                {
+                    // The shard already refreshed interest on TripOk. Preserve those new actors.
+                    networkWorld.Replicas.RetainWarpActors(false);
+                    int map = networkWorld.MapNumber;
+                    ApplyServerRelocation(map, destination.X, destination.Y, destination.Z);
+                    gameplayState.Relocate(map, destination.X, destination.Y, destination.Z);
+                }
+                cancellation.ThrowIfCancellationRequested();
+                int currentMap = networkWorld.MapNumber;
+                if (audio) await audio.PreloadWorldAsync(networkWorld.Player.position, currentMap != 0, cancellation, currentMap);
+                cancellation.ThrowIfCancellationRequested();
+                SetLoadingProgress(.5f, 1);
+                var point = WorldCoordinates.ToServer(networkWorld.Player.position);
+                future = IsFuture(point.x, point.y, SelectedCharacter);
+                await ShowLoadingAsync(future ? FrontendLoadingStage.FutureArea : FrontendLoadingStage.PastArea, false);
+                cancellation.ThrowIfCancellationRequested();
+                ApplyWorldNano(gameplayState.Snapshot);
+                await WaitForDestinationAsync(visibleSince, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                SetLoadingProgress(1, 1);
+                lastMovementPosition = movementPosition = networkWorld.Player.position;
+                lastMovementAt = nextMovementAt = Time.unscaledTime;
                 audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, relocated: true, mapNumber: networkWorld.MapNumber);
                 audio?.SetMode(RetrobutionAudioController.Mode.World);
-                movementPending = lastMovementWasMoving = false; networkWorld.MovementEnabled = true;
-                HideLoading();
-                SetStatus(""); worldTransition = false;
+                movementPending = lastMovementWasMoving = false;
+                networkWorld.MovementEnabled = true;
+                SetStatus("");
+                worldTransition = false;
                 SyncWorldNano(gameplayState.Snapshot);
             }
             catch (OperationCanceledException) when (!CurrentWorldOperation(operation)) { }

@@ -38,6 +38,59 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void AnimatedBeltExtendsTheSquareUpwardWithoutShrinkingTheNano()
+        {
+            var original = Matrix4x4.Perspective(45, 1, .3f, 1000);
+            var belt = GameplayNanoRenderStage.BeltProjection(new Vector2(72, 160), .3f, 1000);
+            foreach (var point in new[] { new Vector3(.1f, .2f, -.8f), new Vector3(-.1f, -.25f, -.9f) })
+            {
+                var before = original.MultiplyPoint(point);
+                var after = belt.MultiplyPoint(point);
+                Assert.That(after.x, Is.EqualTo(before.x).Within(.0001f));
+                Assert.That((1 + after.y) * 80, Is.EqualTo((1 + before.y) * 36).Within(.001f));
+            }
+        }
+
+        [TestCase("nano_chowder")]
+        [TestCase("nano_hex")]
+        public void JumpingNanoHasHeadroomAtOriginalCameraDistance(string name)
+        {
+            var model = Object.Instantiate(NativeModelAssets.Load($"characters/nanos/{name}/{name}"));
+            var baked = new Mesh();
+            try
+            {
+                var rotation = Quaternion.LookRotation(Quaternion.Euler(-10, 0, 0) * Vector3.back);
+                var eye = GameplayNanoRenderStage.BeltCameraPosition;
+                Assert.That(Vector3.Distance(eye, Vector3.up * .3f), Is.EqualTo(.8f).Within(.0001f));
+                var view = Matrix4x4.TRS(model.transform.position + eye, rotation, new Vector3(1, 1, -1)).inverse;
+                var projection = GameplayNanoRenderStage.BeltProjection(new Vector2(72, 160), .3f, 1000);
+                var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>();
+                float peak = 0;
+                foreach (AnimationState idle in model.GetComponentInChildren<Animation>())
+                {
+                    if (!idle.name.StartsWith("stand", System.StringComparison.OrdinalIgnoreCase)) continue;
+                    for (int i = 0; i < 32; i++)
+                    {
+                        idle.clip.SampleAnimation(model, idle.length * i / 32);
+                        foreach (var skin in skins)
+                        {
+                            skin.BakeMesh(baked);
+                            var matrix = projection * view * skin.localToWorldMatrix;
+                            foreach (var vertex in baked.vertices)
+                                peak = Mathf.Max(peak, (1 + matrix.MultiplyPoint(vertex).y) * 80);
+                        }
+                    }
+                }
+                Assert.That(peak, Is.InRange(73f, 159f), "Jump should clear the old frame without clipping at the new top.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(model);
+                Object.DestroyImmediate(baked);
+            }
+        }
+
+        [Test]
         public void TallNanoIdlesStayInsideTheSquarePortrait()
         {
             var catalog = GameplayUiCatalog.Load();

@@ -159,13 +159,15 @@
       <ui:VisualElement name="hud-exp-cursor" class="retro-control" picking-mode="Ignore" style="left:7px; top:0px; width:3px; height:5px;background-image:url('../../Artwork/en/HUD/fcc607b4e7390722496f8684.png'); -unity-background-scale-mode:stretch-to-fill; display:none;" />
       <ui:VisualElement class="ff-status-stack" picking-mode="Ignore">
         <ui:VisualElement class="ff-status-card" picking-mode="Ignore">
-          <ui:VisualElement name="hud-player-background" class="retro-control" picking-mode="Ignore" style="left:0px; top:6px; width:255px; height:66px;background-image:url('../../Artwork/en/HUD/77354fd73ed283f1e63c01df.png'); -unity-background-scale-mode:stretch-to-fill; " />
-          <ui:VisualElement name="hud-name-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:60px; top:5px; width:190px; height:20px;"><ui:Label name="hud-name" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
-          <ui:VisualElement name="hud-level-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:90px; top:24px; width:60px; height:20px;"><ui:Label name="hud-level" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
-          <ui:VisualElement name="hud-hp-damage" class="retro-control" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:red;" />
-          <ui:VisualElement name="hud-hp" class="retro-control" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; " />
-          <ui:Image scale-mode="StretchToFill" name="hud-portrait" class="retro-control hud-portrait" picking-mode="Ignore" />
-          <ui:VisualElement name="hud-disk-front" class="retro-control" picking-mode="Ignore" style="left:1px; top:49px; width:69px; height:23px;background-image:url('../../Artwork/en/shared/4b53f9a6c4878a875ce4563c.png'); -unity-background-scale-mode:stretch-to-fill; " />
+          <ui:VisualElement class="ff-status-details" picking-mode="Ignore">
+            <ui:VisualElement name="hud-player-background" class="retro-control" picking-mode="Ignore" style="left:0px; top:6px; width:255px; height:66px;background-image:url('../../Artwork/en/HUD/77354fd73ed283f1e63c01df.png'); -unity-background-scale-mode:stretch-to-fill; " />
+            <ui:VisualElement name="hud-name-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:60px; top:5px; width:190px; height:20px;"><ui:Label name="hud-name" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
+            <ui:VisualElement name="hud-level-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:90px; top:24px; width:60px; height:20px;"><ui:Label name="hud-level" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
+            <ui:VisualElement name="hud-hp-damage" class="retro-control" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:red;" />
+            <ui:VisualElement name="hud-hp" class="retro-control" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; " />
+            <ui:Image scale-mode="StretchToFill" name="hud-portrait" class="retro-control hud-portrait" picking-mode="Ignore" />
+            <ui:VisualElement name="hud-disk-front" class="retro-control" picking-mode="Ignore" style="left:1px; top:49px; width:69px; height:23px;background-image:url('../../Artwork/en/shared/4b53f9a6c4878a875ce4563c.png'); -unity-background-scale-mode:stretch-to-fill; " />
+          </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement class="ff-compass ui-suppressed" picking-mode="Ignore">
           <ui:VisualElement class="ff-compass-axis" picking-mode="Ignore" />
@@ -174,20 +176,7 @@
           <ui:Label class="ff-compass-cardinal ff-label" picking-mode="Ignore" />
           <ui:Label class="ff-compass-cardinal ff-label" picking-mode="Ignore" />
           <ui:VisualElement class="ff-compass-icons" picking-mode="Ignore">
-            <!-- Two lanes with 14 non-overlapping markers each. -->
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
-            <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
+            <!-- One row of up to 15 markers, drawn over the cardinal labels. -->
             <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
             <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
             <ui:Image class="ff-compass-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />

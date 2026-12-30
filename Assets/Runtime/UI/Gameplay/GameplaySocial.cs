@@ -108,6 +108,7 @@ namespace FFOne.UI
                 bool own = groupChat ? u.Id == session.Snapshot.PlayerId : u.Uid == session.Snapshot.CharacterUid;
                 long buddy = groupChat ? 0 : own ? u.ToUid : u.Uid;
                 AppendChat(channel, FormatChat("direct", name, u.Text), buddy: buddy, source: channel);
+                if (!own && !showChatInGame) chatPreview.Reveal();
                 if (!own && chatChannel != channel)
                     (groupChat ? groupTab : buddyTab).AddToClassList("ff-chat-unread");
                 AppendChat(ChatChannel.All, FormatChat(groupChat ? "group" : "buddy", name, u.Text), source: channel);

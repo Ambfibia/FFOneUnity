@@ -59,6 +59,38 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void MobInvisibilityUsesOwnServerMaskAndResetsOnWorldEntry()
+        {
+            var session = GameplayUiValidationData.Session();
+            int player = session.Snapshot.PlayerId;
+            var request = ProtocolAdministration.Request("invisible", Array.Empty<string>(), player);
+            Assert.That(request.PacketType, Is.EqualTo(0x1300006au));
+            CollectionAssert.AreEqual(ProtocolTravel.Words(player, 2), request.Payload);
+            bool Matches(int target, ProtocolFrame frame) =>
+                GameplayUiController.MatchesAdminValueReply("invisible", player, target, frame.Payload);
+            ProtocolFrame Reply(int id, int flag, int mask) =>
+                new(ProtocolWorld.SpecialStateSuccess, ProtocolTravel.Words(id, flag | mask << 8));
+            foreach (var wrong in new[] { Reply(player + 1, 2, 2), Reply(player, 16, 18) })
+            {
+                Assert.False(Matches(1, wrong));
+                Assert.False(session.ApplyFrame(wrong));
+                Assert.False(session.Snapshot.InvisibleToMobs);
+            }
+            var on = Reply(player, 2, 18);
+            var off = Reply(player, 2, 16);
+            Assert.True(Matches(1, on));
+            Assert.False(Matches(0, on));
+            Assert.True(Matches(0, off));
+            Assert.True(session.ApplyFrame(on));
+            Assert.True(session.Snapshot.InvisibleToMobs);
+            Assert.True(session.ApplyFrame(off));
+            Assert.False(session.Snapshot.InvisibleToMobs);
+            session.ApplyFrame(on);
+            session.SetWorld(GameplayUiValidationData.Entry());
+            Assert.False(session.Snapshot.InvisibleToMobs);
+        }
+
+        [Test]
         public void AdminCharacterConfirmsOnlyTheRequestedPlayerKindAndTarget()
         {
             bool Matches(string key, byte[] payload) => GameplayUiController.MatchesAdminValueReply(key, 37, 12, payload);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace FFOne.World
@@ -13,10 +14,14 @@ namespace FFOne.World
     {
         internal const float DefaultHorizon = 340;
         const float NearDistance = 130;
+        const float FadeDistance = 32; // NativeWorld's fade interval
+        const double PreparationSeconds = .002;
+        static readonly ProfilerMarker prepareScenery = new("FFOne.World.PrepareScenery");
 
         sealed class Group
         {
-            internal readonly List<Renderer> Renderers = new();
+            internal Transform PendingModel;
+            internal Renderer[] Renderers;
             internal Vector3 Minimum = Vector3.positiveInfinity;
             internal Vector3 Maximum = Vector3.negativeInfinity;
             internal Vector4 CenterEnd;
@@ -24,23 +29,28 @@ namespace FFOne.World
             internal bool Unbounded, Applied, ResidencyPending, HasNearParts;
             internal bool? Hidden;
 
-            internal void Add(Transform model, Renderer[] renderers)
+            internal void Measure(Transform model)
             {
-                Renderers.AddRange(renderers);
-                if (Unbounded) return;
                 Vector3 localMin = Vector3.positiveInfinity, localMax = Vector3.negativeInfinity;
-                foreach (var renderer in renderers)
+                var toModel = model.worldToLocalMatrix;
+                foreach (var renderer in Renderers)
                 {
-                    if (!renderer.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh)
+                    if (!renderer || !renderer.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh)
                     {
                         Unbounded = true;
                         return;
                     }
                     var bounds = filter.sharedMesh.bounds;
-                    Accumulate(bounds.min, bounds.max, model.worldToLocalMatrix * renderer.transform.localToWorldMatrix,
+                    Accumulate(bounds.min, bounds.max, toModel * renderer.transform.localToWorldMatrix,
                         ref localMin, ref localMax);
                 }
                 Accumulate(localMin, localMax, model.localToWorldMatrix, ref Minimum, ref Maximum);
+            }
+
+            internal void HideUntilPrepared(bool hidden)
+            {
+                foreach (var renderer in Renderers)
+                    if (renderer) renderer.forceRenderingOff = hidden;
             }
         }
 
@@ -54,6 +64,10 @@ namespace FFOne.World
         readonly HashSet<Group> groups = new();
         readonly HashSet<Renderer> near = new();
         readonly WorldMaterialState.CellTextures textures = new();
+        readonly Queue<Group> pending = new();
+        internal bool Preparing => pending.Count != 0;
+        internal Exception PreparationError { get; private set; }
+        int activationFrame;
         WorldStreamer stream;
         Camera view;
         Vector3 previousCamera;
@@ -64,21 +78,41 @@ namespace FFOne.World
         {
             stream = WorldStreamer.ForScene(gameObject.scene);
             view = stream ? stream.View : Camera.main;
+            activationFrame = Time.frameCount;
+            CaptureModels();
+            if (!stream || stream.Tutorial || !stream.CanMove)
+                while (Preparing) Prepare(pending.Dequeue());
+        }
+
+        // Capture the authored hierarchy before animation rigs and billboards reparent it.
+        void CaptureModels()
+        {
             foreach (Transform model in transform)
             {
                 var renderers = model.GetComponentsInChildren<Renderer>(true);
                 if (renderers.Length == 0) continue;
-                bool supported = WorldMaterialState.Prepare(renderers, textures, stream);
-                var group = new Group
-                {
-                    Unbounded = !supported || IsRailSegment(model.name) ||
-                        model.GetComponentInChildren<Animation>(true) || model.GetComponentInChildren<Animator>(true)
-                };
-                group.Add(model, renderers);
+                var group = new Group { PendingModel = model, Renderers = renderers };
                 models.Add(model, group);
                 groups.Add(group);
                 group.HasNearParts = model.CompareTag("NearScenery");
                 if (group.HasNearParts) near.UnionWith(renderers);
+                pending.Enqueue(group);
+            }
+        }
+
+        void Prepare(Group group)
+        {
+            var model = group.PendingModel;
+            if (!model) return;
+            group.PendingModel = null;
+            bool supported = WorldMaterialState.Prepare(group.Renderers, textures, stream);
+            group.Unbounded = group.Unbounded || !supported || IsRailSegment(model.name) ||
+                model.GetComponentInChildren<Animation>(true) || model.GetComponentInChildren<Animator>(true);
+            if (!group.Unbounded) group.Measure(model);
+            if (started)
+            {
+                group.HideUntilPrepared(false);
+                BindRange(group);
             }
         }
 
@@ -87,11 +121,14 @@ namespace FFOne.World
         {
             if (started || !part || !models.TryGetValue(anchor, out var group) ||
                 !models.TryGetValue(part, out var other) || other == group) return;
+            // WorldBarrierPanel fits its planes in Start. Measure the original geometry now.
+            Prepare(group);
+            Prepare(other);
             group.Minimum = Vector3.Min(group.Minimum, other.Minimum);
             group.Maximum = Vector3.Max(group.Maximum, other.Maximum);
             group.Unbounded |= other.Unbounded;
             group.HasNearParts |= other.HasNearParts;
-            group.Renderers.AddRange(other.Renderers);
+            group.Renderers = group.Renderers.Concat(other.Renderers).ToArray();
             groups.Remove(other);
             models[part] = group;
         }
@@ -99,24 +136,52 @@ namespace FFOne.World
         void Start()
         {
             started = true;
+            horizon = view ? view.farClipPlane : DefaultHorizon;
+            visibility = stream ? stream.Visibility : 5;
             foreach (var group in groups)
             {
-                if (group.Unbounded || !TryContract(group.Minimum, group.Maximum, out group.CenterEnd))
-                {
-                    group.Unbounded = true;
-                    continue;
-                }
-                group.AuthoredEnd = group.CenterEnd.w;
-                ApplyRange(group);
+                if (group.PendingModel) group.HideUntilPrepared(true);
+                else BindRange(group);
             }
-            SetHorizon(view ? view.farClipPlane : DefaultHorizon, stream ? stream.Visibility : 5);
+        }
+
+        void BindRange(Group group)
+        {
+            if (group.Unbounded || !TryContract(group.Minimum, group.Maximum, out group.CenterEnd))
+            {
+                group.Unbounded = true;
+                return;
+            }
+            group.AuthoredEnd = group.CenterEnd.w;
+            group.CenterEnd.w = RangeEnd(group);
+            ApplyRange(group);
+        }
+
+        void PrepareBatch()
+        {
+            using var marker = prepareScenery.Auto();
+            double until = Time.realtimeSinceStartupAsDouble + PreparationSeconds;
+            try
+            {
+                do
+                {
+                    Prepare(pending.Dequeue());
+                }
+                while (Preparing && Time.realtimeSinceStartupAsDouble < until);
+            }
+            catch (Exception error)
+            {
+                PreparationError = error;
+                pending.Clear();
+            }
         }
 
         void OnEnable()
         {
             if (!started) return;
             foreach (var group in groups)
-                if (!group.Unbounded) ApplyRange(group);
+                if (group.PendingModel) group.HideUntilPrepared(true);
+                else if (!group.Unbounded) ApplyRange(group);
         }
 
         void OnDisable()
@@ -124,19 +189,23 @@ namespace FFOne.World
             hasCamera = false;
             foreach (var group in groups)
                 if (group.Applied) ClearRange(group);
+                else if (group.PendingModel) group.HideUntilPrepared(false);
         }
 
         void OnDestroy() => textures.Release();
 
-        public static void MarkDynamic(Transform target)
+        public static void MarkDynamic(Transform target) => PrepareModel(target, moving: true);
+
+        internal static void PrepareModel(Transform target, bool moving = false)
         {
             if (!target) return;
             var range = target.GetComponentInParent<WorldObjectRange>(true);
             if (!range) return;
             while (target && target.parent != range.transform) target = target.parent;
             if (!target || !range.models.TryGetValue(target, out var group)) return;
-            group.Unbounded = true;
-            if (group.Applied) ClearRange(group);
+            group.Unbounded |= moving;
+            range.Prepare(group);
+            if (moving && group.Applied) ClearRange(group);
         }
 
         static void ClearRange(Group group)
@@ -162,6 +231,7 @@ namespace FFOne.World
 
         void LateUpdate()
         {
+            if (Preparing && Time.frameCount != activationFrame) PrepareBatch();
             if (!view) view = stream ? stream.View : Camera.main;
             if (!view) return;
             if (view.farClipPlane != horizon || stream && stream.Visibility != visibility)
@@ -230,13 +300,32 @@ namespace FFOne.World
             this.visibility = visibility;
             foreach (var group in groups)
             {
-                if (group.Unbounded) continue;
-                float end = group.AuthoredEnd >= DefaultHorizon ? distance :
-                    Mathf.Min(distance, group.AuthoredEnd * (.5f + visibility * .1f));
+                if (group.Unbounded || group.PendingModel) continue;
+                float end = RangeEnd(group);
                 if (group.CenterEnd.w == end) continue;
                 group.CenterEnd.w = end;
                 ApplyRange(group);
             }
+        }
+
+        float RangeEnd(Group group)
+        {
+            if (group.AuthoredEnd < DefaultHorizon)
+                return Mathf.Min(horizon, group.AuthoredEnd * (.5f + visibility * .1f));
+            if (horizon >= DefaultHorizon) return horizon;
+            // Limit the adjustment to horizontal spans whose height and width
+            // fit inside one fade interval. Broad scenery keeps the selected range.
+            Vector3 size = group.Maximum - group.Minimum;
+            if (size.y > FadeDistance || Mathf.Min(size.x, size.z) > FadeDistance) return horizon;
+            // A 512 m slider track can extend beyond the reduced camera horizon on
+            // both sides. Start the centre-based fade outside its geometry.
+            return Mathf.Max(horizon, MinimumRangeEnd(group.Minimum, group.Maximum, group.CenterEnd));
+        }
+
+        static float MinimumRangeEnd(Vector3 minimum, Vector3 maximum, Vector3 center)
+        {
+            var farthest = Vector3.Max(Abs(minimum - center), Abs(maximum - center));
+            return farthest.magnitude + FadeDistance;
         }
 
         static void SetRange(Renderer renderer, Vector4 value)
@@ -258,9 +347,7 @@ namespace FFOne.World
             int code = Mathf.Min(15, (int)Mathf.Floor((Mathf.Clamp(radius * 35, 75, DefaultHorizon) - 75) / 265 * 15 + .5f));
             Vector3 decoded = new(8192 - (x + .5f) * 16, -18000 + (y + .5f) * 20, (z + .5f) * 16);
             float end = 75 + code / 15f * 265;
-            Vector3 low = Abs(minimum - decoded), high = Abs(maximum - decoded);
-            Vector3 farthest = Vector3.Max(low, high);
-            if (farthest.magnitude + 32 >= end) return false;
+            if (MinimumRangeEnd(minimum, maximum, decoded) >= end) return false;
             centerEnd = new Vector4(decoded.x, decoded.y, decoded.z, end); return true;
         }
         static bool Quantize(float value, float minimum, float step, int levels, out int code)

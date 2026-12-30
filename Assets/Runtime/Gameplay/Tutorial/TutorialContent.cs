@@ -20,6 +20,7 @@ namespace FFOne.Tutorial
     public sealed class TutorialActorDefinition
     {
         public int NpcType, MaxHp, Style, Class;
+        internal bool Hostile => NpcType is >= 2674 and <= 2678;
         public string Name;
         public float Scale = 1, AttackRange, Height, Radius;
         public float WalkAnimationSpeed = 1, RunAnimationSpeed = 1;

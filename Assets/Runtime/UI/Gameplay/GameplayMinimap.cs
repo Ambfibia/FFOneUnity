@@ -161,8 +161,9 @@ namespace FFOne.UI
             SetObjective(null, false);
         }
 
-        public void SetObjective(GameplayMissionPresentation mission, bool visible, string progress = null)
+        public void SetObjective(GameplayMissionPresentation mission, bool visible, string progress = null, float opacity = 1)
         {
+            objective.style.opacity = opacity;
             objective.style.display = visible && mission != null ? DisplayStyle.Flex : DisplayStyle.None;
             string title = mission?.Title ?? "";
             if (displayedTitle != title)

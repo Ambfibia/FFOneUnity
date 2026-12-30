@@ -67,6 +67,7 @@ namespace FFOne.Network
         public const uint NpcEnter = 0x3100000b, NpcLeave = 0x3100000c, NpcMove = 0x3100000d, NpcNew = 0x3100000e;
         public const uint NpcsAround = 0x3100000f, PlayersLeave = 0x31000010, NpcsLeave = 0x31000011;
         public const uint SpecialStateRequest = 0x1300007a, SpecialStateSuccess = 0x310000c3, SpecialStateChanged = 0x310000c4;
+        internal const byte InvisibleToMobsFlag = 2;
         public const byte FullUiFlag = 16;
 
         // 0104 toggles one bit. The reply contains both the requested bit and the complete new mask.

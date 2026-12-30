@@ -15,13 +15,12 @@ namespace FFOne.World
         // Strong pads are still ascending when the automatic impulse period expires.
         internal static float Advance(float velocity, float age, bool held, float delta)
         {
-            if (age < 2.5f || held) return NativePlayerMotor.AdvanceJump(velocity, delta);
+            // Releasing can brake the remaining upward impulse of a strong pad.
+            // Gravity and terminal speed are the same for every descent.
+            if (velocity <= 0 || age < 2.5f || held) return NativePlayerMotor.AdvanceJump(velocity, delta);
             const float gravity = NativePlayerMotor.Gravity;
-            if (velocity > 0) velocity *= Mathf.Pow(.5f, 60 * delta);
-            float extra = velocity > 0 ? 1 : Mathf.InverseLerp(-gravity * .5f, -gravity, velocity);
-            float change = gravity * delta * (1 + extra);
-            if (Mathf.Abs(velocity) < .75f) change *= .3f;
-            return Mathf.Max(-2 * gravity, velocity - change);
+            velocity *= Mathf.Pow(.5f, 60 * delta);
+            return Mathf.Max(0, velocity - 2 * gravity * delta);
         }
 
         internal WorldJumpPad(WorldSceneJumpPad trigger)

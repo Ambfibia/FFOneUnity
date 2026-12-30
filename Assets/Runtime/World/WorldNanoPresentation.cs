@@ -143,21 +143,14 @@ namespace FFOne.World
         }
 
         readonly List<Sound> sounds = new();
+        // A queued line can still be loading, or waiting for the call line to finish.
+        internal bool VoicePending => sounds.Exists(sound => sound.Voice && !sound.Farewell);
         static int playingSources;
-        // Unity 2.x VOLoad/SFXLoad set rolloffFactor to 0.1. Unity 6 exposes a
-        // per-source distance curve. Sample the corresponding inverse-distance law.
-        static AnimationCurve attenuation;
-        static AnimationCurve NanoAttenuation()
-        {
-            if (attenuation != null) return attenuation;
-            var keys = new Keyframe[41];
-            for (int distance = 0; distance <= 40; distance++)
-            {
-                float volume = 1f / (1 + .1f * Mathf.Max(0, distance - 1));
-                keys[distance] = new Keyframe(distance / 40f, volume);
-            }
-            return attenuation = new AnimationCurve(keys);
-        }
+        // Unity 2.x VOLoad/SFXLoad used rolloffFactor 0.1. Measure from the
+        // Nano's owner to the player so camera turns and the idle orbit cannot
+        // change gain or pan in the middle of a line.
+        internal static float NanoAttenuation(float distance) =>
+            1f / (1 + .1f * Mathf.Clamp(distance - 1, 0, 39));
 
         void QueueVoice(string owner, string[] takes, bool farewell)
         {
@@ -200,6 +193,8 @@ namespace FFOne.World
         void UpdateSounds()
         {
             if (sounds.Count == 0) return;
+            var player = listener?.Invoke();
+            float attenuation = player ? NanoAttenuation(Vector3.Distance(transform.position, player.position)) : 1;
             Sound previousVoice = null;
             for (int i = 0; i < sounds.Count;)
             {
@@ -211,7 +206,7 @@ namespace FFOne.World
                 if (!ReferenceEquals(cue.Source, null))
                 {
                     if (!cue.Source || !cue.Source.isPlaying) { ReleaseSound(i); continue; }
-                    cue.Source.volume = Gain(cue.Voice);
+                    cue.Source.volume = Gain(cue.Voice) * attenuation;
                 }
                 else if (!waitForVoice && cue.Request.isDone)
                 {
@@ -220,13 +215,9 @@ namespace FFOne.World
                     var root = new GameObject("Nano audio " + clip.name);
                     root.transform.SetParent(transform.parent, false);
                     root.transform.position = cue.Farewell ? transform.position : position;
-                    cue.Source = GameAudio.AddSource(root, cue.Voice ? AudioBus.Voice : AudioBus.SFX);
-                    cue.Source.spatialBlend = 1;
-                    // The listener orbits with the camera. Fast turns must not bend speech pitch.
-                    if (cue.Voice) cue.Source.dopplerLevel = 0;
-                    cue.Source.maxDistance = 40; cue.Source.rolloffMode = AudioRolloffMode.Custom;
-                    cue.Source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, NanoAttenuation());
-                    cue.Source.volume = Gain(cue.Voice); cue.Source.clip = clip;
+                    cue.Source = GameAudio.AddCenteredSource(root, cue.Voice ? AudioBus.Voice : AudioBus.SFX);
+                    cue.Source.volume = Gain(cue.Voice) * attenuation;
+                    cue.Source.clip = clip;
                     cue.Source.Play(); playingSources++;
                     AudioStarted?.Invoke(cue.Address, cue.Source);
                 }
