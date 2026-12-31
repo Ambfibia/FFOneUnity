@@ -9,6 +9,35 @@ namespace FFOne.Tests
 {
     public sealed class SettingsPreferencesTests
     {
+        [TestCase("upscale_preset", 1, 4)]
+        [TestCase("frame_generation", 0, 2)]
+        public void GraphicsChoicesMigrateAndRespectApplyAndReset(string name, int initial, int maximum)
+        {
+            string key = "graphics." + name;
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var old = SettingsPreferences.Defaults();
+                ((JObject)old["graphics"]).Remove(name);
+                File.WriteAllText(file, old.ToString());
+                var prefs = new SettingsPreferences(file);
+                Assert.IsNull(prefs.LoadError);
+                Assert.AreEqual(initial, prefs.Get<int>(key));
+                prefs.Set(key, maximum);
+                prefs.Cancel();
+                Assert.AreEqual(initial, prefs.Get<int>(key));
+                prefs.Set(key, maximum);
+                prefs.Apply();
+                prefs = new SettingsPreferences(file);
+                Assert.AreEqual(maximum, prefs.Get<int>(key));
+                prefs.Reset("graphics");
+                Assert.AreEqual(initial, prefs.Get<int>(key));
+                prefs.Set(key, maximum + 1);
+                Assert.Throws<InvalidDataException>(() => prefs.Apply());
+            }
+            finally { File.Delete(file); }
+        }
+
         [Test]
         public void NvidiaLatencyRequiresExplicitOptInAndSurvivesDetailPresets()
         {

@@ -6,6 +6,56 @@ using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
+    internal sealed class PadQuantity
+    {
+        internal readonly TextField Field;
+        readonly int minimum;
+        internal int Maximum { get; set; }
+        int direction;
+        float started, next;
+
+        internal PadQuantity(TextField field, int minimum, int maximum)
+        {
+            Field = field;
+            this.minimum = minimum;
+            Maximum = maximum;
+            field.AddToClassList("ff-pad-quantity");
+            field.userData = this;
+        }
+
+        internal void Adjust(int delta)
+        {
+            if (Maximum < minimum) return;
+            int.TryParse(Field.value, out int value);
+            Field.value = Math.Clamp((long)value + delta, minimum, Maximum).ToString();
+        }
+
+        internal void Tick(float axis, float now)
+        {
+            int sign = axis > .4f ? 1 : axis < -.4f ? -1 : 0;
+            if (sign != direction)
+            {
+                direction = sign;
+                started = now;
+                next = now + .35f;
+                if (sign != 0) Adjust(sign);
+                return;
+            }
+            if (sign == 0 || now < next) return;
+            next = now + .12f;
+            int step = (now - started) switch
+            {
+                < .8f => 1,
+                < 1.4f => 5,
+                < 2f => 10,
+                < 2.6f => 25,
+                < 3.2f => 50,
+                _ => 100
+            };
+            Adjust(direction * step);
+        }
+    }
+
     /// <summary>Runtime presentation of cnSystemMessageManager's shared confirmation dialog.</summary>
     public sealed class GameplayPrompt : IDisposable
     {
@@ -114,11 +164,11 @@ namespace FFOne.UI
             FFWidgets.AutoFit(no);
             parent.Add(View);
         }
-        internal void EnableQuantityInput(int maximum)
+        internal PadQuantity Quantity { get; private set; }
+
+        internal void EnableQuantityInput(int maximum, int minimum = 1)
         {
-            var field = FFView.RequireClass<TextField>(View, "gameplay-prompt-value");
-            field.AddToClassList("ff-pad-quantity");
-            field.userData = maximum;
+            Quantity = new PadQuantity(FFView.RequireClass<TextField>(View, "gameplay-prompt-value"), minimum, maximum);
         }
 
         public void Cancel() => cancelAction?.Invoke();

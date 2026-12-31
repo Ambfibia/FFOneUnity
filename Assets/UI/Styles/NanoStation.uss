@@ -175,11 +175,34 @@
 .nano-preset-dialog {
     background-image:url("../Artwork/en/gameplay/mission/journal/window.png");
     -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
-    width:440px; padding:24px;
+    background-color:rgb(1,21,48); border-radius:6px; width:506px; padding:16px 20px;
 }
-.nano-preset-choose { color:cyan; height:36px; -unity-text-align:middle-center; }
-.nano-preset-dialog .ff-button { height:38px; margin-top:6px; }
-.nano-preset-dialog .nano-preset-slot { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
+.nano-preset-choose { color:cyan; height:30px; font-size:17px; -unity-text-align:middle-center; }
+.nano-preset-cost { display:none; height:22px; flex-direction:row; justify-content:center; align-items:center; }
+.nano-preset-consuming .nano-preset-cost { display:flex; }
+.nano-preset-item { width:20px; height:20px; margin-right:6px; }
+.nano-preset-price { color:rgb(255,235,4); font-size:11px; }
+.nano-preset-dialog .nano-preset-slot {
+    flex-direction:row; align-items:center; margin-top:8px; height:96px; padding:6px 9px;
+}
+.nano-preset-index {
+    width:82px; height:72px; margin-right:6px; justify-content:center;
+    background-color:rgb(0,35,69); border-radius:6px;
+}
+.nano-preset-number { color:cyan; font-size:25px; -unity-text-align:middle-center; }
+.nano-preset-status {
+    color:rgb(206,246,255); -unity-text-align:middle-center; font-size:12px;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+}
+.nano-preset-member { width:120px; align-items:center; justify-content:center; }
+.nano-preset-portrait {
+    width:60px; height:60px; background-color:rgb(0,32,63);
+    border-radius:7px; border-width:2px; border-color:rgb(0,230,255); overflow:hidden;
+}
+.nano-preset-name { width:114px; height:18px; margin-top:2px; font-size:11px; -unity-text-align:middle-center; }
+.nano-preset-dialog .nano-preset-slot:disabled { opacity:0.7; }
+.nano-preset-dialog .nano-preset-current .nano-preset-status { color:rgb(255,235,4); }
+.nano-preset-slot:hover .nano-preset-portrait, .nano-preset-slot:focus .nano-preset-portrait { border-color:rgb(0,45,77); }
 .nano-preset-dialog .ff-button:hover, .nano-preset-dialog .ff-button:focus,
 .nano-presets .ff-button:hover, .nano-presets .ff-button:focus { color:rgb(0,36,65); }
-.nano-preset-cancel { width:144px; align-self:center; }
+.nano-preset-cancel { width:144px; height:34px; margin-top:13px; align-self:center; }

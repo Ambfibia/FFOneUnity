@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using FFOne.Network;
 using FFOne.Tutorial;
 using FFOne.UI;
@@ -12,6 +13,48 @@ namespace FFOne.Tests
 {
     public sealed class GameplayMapTests
     {
+        [Test]
+        public void CompassIncludesDistantOffersSharedTurnInsAndUntrackedEnemiesOnlyInTheCurrentArea()
+        {
+            var entry = GameplayUiValidationData.Entry();
+            var load = entry.RawLoadData;
+            // Two different missions end at Flapjack, who has several placements.
+            Protocol0104.Write32(load, 2032, 5026);
+            Protocol0104.Write32(load, 2032 + 52, 5060);
+            Protocol0104.Write32(load, 2032 + 104, 450);
+            Protocol0104.Write32(load, 2036 + 104, 55);
+            Protocol0104.Write32(load, 2048 + 104, 1);
+            Protocol0104.Write32(load, 2500, WorldMissionCatalog.Load().Find(5026).MissionId);
+            var session = GameplayUiValidationData.Session();
+            session.SetWorld(entry);
+            var player = new Vector3(4200, 0, 4000);
+            session.SetLocalPosition(player);
+            var root = new VisualElement();
+            using var ui = new GameplayUiController(root, session, "en", null, null);
+            var compass = ui.Hud.Compass;
+            compass.SetVisible(true);
+            Assert.True(ui.ReceiveMapPresence(new ProtocolFrame(0x3100013b, ProtocolTravel.Words(3, 6,
+                1, 3150, 350000, 500000, 0,
+                2, 3150, 410000, 500000, 0,
+                3, 55, 445000, 500000, 0,
+                4, 2671, 490000, 500000, 0,
+                5, 3150, 640000, 810000, 0, // a copy in the interior block
+                6, 3150, 350000, 650000, 0)))); // the Darklands
+            compass.Begin(0, "en");
+            ui.PrepareCompassLocations(compass, RetrobutionMapLayout.Overworld);
+            ui.AddCompassQuests(compass, player);
+            compass.Finish(null, null, null, null);
+            var icons = root.Query<Image>(className: "ff-compass-icon").ToList()
+                .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
+            Assert.That(icons.Count, Is.EqualTo(4));
+            Assert.That(icons.Count(icon => icon.ClassListContains("ff-compass-secondary")), Is.EqualTo(1));
+            Assert.That(icons.Count(icon => icon.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_16")), Is.EqualTo(2));
+            Assert.That(icons.Count(icon => icon.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_15")), Is.EqualTo(1));
+            session.Relocate(75, 420000, 400000, 0);
+            ui.ReceiveMapPresence(new ProtocolFrame(ProtocolTravel.WarpOk, System.Array.Empty<byte>()));
+            Assert.That(ui.FindObjectivePoint(player), Is.Null, "An instance cannot borrow overworld placements.");
+        }
+
         [Test]
         public void SelectingAnotherMissionReplacesEnemyMarkersAndClearsFinishedGoals()
         {
@@ -51,8 +94,17 @@ namespace FFOne.Tests
             }
             var session = new GameplayUiSession(_ => new GameplayLevelLimits(1000, 10000));
             session.SetWorld(entry);
-            using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null);
             var player = WorldCoordinates.FromServer(350000, 640000, 0);
+            session.SetLocalPosition(player);
+            using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null);
+            void CheckMapIcon(string address)
+            {
+                Assert.That(ui.Windows.Open(GameplayWindow.Map), Is.True);
+                var marker = FFView.RequireClass<Image>(ui.Windows.View, "ff-world-map-marker");
+                Assert.That(marker.userData, Is.EqualTo(-2));
+                Assert.That(marker.image, Is.Not.Null.And.SameAs(FFWidgets.Texture(address)));
+                ui.Windows.Close();
+            }
             Vector3? Goal() => ui.FindObjectivePoint(player, RetrobutionMapLayout.Dark);
             Assert.That(Goal(), Is.Null);
             Assert.True(ui.ReceiveMapPresence(new ProtocolFrame(0x3100013b, ProtocolTravel.Words(3, 4,
@@ -61,11 +113,14 @@ namespace FFOne.Tests
                 3, task.KillTypes[1], 220000, 640000, 0,
                 4, task.KillTypes[2], 349000, 640000, 0)))); // already complete
             Assert.AreEqual(WorldCoordinates.FromServer(280000, 640000, 0), Goal());
+            CheckMapIcon("ui/en/world-map/markers/map_icon_02");
             Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000034, ProtocolTravel.Words(task.KillTypes[0]))));
             Assert.AreEqual(WorldCoordinates.FromServer(220000, 640000, 0), Goal());
             Assert.True(ui.ReceiveMapPresence(new ProtocolFrame(0x3100013b,
-                ProtocolTravel.Words(3, 1, 3, task.KillTypes[1], 230000, 640000, 0))));
+                ProtocolTravel.Words(3, 2, 3, task.KillTypes[1], 230000, 640000, 0,
+                    5, task.KillTypes[1], 200000, 640000, 0))));
             Assert.AreEqual(WorldCoordinates.FromServer(230000, 640000, 0), Goal());
+            CheckMapIcon(GameplayMinimap.Art + "map_icon_02");
             Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000034, ProtocolTravel.Words(task.KillTypes[1]))));
             Assert.That(Goal(), Is.Null);
         }

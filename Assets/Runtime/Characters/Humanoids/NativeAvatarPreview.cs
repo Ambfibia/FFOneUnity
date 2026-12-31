@@ -17,6 +17,7 @@ namespace FFOne.Content
         readonly List<GameObject> displayedParts = new();
         GameObject actor;
         SkirtPose skirtPose;
+        NativeAvatarMaterials.WaistLayers waistLayers;
         HairPose hairPose;
         FaceBlink blink;
         List<(Material material, Color emission)> previewHair;
@@ -26,9 +27,8 @@ namespace FFOne.Content
         Transform lookTarget;
         float? lookHeight;
         Quaternion? animatedHeadPose;
-        Vector2 lookAngles, lastGoal;
-        float turnDurationScale;
-        bool turning;
+        Vector2 lookAngles, lastGoal, lookOffset;
+        bool trackingLook, holdingLook, horizontalLook;
         int anchoredStance;
         Vector3 footCenter, stanceOrigin;
         string actorGender;
@@ -38,6 +38,7 @@ namespace FFOne.Content
         public string LastError { get; private set; }
         public bool IsReady => actor != null && ready;
         public NativePlayerAnimator PlayerAnimation => playerAnimation;
+        internal Transform Head => head;
         internal IReadOnlyList<GameObject> DisplayedParts => displayedParts;
         internal Action<NativeAvatarPreview, string> MotionSound;
 
@@ -70,6 +71,7 @@ namespace FFOne.Content
             if (character == null) { Clear(); return; }
             GameObject candidate = null;
             GameObject hair = null;
+            NativeAvatarMaterials.WaistLayers nextWaist = null;
             FaceBlink nextBlink = null;
             var nextHairMaterials = previewPose ? new List<(Material, Color)>() : null;
             Material nextIris = null;
@@ -90,6 +92,7 @@ namespace FFOne.Content
                 candidate.name = "Avatar " + character.Uid;
                 var bones = reuse ? actorBones : candidate.GetComponentsInChildren<Transform>(true)
                     .ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
+                nextWaist = new NativeAvatarMaterials.WaistLayers(bones, actorRootPath);
                 var parts = new[] {
                     ("face", style.FaceStyle), ("hair", style.HairStyle),
                     ("shirt", AppearanceItem(character, 1)), ("pants", AppearanceItem(character, 2)), ("shoes", AppearanceItem(character, 3))
@@ -171,6 +174,7 @@ namespace FFOne.Content
                             var material = new Material(source);
                             pendingMaterials.Add(material);
                             NativeAvatarMaterials.Bind(material, category, primary, null, skin, skinColor, hairColor, nextHairMaterials);
+                            if (!emptyApparel) nextWaist.Add(material, category);
                             if (category == "face" && material.GetTexture("_MainTex") == primary)
                             {
                                 if (whiteIris && material.HasProperty("_IrisTint"))
@@ -213,6 +217,7 @@ namespace FFOne.Content
                     Release(actor);
                 }
                 else foreach (var part in displayedParts) { part.SetActive(false); Release(part); }
+                waistLayers = nextWaist.Bind();
                 foreach (var material in ownedMaterials) if (material) Release(material);
                 displayedParts.Clear(); displayedParts.AddRange(pendingParts);
                 ownedMaterials.Clear(); ownedMaterials.AddRange(pendingMaterials);
@@ -250,6 +255,7 @@ namespace FFOne.Content
             }
             catch (Exception exception)
             {
+                if (waistLayers == nextWaist) waistLayers = null;
                 foreach (var part in pendingParts) if (part) { part.SetActive(false); Release(part); }
                 foreach (var material in pendingMaterials) if (material) Release(material);
                 if (candidate && candidate != actor) { candidate.SetActive(false); Release(candidate); }
@@ -440,6 +446,7 @@ namespace FFOne.Content
             if (HasActiveEmote) skirtPose?.FollowThighs();
             FinishZiplinePose();
             FinishBoardPose();
+            waistLayers?.Apply();
             playerAnimation?.SampleWeaponTrail();
         }
         const float MaxLookYaw = 84, MaxLookPitch = 30;
@@ -469,11 +476,18 @@ namespace FFOne.Content
             }
         }
 
-        internal void SetLookTarget(Transform target, float? eyeHeight = null)
+        internal void SetLookTarget(Transform target, float? eyeHeight = null, bool horizontalOnly = false)
         {
-            if (lookTarget != target) turning = false;
+            holdingLook = false;
             lookTarget = target;
             lookHeight = eyeHeight;
+            horizontalLook = horizontalOnly;
+        }
+
+        // NanoCom freezes the local goal, even if the speaker moves or despawns.
+        internal void HoldLookTarget()
+        {
+            if (lookTarget) holdingLook = true;
         }
 
         void ResetHeadTracking()
@@ -481,8 +495,8 @@ namespace FFOne.Content
             lookTarget = null;
             lookHeight = null;
             animatedHeadPose = null;
-            lookAngles = lastGoal = default;
-            turning = false;
+            lookAngles = lastGoal = lookOffset = default;
+            trackingLook = holdingLook = horizontalLook = false;
         }
 
         static bool BeyondShoulder(float degrees) => degrees > MaxLookYaw && !Mathf.Approximately(degrees, MaxLookYaw);
@@ -496,33 +510,59 @@ namespace FFOne.Content
             return new Vector2(Mathf.Clamp(pitch, -MaxLookPitch, MaxLookPitch), Mathf.Clamp(yaw, -MaxLookYaw, MaxLookYaw));
         }
 
-        internal static Vector2 TurnHead(Vector2 current, Vector2 goal, float delta, float durationScale) =>
-            durationScale <= 0 ? goal : Vector2.MoveTowards(current, goal, 270 * delta / durationScale);
-
-        internal void TickHeadTracking(float delta)
+        internal static Vector2 TurnHead(Vector2 current, Vector2 goal, float delta)
         {
-            if (!lookTarget || !head || HasActiveEmote || playerAnimation.IsDying)
-            {
-                ResetHeadTracking();
-                return;
-            }
+            // Limit large turns, then ease into the target even for a small change of gaze.
+            float distance = Vector2.Distance(current, goal);
+            if (distance < .01f) return goal;
+            float step = Mathf.Min(540 * delta, distance * (1 - Mathf.Exp(-22 * delta)));
+            return Vector2.MoveTowards(current, goal, step);
+        }
+
+        Vector2 LookGoal(Transform origin)
+        {
             Vector3 direction;
             if (lookHeight is float height)
             {
                 // Use the same horizontal origin as the search, independent of the clip's head sway.
-                direction = lookTarget.position - transform.position;
-                direction.y = height - head.position.y;
+                direction = lookTarget.position - origin.position;
+                direction.y = horizontalLook ? 0 : height - head.position.y;
             }
             else direction = lookTarget.forward;
-            var goal = HeadAngles(transform.InverseTransformDirection(direction));
-            // Sample once per turn, including a change of speaker mid-turn. A moving
-            // camera keeps its rate until the head catches up and the input rests.
-            if (!turning && lookAngles != goal) turnDurationScale = UnityEngine.Random.value;
-            lookAngles = TurnHead(lookAngles, goal, delta, turnDurationScale);
-            turning = lookAngles != goal || goal != lastGoal;
-            lastGoal = goal;
-            var animated = Quaternion.LookRotation(head.TransformDirection(headForward), Vector3.up);
-            var desired = transform.rotation * Quaternion.Euler(lookAngles.x, lookAngles.y, 0);
+            return HeadAngles(origin.InverseTransformDirection(direction));
+        }
+
+        internal void TickHeadTracking(float delta)
+        {
+            bool hasTarget = holdingLook || lookTarget;
+            if (!hasTarget && !trackingLook) return;
+            if (!head || HasActiveEmote || playerAnimation.IsDying)
+            {
+                ResetHeadTracking();
+                return;
+            }
+            // Shoulder shots stage the visible rig away from the collision capsule.
+            var origin = actor.transform.parent;
+            var gaze = head.TransformDirection(headForward);
+            // Blend from and back to the clip's actual pose, including when a speaker despawns.
+            var clipAngles = HeadAngles(origin.InverseTransformDirection(gaze));
+            if (hasTarget)
+            {
+                if (!holdingLook) lastGoal = LookGoal(origin);
+                lookAngles = TurnHead(trackingLook ? lookAngles : clipAngles, lastGoal, delta);
+                lookOffset = lookAngles - clipAngles;
+                trackingLook = true;
+            }
+            else
+            {
+                // Decay the correction itself so a moving clip cannot keep tracking alive.
+                lookOffset = TurnHead(lookOffset, Vector2.zero, delta);
+                trackingLook = lookOffset != Vector2.zero;
+                if (!trackingLook) return;
+                lookAngles = clipAngles + lookOffset;
+            }
+            var animated = Quaternion.LookRotation(gaze, Vector3.up);
+            var desired = origin.rotation * Quaternion.Euler(lookAngles.x, lookAngles.y, 0);
             animatedHeadPose = head.localRotation;
             head.rotation = desired * Quaternion.Inverse(animated) * head.rotation;
         }
@@ -614,7 +654,7 @@ namespace FFOne.Content
         }
 
         internal void TickBlink(float delta) => blink?.Tick(delta, HasActiveEmote, playerAnimation);
-        internal void TickHair(float delta) => hairPose?.Tick(delta);
+        internal void TickHair(float delta) => hairPose?.Tick(delta, transform, anchoredStance != 0);
 
         // Remove the previous procedural correction before Mecanim samples the next frame.
         void Update()
@@ -653,6 +693,7 @@ namespace FFOne.Content
             ClearPersonalVehicle();
             if (actor) { actor.SetActive(false); Release(actor); }
             actor = null;
+            waistLayers = null;
             hairPose = null;
             blink = null;
             previewHair = null;

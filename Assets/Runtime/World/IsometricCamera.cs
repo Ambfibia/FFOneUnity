@@ -10,20 +10,32 @@ namespace FFOne.World
         const float MaximumDistance = 15;
         const float Pitch = 35.26439f;
         const float FocusHeight = .85f;
+        const float TurnDuration = .16f;
         internal const float TalkDistance = 1;
         float distance = MaximumDistance;
         float zoom = MaximumDistance;
         int previousTurn;
-        bool stickAim;
-        internal float Yaw { get; private set; } = 45;
-        internal bool UsesCursor => !stickAim && Mouse.current != null;
+        float turnFrom = 45;
+        double turnStart;
+        bool directionalAim;
+        internal float TargetYaw { get; private set; } = 45;
+        internal float Yaw => TurnYaw((float)(Time.unscaledTimeAsDouble - turnStart));
+        internal bool UsesCursor => !directionalAim && Mouse.current != null;
 
         internal void Reset()
         {
-            Yaw = 45;
+            turnFrom = TargetYaw = 45;
             zoom = distance = MaximumDistance;
             previousTurn = 0;
-            stickAim = false;
+            directionalAim = false;
+        }
+
+        // Movement, aim and the late camera pass sample the same frame time.
+        internal float TurnYaw(float elapsed)
+        {
+            if (elapsed >= TurnDuration) return TargetYaw;
+            float t = Mathf.SmoothStep(0, 1, elapsed / TurnDuration);
+            return Mathf.Repeat(Mathf.LerpAngle(turnFrom, TargetYaw, t), 360);
         }
 
         internal static void SetProjection(Camera view, bool orthographic)
@@ -44,10 +56,14 @@ namespace FFOne.World
                 previousTurn = movement;
                 if (key == 0) key = movement;
             }
-            Yaw = Mathf.Repeat(Yaw + 30 * key, 360);
+            if (key == 0) return;
+            turnFrom = Yaw;
+            turnStart = Time.unscaledTimeAsDouble;
+            TargetYaw = Mathf.Repeat(TargetYaw + 30 * key, 360);
         }
 
-        internal void ReadInput(Camera view, Transform player, float delta, bool rotate, bool allowWheel, bool focusLocked)
+        internal void ReadInput(Camera view, Transform player, float delta, bool rotate, bool allowWheel, bool focusLocked,
+            Vector2 movement)
         {
             var pad = GameplayInput.ActivePad;
             bool turning = pad?.leftShoulder.isPressed == true;
@@ -60,16 +76,19 @@ namespace FFOne.World
                 GameplayInput.CameraDistance(zoom, delta, allowWheel, focusLocked));
             if (!rotate) return;
             var mouse = Mouse.current;
-            if (!turning && right.sqrMagnitude > .04f)
+            bool mouseMoved = mouse != null && mouse.delta.ReadValue() != Vector2.zero;
+            bool stickAim = !turning && right.sqrMagnitude > .04f;
+            if (stickAim || !mouseMoved && movement != Vector2.zero)
             {
-                stickAim = true;
-                player.rotation = Quaternion.Euler(0, Yaw + Mathf.Atan2(right.x, right.y) * Mathf.Rad2Deg, 0);
+                directionalAim = true;
+                var direction = stickAim ? right : movement;
+                player.rotation = Quaternion.Euler(0, Yaw + Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg, 0);
                 return;
             }
             if (mouse == null) return;
-            if (mouse.delta.ReadValue() != Vector2.zero || mouse.leftButton.wasPressedThisFrame ||
-                mouse.middleButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) stickAim = false;
-            if (stickAim) return;
+            if (mouseMoved || mouse.leftButton.wasPressedThisFrame ||
+                mouse.middleButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) directionalAim = false;
+            if (directionalAim) return;
 
             // The orthographic view shortens the forward axis by sin(pitch).
             // Use this frame's angle even on entry, before LateUpdate replaces

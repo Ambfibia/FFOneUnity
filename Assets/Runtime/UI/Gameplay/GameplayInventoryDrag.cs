@@ -39,7 +39,7 @@ namespace FFOne.UI
         {
             if (InventoryDeleteMode) return container == ItemContainer.Inventory && CanDeleteInMode(index);
             if (dragOwner != null || disposed || interactionSuspended || prompt != null || MailBusy || TravelBusy ||
-                VehicleBusy || inventoryPending || servicePending != 0 || serviceClosing || ItemAt(container, index).IsEmpty) return false;
+                VehicleBusy || itemUsePending || inventoryPending || servicePending != 0 || serviceClosing || ItemAt(container, index).IsEmpty) return false;
             // Trade sends an offer and leaves the inventory untouched until settlement.
             if (Windows.Current == GameplayWindow.Trade) return CanOfferItem(container, index);
             return moveItem != null;

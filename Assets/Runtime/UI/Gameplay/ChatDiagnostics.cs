@@ -140,7 +140,7 @@ namespace FFOne.UI
     {
         readonly ChatLocations chatLocations = new();
         IReadOnlyCollection<ShinyInterest> nearbyShinies;
-        bool showDebugIds, showCollider, showTraffic, showPacketHistory, hideHud;
+        bool showDebugIds, showCollider, showTraffic, showPacketHistory, showSpeedometer, hideHud;
         readonly Queue<uint> recentPackets = new();
         float trafficStart;
         int packetCount, payloadBytes;
@@ -210,6 +210,7 @@ namespace FFOne.UI
             {
                 case "viewid": showDebugIds = !showDebugIds; break;
                 case "viewcol": showCollider = !showCollider; break;
+                case "speedometer": showSpeedometer = !showSpeedometer; break;
                 case "viewnetinfo":
                     showTraffic = args.Length > 0 || !showTraffic;
                     showPacketHistory = args.Length > 0 && !showPacketHistory;
@@ -259,15 +260,24 @@ namespace FFOne.UI
             return line;
         }
 
+        internal string SpeedLine(Vector3 velocity)
+        {
+            // Compare actual ground speed with the admin run speed, even while jumping.
+            float speed = new Vector2(velocity.x, velocity.z).magnitude;
+            return T("ui.chat_diagnostics.speed").Substitute("{speed}", speed.ToString("F2"))
+                .Substitute("{units}", Mathf.RoundToInt(speed * 100).ToString());
+        }
+
         void RefreshLocationDebug()
         {
             var cameraLocation = chatLocations.For("camera");
-            bool visible = (cameraLocation.HasValue || showCollider || showTraffic) && locationDebugWorld &&
+            bool visible = (cameraLocation.HasValue || showCollider || showTraffic || showSpeedometer) && locationDebugWorld &&
                 locationDebugWorld.IsReady && locationDebugWorld.Player;
             locationDebug.EnableInClassList("ff-location-debug--visible", visible);
             if (!visible) return;
             locationDebug.EnableInClassList("ff-location-debug--beside-hint", worldWelcome != null && CanShowWorldWelcome);
-            var lines = new List<string>(3);
+            var lines = new List<string>(4);
+            if (showSpeedometer) lines.Add(SpeedLine(locationDebugWorld.Velocity));
             if (cameraLocation.HasValue && locationDebugWorld.View)
             {
                 var camera = locationDebugWorld.View.transform;

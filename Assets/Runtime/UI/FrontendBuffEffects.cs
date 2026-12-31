@@ -38,7 +38,11 @@ namespace FFOne.UI
             }
             if (worldShinies) worldShinies.Tick(gameplayState.Snapshot.Hp > 0, worldBuffs.Has(14), RequestShiny);
             if (!itemUserConfigured && gameplayUi != null)
-            { gameplayUi.SetItemUser((slot, nano) => Session.UseItemAsync(slot, nano, worldLifetime.Token)); itemUserConfigured = true; }
+            {
+                gameplayUi.SetItemUser((slot, nano) => Session.UseItemAsync(slot, nano, worldLifetime.Token),
+                    (slot, ids) => Session.SummonPresetAsync(slot, ids, worldLifetime.Token));
+                itemUserConfigured = true;
+            }
             gameplayUi?.TickItemUse();
             int conditions = worldBuffs.Condition;
             // DOT_DAMAGE_ONOFF reports contact immediately. The damage packet

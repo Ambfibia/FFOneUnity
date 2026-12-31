@@ -148,6 +148,27 @@ the session. Each successful sale appends one entry and evicts the oldest entry
 if full. A failed sale or restore leaves the list intact. The shard validates
 the item, destination slot and balance before removing a matching sale.
 
+## Nano Summoner
+
+The Power Shopkeeper (Dexbot 1982) sells general item 183, type 7, for 1,000
+taros each. A stack holds up to ten. The client stores three presets per server
+and character. Choosing one sends its contents to the shard in a single request.
+Opening or cancelling the picker sends nothing.
+
+| Packet | Payload in wire order |
+| --- | --- |
+| `0x130000b1` | 16 bytes. Inventory slot (0–49) and three Nano IDs, all little-endian i32. Zero denotes an empty Nano slot. |
+| `0x31000154` | 32 bytes. Inventory slot (i32), remaining stack (12-byte `sItemBase`, all zeroes after the last use), three equipped Nano IDs (i32 each), active Nano slot (i32, −1 if none). |
+| `0x31000155` | 4 bytes. Error code 1 (i32). |
+
+The shard checks the exact request length, the living player's inventory and
+trade state, and ownership and tuning of each distinct nonzero Nano. A failed
+request, including a repeat of the current selection, leaves the stack and all
+Nano slots unchanged. A successful request spends one item and replaces all
+three slots atomically, without granting station access. If the active slot
+changes its occupant, the shard removes the old passive effect and recalls the
+companion. The regular `0x3100002a` broadcast follows the owner's success reply.
+
 ## Race cancellation and instance exits
 
 Manual cancellation from NanoCom or the start agent sends `0x1300005d` with the

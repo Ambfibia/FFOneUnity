@@ -18,6 +18,43 @@ namespace FFOne.Network
     }
     public static class ProtocolItemUse
     {
+        internal const int NanoSummonerId = 183;
+        internal const uint SummonPreset = 0x130000b1, PresetApplied = 0x31000154, PresetFailed = 0x31000155;
+
+        internal static bool ValidPreset(IReadOnlyList<int> ids)
+        {
+            if (ids?.Count != 3) return false;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (ids[i] < 0 || ids[i] > short.MaxValue) return false;
+                for (int j = 0; j < i; j++)
+                    if (ids[i] != 0 && ids[i] == ids[j]) return false;
+            }
+            return true;
+        }
+
+        internal static byte[] PresetPayload(int slot, IReadOnlyList<int> ids)
+        {
+            ProtocolInventory.ValidateSlot(ItemContainer.Inventory, slot);
+            if (!ValidPreset(ids)) throw new ArgumentException("Expected three distinct Nano IDs or empty slots.", nameof(ids));
+            return ProtocolTravel.Words(slot, ids[0], ids[1], ids[2]);
+        }
+
+        internal static (ItemUseUpdate item, int[] ids, int active) ReadPreset(byte[] p)
+        {
+            Protocol0104.RequireSize(p, 32);
+            int slot = ProtocolGameplay.I(p, 0);
+            var remaining = ProtocolInventory.ReadItem(p, 4);
+            var ids = new[] { ProtocolGameplay.I(p, 16), ProtocolGameplay.I(p, 20), ProtocolGameplay.I(p, 24) };
+            if (slot < 0 || slot >= 50 || !ValidPreset(ids) || remaining.TimeLimit != 0 ||
+                (remaining.ItemId == 0 ? remaining.ItemType != 0 || remaining.Option != 0 :
+                    remaining.ItemType != 7 || remaining.ItemId != NanoSummonerId || remaining.Option is < 1 or > 9))
+                throw new ProtocolException("Invalid Nano Summoner post-state.");
+            var item = new ItemUseUpdate { Own = true, Slot = slot,
+                Remaining = new GameplayUsedItem(remaining.ItemType, remaining.ItemId, remaining.Option, remaining.TimeLimit) };
+            return (item, ids, ProtocolGameplay.I(p, 28));
+        }
+
         public const uint ChestOpen = 0x13000047, ChestOpened = 0x3100007d, ChestFailed = 0x3100007e;
         public const uint Request = 0x13000073, Success = 0x310000d3, Broadcast = 0x310000d4, Fail = 0x310000d2;
         public static byte[] Payload(int slot, int nanoSlot)
@@ -51,6 +88,9 @@ namespace FFOne.Network
     }
     public sealed partial class FusionClient
     {
+        internal Task SummonPresetAsync(int slot, IReadOnlyList<int> ids, CancellationToken token) =>
+            SendGameplayAsync(ProtocolItemUse.SummonPreset, ProtocolItemUse.PresetPayload(slot, ids), token);
+
         public Task OpenChestAsync(int slot, EquipmentItem chest, CancellationToken token = default)
         {
             if (slot < 0 || slot >= 50 || chest.ItemType != 9 || chest.ItemId <= 0)

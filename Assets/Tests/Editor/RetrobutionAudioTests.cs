@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq;
 using System.Threading;
 using FFOne.Content;
+using FFOne.Editor;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -14,6 +15,85 @@ namespace FFOne.Tests
     public sealed class RetrobutionAudioTests
     {
         RetrobutionAudioCatalog Catalog() => new(NativeData.Object("data/audio/retrobution-world"));
+
+        [Test]
+        public void FutureBridgeEmittersBelongToTheirSupportingDeck()
+        {
+            var catalog = Catalog();
+            const string address = "audio/sfx/environment/woodbridge";
+            Assert.That(ContentAssets.Load<AudioClip>(address)?.samples, Is.Positive);
+            // The six authored spans in map_11_01, map_12_02, map_13_02 and map_14_02.
+            foreach (var point in new[]
+            {
+                new Vector3(6120, -57, 883), new Vector3(6492, -58, 1524),
+                new Vector3(6633, -55, 1166), new Vector3(6716, -53, 1003),
+                new Vector3(7161, -58, 1111), new Vector3(7303, -55, 983)
+            })
+            {
+                var deck = new Bounds(point, Vector3.one * 2);
+                Assert.AreEqual(address, catalog.WalkingSound(0, point, deck), point.ToString());
+                Assert.IsNull(catalog.WalkingSound(1, point, deck), "Instance");
+                deck.center += Vector3.down * 5;
+                Assert.IsNull(catalog.WalkingSound(0, deck.center, deck), "Passing underneath");
+            }
+            var past = new Vector3(1242, -67, 6501);
+            Assert.IsNull(catalog.WalkingSound(0, past, new Bounds(past, Vector3.one * 2)));
+        }
+
+        [Test]
+        public void WalkingOnTheFutureBridgeFindsTheSoundThroughGroundContact()
+        {
+            var catalog = Catalog();
+            using var cell = new GroundingTestCell(EnvironmentWorldWorkspace.ScenePath("map_11_01"));
+            var root = new GameObject("Bridge walk");
+            try
+            {
+                var stream = root.AddComponent<WorldStreamer>();
+                cell.Present(stream);
+                var motor = new GameObject("Walker").AddComponent<CharacterController>();
+                motor.transform.SetParent(root.transform, false);
+                NativePlayerMotor.Configure(motor);
+                NativePlayerMotor.Teleport(motor, new Vector3(6120, -50, 884));
+                float vertical = 0, age = 0;
+                for (int i = 0; i < 120; i++)
+                    NativePlayerMotor.Step(motor, Vector3.zero, ref vertical, ref age, 1f / 60, false, false);
+                for (int i = 0; i < 120; i++)
+                {
+                    var flags = NativePlayerMotor.Step(motor, Vector3.right * NativePlayerMotor.WalkSpeed,
+                        ref vertical, ref age, 1f / 60, false, false);
+                    Assert.That(flags.HasFlag(CollisionFlags.Below), Is.True);
+                    NativePlayerMotor.Contact(motor, stream, out var deck);
+                    Assert.That(deck, Is.Not.Null, motor.transform.position.ToString());
+                    Assert.AreEqual(RetrobutionAudioCatalog.WoodBridge, catalog.WalkingSound(0, motor.transform.position, deck.bounds));
+                }
+                Assert.That(motor.transform.position.x, Is.GreaterThan(6123));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [UnityTest]
+        public IEnumerator BridgeLoopPlaysContinuouslyUntilWalkingStops()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var owner = new GameObject("Bridge audio validation");
+            try
+            {
+                owner.AddComponent<AudioListener>();
+                var audio = owner.AddComponent<RetrobutionAudioController>();
+                var load = audio.InitializeAsync(audio.destroyCancellationToken);
+                while (!load.IsCompleted) yield return null;
+                load.GetAwaiter().GetResult();
+                audio.SetGain(0, .5f, false);
+                audio.SetMode(RetrobutionAudioController.Mode.World);
+                var check = RetrobutionAudioSmoke.CheckBridge(audio);
+                while (!check.IsCompleted) yield return null;
+                check.GetAwaiter().GetResult();
+            }
+            finally { Object.DestroyImmediate(owner); }
+            yield return new ExitPlayMode();
+        }
 
         [Test]
         public void SpeechAndNanoGainUsePlayerDistanceWithoutCameraMotion()

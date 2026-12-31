@@ -125,6 +125,108 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void NearestPointShadowFollowsThePlayerAcrossCompetingLights()
+        {
+            Apply(District(1, 1, 0, Color.white, Color.white, Color.white));
+            var mushroom = new GameObject("Mushroom").AddComponent<Light>();
+            var nano = new GameObject("Nano").AddComponent<Light>();
+            mushroom.transform.SetParent(targetOwner.transform);
+            nano.transform.SetParent(targetOwner.transform);
+            mushroom.transform.position = stream.Anchor + Vector3.right;
+            nano.transform.position = camera.transform.position = stream.Anchor + Vector3.left * 3;
+            stream.DetachedView = camera.transform;
+            projection.OfferPointShadow(nano);
+            projection.OfferPointShadow(mushroom);
+            Assert.AreEqual(LightShadows.Soft, mushroom.shadows);
+            Assert.AreEqual(LightShadows.None, nano.shadows);
+            Assert.True(nano.enabled);
+            projection.OfferPointShadow(nano);
+            Assert.AreEqual(LightShadows.Soft, mushroom.shadows);
+            projection.ReleasePointShadow(mushroom);
+            mushroom.range = .5f;
+            projection.OfferPointShadow(mushroom);
+            projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["shadow"] = 1 });
+            projection.OfferPointShadow(nano);
+            Assert.AreEqual(LightShadows.None, mushroom.shadows);
+            Assert.AreEqual(LightShadows.Hard, nano.shadows);
+            projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["shadow"] = 0 });
+            projection.OfferPointShadow(nano);
+            projection.OfferPointShadow(mushroom);
+            Assert.AreEqual(LightShadows.None, nano.shadows);
+            Assert.AreEqual(LightShadows.None, mushroom.shadows);
+            RenderCamera("BeforeRender", camera);
+            Assert.AreEqual(new Vector4(0, 0, 1, 0), Shader.GetGlobalVector("_FFWorldDarkness"));
+            RenderCamera("AfterRender", camera);
+        }
+
+        [TestCase("01")]
+        [TestCase("02")]
+        [TestCase("03")]
+        [TestCase("04")]
+        public void SporePulseTurnsOffTheLightAndRestartsWithoutHidingTheModel(string variant)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Assets/Environment/Props/Industrial/SEngine_DLFL/Prefabs/SEngine_DLFL_{variant}_Part01.prefab");
+            var model = Object.Instantiate(prefab, targetOwner.transform);
+            var range = model.GetComponentInChildren<WorldLightRange>();
+            var lamp = range.GetComponent<Light>();
+            var shell = range.GetComponentInParent<Renderer>();
+            var body = AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Assets/Environment/Props/Industrial/SEngine_DLFL/Prefabs/SEngine_DLFL_{variant}_Part02.prefab")
+                .GetComponentInChildren<Renderer>();
+            // The additive shell must never hide the cap underneath at the trough of the pulse.
+            Assert.IsTrue(body.enabled);
+            Assert.Zero(shell.sharedMaterial.GetFloat("_ZWrite"));
+            Assert.Greater(shell.sharedMaterial.renderQueue, body.sharedMaterial.renderQueue);
+            Assert.AreEqual(Vector4.zero, body.sharedMaterial.GetVector("_CaveEmission"));
+            Assert.Greater(body.localBounds.size.magnitude, shell.localBounds.size.magnitude * .9f);
+            var material = new Material(shell.sharedMaterial);
+            try
+            {
+                shell.sharedMaterial = material;
+                LifecycleTest.Invoke(range, "Awake");
+                float authored = lamp.intensity;
+                material.SetVector("_Emission", Vector4.one * .5f);
+                LifecycleTest.Invoke(range, "LateUpdate");
+                Assert.That(lamp.intensity, Is.EqualTo(authored).Within(.0001f));
+                material.SetVector("_Emission", Vector4.one * .000001f);
+                LifecycleTest.Invoke(range, "LateUpdate");
+                Assert.IsFalse(lamp.enabled);
+                Assert.Zero(lamp.intensity);
+                Assert.IsTrue(shell.enabled);
+                material.SetVector("_Emission", Vector4.one);
+                LifecycleTest.Invoke(range, "LateUpdate");
+                Assert.IsTrue(lamp.enabled);
+                Assert.Greater(lamp.intensity, authored);
+            }
+            finally { Object.DestroyImmediate(material); }
+        }
+
+        [TestCase("01_Part01")]
+        [TestCase("01_Part03")]
+        [TestCase("02_Part02")]
+        [TestCase("02_Part04")]
+        [TestCase("02_1_Part02")]
+        [TestCase("02_1_Part03")]
+        public void MushroomLightsKeepTheirAuthoredWorldRangeAcrossModelScales(string variant)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Assets/Environment/Vegetation/Shrubs/Plant_BWLL/Prefabs/Plant_BWLL_{variant}.prefab");
+            var model = Object.Instantiate(prefab, targetOwner.transform);
+            model.transform.localScale = Vector3.one * 2;
+            var range = model.GetComponentInChildren<WorldLightRange>();
+            var lamp = range.GetComponent<Light>();
+            float radius = lamp.range;
+            float brightness = lamp.intensity;
+            LifecycleTest.Invoke(range, "Awake");
+            LifecycleTest.Invoke(range, "LateUpdate");
+            Assert.AreEqual(radius, lamp.range);
+            Assert.AreEqual(brightness, lamp.intensity);
+            LifecycleTest.Invoke(range, "OnDisable");
+            Assert.IsFalse(lamp.enabled);
+        }
+
+        [Test]
         public void TimeLabCeilingLightReachesTheRoom()
         {
             string path = EnvironmentWorldWorkspace.ScenePath("map_14_14");
@@ -284,18 +386,47 @@ namespace FFOne.Tests
                 cameraOwner.GetComponent<Skybox>().material.SetFloat("_CloudSpeed", 0);
                 camera.transform.rotation = Quaternion.LookRotation(new Vector3(-.894f, .309f, .325f));
                 stream.sun.transform.forward = -camera.transform.forward;
-                var facingSun = CaptureLighting("sun");
+                camera.fieldOfView = 45;
+                const int width = 1304, height = 728;
+                const int center = height / 2 * width + width / 2;
+                Color32[] CaptureSky(string name = null) => CaptureLighting(name, width, height);
+                var facingSun = CaptureSky("sun");
                 stream.sun.transform.forward = new Vector3(0, -2, 1);
-                var facingAway = CaptureLighting();
-                const int center = 180 * 640 + 320;
+                var facingAway = CaptureSky();
                 Assert.That(facingSun[center].r, Is.GreaterThan(220));
                 Assert.That(facingAway[center].r, Is.LessThan(150));
+
                 camera.transform.forward = -stream.sun.transform.forward;
-                camera.fieldOfView = 10;
-                Assert.That(CaptureLighting("sun-detail")[center].r, Is.GreaterThan(220));
+                var detail = CaptureSky("sun-detail");
+                Assert.That(detail[center].r, Is.EqualTo(255).Within(1));
+                Assert.That(detail[center].g, Is.EqualTo(255).Within(1));
+                Assert.That(detail[center].b, Is.EqualTo(255).Within(1));
+                // At 45 degrees the white centre extends 24 pixels and the ring peaks near 130.
+                for (int offset = -23; offset <= 23; offset++)
+                    Assert.AreEqual(detail[center], detail[center + offset], $"Sun at x={offset}");
+                var pearl = detail[center + 48];
+                Assert.That(pearl.r, Is.GreaterThan(pearl.g));
+                Assert.That(pearl.b, Is.GreaterThan(pearl.r + 10));
+                var halo = detail[center + 90];
+                Assert.That(halo.g, Is.GreaterThan(halo.r + 15));
+                Assert.That(halo.b, Is.GreaterThan(halo.g + 25));
+                Assert.That(detail[center + 130].r, Is.GreaterThan(detail[center + 110].r + 10));
+                Assert.That(detail[center + 130].r, Is.GreaterThan(detail[center + 145].r + 20));
+                // Compare the upper-right ray with an unlit point at the same radius.
+                Assert.That(detail[center + 57 * width + 73].r,
+                    Is.GreaterThan(detail[center + 63 * width + 68].r + 8));
+
+                stream.sun.transform.forward = Vector3.forward + Vector3.down;
+                var clearSky = CaptureSky();
+                int Glow(int offset) => detail[center + offset].r - clearSky[center + offset].r;
+                Assert.That(Glow(55), Is.GreaterThan(Glow(105)));
+                Assert.That(Glow(105), Is.GreaterThan(Glow(155)));
+                Assert.That(Glow(155), Is.Positive);
+                Assert.That(Glow(213), Is.Zero);
+                stream.sun.transform.forward = -camera.transform.forward;
                 stream.Anchor = camera.transform.position = new Vector3(4.5f * 512, 0, 6.5f * 512);
                 Apply(District(4, 6, 0, Color.black, Color.black, Color.white, sky));
-                Assert.That(CaptureLighting()[center].g, Is.LessThan(30));
+                Assert.That(CaptureSky()[center].g, Is.LessThan(30));
             }
             finally { RenderSettings.sun = previous; }
         }
@@ -343,14 +474,40 @@ namespace FFOne.Tests
                 var sun = CaptureLighting(era + "-sun");
                 Assert.AreEqual(clouds[covered], sun[covered], "Sun behind dense clouds");
                 Assert.That(sun[clear].r, Is.GreaterThan(clouds[clear].r + 80), "Sun above clouds");
+                if (future)
+                {
+                    // Use the map_12_01 tint and a gap in the clouds near the left edge.
+                    sky.SetColor("_Tint", new Color32(14, 148, 81, 255));
+                    camera.fieldOfView = 45;
+                    camera.transform.rotation = Quaternion.Euler(-24.9f, -67.6f, 0);
+                    stream.sun.transform.forward = -camera.transform.TransformDirection(new Vector3(-.665f, 0, 1));
+                    var edge = CaptureLighting("future-sun-wide", 1280, 698);
+                    const int middle = 349 * 1280 + 80;
+                    Assert.That(edge[middle].b, Is.EqualTo(255).Within(1));
+                    Assert.That(edge[middle + 24], Is.EqualTo(edge[middle]));
+                    Assert.That(edge[middle + 48].b, Is.LessThan(250));
+                    Assert.That(edge[middle + 160].r, Is.LessThan(220));
+
+                    // The Future sun has a small white core and a diffuse warm glow.
+                    camera.transform.forward = -stream.sun.transform.forward;
+                    sky.SetColor("_Tint", new Color(.5f, .625f, .5f));
+                    var glow = CaptureLighting("future-sun-clear", 1304, 728);
+                    const int origin = 364 * 1304 + 652;
+                    Assert.That(glow[origin].b, Is.EqualTo(255).Within(1));
+                    var warm = glow[origin + 80];
+                    Assert.That(warm.r, Is.GreaterThan(warm.g + 10));
+                    Assert.That(warm.g, Is.GreaterThan(warm.b + 10));
+                    Assert.That(warm.r, Is.GreaterThan(glow[origin + 130].r));
+                    Assert.That(glow[origin + 130].r, Is.GreaterThan(glow[origin + 210].r));
+                }
             }
             finally { RenderSettings.sun = previous; }
         }
 
-        Color32[] CaptureLighting(string name = null)
+        Color32[] CaptureLighting(string name = null, int width = 640, int height = 360)
         {
             var previous = RenderTexture.active;
-            var target = RenderTexture.GetTemporary(640, 360, 24);
+            var target = RenderTexture.GetTemporary(width, height, 24);
             var frame = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
             bool asynchronous = ShaderUtil.allowAsyncCompilation;
             try
@@ -610,6 +767,55 @@ namespace FFOne.Tests
                 Object.DestroyImmediate(wall);
                 Object.DestroyImmediate(body);
                 Object.DestroyImmediate(obstacle);
+            }
+        }
+
+        [TestCase(1280, 720, false)]
+        [TestCase(1264, 681, true)]
+        [TestCase(1280, 720, true)]
+        [TestCase(1264, 681, false)]
+        public void WorldUpscalersPreserveVisibleColorAcrossModeChanges(int width, int height, bool glow)
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("Needs a graphics device.");
+            var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.DefaultHDR);
+            var pixel = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            try
+            {
+                camera.targetTexture = target;
+                camera.cullingMask = 0;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(.2f, .8f, .3f);
+                camera.Render();
+                foreach (int mode in new[] { 0, 3, 2, 1, 0 })
+                foreach (int preset in mode == 0 ? new[] { 1 } : new[] { 1, 4, 2, 3, 0 })
+                {
+                    // A stored DLSS choice may be restored on a device which failed
+                    // its output check. Verify the native fallback on that path too.
+                    if (mode != 3 && !WorldUpscaling.Available(mode)) continue;
+                    projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["upscaler"] = mode, ["upscale_preset"] = preset, ["glow"] = glow
+                    });
+                    for (int frame = 0; frame < (mode == 3 ? 7 : 3); frame++)
+                    {
+                        camera.Render();
+                        RenderTexture.active = target;
+                        pixel.ReadPixels(new Rect(target.width / 2, target.height / 2, 1, 1), 0, 0);
+                        RenderTexture.active = previous;
+                        Color color = pixel.GetPixel(0, 0);
+                        if (frame == 0) Debug.Log($"World upscaler {mode}, preset {preset}, {width}x{height}, glow {glow}, color {color}");
+                        Assert.That(color.g, Is.GreaterThan(.45f), $"Mode {mode}, preset {preset}, frame {frame}");
+                    }
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                camera.targetTexture = null;
+                Object.DestroyImmediate(pixel);
+                RenderTexture.ReleaseTemporary(target);
             }
         }
 

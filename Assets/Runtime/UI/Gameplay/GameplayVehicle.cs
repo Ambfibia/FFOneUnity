@@ -93,16 +93,25 @@ namespace FFOne.UI
                     resume = afterDismount;
                 ClearVehicleRequest();
             }
-            if (v.Mounted && (complete || !broadcast && VehicleRemaining == 0))
-            {
-                vehicleReadyAt = Time.unscaledTimeAsDouble + VehicleCooldown;
-                var equipment = session.Snapshot.Equipment;
-                int id = equipment.Count > ProtocolVehicle.EquipmentSlot ? equipment[ProtocolVehicle.EquipmentSlot].ItemId : 0;
-                Hud.StartVehicleCooldown(GameplayUiCatalog.Load().Item(10, id)?.IconAddress);
-            }
             vehicleStatus = v.Failed ? T("ui.vehicle.server_rejected_vehicle_toggle") + v.Error : "";
             RefreshVehicle();
             if (resume != null && !vehicleToken.IsCancellationRequested && !Windows.IsOpen && CanUseVehicle) resume();
+        }
+        void BindVehicle(GameplayUiState previous, GameplayUiState current)
+        {
+            if (!current.IsActive || previous.PlayerId != current.PlayerId || previous.CharacterUid != current.CharacterUid ||
+                current.VehicleMounted)
+            {
+                vehicleReadyAt = 0;
+                Hud.UpdateVehicleCooldown(0);
+                return;
+            }
+            // A reply, a state broadcast, expiry or a warp can confirm the same dismount.
+            if (!previous.VehicleMounted) return;
+            vehicleReadyAt = Time.unscaledTimeAsDouble + VehicleCooldown;
+            var equipment = previous.Equipment;
+            int id = equipment.Count > ProtocolVehicle.EquipmentSlot ? equipment[ProtocolVehicle.EquipmentSlot].ItemId : 0;
+            Hud.StartVehicleCooldown(GameplayUiCatalog.Load().Item(10, id)?.IconAddress);
         }
         void TickVehicle()
         {

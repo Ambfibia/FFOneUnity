@@ -31,6 +31,14 @@ namespace FFOne.UI
     {
 
         static readonly GameplayAction[] NanoActions = { GameplayAction.Nano1, GameplayAction.Nano2, GameplayAction.Nano3 };
+        NanoSummonGuard nanoSummonGuard;
+
+        void ObserveNanoUi()
+        {
+            bool open = gameplayUi.InputBlocked || revivePrompt != null || worldMenu != null || settings?.Visible == true ||
+                modal != null || networkWorld && (networkWorld.AimingLauncher || networkWorld.DetachedCameraActive);
+            nanoSummonGuard.Observe(open, Time.unscaledTimeAsDouble);
+        }
 
         GameplayUiSession gameplayState;
 
@@ -40,7 +48,7 @@ namespace FFOne.UI
 
         GameplayResurrection revivePrompt;
 
-        readonly NanoCooldown[] nanoCooldowns = new NanoCooldown[3];
+        readonly NanoCooldowns nanoCooldowns = new();
 
         readonly Queue<NetworkEvent> deferredGameplayEvents = new();
 
@@ -391,6 +399,7 @@ namespace FFOne.UI
         void PresentGameplayFrame()
         {
             if (gameplayUi == null) return;
+            ObserveNanoUi();
             // 0104 has a toggle, not a setter. Coalesce window changes until the shard confirms the last one.
             if (networkWorld && !worldTransition && worldLifetime != null && !worldLifetime.IsCancellationRequested &&
                 Session.IsWorldLoaded && Session.World is { FullUiPending: false } entry &&
@@ -486,7 +495,7 @@ namespace FFOne.UI
 
             for (int slot = 0; slot < 3; slot++)
 
-                if (GameplayInput.Pressed(NanoActions[slot]))
+                if (GameplayInput.NanoPressed(NanoActions[slot], nanoSummonGuard, gameplayState.Snapshot.ActiveNanoSlot == slot))
 
                 {
 
@@ -615,13 +624,13 @@ namespace FFOne.UI
         void UpdateNanoCooldowns()
         {
             var state = gameplayState.Snapshot;
-            for (int i = 0; i < nanoCooldowns.Length; i++)
+            for (int i = 0; i < 3; i++)
             {
                 int id = i < state.NanoSlots.Count ? state.NanoSlots[i] : 0;
                 int skill = 0;
                 for (int n = 0; id > 0 && n < state.Nanos.Count; n++)
                     if (state.Nanos[n].Id == id) { skill = state.Nanos[n].SkillId; break; }
-                gameplayUi.ShowNanoCooldown(i, nanoCooldowns[i].Remaining(id, skill, Time.unscaledTime));
+                gameplayUi.ShowNanoCooldown(i, nanoCooldowns.Remaining(id, skill, Time.unscaledTime));
             }
         }
 
@@ -639,7 +648,7 @@ namespace FFOne.UI
                 nano = state.Nanos[i];
                 skill = WorldSkillCatalog.Load().Find(nano.SkillId);
                 return skill != null && skill.CanActivate(nano.Stamina, state.HasBuff(21 + slot)) &&
-                    nanoCooldowns[slot].Remaining(nano.Id, skill.Id, Time.unscaledTime) <= 0;
+                    nanoCooldowns.Remaining(nano.Id, skill.Id, Time.unscaledTime) <= 0;
             }
             return false;
         }
@@ -679,7 +688,7 @@ namespace FFOne.UI
             float requested = Time.unscaledTime;
             await Session.UseNanoSkillAsync(targets, focus, operation.Token);
             if (!CurrentWorldOperation(operation)) return;
-            nanoCooldowns[slot].Start(nano.Id, skill.Id, skill.Cooldown, requested);
+            nanoCooldowns.Start(nano.Id, skill.Id, skill.Cooldown, requested);
             // cnAvatarAttack starts the local motion on send. Recall and movement
             // can complete without a NANO_SKILL_USE_SUCC packet.
             networkWorld.LocalNano?.ShowSkill(nano.Id, skill.Id);
@@ -903,7 +912,7 @@ namespace FFOne.UI
 
             StopBuffEffects();
 
-            revivePrompt?.Dispose(); revivePrompt = null; gameplayCommandSending = false; Array.Clear(nanoCooldowns, 0, nanoCooldowns.Length); pendingMissionFollowUps.Clear();
+            revivePrompt?.Dispose(); revivePrompt = null; gameplayCommandSending = false; nanoCooldowns.Clear(); pendingMissionFollowUps.Clear();
 
             NetworkEventReceived -= HandleGameplayEvent;
 

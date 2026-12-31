@@ -67,7 +67,6 @@ namespace FFOne.World
         SettingsPreferences preferences;
         float flushAt = float.PositiveInfinity;
         float mountBlend;
-        float? followStartYaw;
         float stickLookTime;
         int stickDirection;
         bool followMovement, manualLook, admin;
@@ -78,6 +77,7 @@ namespace FFOne.World
         internal DialogueCameraMode Dialogue { get; private set; }
         internal Vector3 Shoulder { get; private set; } = new(.45f, .15f, 1.2f);
         internal bool Secret { get; private set; }
+        internal bool NpcDialogueLook { get; private set; }
         internal bool Admin => admin;
         internal bool AdminCursor => admin && Keyboard.current?.shiftKey.isPressed == true;
 
@@ -87,13 +87,13 @@ namespace FFOne.World
             var options = source.Committed["camera"];
             admin = ChatCommandCatalog.HasAdminAccess(userLevel);
             Secret = admin && (bool)options["secret"];
+            NpcDialogueLook = admin && (bool)options["npc_dialogue_look"];
             Dialogue = Secret ? DialogueCameraMode.Stationary : (DialogueCameraMode)(int)options["dialogue"];
             Shoulder = admin ? new Vector3((float)options["shoulder_x"], (float)options["shoulder_y"],
                 (float)options["shoulder_distance"]) * .01f : new Vector3(.45f, .15f, 1.2f);
             Fov = Secret ? 45 : (float)options["fov"];
             followMovement = !Secret && (bool)options["follow"];
             CombatFocus = !Secret && (bool)options["combat_focus"];
-            StopFollowing();
             foot = new Profile(options["foot"]);
             vehicle = new Profile(options["vehicle"]);
             return foot.Distance;
@@ -228,7 +228,6 @@ namespace FFOne.World
             return false;
         }
 
-        internal void StopFollowing() => followStartYaw = null;
         internal bool UpdateAutoRun(bool running, bool pressed, bool steering, float facing)
         {
             // L3 may still be held off-centre when toggled. The next movement
@@ -240,19 +239,11 @@ namespace FFOne.World
             return !running;
         }
 
-        internal float MovementYaw(float yaw) => followStartYaw ?? yaw;
-        internal void Follow(ref float yaw, float side, float forward, float delta, bool running, bool stick = false, bool mounted = false)
+        internal void Follow(ref float yaw, float side, float forward, float delta, bool running, bool stick, bool mounted = false)
         {
-            if (mounted || !followMovement || !running || manualLook || Mathf.Abs(side) < .01f && forward >= 0)
-            {
-                StopFollowing();
-                return;
-            }
-            // A key holds its initial world direction. A stick keeps steering
-            // relative to the camera as it turns, until the player straightens it.
-            if (stick) StopFollowing();
-            else followStartYaw ??= yaw;
-            float heading = MovementYaw(yaw) + Mathf.Atan2(side, forward) * Mathf.Rad2Deg;
+            if (!stick || mounted || !followMovement || !running || manualLook ||
+                Mathf.Abs(side) < .01f && forward >= 0) return;
+            float heading = yaw + Mathf.Atan2(side, forward) * Mathf.Rad2Deg;
             float turn = Mathf.DeltaAngle(yaw, heading) * (1 - Mathf.Exp(-1.6f * delta));
             yaw += Mathf.Clamp(turn, -75 * delta, 75 * delta);
         }

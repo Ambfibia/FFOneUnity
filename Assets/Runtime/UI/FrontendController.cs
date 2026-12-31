@@ -85,6 +85,11 @@ namespace FFOne.UI
 
         void OnPointerDown(PointerDownEvent evt)
         {
+            if (sendingPadEvent)
+            {
+                Root.focusController.IgnoreEvent(evt);
+                return;
+            }
             if (padOwnsFocus) ReleasePadFocus();
             var target = evt.target as VisualElement;
             var button = target as Button ?? target?.GetFirstAncestorOfType<Button>();
@@ -266,12 +271,8 @@ namespace FFOne.UI
                 var character = characters.FirstOrDefault(c => c.Slot == slot + 1);
                 bool occupied = character != null;
                 if (occupied)
-                    character.Voice = PlayerPrefs.GetInt(VoiceKey(character.Uid)) switch
-                    {
-                        1 => AvatarVoice.Male,
-                        2 => AvatarVoice.Female,
-                        _ => AvatarVoice.Auto
-                    };
+                    character.Voice = CharacterChoices.CompatibleVoice(character.Style.Gender,
+                        (AvatarVoice)PlayerPrefs.GetInt(VoiceKey(character.Uid)));
                 slotButtons[slot].userData = character;
                 slotRows[slot].EnableInClassList("selection-slot-occupied", occupied);
                 slotButtons[slot].pickingMode = occupied ? PickingMode.Position : PickingMode.Ignore;
@@ -283,7 +284,6 @@ namespace FFOne.UI
             }
             avatarName.text = SelectedCharacter?.DisplayName ?? "";
             avatarGroup.EnableInClassList("roster-avatar-empty", SelectedCharacter == null);
-            rosterTraits.EnableInClassList("roster-traits--empty", SelectedCharacter == null);
             string background = SelectedCharacter == null ? "future/CSFutureBG_" : CharacterLocations.RosterLocation(SelectedCharacter)?.Background ?? "future/CSFutureBG_";
             if (background != currentBackground)
             {
@@ -442,7 +442,6 @@ namespace FFOne.UI
             create?.SetEnabled(!value && Session.Characters.Count < 4 && !Session.IsInWorld);
             delete?.SetEnabled(!value && SelectedCharacter != null && !Session.IsInWorld);
             enter?.SetEnabled(!value && SelectedCharacter != null && !Session.IsInWorld);
-            rosterTraits?.SetEnabled(!value && SelectedCharacter != null && !Session.IsInWorld);
             if (create != null) create.style.display = Session.Characters.Count < 4 ? DisplayStyle.Flex : DisplayStyle.None;
             if (delete != null) delete.style.display = SelectedCharacter != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (enter != null) enter.style.display = SelectedCharacter != null ? DisplayStyle.Flex : DisplayStyle.None;

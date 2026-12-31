@@ -217,6 +217,43 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(TutorialScene.InfectionC, "Nano_Creation", 1.5, false)]
+        [TestCase(TutorialScene.NanoPowerA, "Explosion_01", 4, false)]
+        [TestCase(TutorialScene.NanoPowerA, "Collapse_Tower", 4, false)]
+        [TestCase(TutorialScene.NanoPowerA, "RumbleQuake_LOOP", 0, true)]
+        public void ManualTimelineSchedulesEffectsOnTheirBoundSources(TutorialScene scene, string name, double start, bool loop)
+        {
+            var host = new GameObject("Cinematic sound");
+            try
+            {
+                var owner = host.AddComponent<TutorialController>();
+                var sound = host.AddComponent<AudioSource>();
+                sound.volume = .4f;
+                typeof(TutorialController).GetField("sound", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(owner, sound);
+                var prefab = ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics.Single(s => s.Scene == scene);
+                var stage = Object.Instantiate(prefab, host.transform);
+                var cue = stage.Timeline.GetOutputTracks().OfType<AudioTrack>().SelectMany(t => t.GetClips())
+                    .Single(c => c.displayName == name && System.Math.Abs(c.start - start) < .001);
+                var track = cue.GetParentTrack();
+                var source = (AudioSource)stage.Director.GetGenericBinding(track);
+                stage.PrepareAudio(owner);
+                Assert.That(stage.Director.GetGenericBinding(track), Is.Null);
+                Assert.That(prefab.Director.GetGenericBinding(track), Is.Not.Null);
+                if (start > 0) stage.PresentAudio(start - .01);
+                Assert.That(source.clip, Is.Null);
+                stage.PresentAudio(start);
+                Assert.That(source.clip, Is.SameAs(((AudioPlayableAsset)cue.asset).clip));
+                Assert.That(source.loop, Is.EqualTo(loop));
+                Assert.That(source.volume, Is.EqualTo(.4f).Within(.0001f));
+                sound.volume = .2f;
+                stage.PresentAudio(start + .1);
+                Assert.That(source.volume, Is.EqualTo(.2f).Within(.0001f));
+                stage.ReleaseAudio(true);
+                Assert.False(source.isPlaying);
+            }
+            finally { Object.DestroyImmediate(host); }
+        }
+
         [TestCase(TutorialScene.InfectionC, 33.4, 47.9, true)]
         [TestCase(TutorialScene.NanoPowerA, 0, 13.5, false)]
         [TestCase(TutorialScene.NanoPowerB, 16.65, 40.65, false)]

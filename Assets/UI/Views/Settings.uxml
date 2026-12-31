@@ -40,6 +40,14 @@
                 <ff:SettingsLocalizedLabel text="UPSCALING" localization-key="ui.option.graphics.upscale" class="option-label" picking-mode="Ignore" />
                 <ui:Button class="option-role-upscaler ff-button option-dropdown" />
               </ui:VisualElement>
+              <ui:VisualElement class="option-video-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="UPSCALING PRESET" localization-key="ui.option.graphics.upscale_preset" class="option-label" picking-mode="Ignore" />
+                <ui:Button class="option-role-upscale-preset ff-button option-dropdown" />
+              </ui:VisualElement>
+              <ui:VisualElement class="option-video-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="FRAME GENERATION" localization-key="ui.option.graphics.frame_generation" class="option-label" picking-mode="Ignore" />
+                <ui:Button class="option-role-frame-generation ff-button option-dropdown" />
+              </ui:VisualElement>
               <ui:VisualElement class="option-video-row option-latency-row" picking-mode="Ignore">
                 <ff:SettingsLocalizedLabel text="NVIDIA LOW LATENCY" localization-key="ui.option.graphics.nvidia_latency" class="option-label" picking-mode="Ignore" />
                 <ui:Button class="option-role-nvidia-latency ff-button option-dropdown" />
@@ -445,7 +453,7 @@
           </ui:VisualElement>
           <ui:VisualElement class="option-flat option-camera" picking-mode="Ignore">
             <ui:VisualElement class="option-camera-row">
-              <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="CAMERA FOLLOW" localization-key="ui.option.controls.follow" />
+              <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="CAMERA FOLLOW (GAMEPAD ONLY)" localization-key="ui.option.controls.follow" />
               <ui:Button name="camera.follow-on" class="ff-button option-radio" />
               <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />
               <ui:Button name="camera.follow-off" class="ff-button option-radio" />
@@ -526,6 +534,14 @@
               <ui:Button class="ff-button option-radio" name="camera.secret-on" />
               <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />
               <ui:Button class="ff-button option-radio" name="camera.secret-off" />
+              <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="No" localization-key="ui.option.common.no" />
+              <ui:VisualElement class="option-camera-label" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel class="option-label" text="NPC HEAD TRACKING" localization-key="ui.option.admin.npc_dialogue_look" picking-mode="Ignore" />
+                <ff:SettingsLocalizedLabel class="option-experimental" text="EXPERIMENTAL" localization-key="ui.option.graphics.experimental" picking-mode="Ignore" />
+              </ui:VisualElement>
+              <ui:Button class="ff-button option-radio" name="camera.npc_dialogue_look-on" />
+              <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />
+              <ui:Button class="ff-button option-radio" name="camera.npc_dialogue_look-off" />
               <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="No" localization-key="ui.option.common.no" />
             </ui:VisualElement>
             <ui:VisualElement class="option-camera-row option-shoulder-row">

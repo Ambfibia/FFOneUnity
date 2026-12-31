@@ -26,7 +26,13 @@ namespace FFOne.UI
         void ApplyLatency(bool focused)
         {
             if (isActiveAndEnabled && settings != null)
-                latency.Apply(focused ? (int)preferences.Committed["graphics"]["nvidia_latency"] : 0);
+            {
+                var graphics = preferences.Committed["graphics"];
+                // Streamline owns Reflex while DLSS Frame Generation is selected.
+                bool reflex = (int)graphics["frame_generation"] == 2 && WorldFrameGeneration.Available(2)
+                    && SettingsPreferences.ScreenMode(graphics) != FullScreenMode.ExclusiveFullScreen;
+                latency.Apply(focused && !reflex ? (int)graphics["nvidia_latency"] : 0);
+            }
         }
 
         void InitializeOptions()
@@ -170,6 +176,7 @@ namespace FFOne.UI
 
         void ApplyWorldInputGate()
         {
+            if (gameplayUi != null) ObserveNanoUi();
             bool modal = worldMenu != null || settings?.Visible == true || busy;
             gameplayUi?.SetInteractionSuspended(modal || revivePrompt != null || gameplayState?.Snapshot.Hp == 0);
             bool blocked = modal || gameplayUi?.InputBlocked == true || revivePrompt != null || gameplayState?.Snapshot.Hp == 0;
@@ -177,6 +184,7 @@ namespace FFOne.UI
             {
                 networkWorld.ConversationNpcId = gameplayUi?.ConversationNpcId;
                 networkWorld.InputBlocked = blocked;
+                networkWorld.NanoComOpen = !modal && gameplayUi?.Windows.Current == GameplayWindow.NanoCom;
                 networkWorld.MenuAutoRun = !modal && revivePrompt == null && gameplayState?.Snapshot.Hp > 0 && gameplayUi?.AllowsMenuAutoRun == true;
                 // Opening the admin camera page must not replace a dance or autorun with the computer pose.
                 bool preserveMotion = gameplayUi?.Windows.Current == GameplayWindow.Admin && networkWorld.PreserveAdminMotion;

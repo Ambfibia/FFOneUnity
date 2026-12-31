@@ -1,5 +1,7 @@
 using System.Linq;
 using FFOne.Content;
+using FFOne.Creation;
+using FFOne.Network;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -10,6 +12,79 @@ namespace FFOne.Tests
 {
     public sealed class AvatarMaterialTests
     {
+        [TestCase(1, true)]
+        [TestCase(2, false)]
+        public void WaistPriorityFollowsTheRigAndClearsWhenUndressed(int gender, bool preview)
+        {
+            var catalog = new CreationCatalog();
+            int Choice(string category) => (int)catalog.Choices(category, gender)[0]["value"];
+            var character = CreationCatalog.Preview(new CharacterCreation {
+                Style = new CharacterStyle { Gender = gender, FaceStyle = Choice("face"), HairStyle = Choice("hair") },
+                UpperBodyId = Choice("shirt"), LowerBodyId = Choice("pants"), FootId = Choice("shoes")
+            });
+            var root = new GameObject("Garment layers");
+            try
+            {
+                var avatar = root.AddComponent<NativeAvatarPreview>();
+                avatar.Apply(character, preview);
+                Assert.That(avatar.IsReady, Is.True, avatar.LastError);
+                Material[] Materials() => root.GetComponentsInChildren<SkinnedMeshRenderer>()
+                    .SelectMany(renderer => renderer.sharedMaterials).Where(m => m.HasProperty("_GarmentWaist")).ToArray();
+                var materials = Materials();
+                var top = materials.First(m => m.GetVector("_GarmentWaist").w > 0);
+                var pants = materials.First(m => m.GetVector("_GarmentWaist").w < 0);
+                Assert.That(top.renderQueue, Is.LessThan(pants.renderQueue));
+                var original = top.GetVector("_GarmentWaist");
+                root.transform.position += Vector3.right;
+                avatar.FinishPose();
+                Assert.That(top.GetVector("_GarmentWaist").x, Is.EqualTo(original.x + 1).Within(.0001f));
+                Assert.That(pants.GetVector("_GarmentWaist").x, Is.EqualTo(original.x + 1).Within(.0001f));
+
+                character.Equipment[1] = new EquipmentItem();
+                avatar.Apply(character, preview);
+                Assert.That(avatar.LastError, Is.Null);
+                Assert.That(Materials().All(m => m.GetVector("_GarmentWaist") == Vector4.zero), Is.True);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void ShirtCoversAProtrudingWaistbandWithoutHidingOtherFabric()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("This render regression requires a graphics device.");
+            var top = new Material(Shader.Find("FFOne/NativeToon"));
+            var pants = new Material(top);
+            var transparent = Ramp(Color.clear);
+            try
+            {
+                foreach (var m in new[] { top, pants })
+                {
+                    m.SetFloat("_Cull", 0);
+                    m.SetFloat("_Comic", 0);
+                    m.SetFloat("_Toon", 0);
+                    m.SetVector("_Color", Vector4.zero);
+                    m.SetColor("_Emission", m == top ? Color.red : Color.green);
+                }
+                Color Sample(float height)
+                {
+                    top.SetVector("_GarmentWaist", new Vector4(0, height, -1, 1));
+                    pants.SetVector("_GarmentWaist", new Vector4(0, height, -1, -1));
+                    return RenderSurface(top, pants: pants);
+                }
+                Assert.That(Sample(0).r, Is.GreaterThan(.5f), "The waistband protrudes five centimetres.");
+                Assert.That(Sample(.6f).g, Is.GreaterThan(.5f), "Keep normal depth testing away from the seam.");
+                top.mainTexture = transparent;
+                Assert.That(Sample(0).g, Is.GreaterThan(.5f), "A transparent texel cannot hide the waistband.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(top);
+                Object.DestroyImmediate(pants);
+                Object.DestroyImmediate(transparent);
+            }
+        }
+
         [Test]
         public void UnavailableVariantOnlyClearsItsOwnVisualSlot()
         {
@@ -519,7 +594,8 @@ namespace FFOne.Tests
         static Vector3 Rgb(Color color) => new Vector3(color.r, color.g, color.b);
 
         static Color RenderSurface(Material material, float seconds = 0, Vector3 camera = default,
-            Vector4 fog = default, float? foliageDepth = null, float depthSlope = 0, Vector3? sun = null)
+            Vector4 fog = default, float? foliageDepth = null, float depthSlope = 0, Vector3? sun = null,
+            Material pants = null)
         {
             var mesh = new Mesh {
                 vertices = new[] { new Vector3(-.9f, -.9f, -1 + depthSlope), new Vector3(.9f, -.9f, -1 - depthSlope),
@@ -529,7 +605,8 @@ namespace FFOne.Tests
                 uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up },
                 triangles = new[] { 0, 1, 2, 0, 2, 3 }
             };
-            var target = new RenderTexture(16, 16, foliageDepth.HasValue ? 24 : 0,
+            bool withDepth = foliageDepth.HasValue || pants;
+            var target = new RenderTexture(16, 16, withDepth ? 24 : 0,
                 RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
             var pixels = new Texture2D(16, 16, TextureFormat.RGBA32, false, true);
             var commands = new CommandBuffer { name = "Isolated material regression" };
@@ -544,7 +621,7 @@ namespace FFOne.Tests
             {
                 target.Create();
                 commands.SetRenderTarget(target);
-                commands.ClearRenderTarget(foliageDepth.HasValue, true, Color.clear);
+                commands.ClearRenderTarget(withDepth, true, Color.clear);
                 // Match ScriptableRenderer.SetCameraMatricesAndPos. The command
                 // converts the projection to GPU space, including reversed Z.
                 commands.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, .01f, 10));
@@ -563,7 +640,9 @@ namespace FFOne.Tests
                     leaves.SetVector("_Emission", new Vector4(0, .5f, 0, 1));
                     commands.DrawMesh(mesh, leafTransform, leaves, 0, 0);
                 }
-                commands.DrawMesh(mesh, Matrix4x4.identity, material, 0, 0);
+                var patch = pants ? Matrix4x4.Scale(new Vector3(.1f, .1f, 1)) : Matrix4x4.identity;
+                commands.DrawMesh(mesh, patch, material, 0, 0);
+                if (pants) commands.DrawMesh(mesh, Matrix4x4.Translate(Vector3.forward * .05f) * patch, pants, 0, 0);
                 if (leaves)
                 {
                     // Mirror the renderer feature and its transparent queue order.

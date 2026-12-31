@@ -1,12 +1,60 @@
+using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEngine.InputSystem;
 
 namespace FFOne.Tests
 {
     public sealed class SpeedAndPresetTests
     {
+        [Test]
+        public void OnlyEastIsGuardedForOneUnscaledSecondAfterLeavingUi()
+        {
+            var pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                var guard = new NanoSummonGuard();
+                Assert.That(guard.Blocks(pad.buttonEast, 0), Is.False);
+                guard.Observe(true, 5);
+                guard.Observe(false, 10);
+                guard.Observe(false, 10.9);
+                Assert.That(guard.Blocks(pad.buttonEast, 10.999), Is.True);
+                Assert.That(guard.Blocks(pad.buttonWest, 10.999), Is.False);
+                Assert.That(guard.Blocks(pad.buttonEast, 11), Is.False);
+                guard.Observe(true, 11);
+                guard.Observe(false, 11.5);
+                Assert.That(guard.Blocks(pad.buttonEast, 12), Is.True);
+            }
+            finally { InputSystem.RemoveDevice(pad); }
+        }
+
+        [Test]
+        public void SummonerValidatesBothSidesOfTheInventoryTransaction()
+        {
+            var ids = new[] { 3, 0, 2 };
+            CollectionAssert.AreEqual(ProtocolTravel.Words(49, 3, 0, 2), ProtocolItemUse.PresetPayload(49, ids));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProtocolItemUse.PresetPayload(50, ids));
+            Assert.Throws<System.ArgumentException>(() => ProtocolItemUse.PresetPayload(0, new[] { 1, 0, 1 }));
+            var session = GameplayUiValidationData.Session();
+            var entry = GameplayUiValidationData.Entry();
+            Protocol0104.Write16(entry.RawLoadData, 244, 7);
+            Protocol0104.Write16(entry.RawLoadData, 246, 183);
+            session.SetWorld(entry);
+            var previous = session.Snapshot;
+            Assert.That(session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.PresetFailed, ProtocolTravel.Words(1))), Is.True);
+            Assert.That(session.Snapshot, Is.SameAs(previous));
+            var reply = ProtocolTravel.Words(0, 0, 0, 0, 3, 0, 2, 1);
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.PresetApplied, reply)));
+            Assert.That(session.Snapshot, Is.SameAs(previous));
+            Protocol0104.Write32(reply, 28, -1);
+            Assert.That(session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.PresetApplied, reply)), Is.True);
+            Assert.That(session.Snapshot.Inventory[0].IsEmpty, Is.True);
+            CollectionAssert.AreEqual(ids, session.Snapshot.NanoSlots);
+            Assert.That(session.Snapshot.ActiveNanoSlot, Is.EqualTo(-1));
+        }
+
         [Test]
         public void SpeedEffectsInterpolateAgainstOriginalAndClampAtLastClass()
         {

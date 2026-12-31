@@ -6,6 +6,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.DualShock;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.InputSystem.Utilities;
 
 namespace FFOne.UI
 {
@@ -14,6 +15,22 @@ namespace FFOne.UI
         Up, Down, RightTurn, LeftTurn, Right, Left, Jump,
         NanoBook, Inventory, Journal, Email, WorldMap, Menu, Escape, Option,
         FreeCamera, Fire1, Fire2, NanoCharge, Nano1, Nano2, Nano3, VehicleToggle, WeaponChange, AutoRun, CameraUp, CameraDown, CameraLeft, CameraRight, ZoomIn, ZoomOut, CameraFocus
+    }
+
+    // B doubles as Back. Only suppress that physical button, including when rebound.
+    internal struct NanoSummonGuard
+    {
+        bool inUi;
+        double resumeAt;
+
+        internal void Observe(bool uiOpen, double now)
+        {
+            if (inUi && !uiOpen) resumeAt = now + 1;
+            inUi = uiOpen;
+        }
+
+        internal bool Blocks(InputControl control, double now) =>
+            (inUi || now < resumeAt) && control?.device is Gamepad pad && control == pad.buttonEast;
     }
 
     internal static class GameplayInput
@@ -80,7 +97,7 @@ namespace FFOne.UI
             // The default state immediately after AddDevice is not a hardware report.
             reportedState.RemoveWhere(pad =>
             {
-                if (pad.rightTrigger.ReadValue() > .05f || pad.leftTrigger.ReadValue() > .05f) return false;
+                if (VehiclePedal(pad.rightTrigger) > 0 || VehiclePedal(pad.leftTrigger) > 0) return false;
                 for (var id = GameplayAction.Up; id <= GameplayAction.Left; id++)
                     foreach (var control in Action(id).controls)
                         if (control.device == pad && control is ButtonControl button && MovementValue(button) > 0) return false;
@@ -184,6 +201,11 @@ namespace FFOne.UI
             return UnityEngine.Mathf.Max(0, axis);
         }
 
+        // Even a small brake signal overrides keyboard gas. Use the same neutral
+        // range when arming a reconnected pad and when reading either pedal.
+        static float VehiclePedal(ButtonControl trigger) =>
+            UnityEngine.Mathf.InverseLerp(InputSystem.settings.defaultDeadzoneMin, 1, trigger.ReadValue());
+
         internal static (float side, float forward, bool stick) Movement(bool up = true, bool down = true, bool strafe = true,
             bool vehicle = false, bool isometric = false)
         {
@@ -196,13 +218,11 @@ namespace FFOne.UI
                 foreach (var pad in Gamepad.all)
                 {
                     if (waitingForNeutral.Contains(pad)) continue;
-                    gas = UnityEngine.Mathf.Max(gas, Trigger(pad.rightTrigger));
-                    brake = UnityEngine.Mathf.Max(brake, Trigger(pad.leftTrigger));
+                    gas = UnityEngine.Mathf.Max(gas, VehiclePedal(pad.rightTrigger));
+                    brake = UnityEngine.Mathf.Max(brake, VehiclePedal(pad.leftTrigger));
                 }
             }
             return (side, vehicle && brake > 0 ? -brake : gas - brake, stick);
-
-            static float Trigger(ButtonControl button) => UnityEngine.Mathf.InverseLerp(.05f, 1, button.ReadValue());
 
             float Axis(GameplayAction action)
             {
@@ -283,10 +303,38 @@ namespace FFOne.UI
             return false;
         }
 
+        internal static bool NanoPressed(GameplayAction action, NanoSummonGuard guard, bool withdrawing)
+        {
+            var input = Action(action);
+            if (!input.WasPressedThisFrame()) return false;
+            double now = UnityEngine.Time.unscaledTimeAsDouble;
+            if (withdrawing || input.activeControl is { } active && IsAvailable(active) && !guard.Blocks(active, now))
+                return true;
+            // A tap can finish within one frame. Also check for a keyboard press
+            // in the same frame as the blocked gamepad control.
+            foreach (var control in input.controls)
+                if (control is ButtonControl button && button.wasPressedThisFrame && IsAvailable(button) &&
+                    !guard.Blocks(button, now)) return true;
+            return false;
+        }
+
         internal static bool PressedOnGamepad(GameplayAction action)
         {
             var input = Action(action);
             return input.WasPressedThisFrame() && input.activeControl?.device is Gamepad;
+        }
+
+        internal static bool CycleMissionPressed()
+        {
+            if (ActivePad is { } pad && pad.leftShoulder.isPressed && pad.dpad.left.wasPressedThisFrame)
+                return Map.enabled;
+
+            var key = Keyboard.current?.tKey;
+            if (key?.wasPressedThisFrame != true || !Map.enabled) return false;
+            // A player may already use T as a primary or alternate gameplay binding.
+            foreach (var action in Map.actions)
+                if (action.controls.ContainsReference(key)) return false;
+            return true;
         }
 
         internal static Gamepad ActivePad => Gamepad.current is Gamepad pad && !waitingForNeutral.Contains(pad) ? pad : null;

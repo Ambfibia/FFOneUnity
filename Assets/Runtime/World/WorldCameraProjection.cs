@@ -25,6 +25,9 @@ namespace FFOne.World
         UniversalAdditionalCameraData pipeline;
         Volume occlusionVolume;
         readonly WorldUpscaling upscaling = new();
+        WorldFrameGeneration frameGeneration;
+        int generationMode;
+        internal bool SuspendFrameGeneration { get; set; }
         MotionBlur speedBlur;
         bool restorePostProcessing;
 
@@ -78,7 +81,7 @@ namespace FFOne.World
         float requestedHorizon = WorldObjectRange.DefaultHorizon;
         bool tutorial, hasAtmosphere, glowEnabled;
         float caveExposure;
-        bool InCave => caveExposure > 0;
+        internal bool InCave => caveExposure > 0;
         internal float Darkness { get; private set; }
         int shadowQuality = 2;
         internal LightShadows ShadowMode => shadowQuality switch
@@ -91,6 +94,10 @@ namespace FFOne.World
         (int resolution, int cascades, float distance) previousQuality;
         Light shadowLight;
         LightShadows previousShadows;
+        Light pointShadow;
+        float pointShadowDistanceSquared;
+        bool pointShadowReachesPlayer;
+        int pointShadowFrame;
         bool restoreCameraShadows;
         Vector4 fog, light, previousShaderFog, previousShaderLight;
         bool previousFog;
@@ -127,13 +134,16 @@ namespace FFOne.World
         internal void ApplyGraphics(Newtonsoft.Json.Linq.JToken graphics)
         {
             if (graphics == null) return;
-            upscaling.Configure((int?)graphics["upscaler"] ?? 0);
+            upscaling.Configure((int?)graphics["upscaler"] ?? 0, (int?)graphics["upscale_preset"] ?? 1);
+            generationMode = (int?)graphics["frame_generation"] ?? 0;
+            if (isActiveAndEnabled) ConfigureFrameGeneration();
             gameplayHorizon = GameplayHorizon((float?)graphics["visibility"] ?? 5);
             ApplyHorizon();
             glowEnabled = (bool?)graphics["glow"] ?? true;
             outlineMask = WorldOutlinePass.Mask((bool?)graphics["outline_objects"] == true,
                 (bool?)graphics["outline_ground"] == true);
             shadowQuality = (int?)graphics["shadow"] ?? 2;
+            if (pointShadow) pointShadow.shadows = ShadowMode;
             ConfigureOcclusion((bool?)graphics["ambient_occlusion"] ?? true);
             UpdateGlow();
         }
@@ -190,6 +200,7 @@ namespace FFOne.World
             // Shore foam uses the opaque scene depth only on the world camera.
             if (!view) view = GetComponent<Camera>();
             pipeline = view.GetUniversalAdditionalCameraData();
+            ConfigureFrameGeneration();
             previousDepth = pipeline.requiresDepthOption;
             pipeline.requiresDepthOption = CameraOverrideOption.On;
             if (silhouetteRig) SetSilhouette(silhouetteRig);
@@ -201,6 +212,14 @@ namespace FFOne.World
                 foreach (var scene in stream.PresentedScenes) CacheLighting(scene);
             RenderPipelineManager.beginCameraRendering += BeforeRender;
             RenderPipelineManager.endCameraRendering += AfterRender;
+        }
+
+        void ConfigureFrameGeneration()
+        {
+            if (frameGeneration?.Mode == generationMode) return;
+            frameGeneration?.Dispose();
+            frameGeneration = generationMode != 0 && WorldFrameGeneration.Available(generationMode)
+                ? new WorldFrameGeneration(generationMode) : null;
         }
 
         // Portals, reward shots and manual camera renders can change pose after LateUpdate.
@@ -219,6 +238,11 @@ namespace FFOne.World
                 }
                 BeginWorldShadows();
                 if (!tutorial) Apply(view);
+                if (frameGeneration != null)
+                {
+                    frameGeneration.Suspended = SuspendFrameGeneration;
+                    frameGeneration.Enqueue(view, pipeline.scriptableRenderer);
+                }
                 if (outlineMask != 0)
                     (outlines ??= new WorldOutlinePass()).Enqueue(pipeline.scriptableRenderer, outlineMask);
                 if (view.orthographic && silhouette != null)
@@ -251,10 +275,46 @@ namespace FFOne.World
                 contact = new Vector4(feet.x, feet.y, feet.z, 1);
             }
             Shader.SetGlobalVector(GrassContactId, contact);
-            Shader.SetGlobalVector(DarknessId, camera == view ? new Vector4(caveExposure, Darkness, 0, 0) : Vector4.zero);
+            // Daylight districts also contain pulsing spores. Enabling local
+            // illumination must not change the sky or switch on Nano lights.
+            Shader.SetGlobalVector(DarknessId, camera == view
+                ? new Vector4(caveExposure, Darkness, pointShadow ? 1 : 0, 0) : Vector4.zero);
             Shader.SetGlobalFloat(ImmersionId, immersion.Strength);
             Shader.SetGlobalVector(FogId, camera == view ? immersion.Fog(hasAtmosphere ? fog : oldFog) : Vector4.zero);
             Shader.SetGlobalVector(LightId, camera == view && hasAtmosphere ? light : Vector4.one);
+        }
+
+        // A point shadow occupies six atlas faces. Active lamps compete for one
+        // set each frame, using the player's feet even during a camera cut.
+        internal void OfferPointShadow(Light lamp)
+        {
+            if (!isActiveAndEnabled || !stream || !lamp.isActiveAndEnabled || lamp.intensity <= 0)
+            {
+                ReleasePointShadow(lamp);
+                return;
+            }
+            float squared = (lamp.transform.position - stream.Anchor).sqrMagnitude;
+            float range = lamp.range;
+            bool reachesPlayer = squared < range * range;
+            if (pointShadow && pointShadowFrame == Time.frameCount)
+            {
+                // A short-range lamp outside the player's reach cannot replace
+                // a larger one that still illuminates them.
+                if (reachesPlayer != pointShadowReachesPlayer ? !reachesPlayer : squared >= pointShadowDistanceSquared)
+                    return;
+            }
+            if (pointShadow && pointShadow != lamp) pointShadow.shadows = LightShadows.None;
+            pointShadow = lamp;
+            pointShadowDistanceSquared = squared;
+            pointShadowReachesPlayer = reachesPlayer;
+            pointShadowFrame = Time.frameCount;
+            if (lamp.shadows != ShadowMode) lamp.shadows = ShadowMode;
+        }
+
+        internal void ReleasePointShadow(Light lamp)
+        {
+            if (lamp && lamp.shadows != LightShadows.None) lamp.shadows = LightShadows.None;
+            if (pointShadow == lamp) pointShadow = null;
         }
 
         // The world shares its light and pipeline with portraits and the character creator.
@@ -546,6 +606,9 @@ namespace FFOne.World
 
         void OnDisable()
         {
+            ReleasePointShadow(pointShadow);
+            frameGeneration?.Dispose();
+            frameGeneration = null;
             if (pipeline) pipeline.requiresDepthOption = previousDepth;
             if (restorePostProcessing && pipeline) pipeline.renderPostProcessing = false;
             pipeline = null;

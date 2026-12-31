@@ -187,6 +187,7 @@ namespace FFOne.UI
                 if (!int.TryParse(value, out int count) || count < 1 || count > item.Quantity) throw new ArgumentException(T("ui.mail.invalid_quantity"));
                 mailAttachments.Add(new MailAttachment(item.Slot, new EquipmentItem { ItemId = item.ItemId, ItemType = item.ItemType, Option = (item.Option & unchecked((int)0xffff0000)) | count, TimeLimit = item.TimeLimit })); RefreshMail(); return Task.CompletedTask;
             }, null);
+            prompt.EnableQuantityInput(item.Quantity);
         }
         void TakeMailAttachment(int slot)
         {

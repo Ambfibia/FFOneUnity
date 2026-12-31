@@ -12,6 +12,7 @@ namespace FFOne.World
         public int MapIcon, Sound, EruptionSkill;
         public bool Hostile => Team == 2;
         internal bool IsFusionBoss;
+        internal bool IsFusionPortal;
         internal bool IsNanoStation => Category == 8;
         internal bool FixedConversationHeading;
         internal bool AmbientOnly;
@@ -197,6 +198,7 @@ namespace FFOne.World
                     OverheadEffect = Number(d, row, "_ffoneOverheadEffect"),
                     OverheadIconAddress = Text(d, row, "_ffoneOverheadIcon").Trim(),
                     FixedConversationHeading = !human && IsFixedInstallation(logical),
+                    IsFusionPortal = !human && logical == "npc_fusiongate",
                     IsWarpAgent = category == 5 && logical == "npc_dexbot1" && Number(d, row, "m_iMapIcon") == 14,
                     AmbientOnly = category == 25 && Number(d, row, "m_iTeam") != 2 && !contacts.Contains(type),
                     ServiceNumber = Number(d, row, "m_iServiceNumber"),

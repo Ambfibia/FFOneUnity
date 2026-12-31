@@ -78,7 +78,8 @@ namespace FFOne.UI
           'schema':'ffone.unity-options.v1', 'text_locale':'en', 'voice_locale':'en',
           'graphics':{'width':1920,'height':1080,'windowed':false,'exclusive':false,'detail':2,'visibility':5,'particles':2,
             'toon':true,'toon_objects':false,'toon_ground':false,'outline_objects':false,'outline_ground':false,'cel_shading':false,'glow':true,'anisotropic':true,'fade':true,
-            'vegetation':true,'ambient_occlusion':true,'shadow':2,'texture':0,'upscaler':0,'nvidia_latency':0,'speed_effect':true},
+            'vegetation':true,'ambient_occlusion':true,'shadow':2,'texture':0,'upscaler':0,'upscale_preset':1,
+            'frame_generation':0,'nvidia_latency':0,'speed_effect':true},
           'sound':{'master':5,'effects':5,'voice':5,'ambient':5,'music':5,
             'master_enabled':true,'effects_enabled':true,'voice_enabled':true,'ambient_enabled':true,'music_enabled':true},
           'display':{'my_name':false,'other_name':false,'group_name':false,'npc_name':false,'monster_name':false,
@@ -92,7 +93,7 @@ namespace FFOne.UI
           'chat':{'width':440,'height':150,'show_in_game':true},
           'social':{'group':true,'buddy':true,'trade':true},
           'camera':{'follow':false,'combat_focus':false,'fov':45,
-            'dialogue':0,'shoulder_distance':120,'shoulder_x':45,'shoulder_y':15,'secret':false,
+            'dialogue':0,'shoulder_distance':120,'shoulder_x':45,'shoulder_y':15,'secret':false,'npc_dialogue_look':false,
             'foot':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0},
             'vehicle':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0}},
           'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5}
@@ -152,7 +153,7 @@ namespace FFOne.UI
                 var defaults = (JObject)Defaults(displayWidth, displayHeight)["camera"];
                 foreach (var property in defaults.Properties())
                 {
-                    bool admin = property.Name is "secret" or "shoulder_distance" or "shoulder_x" or "shoulder_y";
+                    bool admin = property.Name is "secret" or "npc_dialogue_look" or "shoulder_distance" or "shoulder_x" or "shoulder_y";
                     if (admin == (group == "admin-camera")) Set("camera." + property.Name, property.Value);
                 }
                 return;
@@ -280,6 +281,8 @@ namespace FFOne.UI
             if ((string)value["text_locale"] != "en" && (string)value["text_locale"] != "ru" ||
                 (string)value["voice_locale"] != "en" && (string)value["voice_locale"] != "ru") throw new InvalidDataException("Unsupported options locale.");
             Range("graphics.upscaler", 0, 3);
+            Range("graphics.upscale_preset", 0, 4);
+            Range("graphics.frame_generation", 0, 2);
             Range("graphics.nvidia_latency", 0, 2);
             if (value["movement"]["speed_curve"] is not JArray rows || rows.Count == 0)
                 throw new InvalidDataException("Invalid speed curve.");

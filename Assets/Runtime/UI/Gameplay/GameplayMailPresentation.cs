@@ -129,6 +129,7 @@ namespace FFOne.UI
             MailRole<TextField>(composer, "mail-subject").label = T("ui.mail_presentation.subject_3");
             var taros = MailRole<TextField>(composer, "mail-taros");
             taros.label = T("ui.mail_presentation.taros");
+            new PadQuantity(taros, 0, int.MaxValue - 130);
             taros.RegisterValueChangedCallback(_ => RefreshMailCost());
 
             var picker = MailRole<DropdownField>(composer, "mail-friend");

@@ -589,6 +589,17 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void OnlyFosterDoorDestinationsReplaceTheWarpPresentation()
+        {
+            var travel = WorldTravelCatalog.Load();
+            CollectionAssert.AreEquivalent(new[] { 295, 296 }, travel.Warps
+                .Where(w => travel.IsFosterDoor(w.X, w.Y, w.Z)).Select(w => w.Id));
+            var door = ContentAssets.Load<UnityEngine.AudioClip>("audio/sfx/world_events/foster_door");
+            Assert.IsNotNull(door);
+            Assert.That(door.length, Is.Positive);
+        }
+
+        [Test]
         public void NpcWarpChoicesDistinguishSharedEntrances()
         {
             foreach (var npc in new[] { 3283, 3344 })

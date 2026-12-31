@@ -43,7 +43,6 @@ namespace FFOne.World
                 wallRun = default;
                 touchingVehicleWall = false;
                 StopSlope();
-                cameraInput.StopFollowing();
                 vehicleMotion.Reset(mounted > 0 ? Velocity : default, Player.eulerAngles.y);
                 ConfigureVehicleEngine(mounted);
                 if (applied && (previous == 0) != (mounted == 0))

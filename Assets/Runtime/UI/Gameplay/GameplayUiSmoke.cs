@@ -717,6 +717,8 @@ namespace FFOne.UI
                 marker.resolvedStyle.display == DisplayStyle.Flex);
             Require(NpcMarkerCount() == 6, "The map must include regular NPCs, operators, mission contacts and Resurrect 'Em, excluding the invalid district and non-radar mob.");
             var goalMarker = markers.Children().OfType<Image>().Single(m => m.userData is int id && id == -2 && m.resolvedStyle.display == DisplayStyle.Flex);
+            Require(goalMarker.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_02"),
+                "A single mission destination must use the unnumbered dot.");
             Require(goalMarker.image && goalMarker.tooltip == GameplayUiCatalog.Load().Mission(worldMission.TaskId, locale).Title &&
                 Vector2.Distance(goalMarker.layout.center, RetrobutionMapLayout.Marker(new Vector3(3000, 0, 3200), map.uv, map.layout) + Vector2.one * 8) < 2,
                 "The tracked mission must identify its server destination on the world map.");

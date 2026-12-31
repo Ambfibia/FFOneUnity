@@ -154,11 +154,15 @@
     <ui:Button name="rotate-right" class="creation-rect ff-button creation-slice-standard creator-bind-rotate-right creation-rotate-right" enable-rich-text="false" style="left:319px; top:431px; width:60px; height:100px;" />
     <ui:Button name="zoom-in" class="creation-rect ff-button creation-slice-standard creator-bind-zoom-in creation-zoom-in" enable-rich-text="false" style="left:195px; top:498px; width:38px; height:38px;" />
     <ui:Button name="zoom-out" class="creation-rect ff-button creation-slice-standard creator-bind-zoom-out creation-zoom-out" enable-rich-text="false" style="left:232px; top:498px; width:38px; height:38px;" />
-    <ui:DropdownField class="creation-rect ff-character-choice ff-character-voice creator-bind-voice" />
+    <ui:DropdownField class="creation-rect ff-dropdown ff-character-voice creator-bind-voice" />
     <ui:Button name="random-appearance" class="creation-rect ff-button creation-slice-standard creator-bind-random-appearance creation-blue-action creation-small-action" enable-rich-text="false" style="left:287px; top:49px; width:90px; height:20px;" />
-    <ui:Button name="save-character" class="creation-rect ff-button creation-slice-standard creator-bind-save-character creation-blue-action" enable-rich-text="false" style="left:84px; top:550px; width:295px; height:40px;" />
+    <ui:VisualElement class="creation-rect creation-traits" picking-mode="Ignore">
+      <ui:DropdownField class="ff-dropdown ff-character-personality creator-bind-personality" />
+      <ui:DropdownField class="ff-dropdown ff-character-class creator-bind-class" />
+    </ui:VisualElement>
+    <ui:Button name="save-character" class="creation-rect ff-button creation-slice-standard creator-bind-save-character creation-blue-action" enable-rich-text="false" />
     <ui:Button name="appearance-exit" class="creation-rect ff-button creation-slice-standard creator-bind-appearance-exit creation-red-action creation-exit" enable-rich-text="false" style="left:22px; top:600px; width:68px; height:28px;" />
     <ui:Instance template="ColorPalette" class="ff-palette-host" picking-mode="Ignore" />
-    <ui:Label name="creation-error" class="creation-rect ff-label creation-label creator-bind-creation-error creation-feedback" enable-rich-text="false" picking-mode="Ignore" style="left:100px; top:595px; width:340px; height:40px;" />
+    <ui:Label name="creation-error" class="creation-rect ff-label creation-label creator-bind-creation-error creation-feedback" enable-rich-text="false" picking-mode="Ignore" />
   </ui:VisualElement>
 </ui:UXML>

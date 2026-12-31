@@ -280,14 +280,9 @@ namespace FFOne.Tests
                 playMusic.SetValue(controller, enabled);
                 refresh.Invoke(controller, new object[] { null });
                 yield return null;
-                foreach (var role in new[] { "ff-character-class", "ff-character-personality" })
-                {
-                    var choice = FFView.RequireClass<DropdownField>(root, role);
-                    Assert.That(choice.choices, Is.EqualTo(new[] { locale == "ru" ? "Герой" : "Hero" }));
-                    Assert.That(choice.index, Is.Zero);
-                    Assert.That(choice.worldBound.Overlaps(root.Q<Button>("delete-character").worldBound), Is.False);
-                }
-                if (enabled) SavePreview("roster-traits-" + locale);
+                Assert.That(root.Q<DropdownField>(className: "ff-character-class"), Is.Null);
+                Assert.That(root.Q<DropdownField>(className: "ff-character-personality"), Is.Null);
+                if (enabled) SavePreview("roster-selection-" + locale);
                 var background = button.resolvedStyle.backgroundImage;
                 var asset = background.sprite ? (Object)background.sprite : background.texture;
                 Assert.That(AssetDatabase.GetAssetPath(asset), Is.EqualTo(

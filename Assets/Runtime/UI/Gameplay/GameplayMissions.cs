@@ -235,7 +235,7 @@ namespace FFOne.UI
                     track = () =>
                     {
                         playSound?.Invoke("button");
-                        if (!isTracked) _ = MissionCommand(() => session.SelectMissionAsync(rule.MissionId, trackMission, false));
+                        if (!isTracked) TrackJournalMission(rule.MissionId);
                     };
                 VisualElement missionRow = null;
                 void Select() {
@@ -268,7 +268,7 @@ namespace FFOne.UI
                         GameplayJournalView.PrimaryAction(root, offered ? T("ui.missions.accept_mission") :
                             GameplayJournalView.CompletionCaption(language), () => {
                             playSound?.Invoke("button");
-                            _ = MissionCommand(() => offered ? startMission(rule.TaskId, npc) : SubmitMissionEnd(rule.TaskId, npc));
+                            _ = MissionCommand(() => offered ? AcceptMission(rule, npc, list.Caption(rule)) : SubmitMissionEnd(rule.TaskId, npc));
                         }, completion: canComplete);
                     }
                     else if (!missionDialog && track != null && !isTracked)
@@ -308,9 +308,24 @@ namespace FFOne.UI
                 ? MissionCommand(() => stopMission(rule.TaskId)) : Task.CompletedTask, null, deleteMission: true);
         }
         static bool MissionOffered(WorldMissionDefinition r, WorldMissionCatalog rules, GameplayUiState state) =>
-            !r.IsTechnical && MeetsMissionRequirements(r, rules, state) &&
-            (WorldMissionDefinition.Capacity(r.MissionType) is not int limit ||
-                state.RunningQuests.Count(q => rules.Find(q.TaskId)?.MissionType == r.MissionType) < limit);
+            !r.IsTechnical && MeetsMissionRequirements(r, rules, state);
+
+        Task AcceptMission(WorldMissionDefinition rule, int npc, string category)
+        {
+            // The journal can change while the player is reading the offer.
+            var rules = WorldMissionCatalog.Load();
+            var state = session.Snapshot;
+            if (!MissionOffered(rule, rules, state)) return Task.CompletedTask;
+            if (WorldMissionDefinition.Capacity(rule.MissionType) is not int limit ||
+                state.RunningQuests.Count(q => rules.Find(q.TaskId)?.MissionType == rule.MissionType) < limit)
+                return startMission(rule.TaskId, npc);
+
+            string message = T("ui.mission.accept.category_full").Substitute("{category}", category)
+                .Substitute("{capacity}", limit.ToString());
+            ShowPrompt(T("ui.journal.caption.mission_journal"), message, null,
+                _ => Task.CompletedTask, null, acknowledgementOnly: true);
+            return Task.CompletedTask;
+        }
 
         static bool MeetsMissionRequirements(WorldMissionDefinition r, WorldMissionCatalog rules, GameplayUiState state) =>
             r.IsFirst && r.MinimumLevel <= state.Level && (r.MapNumber == 0 || r.MapNumber == state.MapNumber) &&
@@ -338,6 +353,12 @@ namespace FFOne.UI
                 Windows.Open(GameplayWindow.Inventory);
                 return Task.CompletedTask;
             }, null);
+        }
+
+        void TrackJournalMission(int missionId)
+        {
+            if (missionId > 0 && trackMission != null)
+                _ = MissionCommand(() => session.SelectMissionAsync(missionId, trackMission, false));
         }
 
         void TrackSelectedMission(int missionId)

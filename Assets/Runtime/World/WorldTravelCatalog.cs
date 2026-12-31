@@ -30,6 +30,11 @@ namespace FFOne.World
         public readonly HashSet<int> EpisodeMaps = new();
         public readonly HashSet<int> LairMaps = new();
         public readonly Dictionary<int, CrocOdds> Croc = new();
+
+        // WarpOk carries the accepted coordinates, but no route ID.
+        internal bool IsFosterDoor(int x, int y, int z) =>
+            Warps.Any(w => w.Id is 295 or 296 && w.X == x && w.Y == y && w.Z == z);
+
         static WorldTravelCatalog cached;
         public static WorldTravelCatalog Load() => cached ??= ContentAssets.Read<NativeDataDocument, WorldTravelCatalog>(NativeData.Resource("data/tables/xdt"), Read);
         public static WorldTravelCatalog Read(NativeDataDocument d)

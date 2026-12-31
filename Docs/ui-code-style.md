@@ -27,6 +27,10 @@
   hosts are HUD, windows, notifications, guide, dialogs, settings, cinematics,
   loading and application status. Keep sibling order inside a view in UXML where
   possible. Check pointer picking and keyboard focus when one window covers another.
+- Use `<ui:DropdownField class="ff-dropdown" />` for the shared FusionFall dropdown.
+  Add a role class for binding and set the width in the screen's USS. The runtime
+  panel theme imports `Assets/UI/Styles/FFDropdown.uss` so the popup receives the
+  same styling even though UI Toolkit mounts it outside the window.
 - Compare font baselines inside their actual control rectangles in both locales.
   Adjust alignment and padding in the owning USS selector. Keep wrapping and
   single-line captions explicit so a change in font metrics cannot clip a control.

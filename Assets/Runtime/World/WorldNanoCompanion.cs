@@ -62,7 +62,7 @@ namespace FFOne.World
         internal void Initialize(NetworkWorldEntities entities, Camera worldCamera, bool leftSide)
         {
             var world = entities.GetComponentInParent<NetworkWorldController>();
-            // A point shadow needs six atlas faces. Reserve them for the local player.
+            // Only the local player's Nano competes with nearby world lights for shadows.
             remote = !world || world.LocalNano != this;
             if (world) SetSummonedScale(SettingsPreferences.NanoScale(world.Preferences));
             Initialize(worldCamera, leftSide, entities.ContentFailure, () => world ? world.Player : null,
@@ -206,7 +206,11 @@ namespace FFOne.World
             float strength = projection && !RewardPreview && NanoId > 0 ? projection.Darkness : 0;
             if (!Model || strength <= 0 || lightColor.a == 0)
             {
-                if (companionLight) companionLight.enabled = false;
+                if (companionLight && companionLight.enabled)
+                {
+                    if (projection) projection.ReleasePointShadow(companionLight);
+                    companionLight.enabled = false;
+                }
                 return;
             }
             if (!companionLight)
@@ -222,9 +226,9 @@ namespace FFOne.World
                 companionLight.color = lightColor;
                 companionLight.cullingMask = view.cullingMask;
             }
-            companionLight.shadows = remote ? LightShadows.None : projection.ShadowMode;
             companionLight.intensity = 3.2f * strength;
             companionLight.enabled = true;
+            if (!remote) projection.OfferPointShadow(companionLight);
         }
 
         void UpdateModel()
@@ -374,6 +378,7 @@ namespace FFOne.World
         {
             CancelPendingModelSounds();
             presentation = null; modelResource = activeClip = activeAssetClip = pendingAction = null; events = null;
+            if (companionLight && projection) projection.ReleasePointShadow(companionLight);
             if (Model) { Model.SetActive(false); Destroy(Model); }
             companionLight = null;
             Model = null; animationPlayer = null; danceOwner = null;

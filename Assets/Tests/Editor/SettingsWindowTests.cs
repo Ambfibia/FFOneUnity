@@ -80,6 +80,7 @@ namespace FFOne.Tests
             Assert.That(frameTexture, Is.Not.Null, "Option textures must import as Texture2D, never auto-detected cubemaps.");
             Assert.That(frameImage.texture == frameTexture || frameImage.sprite != null && frameImage.sprite.texture == frameTexture, Is.True, "The frame must render its actual native artwork, not the missing-image warning texture.");
             WritePreview("settings-en-graphics.png");
+            yield return CheckUpscaling("en");
             yield return CheckTabs(root, "en", true);
             yield return CheckToonControls(root, "en");
             Assert.True(preferences.Get<bool>("graphics.ambient_occlusion"));
@@ -397,6 +398,10 @@ namespace FFOne.Tests
             Assert.True(distance.enabledInHierarchy);
             Assert.That(root.panel.Pick(distance.worldBound.center).GetFirstAncestorOfType<Slider>(), Is.SameAs(distance));
             distance.value = 140;
+            var npcLook = adminCamera.Q<Button>("camera.npc_dialogue_look-on");
+            Assert.That(root.panel.Pick(npcLook.worldBound.center), Is.SameAs(npcLook));
+            Submit(npcLook);
+            Assert.True(preferences.Get<bool>("camera.npc_dialogue_look"));
             Submit(adminCamera.Q<Button>("camera.secret-on"));
             Assert.That(preferences.Get<int>("camera.dialogue"), Is.EqualTo(1));
             Assert.That(preferences.Get<int>("camera.shoulder_distance"), Is.EqualTo(140));
@@ -418,7 +423,9 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<int>("camera.dialogue"), Is.Zero);
             Assert.True(preferences.Get<bool>("camera.secret"));
             Assert.AreEqual(140, preferences.Get<int>("camera.shoulder_distance"));
+            Assert.True(preferences.Get<bool>("camera.npc_dialogue_look"));
             Submit(adminCamera.Q<Button>(className: "option-role-default-admin-camera"));
+            Assert.False(preferences.Get<bool>("camera.npc_dialogue_look"));
             Assert.AreEqual(120, preferences.Get<int>("camera.shoulder_distance"));
             Assert.That(preferences.Get<bool>("camera.secret"), Is.False);
             Assert.True(cameraPanel.enabledInHierarchy);
@@ -463,6 +470,7 @@ namespace FFOne.Tests
             yield return CheckTabs(root, "ru", false);
             AssertRanges(root.Q("page-graphics"), 2);
             WritePreview("settings-ru-graphics.png");
+            yield return CheckUpscaling("ru");
             yield return CheckToonControls(root, "ru");
             var mode = root.Q<Button>(className: "option-role-screen-mode");
             Assert.That(mode.worldBound.yMin, Is.GreaterThan(root.Q("resolution").worldBound.yMax));
@@ -503,6 +511,7 @@ namespace FFOne.Tests
             Submit(cameraOptions); yield return null; yield return null;
             Assert.That(adminCamera.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             Assert.That(adminCamera.Q<Button>("camera.secret-on").worldBound.width, Is.Zero);
+            Assert.That(adminCamera.Q<Button>("camera.npc_dialogue_look-on").worldBound.width, Is.Zero);
             WritePreview("settings-ru-camera-player.png");
 
             Submit(root.Q<Button>("tab-graphics")); yield return null;
@@ -839,6 +848,46 @@ namespace FFOne.Tests
             yield return null;
         }
         void ApplyBindings() => GameplayInput.Apply(settings.Preferences.Committed);
+        IEnumerator CheckUpscaling(string locale)
+        {
+            var upscaler = root.Q<Button>(className: "option-role-upscaler");
+            var preset = root.Q<Button>(className: "option-role-upscale-preset");
+            var generation = root.Q<Button>(className: "option-role-frame-generation");
+            Assert.False(preset.enabledSelf);
+            Assert.False(generation.enabledSelf, "The editor does not own a standalone swap chain.");
+            Assert.That(preset.worldBound.yMin, Is.GreaterThan(upscaler.worldBound.yMax));
+            Assert.That(generation.worldBound.yMin, Is.GreaterThan(preset.worldBound.yMax));
+            if (!upscaler.enabledSelf) yield break;
+            Submit(upscaler);
+            yield return null;
+            yield return null;
+            var options = root.Query<Button>(className: "option-choice").ToList();
+            WritePreview("settings-" + locale + "-upscalers.png");
+            Submit(options.Last());
+            yield return null;
+            Assert.True(preset.enabledSelf);
+            Submit(preset);
+            yield return null;
+            yield return null;
+            options = root.Query<Button>(className: "option-choice").ToList();
+            Assert.AreEqual(5, options.Count);
+            Assert.AreEqual(locale == "ru" ? "Ультрапроизводительность" : "Ultra Performance", options.Last().text);
+            Assert.That(root.panel.Pick(options.Last().worldBound.center), Is.SameAs(options.Last()));
+            WritePreview("settings-" + locale + "-presets.png");
+            Submit(options.Last());
+            yield return null;
+            Assert.AreEqual(4, settings.Preferences.Get<int>("graphics.upscale_preset"));
+            Assert.AreEqual(1, (int)settings.Preferences.Committed["graphics"]["upscale_preset"]);
+            Submit(preset);
+            yield return null;
+            Submit(root.Query<Button>(className: "option-choice").ToList()[1]);
+            Submit(upscaler);
+            yield return null;
+            Submit(root.Q<Button>(className: "option-choice"));
+            yield return null;
+            Assert.False(preset.enabledSelf);
+        }
+
         void WritePreview(string name)
         {
             var previous = RenderTexture.active;

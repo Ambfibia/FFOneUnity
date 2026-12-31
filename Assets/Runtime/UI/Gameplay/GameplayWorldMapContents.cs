@@ -231,9 +231,9 @@ namespace FFOne.UI
             if (mapRoot == null)
             {
                 if (Windows.Current != GameplayWindow.Journal && !Hud.Compass.Visible && !HasMapObjective ||
-                    travelClient.World == null || serverPlacements != null || CurrentMapZone() < 0 && !NeedsInstanceEnemyPositions) return;
+                    travelClient.World == null || serverPlacements != null || CurrentMapZone() < 0 && !Hud.Compass.Visible) return;
             }
-            else if (mapZone < 0 && !NeedsInstanceEnemyPositions) return;
+            else if (mapZone < 0 && !Hud.Compass.Visible) return;
             // A reopened map may still have the current response in flight. RustyFusion rate-limits to 1 s.
             float wait = lastPresenceRequest + 1.05f - Time.unscaledTime;
             if (wait > 0)
@@ -325,10 +325,10 @@ namespace FFOne.UI
         const int RadarMapIcon = 20;
         const int MiniMapTreasureBuff = 14, ShinyMapIcon = 26;
         readonly Dictionary<int, NpcMissionStatus> missionIcons = new();
+        readonly Dictionary<int, NpcMissionStatus> compassMissionIcons = new();
         readonly Dictionary<int, NpcMissionStatus> overheadMissionIcons = new();
         readonly HashSet<int> objectiveEnemies = new();
         bool HasMapObjective => objectiveNpcType > 0 || objectiveEnemies.Count > 0;
-        bool NeedsInstanceEnemyPositions => Hud.Compass.Visible && objectiveEnemies.Count > 0;
         Vector3? liveEnemyGoal;
         readonly Dictionary<int, Texture2D> minimapIcons = new();
         bool missionIconsDirty = true;
@@ -337,11 +337,18 @@ namespace FFOne.UI
         {
             if (!missionIconsDirty) return;
             missionIconsDirty = false;
+            compassQuestsDirty = true;
             missionIcons.Clear();
+            compassMissionIcons.Clear();
             overheadMissionIcons.Clear();
             void SetIcon(WorldMissionDefinition rule, int npc, NpcMissionStatus status)
             {
-                if (rule.HasMapMarker) missionIcons[npc] = status;
+                if (rule.HasMapMarker)
+                {
+                    missionIcons[npc] = status;
+                    // A second mission can use the tracked contact at another placement.
+                    if (rule.MissionId != objectiveMissionId) compassMissionIcons[npc] = status;
+                }
                 if (rule.HasNpcIcon) overheadMissionIcons[npc] = status;
             }
             var rules = WorldMissionCatalog.Load();
@@ -387,7 +394,7 @@ namespace FFOne.UI
             var catalog = WorldNpcCatalog.Load();
             void Add(int type, Vector3 point)
             {
-                if (!presentNpcTypes.Contains(type) || new Rect(6144, 6144, 2048, 2048).Contains(new Vector2(point.x, point.z))) return;
+                if (!presentNpcTypes.Contains(type) || InInteriorBlock(point)) return;
                 var npc = catalog.Find(type);
                 if (npc == null) return;
                 int icon = NpcIcon(npc, missionIcons.GetValueOrDefault(type));
@@ -509,38 +516,131 @@ namespace FFOne.UI
             npc is { IsVendor: true, MapIcon: >= 4 and <= 7, AmbientOnly: false, Hostile: false } &&
             string.IsNullOrEmpty(npc.MapIconAddress);
 
-        void PrepareCompassLocations(GameplayCompass compass, int zone)
+        // A mission can name several enemy types. Like the tracked waypoint, it gets
+        // one direction, preferring live actors to the instance-wide map snapshot.
+        sealed class CompassQuest
         {
-            if (zone >= 0 && serverPlacements == null)
+            internal readonly HashSet<int> Types = new();
+            internal readonly List<Vector3> Points = new();
+            internal Vector3? Live;
+
+            internal Vector3? Nearest(Vector3 player)
             {
-                LoadAuthoredPlacements();
+                if (Live.HasValue) return Live;
+                Vector3? nearest = null;
+                float distance = float.PositiveInfinity;
+                foreach (var point in Points)
+                {
+                    float d = (point - player).sqrMagnitude;
+                    if (d >= distance) continue;
+                    nearest = point;
+                    distance = d;
+                }
+                return nearest;
+            }
+        }
+
+        readonly List<CompassQuest> secondaryQuests = new();
+        readonly List<(Vector3 position, int icon)> compassContacts = new();
+        bool compassQuestsDirty = true;
+        int compassZone;
+        bool compassInterior;
+
+        static bool InInteriorBlock(Vector3 position) =>
+            new Rect(6144, 6144, 2048, 2048).Contains(new Vector2(position.x, position.z));
+
+        bool InCompassRegion(Vector3 point) => compassZone < 0 ||
+            RetrobutionMapLayout.Zone(0, point) == compassZone && InInteriorBlock(point) == compassInterior;
+
+        internal void PrepareCompassLocations(GameplayCompass compass, int zone)
+        {
+            RefreshMissionIcons();
+            if (!compass.Visible) return;
+            bool interior = InInteriorBlock(session.Snapshot.WorldPosition);
+            if (serverPlacements == null)
+            {
+                if (session.Snapshot.MapNumber == 0) LoadAuthoredPlacements();
                 if (!presenceSent.HasValue && !mapSnapshotStarted && Time.unscaledTime > lastPresenceRequest + 3)
                     _ = RequestMapPresence();
             }
-            // Use the whole placement snapshot before culling live actors by minimap range.
-            var placements = zone < 0 ? null : serverPlacements ?? authoredPlacements;
-            if (compassPlacements == placements) return;
-            compassPlacements = placements;
-            recallPoints.Clear();
-            compass.ClearShops();
-            if (placements == null) return;
-            var npcs = WorldNpcCatalog.Load();
-            foreach (var entry in placements)
+            var placements = serverPlacements ?? (session.Snapshot.MapNumber == 0 ? authoredPlacements : null);
+            if (compassPlacements != placements)
             {
-                var npc = npcs.Find(entry.type);
-                if (npc?.Category == 17) recallPoints.Add(entry.position);
-                if (EquipmentVendor(npc)) compass.RecordVendor(npc.MapIcon, entry.position);
+                compassPlacements = placements;
+                compassQuestsDirty = true;
+                recallPoints.Clear();
+                compass.ClearShops();
+                if (placements != null && zone >= 0)
+                {
+                    var npcs = WorldNpcCatalog.Load();
+                    foreach (var entry in placements)
+                    {
+                        var npc = npcs.Find(entry.type);
+                        if (npc?.Category == 17) recallPoints.Add(entry.position);
+                        if (EquipmentVendor(npc)) compass.RecordVendor(npc.MapIcon, entry.position);
+                    }
+                }
             }
+            if (compassQuestsDirty || compassZone != zone || compassInterior != interior)
+            {
+                compassZone = zone;
+                compassInterior = interior;
+                CacheCompassQuests();
+            }
+            foreach (var quest in secondaryQuests) quest.Live = null;
+        }
+
+        void CacheCompassQuests()
+        {
+            compassQuestsDirty = false;
+            compassContacts.Clear();
+            secondaryQuests.Clear();
+            var state = session.Snapshot;
+            var rules = WorldMissionCatalog.Load();
+            foreach (var quest in state.RunningQuests)
+            {
+                var rule = rules.Find(quest.TaskId);
+                if (rule?.HasMapMarker != true || rule.MissionId == objectiveMissionId) continue;
+                var target = new CompassQuest();
+                int npc = rule.WaypointNpc > 0 ? rule.WaypointNpc : rule.EndNpc;
+                if (npc > 0)
+                {
+                    // A ready contact already has the more specific question mark.
+                    if (compassMissionIcons.GetValueOrDefault(npc) == NpcMissionStatus.TurnIn) continue;
+                    target.Types.Add(npc);
+                }
+                else CollectObjectiveEnemies(target.Types, rule, quest, state.QuestInventory);
+                if (target.Types.Count > 0) secondaryQuests.Add(target);
+            }
+            if (compassPlacements == null) return;
+            var catalog = WorldNpcCatalog.Load();
+            foreach (var entry in compassPlacements)
+            {
+                if (!InCompassRegion(entry.position)) continue;
+                if (compassMissionIcons.TryGetValue(entry.type, out var status) &&
+                    catalog.Find(entry.type) is { } npc && NpcIcon(npc, status) is 15 or 16)
+                    compassContacts.Add((entry.position, NpcIcon(npc, status)));
+                foreach (var quest in secondaryQuests)
+                    if (quest.Types.Contains(entry.type)) quest.Points.Add(entry.position);
+            }
+        }
+
+        internal void AddCompassQuests(GameplayCompass compass, Vector3 player)
+        {
+            foreach (var contact in compassContacts)
+                compass.Add(contact.position - player, MinimapIcon(contact.icon), true);
+            foreach (var quest in secondaryQuests)
+                if (quest.Nearest(player) is Vector3 position)
+                    compass.Add(position - player, MinimapIcon(2), true, secondary: true);
         }
 
         void UpdateNearbyMarkers(NetworkWorldController world, GameplayUiState state, IReadOnlyCollection<ShinyInterest> shinies)
         {
-            RefreshMissionIcons();
             Vector3 player = state.WorldPosition;
             var compass = Hud.Compass;
             compass.Begin(cameraHeading, language);
             int zone = CurrentMapZone();
-            if (compass.Visible) PrepareCompassLocations(compass, zone);
+            PrepareCompassLocations(compass, zone);
             Vector3? goal = null, recall = null;
             float nearestRecall = float.PositiveInfinity;
             void ConsiderRecall(Vector3 point)
@@ -560,16 +660,25 @@ namespace FFOne.UI
                 actor.SetMissionIcon(overhead, world.View, raceRunning);
                 bool destination = entity.NpcType == objectiveNpcType ||
                     npc.Hostile && entity.MapIcon && objectiveEnemies.Contains(entity.NpcType);
-                if (entity.Hidden || entity.Hp <= 0 || npc.Hostile && !destination) continue;
+                if (entity.Hidden || entity.Hp <= 0) continue;
                 Vector3 position = actor.transform.position;
+                bool onCompass = compass.Visible && entity.MapIcon && InCompassRegion(position);
+                if (onCompass)
+                    foreach (var quest in secondaryQuests)
+                        if (quest.Types.Contains(entity.NpcType) && (!quest.Live.HasValue ||
+                            (position - player).sqrMagnitude < (quest.Live.Value - player).sqrMagnitude))
+                            quest.Live = position;
+                if (npc.Hostile && !destination) continue;
                 var offset = GameplayMinimap.Project(position - player, minimapRatio);
                 bool visible = entity.MapIcon && offset.sqrMagnitude <= 65 * 65;
-                if (compass.Visible && entity.MapIcon && !npc.Hostile && !destination)
+                if (onCompass && !npc.Hostile)
                 {
-                    if (npc.Category == 17) ConsiderRecall(position);
-                    else if (NpcIcon(npc, status) is > 0 and <= 34 &&
-                        !(status == NpcMissionStatus.None && EquipmentVendor(npc) && compass.GroupedVendor(npc.MapIcon, position)))
-                        compass.Add(position - player, NpcMapTexture(npc, status), status == NpcMissionStatus.Offer);
+                    var contact = actor.CanInteract ? compassMissionIcons.GetValueOrDefault(entity.NpcType) : NpcMissionStatus.None;
+                    if (contact != NpcMissionStatus.None) compass.Add(position - player, NpcMapTexture(npc, contact), true);
+                    else if (!destination && npc.Category == 17) ConsiderRecall(position);
+                    else if (!destination && NpcIcon(npc, contact) is > 0 and <= 34 &&
+                        !(EquipmentVendor(npc) && compass.GroupedVendor(npc.MapIcon, position)))
+                        compass.Add(position - player, NpcMapTexture(npc, contact), false);
                 }
                 if (destination && (!goal.HasValue ||
                     (position - player).sqrMagnitude < (goal.Value - player).sqrMagnitude))
@@ -591,7 +700,7 @@ namespace FFOne.UI
                 mapProjectionDirty = true;
             }
             // The server snapshot covers the current instance, even in a lair with no map artwork.
-            if (HasMapObjective && !goal.HasValue && (zone >= 0 || NeedsInstanceEnemyPositions))
+            if (HasMapObjective && !goal.HasValue && (zone >= 0 || compass.Visible))
             {
                 if (serverPlacements == null && !presenceSent.HasValue && !mapSnapshotStarted &&
                     Time.unscaledTime > lastPresenceRequest + 3) _ = RequestMapPresence();
@@ -617,6 +726,7 @@ namespace FFOne.UI
                 foreach (var point in recallPoints)
                     if (RetrobutionMapLayout.Zone(0, point) == zone) ConsiderRecall(point);
             }
+            if (compass.Visible) AddCompassQuests(compass, player);
             FinishMapMarkers(world.Replicas, goal, recall);
         }
 
@@ -658,7 +768,7 @@ namespace FFOne.UI
         (int type, Vector3 position)[] compassPlacements;
         readonly List<Vector3> recallPoints = new();
         readonly List<Vector3> objectivePoints = new();
-        int cachedObjectiveNpc;
+        int cachedObjectiveNpc, cachedObjectiveMap;
         readonly HashSet<int> cachedEnemyTypes = new();
         (int type, Vector3 position)[] cachedPlacements;
 
@@ -669,12 +779,13 @@ namespace FFOne.UI
                 return live;
             // A kill objective can lose one target type without changing task or NPC ID.
             // Refilter the snapshot only when the target set or placements change.
-            if (cachedObjectiveNpc != objectiveNpcType || cachedPlacements != serverPlacements ||
+            if (cachedObjectiveNpc != objectiveNpcType || cachedPlacements != serverPlacements || cachedObjectiveMap != session.Snapshot.MapNumber ||
                 !cachedEnemyTypes.SetEquals(objectiveEnemies))
             {
                 cachedEnemyTypes.Clear();
                 cachedEnemyTypes.UnionWith(objectiveEnemies);
                 cachedObjectiveNpc = objectiveNpcType;
+                cachedObjectiveMap = session.Snapshot.MapNumber;
                 cachedPlacements = serverPlacements;
                 objectivePoints.Clear();
                 if (serverPlacements != null)
@@ -682,7 +793,7 @@ namespace FFOne.UI
                         if (entry.type == objectiveNpcType || objectiveEnemies.Contains(entry.type))
                             objectivePoints.Add(entry.position);
                 // Authored waypoints are only a fallback for explicit NPC destinations, never for mobs.
-                if (objectiveNpcType > 0 && objectivePoints.Count == 0 &&
+                if (cachedObjectiveMap == 0 && objectiveNpcType > 0 && objectivePoints.Count == 0 &&
                     (serverPlacements == null || presentNpcTypes.Contains(objectiveNpcType)))
                 {
                     LoadAuthoredPlacements();
@@ -694,6 +805,7 @@ namespace FFOne.UI
             float distance = float.MaxValue;
             foreach (var position in objectivePoints)
             {
+                if (cachedObjectiveMap == 0 && InInteriorBlock(position) != InInteriorBlock(player)) continue;
                 if (zone.HasValue && RetrobutionMapLayout.Zone(0, position) != zone.Value) continue;
                 float d = (position - player).sqrMagnitude;
                 if (d >= distance) continue;
@@ -750,8 +862,11 @@ namespace FFOne.UI
                     bool edge = point != clipped;
                     float angle = edge ? Mathf.Atan2(-(clipped.y - mapUv.center.y) / mapUv.height, (clipped.x - mapUv.center.x) / mapUv.width) * 180 / 3.14f + 90 : 0;
                     int icon = edge ? 3 : 2;
-                    Mark(new Vector3(clipped.x * 8192, 0, clipped.y * 8192), icon, caption,
-                        slot >= 0 ? WaypointTexture(icon, slot) : null, angle, slot);
+                    Texture2D art = null;
+                    if (slot >= 0) art = WaypointTexture(icon, slot);
+                    // The default map dot includes a 1. Multiple spawns of the same type share one objective.
+                    else if (!edge && objectiveEnemies.Count <= 1) art = MinimapIcon(icon);
+                    Mark(new Vector3(clipped.x * 8192, 0, clipped.y * 8192), icon, caption, art, angle, slot);
                 }
                 if (HasMapObjective && MapIconEnabled(15, savedMap.filters) &&
                     FindObjectivePoint(player, mapZone) is Vector3 goal)

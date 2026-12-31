@@ -248,6 +248,16 @@ namespace FFOne.UI
         void BindUpscaler()
         {
             var button = B("upscaler");
+            var preset = B("upscale-preset");
+            const string presetKey = "graphics.upscale_preset";
+            BindChoice("upscale-preset", new[]
+            {
+                ("ui.option.graphics.upscale_native", "Native"),
+                ("ui.option.graphics.upscale_quality", "Quality"),
+                ("ui.option.graphics.upscale_balanced", "Balanced"),
+                ("ui.option.graphics.upscale_performance", "Performance"),
+                ("ui.option.graphics.upscale_ultra_performance", "Ultra Performance")
+            }, () => Preferences.Get<int>(presetKey), i => SetGraphics(presetKey, i));
             string Label(int index) => index switch
             {
                 1 => "AMD FSR", 2 => "AMD FSR 3", 3 => "NVIDIA DLSS", _ => T("ui.option.common.off", "Off")
@@ -257,15 +267,40 @@ namespace FFOne.UI
             {
                 int selected = Preferences.Get<int>("graphics.upscaler");
                 button.SetCopy(Label(modes.Contains(selected) ? selected : 0));
+                preset.SetEnabled(selected != 0 && modes.Contains(selected));
             });
             button.clicked += () => Choose(button, modes.Select(Label).ToArray(),
                 i => Execute(() => { SetGraphics("graphics.upscaler", modes[i]); Refresh(); }));
+            var generator = B("frame-generation");
+            var latency = B("nvidia-latency");
+            const string generationKey = "graphics.frame_generation";
+            string GeneratorLabel(int index) => index switch
+            {
+                1 => "AMD FSR", 2 => "NVIDIA DLSS", _ => T("ui.option.common.off", "Off")
+            };
+            var generators = new List<int>();
+            refreshers.Add(() =>
+            {
+                int selected = Preferences.Get<int>(generationKey);
+                bool windowed = SettingsPreferences.ScreenMode(Preferences.Draft["graphics"]) != FullScreenMode.ExclusiveFullScreen;
+                int active = windowed && generators.Contains(selected) ? selected : 0;
+                generator.SetEnabled(generators.Count > 1 && windowed);
+                generator.SetCopy(GeneratorLabel(active));
+                generator.parent.tooltip = T("ui.option.graphics.frame_generation_hint",
+                    "Requires DirectX 12 and a windowed or borderless display.");
+                latency.SetEnabled(active != 2);
+            });
+            generator.clicked += () => Choose(generator, generators.Select(GeneratorLabel).ToArray(),
+                i => Execute(() => { SetGraphics(generationKey, generators[i]); Refresh(); }));
             refreshUpscalers = () =>
             {
                 modes.Clear();
                 for (int i = 0; i <= 3; i++)
                     if (World.WorldUpscaling.Available(i)) modes.Add(i);
                 button.SetEnabled(modes.Count > 1);
+                generators.Clear();
+                for (int i = 0; i <= 2; i++)
+                    if (World.WorldFrameGeneration.Available(i)) generators.Add(i);
             };
         }
 

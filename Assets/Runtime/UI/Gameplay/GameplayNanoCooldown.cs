@@ -1,30 +1,31 @@
+using System.Collections.Generic;
 using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
-    internal struct NanoCooldown
+    // The shard keeps a timer on each Nano, including while it is out of the loadout.
+    internal sealed class NanoCooldowns
     {
-        int nano, skill;
-        float until, duration;
+        readonly Dictionary<int, (int skill, float until, float duration)> timers = new();
+
+        internal void Clear() => timers.Clear();
 
         internal void Start(int nanoId, int skillId, float seconds, float now)
         {
-            nano = nanoId;
-            skill = skillId;
-            duration = seconds;
-            until = now + seconds;
+            timers[nanoId] = (skillId, now + seconds, seconds);
         }
 
         internal float Remaining(int nanoId, int skillId, float now)
         {
-            if (nano != nanoId || skill != skillId || now >= until || duration <= 0)
+            if (!timers.TryGetValue(nanoId, out var timer)) return 0;
+            if (timer.skill != skillId || now >= timer.until || timer.duration <= 0)
             {
-                this = default;
+                timers.Remove(nanoId);
                 return 0;
             }
-            return Mathf.Clamp01((until - now) / duration);
+            return Mathf.Clamp01((timer.until - now) / timer.duration);
         }
     }
 

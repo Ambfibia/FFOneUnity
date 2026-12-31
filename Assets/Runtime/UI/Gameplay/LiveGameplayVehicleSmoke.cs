@@ -139,10 +139,11 @@ namespace FFOne.UI
                     Capture(worldTexture, "hoverboard-before-mount");
                     peerFrames.Clear();
                 }
-                await Wait(() => frontend.LiveUi.VehicleRemaining == 0, "previous mount cooldown expires");
+                await Wait(() => frontend.LiveUi.VehicleRemaining == 0, "previous dismount cooldown expires");
                 Submit(await OpenVehicleMenu());
                 await Wait(() => state.Snapshot.VehicleMounted && frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button waits for the production mount acknowledgement");
+                Check(frontend.LiveUi.VehicleRemaining == 0, "mounting leaves the cooldown inactive");
                 if (checkRecall)
                 {
                     Check(state.Snapshot.ActiveNanoSlot == -1 && !frontend.LiveWorld.LocalNano.Model,
@@ -178,6 +179,7 @@ namespace FFOne.UI
                 Submit(await OpenVehicleMenu());
                 await Wait(() => !state.Snapshot.VehicleMounted && !frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button dismount restores the ordinary avatar motor");
+                Check(frontend.LiveUi.VehicleRemaining > 0, "dismount starts the remount cooldown");
                 if (checkRecall)
                     Check(state.Snapshot.ActiveNanoSlot == -1 && !frontend.LiveWorld.LocalNano.Model,
                         "dismount leaves the Nano stowed");
@@ -194,12 +196,12 @@ namespace FFOne.UI
             NativeAvatarPreview remoteVehicle = null;
             await Wait(() => (remoteVehicle = frontend.LiveWorld.Replicas.Actors.FirstOrDefault(a => a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peer.World.PlayerId)?.Avatar) &&
                 remoteVehicle.PersonalVehicleId == 1 && remoteVehicle.PersonalVehicleObject, "native interest renderer attaches a peer's confirmed vehicle");
-            double peerReady = Time.unscaledTimeAsDouble + GameplayUiController.VehicleCooldown;
             Check(remoteVehicle.LocomotionClip("run") == "board_run", "peer locomotion uses the mounted animation family");
             if (extended) await PeerComputer(remoteVehicle, 833, "board_");
             peerFrames.Clear(); await peer.SendItemMoveAsync(ItemContainer.Equipment, 8, ItemContainer.Inventory, 47);
             await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolVehicle.OffSuccess) && remoteVehicle && remoteVehicle.PersonalVehicleId == 0,
                 "peer equipment replacement removes its vehicle after the server forced dismount");
+            double peerReady = Time.unscaledTimeAsDouble + GameplayUiController.VehicleCooldown;
             if (extended)
             {
                 await PeerComputer(remoteVehicle, 425, "");

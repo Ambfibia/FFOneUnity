@@ -108,6 +108,7 @@ namespace FFOne.UI
             internal bool Includes(WorldMissionDefinition rule) => rule != null && categories.ContainsKey(rule.MissionType);
 
             internal VisualElement Rows(WorldMissionDefinition rule) => categories[rule.MissionType].Rows;
+            internal string Caption(WorldMissionDefinition rule) => categories[rule.MissionType].Caption;
 
             internal void Clear()
             {
@@ -128,12 +129,14 @@ namespace FFOne.UI
             sealed class Category
             {
                 internal readonly VisualElement Rows;
+                internal readonly string Caption;
                 readonly Button toggle;
                 readonly Label count;
                 readonly int? capacity;
 
                 internal Category(VisualElement list, string role, string caption, int? capacity, Action<string> playSound)
                 {
+                    Caption = caption;
                     this.capacity = capacity;
                     var group = FFView.InstantiateClass("ui/views/Retrobution/MissionRow", "ff-tutorial-mission-category");
                     group.AddToClassList("ff-tutorial-mission-category--" + role);

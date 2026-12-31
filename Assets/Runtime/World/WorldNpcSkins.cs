@@ -27,10 +27,10 @@ namespace FFOne.World
 
         static readonly int FusionBoss = Shader.PropertyToID("_FusionBoss");
 
-        internal static void Apply(GameObject model, WorldNpcDefinition npc)
+        internal static WorldLightRange Apply(GameObject model, WorldNpcDefinition npc, Camera view = null)
         {
             Apply(model, npc.Type);
-            if (!npc.IsFusionBoss) return;
+            if (!npc.IsFusionBoss) return null;
             var block = new MaterialPropertyBlock();
             foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
             {
@@ -39,6 +39,35 @@ namespace FFOne.World
                 block.SetFloat(FusionBoss, 1);
                 renderer.SetPropertyBlock(block);
             }
+            return AddBossLight(model.transform, npc, view);
+        }
+
+        static WorldLightRange AddBossLight(Transform model, WorldNpcDefinition npc, Camera view)
+        {
+            if (!view || !view.TryGetComponent<WorldCameraProjection>(out var projection)) return null;
+            // WorldLightRange scales the lamp with the rig. XDT height is already in world units.
+            var lamp = new GameObject("Fusion boss light");
+            lamp.SetActive(false);
+            lamp.transform.SetParent(model, false);
+            lamp.transform.localPosition = Vector3.up * (npc.Height * .5f / Mathf.Max(.01f, npc.Scale));
+            var light = lamp.AddComponent<Light>();
+            light.enabled = false;
+            light.type = LightType.Point;
+            light.color = new Color(.66f, 1, .16f);
+            light.intensity = 1.25f;
+            light.range = 4;
+            light.cullingMask = view.cullingMask;
+            var range = lamp.AddComponent<WorldLightRange>();
+            range.CaveCamera = projection;
+            lamp.SetActive(true);
+            return range;
+        }
+
+        internal static void GetSurfaceProperties(Renderer renderer, int slot, MaterialPropertyBlock block)
+        {
+            // A per-material block replaces the entire renderer block, including the boss highlight.
+            renderer.GetPropertyBlock(block, slot);
+            if (block.isEmpty) renderer.GetPropertyBlock(block);
         }
 
         public static void Apply(GameObject model, int npcType)

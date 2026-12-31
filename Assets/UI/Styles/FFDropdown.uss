@@ -1,0 +1,60 @@
+/* Use <ui:DropdownField class="ff-dropdown" />. The owning view sets its width. */
+.ff-dropdown {
+    height:23px; margin:0; padding:0; flex-direction:row; align-items:center;
+    color:cyan; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset");
+}
+.ff-dropdown > .unity-base-field__label {
+    margin:0 6px 0 0; min-width:0; width:auto; color:cyan; font-size:10px; -unity-text-align:middle-left;
+}
+.ff-dropdown > .unity-base-field__input {
+    height:23px; margin:0; padding:0 27px 0 6px; border-width:0; border-radius:0;
+    color:white; background-color:transparent;
+    background-image:url("../Artwork/en/option/pulldown.png");
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:6; -unity-slice-right:27; -unity-slice-top:5; -unity-slice-bottom:5;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); font-size:13px;
+}
+.ff-dropdown .unity-base-popup-field__text { flex-grow:1; margin:0; padding:0; }
+.ff-dropdown .unity-base-popup-field__arrow { display:none; }
+.ff-dropdown:hover:enabled > .unity-base-field__input,
+.ff-dropdown:focus > .unity-base-field__input {
+    background-image:url("../Artwork/en/option/pulldown-hover.png"); color:yellow;
+}
+.ff-dropdown:disabled { opacity:.5; }
+
+/* UI Toolkit attaches the menu to the panel, outside the field's UXML subtree. */
+.unity-base-dropdown .unity-base-dropdown__container-outer {
+    padding:5px 6px; border-width:0; border-radius:0; background-color:transparent;
+    background-image:url("../Artwork/en/option/dropdown-panel.png");
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
+}
+.unity-base-dropdown .unity-base-dropdown__container-inner {
+    padding:0; margin:0; border-width:0; background-color:transparent;
+}
+.unity-base-dropdown .unity-base-dropdown__item {
+    height:auto; min-height:24px; padding:3px 2px; margin:0; background-color:transparent;
+}
+.unity-base-dropdown .unity-base-dropdown__item-content {
+    flex-grow:1; align-items:center; background-color:transparent;
+}
+.unity-base-dropdown .unity-base-dropdown__label {
+    margin:0; padding:0; color:white; -unity-text-align:middle-left;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); white-space:nowrap;
+}
+.unity-base-dropdown .unity-base-dropdown__checkmark {
+    width:10%; min-width:10px; max-width:32px; height:auto; aspect-ratio:1;
+    margin:0 4px 0 0; -unity-background-image-tint-color:cyan;
+}
+.unity-base-dropdown .unity-base-dropdown__item:checked .unity-base-dropdown__label { color:yellow; }
+.unity-base-dropdown .unity-base-dropdown__item:hover:enabled,
+.unity-base-dropdown .unity-base-dropdown__item:focus {
+    background-image:url("../Artwork/en/option/dropdown-item-hover.png");
+    -unity-background-scale-mode:stretch-to-fill;
+}
+.unity-base-dropdown .unity-base-dropdown__item:hover:enabled .unity-base-dropdown__label,
+.unity-base-dropdown .unity-base-dropdown__item:focus .unity-base-dropdown__label { color:rgb(0,49,82); }
+.unity-base-dropdown .unity-base-dropdown__item:hover .unity-base-dropdown__checkmark {
+    -unity-background-image-tint-color:rgb(0,49,82);
+}
+.unity-base-dropdown .unity-base-dropdown__item:disabled { opacity:.5; }

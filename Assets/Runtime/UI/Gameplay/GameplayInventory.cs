@@ -262,6 +262,7 @@ namespace FFOne.UI
             bool wearable = item.ItemType is >= 0 and <= 6 or 10;
             bool weapon = !equipped && item.ItemType == 0;
             bool chest = !equipped && item.ItemType == 9;
+            bool summoner = !equipped && IsSummoner(item);
             slots.DetailOpener = opener;
             slots.ActiveDetail = detail;
             detail.AddToClassList("inventory-item-detail--open");
@@ -284,13 +285,14 @@ namespace FFOne.UI
             var action = FFView.RequireClass<Button>(primary, "inventory-detail-action");
             var secondary = FFView.RequireClass<Button>(primary, "inventory-detail-secondary");
             var trash = FFView.RequireClass<Button>(primary, "inventory-detail-trash");
-            action.style.display = wearable || chest ? DisplayStyle.Flex : DisplayStyle.None;
-            action.text = InventoryText("action." + (chest ? "open" : equipped ? "unequip" : weapon ? "equip_primary" : "equip"));
+            action.style.display = wearable || chest || summoner ? DisplayStyle.Flex : DisplayStyle.None;
+            action.text = summoner ? T("ui.item_use.use_2") :
+                InventoryText("action." + (chest ? "open" : equipped ? "unequip" : weapon ? "equip_primary" : "equip"));
             secondary.text = InventoryText("action.equip_secondary");
             trash.tooltip = InventoryText("action.delete");
             int destination = equipped ? FreeSlot() : slot;
             bool canMove = moveItem != null && !inventoryPending && destination >= 0 && (equipped || !content.UnavailableTo(session.Snapshot));
-            action.SetEnabled(chest ? CanOpenChest && item.MetadataComplete : canMove);
+            action.SetEnabled(summoner ? CanUseSummoner : chest ? CanOpenChest && item.MetadataComplete : canMove);
             secondary.SetEnabled(weapon && canMove);
             trash.SetEnabled(!equipped && CanDeleteItem && item.MetadataComplete);
             detail.userData = (Action<Button>)(button =>
@@ -304,6 +306,7 @@ namespace FFOne.UI
                 }
                 if (chest) { _ = OpenInventoryChest(index, detail); return; }
                 CloseInventoryDetail(cancelled: false);
+                if (summoner) { PickSummonerPreset(opener, item); return; }
                 _ = RequestItemMove(container, index, equipped ? FFOne.Network.ItemContainer.Inventory : FFOne.Network.ItemContainer.Equipment,
                     button == secondary ? 7 : destination);
             });

@@ -24,6 +24,7 @@ namespace FFOne.Network
         public int StateFlags { get; internal set; }
         public byte SpecialStateFlags { get; internal set; }
         public bool FullUi => (SpecialStateFlags & ProtocolWorld.FullUiFlag) != 0;
+        public bool InCombat => (SpecialStateFlags & ProtocolWorld.CombatFlag) != 0;
         public int RideState { get; internal set; }
         public int TransportationType { get; internal set; }
         public int TransportId { get; internal set; }
@@ -69,6 +70,7 @@ namespace FFOne.Network
         public const uint SpecialStateRequest = 0x1300007a, SpecialStateSuccess = 0x310000c3, SpecialStateChanged = 0x310000c4;
         internal const byte InvisibleToMobsFlag = 2;
         public const byte FullUiFlag = 16;
+        public const byte CombatFlag = 32;
 
         // 0104 toggles one bit. The reply contains both the requested bit and the complete new mask.
         internal static byte[] FullUiPayload(int playerId)

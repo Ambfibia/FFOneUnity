@@ -113,7 +113,7 @@ namespace FFOne.Tests
         [TestCase(TutorialScene.InfectionA, 15, 2, 1)]
         [TestCase(TutorialScene.InfectionB, 33.1, 5, 4)]
         [TestCase(TutorialScene.InfectionC, 47.9, 6, 4)]
-        [TestCase(TutorialScene.NanoPowerA, 14.5, 10, 1)]
+        [TestCase(TutorialScene.NanoPowerA, 14.5, 11, 1)]
         [TestCase(TutorialScene.NanoPowerA2, 5, 1, 0)]
         [TestCase(TutorialScene.NanoPowerB, 46.15, 14, 3)]
         public void FiniteScenesHaveSourceDurationsAndOrderedAudio(TutorialScene scene, double duration, int sounds, int voices)

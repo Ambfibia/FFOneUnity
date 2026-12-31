@@ -143,7 +143,7 @@ Shader "FFOne/NativeWorld"
                 primary=lerp(primary,float3(.5,.5,.5),mask); rgbScale=1; alpha=sample.a*input.primary.a;
             }
             if (_AlphaTest > .5 && alpha<=_Cutoff) discard;
-            if (_FFWorldDarkness.y > 0 && _DstBlend != 1 && _LateDstBlend != 1)
+            if ((_FFWorldDarkness.y > 0 || _FFWorldDarkness.z > 0) && _DstBlend != 1 && _LateDstBlend != 1)
             {
                 half3 normal = SafeNormalize(input.normalWS);
                 if (_FFWorldDarkness.x > .5)

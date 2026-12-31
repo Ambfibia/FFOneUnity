@@ -257,6 +257,7 @@ namespace FFOne.UI
             var copy = Find<Label>("copy");
             var quantity = Find<VisualElement>("quantity");
             var amount = Find<TextField>("amount");
+            var countInput = new PadQuantity(amount, 1, 1);
             var less = Find<Button>("less");
             var more = Find<Button>("more");
             var give = Find<Button>("grant");
@@ -374,7 +375,8 @@ namespace FFOne.UI
                     : ((GameplayItemPresentation)entry).Description;
                 description.scrollOffset = Vector2.zero;
                 amount.SetValueWithoutNotify("1");
-                quantity.EnableInClassList("ff-admin-hidden", Limit() <= 1);
+                countInput.Maximum = Limit();
+                quantity.EnableInClassList("ff-admin-hidden", countInput.Maximum <= 1);
                 Validate();
             }
 
@@ -383,7 +385,7 @@ namespace FFOne.UI
             void Step(int delta)
             {
                 if (selected == null) return;
-                amount.value = Mathf.Clamp(Count() + delta, 1, Limit()).ToString();
+                countInput.Adjust(delta);
             }
 
             bool Validate()
@@ -423,6 +425,7 @@ namespace FFOne.UI
             Bind("viewid", T("ui.admin.entity_ids"), () => showDebugIds);
             Bind("viewcol", T("ui.admin.colliders"), () => showCollider);
             Bind("viewnetinfo", T("ui.admin.network"), () => showTraffic);
+            Bind("speedometer", T("ui.admin.speedometer"), () => showSpeedometer);
             menuCamera = FFView.RequireClass<Button>(root, "ff-admin-free-camera");
             menuCamera.text = T("ui.admin.free_camera");
             menuCamera.SetEnabled(cameraWorld && cameraWorld.CanEnterDetachedCamera(false));

@@ -41,7 +41,70 @@ namespace FFOne.Tests
             return copy;
         }
 
+        [TestCase("map_08_07", 187, 211, 157, 211, 123, 221, 99, 221)]
+        [TestCase("map_08_07", 321, 79, 329, 79, 277, 89, 303, 89, 447, 79, 449, 89, 505, 89)]
+        [TestCase("map_09_08", 121, 409, 135, 409)]
+        [TestCase("map_07_07", 403, 131, 413, 131, 403, 129, 413, 129, 385, 143, 423, 143)]
+        [TestCase("map_07_06", 183, 393, 183, 473)]
+        [TestCase("map_12_01", 403, 339, 457, 243)]
+        public void SidewalkContinuesPastStreetFurnitureAndDriveways(string tile, params int[] coordinates)
+        {
+            EnvironmentCellBinding.Read(tile, scene =>
+            {
+                var terrain = scene.RequireTerrain(out _);
+                var data = terrain.terrainData;
+                var mask = new GroundControl.PaintCell[data.alphamapWidth * data.alphamapHeight];
+                GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+                var sections = scene.GetComponentsInChildren<MeshCollider>()
+                    .Where(c => c.sharedMesh && c.sharedMesh.name == "Sidewalk").ToArray();
+                for (int i = 0; i < coordinates.Length; i += 2)
+                {
+                    int column = Mathf.FloorToInt(coordinates[i] * data.alphamapWidth / data.size.x);
+                    int row = Mathf.FloorToInt(coordinates[i + 1] * data.alphamapHeight / data.size.z);
+                    Assert.AreEqual(GroundControl.Paved, mask[row * data.alphamapWidth + column].Surface,
+                        "Coarse terrain must show paving where it intersects the sidewalk.");
+                    var point = terrain.GetPosition() + new Vector3(coordinates[i], 0, coordinates[i + 1]);
+                    point.y += terrain.SampleHeight(point);
+                    var ray = new Ray(point + Vector3.up, Vector3.down);
+                    var section = sections.Single(c => c.Raycast(ray, out _, 2));
+                    Assert.AreSame(section.sharedMesh, section.GetComponent<MeshFilter>().sharedMesh);
+                    Assert.True(section.Raycast(ray, out var hit, 2));
+                    Assert.That(hit.point.y - point.y, Is.InRange(.001f, .3f), point.ToString());
+                }
+                return true;
+            });
+        }
+
+        [TestCase("map_09_07", 123, 319, 3, false)]
+        [TestCase("map_08_07", 265, 89, 3, true)]
+        [TestCase("map_08_07", 123, 89, 4, true)]
+        public void SideRoadStaysOpenAcrossTheKerb(string tile, int x, int z, int lanes, bool north)
+        {
+            EnvironmentCellBinding.Read(tile, scene =>
+            {
+                var terrain = scene.RequireTerrain(out _);
+                var data = terrain.terrainData;
+                var mask = new GroundControl.PaintCell[data.alphamapWidth * data.alphamapHeight];
+                GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+                var sections = scene.GetComponentsInChildren<MeshCollider>()
+                    .Where(c => c.sharedMesh && c.sharedMesh.name == "Sidewalk").ToArray();
+                for (int i = 0; i < lanes; i++)
+                {
+                    int px = x + (north ? 2 * i : 0);
+                    int pz = z + (north ? 0 : 2 * i);
+                    var cell = mask[pz / 2 * data.alphamapWidth + px / 2];
+                    Assert.AreEqual(GroundControl.HardGround, cell.Surface);
+                    var point = terrain.GetPosition() + new Vector3(px, 0, pz);
+                    point.y += terrain.SampleHeight(point);
+                    var ray = new Ray(point + Vector3.up, Vector3.down);
+                    Assert.False(sections.Any(c => c.Raycast(ray, out _, 2)), point.ToString());
+                }
+                return true;
+            });
+        }
+
         [TestCase("map_12_01", 184, 147)]
+        [TestCase("map_07_06", 184, 393)]
         [TestCase("map_06_06", 220, 283)]
         [TestCase("map_04_04", 256, 257)]
         public void SidewalkHasAStandingEdgeAndCanBeCrossedWithoutJumping(string tile, int x, int z)

@@ -6,6 +6,48 @@ namespace FFOne.Content
 {
     public static class NativeAvatarMaterials
     {
+        internal sealed class WaistLayers
+        {
+            static readonly int Waist = Shader.PropertyToID("_GarmentWaist");
+            readonly Transform pelvis;
+            readonly List<Material> tops = new(), bottoms = new();
+
+            internal WaistLayers(IReadOnlyDictionary<string, Transform> bones, string actorRoot)
+            {
+                bones.TryGetValue(actorRoot + "/Bip01/Bip01 NonAccum/Bip01 Pelvis", out pelvis);
+            }
+
+            internal void Add(Material material, string category)
+            {
+                if (category is not ("shirt" or "pants") || !material.HasProperty(Waist) ||
+                    material.GetFloat("_ZWrite") == 0) return;
+                if (category == "shirt")
+                {
+                    if (material.name.Contains("sub", StringComparison.OrdinalIgnoreCase)) return;
+                    tops.Add(material);
+                }
+                else bottoms.Add(material);
+            }
+
+            internal WaistLayers Bind()
+            {
+                if (!pelvis || tops.Count == 0 || bottoms.Count == 0) return null;
+                // Establish opaque shirt coverage before the waistband, independently
+                // of how transparent sorting ranks the two skinned bounds.
+                foreach (var material in tops) material.renderQueue = 2899;
+                return this;
+            }
+
+            internal void Apply()
+            {
+                var p = pelvis.position;
+                var waist = new Vector4(p.x, p.y, p.z, Mathf.Abs(pelvis.lossyScale.x));
+                foreach (var material in tops) material.SetVector(Waist, waist);
+                waist.w = -waist.w;
+                foreach (var material in bottoms) material.SetVector(Waist, waist);
+            }
+        }
+
         internal static void Bind(Material material, string category, Texture2D primary,
             Texture2D secondary, Texture2D skin, Color skinTint, Color hairTint,
             List<(Material material, Color emission)> hairMaterials = null)

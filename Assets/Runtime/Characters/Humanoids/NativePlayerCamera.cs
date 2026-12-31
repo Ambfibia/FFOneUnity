@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using FFOne.Content;
 using UnityEngine;
 
 namespace FFOne
@@ -52,6 +53,7 @@ namespace FFOne
         GameObject companion;
         DialogueCameraMode mode;
         Transform pose, stagedModel;
+        NpcDialogueLook speakerLook;
 
         internal float HeadTop => subject ? subject.position.y + subjectHeight : float.NegativeInfinity;
 
@@ -66,6 +68,7 @@ namespace FFOne
         // and companion keep animating while the world camera faces the speaker.
         internal void Restore()
         {
+            StopSpeakerLook();
             if (player is null) return;
             foreach (var renderer in hidden)
                 if (renderer) renderer.forceRenderingOff = false;
@@ -80,6 +83,27 @@ namespace FFOne
             player = null;
             subject = null;
             companion = null;
+        }
+
+        internal void TrackSpeaker(NativeAvatarPreview avatar, Transform speaker, Transform head,
+            float eyeHeight, bool lookBack, bool fusionPortal = false)
+        {
+            avatar.SetLookTarget(speaker, eyeHeight, fusionPortal);
+            if (!lookBack || !head || fusionPortal)
+            {
+                StopSpeakerLook();
+                return;
+            }
+            if (speakerLook && speakerLook.transform == head && speakerLook.enabled) return;
+            StopSpeakerLook();
+            if (!head.TryGetComponent(out speakerLook)) speakerLook = head.gameObject.AddComponent<NpcDialogueLook>();
+            speakerLook.Track(speaker, avatar);
+        }
+
+        internal void StopSpeakerLook()
+        {
+            if (speakerLook) speakerLook.enabled = false;
+            speakerLook = null;
         }
 
         void Hide(Transform root)
@@ -129,7 +153,7 @@ namespace FFOne
 
         internal void Frame(Camera view, Transform avatar, Transform speaker, float height, float radius,
             GameObject nano = null, bool turnSpeaker = true, DialogueCameraMode shot = DialogueCameraMode.Normal,
-            Transform model = null, Vector3 shoulder = default)
+            Transform model = null, Vector3 shoulder = default, float distanceScale = 1, bool fusionPortal = false)
         {
             if (player != avatar || companion != nano || subject != speaker || mode != shot ||
                 shot == DialogueCameraMode.Shoulder && stagedModel != model)
@@ -158,26 +182,37 @@ namespace FFOne
                 facing = towardPlayer.sqrMagnitude > .0001f ? Quaternion.LookRotation(towardPlayer) : speaker.rotation;
             }
             if (mode == DialogueCameraMode.Stationary) return;
-            if (mode == DialogueCameraMode.Shoulder)
+            if (mode == DialogueCameraMode.Shoulder && !fusionPortal)
             {
-                FrameShoulder(view, shoulder, turnSpeaker);
+                FrameShoulder(view, shoulder, turnSpeaker, distanceScale);
                 return;
             }
-            if (turnSpeaker) speaker.rotation = facing;
+            if (turnSpeaker && !fusionPortal) speaker.rotation = facing;
             // NpcIconMode.SetCameraAngle and cnPlayerCamera.SubTargetCamera cut
             // directly to a level shot using the unscaled NPC table dimensions.
             var focus = speaker.position + Vector3.up * (.6f * (height > 0 ? height : 2));
             var offset = facing * Vector3.forward * (radius > 0 ? radius * 3 : 2);
-            view.transform.SetPositionAndRotation(focus + NativePlayerCamera.ResolveOffset(view, avatar, focus, offset),
-                Quaternion.LookRotation(-offset));
+            bool portalShoulder = fusionPortal && mode == DialogueCameraMode.Shoulder;
+            if (portalShoulder) offset *= 1.2f;
+            var boom = NativePlayerCamera.ResolveOffset(view, avatar, focus, offset);
+            var rotation = Quaternion.LookRotation(-offset);
+            view.transform.SetPositionAndRotation(focus + boom, rotation);
+            if (portalShoulder && pose)
+            {
+                // Keep the normal gate framing level. Stage the hero in the left
+                // foreground, using the actual space left after the camera sweep.
+                float depth = Mathf.Min(3.6f, boom.magnitude * .55f);
+                var feet = speaker.position + boom + rotation * new Vector3(-.25f * depth, 0, depth);
+                pose.SetPositionAndRotation(feet, Quaternion.LookRotation(speaker.position - feet));
+            }
         }
 
-        void FrameShoulder(Camera view, Vector3 offset, bool turnSpeaker)
+        void FrameShoulder(Camera view, Vector3 offset, bool turnSpeaker, float distanceScale)
         {
             float height = subjectHeight > 0 ? subjectHeight : 1.8f;
             var forward = facing * Vector3.back;
             var right = Vector3.Cross(Vector3.up, forward);
-            var feet = subject.position - (forward + .14f * right).normalized * height;
+            var feet = subject.position - (forward + .14f * right).normalized * (height * distanceScale);
             if (pose) pose.SetPositionAndRotation(feet, Quaternion.LookRotation(subject.position - feet));
             if (turnSpeaker) subject.rotation = Quaternion.LookRotation(feet - subject.position);
             var eye = feet + Vector3.up * 1.35f;

@@ -104,6 +104,21 @@ namespace FFOne.UI
         bool MissionIsRunning(int id) => id > 0 && Snapshot.RunningQuests.Any(
             quest => quest.TaskId > 0 && MissionDefinition(quest.TaskId)?.MissionId == id);
 
+        internal int NextJournalMission()
+        {
+            // The journal puts Nano before Guide, then follows XDT category order.
+            var missions = Snapshot.RunningQuests.Where(q => q.TaskId > 0)
+                .Select(q => MissionDefinition(q.TaskId))
+                .Where(rule => rule?.MissionId > 0 && !rule.IsTechnical)
+                .OrderBy(rule => rule.MissionType == WorldMissionDefinition.Nano ? 0 : rule.MissionType)
+                .Select(rule => rule.MissionId).ToList();
+            if (missions.Count == 0) return 0;
+            // Repeated presses can arrive before the first SET reply.
+            int current = pendingMissionSelections.Count > 0 ? pendingMissionSelections[^1] : Snapshot.CurrentMissionId;
+            int next = missions[(missions.IndexOf(current) + 1) % missions.Count];
+            return next == current ? 0 : next;
+        }
+
         internal async Task SelectMissionAsync(int missionId, Func<int, Task> send, bool automatic)
         {
             // A manual selection can be on the wire when a hand-in selects a fallback.

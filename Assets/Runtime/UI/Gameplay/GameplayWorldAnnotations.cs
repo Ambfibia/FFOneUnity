@@ -261,12 +261,19 @@ namespace FFOne.UI
             bubbles[(WorldEntityKind.Npc, npc.Id)].Greeting = text;
         }
 
-        internal void DismissGreeting(int npcId, bool keepQuest = true)
+        internal void EndConversation(int npcId, bool showSpeech)
+        {
+            // Release the pinned greeting without restarting the current line's reading time.
+            if (!showSpeech) DismissNpcSpeech(npcId);
+            else if (bubbles.TryGetValue((WorldEntityKind.Npc, npcId), out var mark)) mark.Greeting = null;
+        }
+
+        internal void DismissGreeting(int npcId)
         {
             var key = (WorldEntityKind.Npc, npcId);
             if (!bubbles.TryGetValue(key, out var mark)) return;
             mark.Greeting = null;
-            if (!mark.Quest || !keepQuest) DismissNpcSpeech(npcId);
+            if (!mark.Quest) DismissNpcSpeech(npcId);
         }
 
         internal void DismissQuestSpeech(WorldEntity npc)

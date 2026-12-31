@@ -155,7 +155,9 @@ namespace FFOne.UI
                 SetStatus("");
                 movementPending = lastMovementWasMoving = false;
                 networkWorld.MovementEnabled = false;
-                if (portal || transport)
+                if (portal && WorldTravelCatalog.Load().IsFosterDoor(destination.X, destination.Y, destination.Z))
+                    PlayUiSound("foster_door");
+                else if (portal || transport)
                 {
                     if (transport) networkWorld.Replicas.RetainWarpActors(true);
                     networkWorld.BeginWarpDeparture();

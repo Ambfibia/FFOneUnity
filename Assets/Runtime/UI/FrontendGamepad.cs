@@ -21,6 +21,7 @@ namespace FFOne.UI
         GameplayUiController.PadCursor menuCursor;
         bool menuCursorActive;
         Vector2 menuCursorPosition;
+        PadQuantity heldQuantity;
 
         void HideMenuCursor()
         {
@@ -52,19 +53,42 @@ namespace FFOne.UI
             var hit = Root.panel.Pick(point);
             if (scope == gameplayUi?.Windows.View && gameplayUi.Windows.Current == GameplayWindow.Map)
                 gameplayUi.HoverPadMapMarker(hit, point);
-            if (hit != null && scope.Contains(hit))
-                ScrollWithGamepad(hit as ScrollView ?? hit.GetFirstAncestorOfType<ScrollView>(), scrollAxis);
             VisualElement button = hit as Button ?? hit?.GetFirstAncestorOfType<Button>();
             button ??= hit as DropdownField ?? hit?.GetFirstAncestorOfType<DropdownField>();
+            var field = hit as TextField ?? hit?.GetFirstAncestorOfType<TextField>();
+            if (field?.userData is PadQuantity) button = field;
+            if (!AdjustPadQuantity(scope, button, scrollAxis) && hit != null && scope.Contains(hit))
+                ScrollWithGamepad(hit as ScrollView ?? hit.GetFirstAncestorOfType<ScrollView>(), scrollAxis);
             if (button != null && scope.Contains(button) && VisiblePadElement(button))
             {
                 if (button != padControl || padFocusFrame?.parent == null) SelectPadControl(button);
-                if (quickUse) QuickUsePadControl(button);
-                else if (submit) SubmitPadControl(button);
             }
             else { HidePadFocus(); padControl = null; }
+            if (pad.buttonWest.wasPressedThisFrame)
+            {
+                if (hit != null && scope.Contains(hit)) RightClickPadControl(hit, point);
+            }
+            else if (quickUse) QuickUsePadControl(padControl);
+            else if (submit) SubmitPadControl(padControl);
             padOwnsFocus = true; padScope = scope;
             return true;
+        }
+
+        bool AdjustPadQuantity(VisualElement scope, VisualElement control, float axis)
+        {
+            // A quantity dialog has one value, even while the keypad or OK has focus.
+            var quantity = gameplayUi?.PromptQuantity ?? (control as TextField)?.userData as PadQuantity;
+            if (quantity != null && (!scope.Contains(quantity.Field) || !VisiblePadElement(quantity.Field))) quantity = null;
+            if (heldQuantity != quantity) ResetPadQuantity();
+            heldQuantity = quantity;
+            quantity?.Tick(axis, Time.unscaledTime);
+            return quantity != null;
+        }
+
+        void ResetPadQuantity()
+        {
+            heldQuantity?.Tick(0, Time.unscaledTime);
+            heldQuantity = null;
         }
 
         void ScrollWithGamepad(ScrollView scroll, float amount)
@@ -116,6 +140,7 @@ namespace FFOne.UI
 
         void ReleasePadFocus()
         {
+            ResetPadQuantity();
             gameplayUi?.HidePadMapCursor();
             HideMenuCursor();
             if (padOwnsFocus && padControl is Button or DropdownField && padControl.focusController?.focusedElement == padControl)
@@ -135,7 +160,6 @@ namespace FFOne.UI
             // The journal paints the mission artwork above its select button.
             var frameHost = element.ClassListContains("ff-select-mission") ? MissionRow(element) : element;
             frameHost.hierarchy.Add(padFocusFrame);
-            padFocusFrame.StretchToParentSize();
             if (frameHost != element) frameHost.RegisterCallback<GeometryChangedEvent>(PadRowResized);
             element.Focus();
             RevealPadControl(element);
@@ -206,6 +230,28 @@ namespace FFOne.UI
             if (gameplayUi.Windows.Current == GameplayWindow.Service && element?.ClassListContains("vendor-row") == true)
                 SubmitPadControl(element);
             else gameplayUi.QuickUsePadItem(element);
+        }
+
+        void RightClickPadControl(VisualElement target, Vector2 point)
+        {
+            if (target?.panel == null || !target.enabledInHierarchy ||
+                target.panel.GetCapturingElement(PointerId.mousePointerId) != null) return;
+            if (networkWorld) networkWorld.ConsumeHudInput();
+            if (tutorial) tutorial.ConsumeHudInput();
+            // Some controls act on press, others (chests and quick sales) on captured release.
+            var input = new Event { type = EventType.MouseDown, button = 1, mousePosition = point, clickCount = 1 };
+            sendingPadEvent = true;
+            try
+            {
+                using var down = PointerDownEvent.GetPooled(input);
+                down.target = target;
+                target.SendEvent(down);
+                input.type = EventType.MouseUp;
+                using var up = PointerUpEvent.GetPooled(input);
+                up.target = target;
+                target.SendEvent(up);
+            }
+            finally { sendingPadEvent = false; }
         }
 
         void SubmitPadControl(VisualElement element)
@@ -341,13 +387,14 @@ namespace FFOne.UI
             Vector2 dir = Mathf.Max(Mathf.Abs(raw.x), Mathf.Abs(raw.y)) < .55f ? Vector2.zero :
                 Mathf.Abs(raw.x) > Mathf.Abs(raw.y) ? new Vector2(Mathf.Sign(raw.x), 0) : new Vector2(0, -Mathf.Sign(raw.y));
             bool south = gamepad.buttonSouth.wasPressedThisFrame && (!networkWorld || !networkWorld.HudConsumedInput);
+            bool rightClick = gamepad.buttonWest.wasPressedThisFrame;
             bool quickUse = gamepad.leftTrigger.wasPressedThisFrame &&
                 gameplayUi?.Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos or GameplayWindow.Service;
             bool back = gamepad.buttonEast.wasPressedThisFrame;
             bool shoulders = gamepad.leftShoulder.wasPressedThisFrame || gamepad.rightShoulder.wasPressedThisFrame;
             bool openedMenu = gameplayUi?.Windows.Current == GameplayWindow.NanoCom && gamepad.startButton.wasPressedThisFrame;
             if (openedMenu) { padScope = null; padOwnsFocus = true; }
-            bool input = openedMenu || raw != Vector2.zero || look != Vector2.zero || south || quickUse || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
+            bool input = openedMenu || raw != Vector2.zero || look != Vector2.zero || south || rightClick || quickUse || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
             if (Mouse.current?.delta.ReadValue().sqrMagnitude > 4 && !input)
                 ReleasePadFocus();
             if (!padOwnsFocus && !input) { padDirection = Vector2.zero; return; }
@@ -355,6 +402,7 @@ namespace FFOne.UI
             bool newScope = padScope != scope;
             if (newScope)
             {
+                ResetPadQuantity();
                 HideMenuCursor();
                 HidePadFocus();
                 gameplayUi?.HidePadMapCursor();
@@ -411,11 +459,8 @@ namespace FFOne.UI
             }
             if (move)
             {
-                if (!needsFocus && padControl is TextField amount && amount.userData is int maximum && dir.x != 0)
-                {
-                    int.TryParse(amount.value, out int count);
-                    amount.value = Mathf.Clamp(count + (dir.x > 0 ? 1 : -1), 1, maximum).ToString();
-                }
+                if (!needsFocus && padControl is TextField { userData: PadQuantity amount } && dir.x != 0)
+                    amount.Adjust(dir.x > 0 ? 1 : -1);
                 else if (!needsFocus) MovePadControl(dir);
                 else padControl?.Focus();
                 padNextMove = Time.unscaledTime + (dir == padDirection ? .11f : .32f);
@@ -434,7 +479,7 @@ namespace FFOne.UI
                 }
             }
             float scrollY = look.y;
-            if (Mathf.Abs(scrollY) > .32f)
+            if (!AdjustPadQuantity(scope, padControl, scrollY) && Mathf.Abs(scrollY) > .32f)
             {
                 var scroll = padControl as ScrollView ?? padControl?.GetFirstAncestorOfType<ScrollView>();
                 if (scroll == null || scroll.verticalScroller.highValue <= scroll.verticalScroller.lowValue)
@@ -443,7 +488,8 @@ namespace FFOne.UI
                 ScrollWithGamepad(scroll, scrollY);
             }
             bool repeat = padControl != null && padControl.ClassListContains("ff-pad-repeat");
-            if (quickUse) QuickUsePadControl(padControl);
+            if (rightClick) RightClickPadControl(padControl, padControl.worldBound.center);
+            else if (quickUse) QuickUsePadControl(padControl);
             else if (south || repeat && gamepad.buttonSouth.isPressed && Time.unscaledTime >= padNextSubmit)
             {
                 padNextSubmit = Time.unscaledTime + (south ? .35f : .12f);

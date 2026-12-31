@@ -506,11 +506,13 @@ namespace FFOne.Creation
 
             GenderButton("gender-boy", T("ui.character_create.boy", "BOY"), 1);
             GenderButton("gender-girl", T("ui.character_create.girl", "GIRL"), 2);
-            CharacterChoices.Voice(body, draftVoice, T, voice =>
+            CharacterChoices.Voice(body, () => draft.Style.Gender, draftVoice, T, voice =>
             {
                 draftVoice = voice;
                 _ = preview.PreviewVoiceAsync(voice, draft.Style.Gender);
             });
+            CharacterChoices.Hero(Required<DropdownField>(body, "personality"), T("ui.character_select.personality", "Personality"), T);
+            CharacterChoices.Hero(Required<DropdownField>(body, "class"), T("ui.character_select.class", "Class"), T);
             Stepper("height", SizeLabel(draft.Style.Height, true), delta => { PlaySound(delta < 0 ? "height_down" : "height_up"); draft.Style.Height = (draft.Style.Height + delta + 5) % 5; Appearance(); });
             Stepper("body", SizeLabel(draft.Style.Body, false), delta => { PlaySound(delta < 0 ? "girth_narrow" : "girth_wide"); draft.Style.Body = (draft.Style.Body + delta + 3) % 3; Appearance(); });
             Label("skin-label", T("ui.character_create.skin", "SKIN"));
@@ -553,6 +555,7 @@ namespace FFOne.Creation
         {
             if (draft.Style.Gender == gender) return;
             PlayButtonSound(); draft.Style.Gender = gender;
+            draftVoice = AvatarVoice.Auto;
             foreach (string category in new[] { "face", "hair", "shirt", "pants", "shoes" })
                 choiceIndices[category] = Mathf.Min(choiceIndices[category], catalog.Choices(category, gender).Count - 1);
             SetChoices(); Appearance();

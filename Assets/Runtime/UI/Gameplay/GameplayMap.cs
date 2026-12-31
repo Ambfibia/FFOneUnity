@@ -433,14 +433,14 @@ namespace FFOne.UI
             if (!padMapCursor.visible) HideMapTooltip();
             padMapCursor.visible = true;
             padMapCursor.SetCenter(RetrobutionMapLayout.Viewport.position + padMapPosition);
-            if (pad.buttonSouth.wasPressedThisFrame)
+            if (pad.buttonSouth.wasPressedThisFrame || pad.buttonWest.wasPressedThisFrame)
             {
                 var point = mapMarkers.LocalToWorld(padMapPosition);
                 var hit = mapRoot.panel.Pick(point);
                 var button = hit as Button ?? hit?.GetFirstAncestorOfType<Button>();
                 if (button != null)
                 {
-                    if (button.enabledInHierarchy && mapRoot.Contains(button)) submit(button);
+                    if (pad.buttonSouth.wasPressedThisFrame && button.enabledInHierarchy && mapRoot.Contains(button)) submit(button);
                 }
                 else if (hit != null && mapRoot.Contains(hit)) ChangeWaypoint(padMapPosition);
             }

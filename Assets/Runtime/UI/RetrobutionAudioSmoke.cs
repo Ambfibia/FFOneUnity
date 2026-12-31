@@ -51,6 +51,8 @@ namespace FFOne.UI
             await Seconds(1.1f);
             Require(audio.Bgm.Source.volume > quiet, "Replacement music did not fade in.");
             await CheckSharedNpcVoice(audio);
+            await CheckBridge(audio);
+            audio.SetWorldPosition(new Vector3(point.x, 0, point.y), false);
             int zoneStarts = audio.Bgm.Starts;
             int zoneSamples = audio.Bgm.Source.timeSamples;
             var adjacent = audio.Catalog.Music.First(z => z.Address == zone.Address && z.Index != zone.Index && !z.Instance);
@@ -106,6 +108,24 @@ namespace FFOne.UI
             frontend.HideLoading();
             Require(frontend.LoadingPhase == FrontendLoadingPhase.Hidden, "Loading overlay did not finish.");
         }
+        internal static async Task CheckBridge(RetrobutionAudioController audio)
+        {
+            var deck = new Bounds(new Vector3(6142, -55, 884), new Vector3(76, 8, 17));
+            audio.SetWorldPosition(deck.center, false);
+            audio.SetWalkingSurface(deck);
+            await Wait(() => audio.Footing.Source.isPlaying && audio.Footing.Source.volume > 0);
+            Require(audio.Footing.CurrentAddress == RetrobutionAudioCatalog.WoodBridge && audio.Footing.Source.loop,
+                "The wooden bridge did not play its own ambient loop.");
+            int bridgeStarts = audio.Footing.Starts;
+            int samples = audio.Footing.Source.timeSamples;
+            audio.SetWalkingSurface(deck);
+            await Seconds(.2f);
+            Require(audio.Footing.Starts == bridgeStarts && audio.Footing.Source.timeSamples > samples,
+                "Walking across a span interrupted the bridge creak.");
+            audio.SetWalkingSurface(null);
+            await Wait(() => !audio.Footing.Source.isPlaying);
+        }
+
         static async Task CheckSharedNpcVoice(RetrobutionAudioController audio)
         {
             var catalog = FFOne.World.WorldNpcCatalog.Load();

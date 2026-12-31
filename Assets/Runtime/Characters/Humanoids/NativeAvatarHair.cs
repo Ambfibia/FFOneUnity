@@ -11,6 +11,9 @@ namespace FFOne.Content
             readonly List<Strand> strands = new();
             readonly Transform head;
             readonly Vector3 forward;
+            Vector3 lastPosition;
+            Quaternion lastRotation;
+            float stillTime;
 
             internal HairPose(Transform head, Vector3 forward)
             {
@@ -54,14 +57,23 @@ namespace FFOne.Content
 
             internal void Reset()
             {
+                stillTime = 0;
                 foreach (var strand in strands) strand.initialized = false;
             }
 
-            internal void Tick(float delta)
+            internal void Tick(float delta, Transform avatar, bool standing)
             {
+                // Idle breathing and foot stabilization move the head even at rest.
+                // Settle into the authored hair shape, but keep inertia on moving platforms.
+                bool still = standing && (avatar.position - lastPosition).sqrMagnitude < .000001f &&
+                    Quaternion.Angle(avatar.rotation, lastRotation) < .1f;
+                stillTime = still ? Mathf.Min(.3f, stillTime + delta) : 0;
+                lastPosition = avatar.position;
+                lastRotation = avatar.rotation;
+                float settled = Mathf.SmoothStep(0, 1, stillTime / .3f);
                 Vector3 gaze = head.TransformDirection(forward);
                 foreach (var strand in strands)
-                    if (strand.bound) strand.Step(gaze, delta);
+                    if (strand.bound) strand.Step(gaze, delta, settled);
             }
 
             sealed class Strand
@@ -70,7 +82,7 @@ namespace FFOne.Content
                 internal bool bound, initialized;
                 readonly Vector3 bindPosition, localTip;
                 readonly Quaternion bindRotation;
-                Vector3 lastRoot, tip, velocity;
+                Vector3 lastRoot, tipOffset, velocity;
 
                 internal Strand(Transform joint, Vector3 localTip)
                 {
@@ -80,7 +92,7 @@ namespace FFOne.Content
                     bindRotation = joint.localRotation;
                 }
 
-                internal void Step(Vector3 gaze, float delta)
+                internal void Step(Vector3 gaze, float delta, float settled)
                 {
                     // Discard the clip's canned swing. The head and preceding joint
                     // carry the rest direction, while the tip has world-space inertia.
@@ -89,32 +101,35 @@ namespace FFOne.Content
                     Vector3 rest = joint.TransformVector(localTip);
                     float length = rest.magnitude;
                     if (length < .0001f) return;
-                    if (!initialized || delta > .1f || (origin - lastRoot).sqrMagnitude > 1)
+                    Vector3 travel = origin - lastRoot;
+                    lastRoot = origin;
+                    if (!initialized || settled >= 1 || delta > .1f || travel.sqrMagnitude > 1)
                     {
                         initialized = true;
-                        tip = origin + rest;
-                        lastRoot = origin;
+                        tipOffset = rest;
                         velocity = Vector3.zero;
                         return;
                     }
 
-                    int steps = Mathf.CeilToInt(delta * 120);
-                    float dt = steps > 0 ? delta / steps : 0;
-                    for (int i = 1; i <= steps; i++)
+                    // Integrate relative to the joint. Quantizing the tip at world coordinates
+                    // several kilometres from zero feeds rounding noise back into the spring.
+                    int steps = Mathf.Max(1, Mathf.CeilToInt(delta * 120));
+                    float dt = delta / steps;
+                    Vector3 motion = travel / steps;
+                    for (int i = 0; i < steps && dt > 0; i++)
                     {
-                        var anchor = Vector3.Lerp(lastRoot, origin, (float)i / steps);
-                        var force = (anchor + rest - tip) * 340f + Vector3.down * 5;
+                        var previous = tipOffset - motion;
+                        var force = (rest - previous) * 340f + Vector3.down * 5;
                         velocity = (velocity + force * dt) * Mathf.Exp(-13f * dt);
-                        var offset = tip + velocity * dt - anchor;
+                        var offset = previous + velocity * dt;
                         // Keep the lock behind its attachment, away from the face.
                         offset -= gaze * Mathf.Max(0, Vector3.Dot(offset, gaze));
                         var swing = Vector3.RotateTowards(rest, offset, .65f, 0).normalized;
-                        var next = anchor + swing * length;
-                        velocity = Vector3.ClampMagnitude((next - tip) / dt, 24);
-                        tip = next;
+                        tipOffset = swing * length;
+                        velocity = Vector3.ClampMagnitude((tipOffset - previous) / dt, 24);
                     }
-                    lastRoot = origin;
-                    joint.rotation = Quaternion.FromToRotation(rest, tip - origin) * joint.rotation;
+                    var correction = Quaternion.FromToRotation(rest, tipOffset);
+                    joint.rotation = Quaternion.Slerp(correction, Quaternion.identity, settled) * joint.rotation;
                 }
             }
         }

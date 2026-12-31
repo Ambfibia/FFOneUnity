@@ -349,7 +349,11 @@ namespace FFOne.UI
         void TickWorldFlow()
         {
             if (networkWorld && networkWorld.Player && !worldTransition)
+            {
                 audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
+                audio?.SetWalkingSurface(networkWorld.WalkingSurface);
+            }
+            else if (worldTransition) audio?.SetWalkingSurface(null);
             if (tutorial && !string.IsNullOrEmpty(tutorial.LastError) && !worldTransition)
             { string error = tutorial.LastError; CancelTutorial(); ShowError(error); return; }
             if (networkWorld && !string.IsNullOrEmpty(networkWorld.LastError) && !worldTransition)

@@ -80,7 +80,9 @@ namespace FFOne.Tests
                 // The male angry face-off event follows the last skeletal key.
                 float expectedLength = gender == "male" && name == "angry" ? 1.254f : legacy.GetClip(name).length;
                 Assert.That(clip.length, Is.EqualTo(expectedLength).Within(1e-5), name);
-                Assert.That(controller.animationClips.Single(c => c.name == name).isLooping,
+                // Unity lists the same walk clip once per layer. Different assets with
+                // the same name are still a contract violation.
+                Assert.That(controller.animationClips.Distinct().Single(c => c.name == name).isLooping,
                     Is.EqualTo(clip.isLooping), name);
                 Assert.That(AnimationUtility.GetCurveBindings(clip), Is.Not.Empty, name);
                 bool loop = (string)row["playback"] == "loop";
@@ -93,6 +95,13 @@ namespace FFOne.Tests
                     : NativePlayerAnimator.IsUpperMotion(name) ? NativePlayerAnimator.UpperLayer : NativePlayerAnimator.BaseLayer));
                 var state = States(layer.stateMachine).Single(s => s.name == name);
                 Assert.That(overrides[(AnimationClip)state.motion], Is.SameAs(clip), name);
+                if (name == "walk")
+                {
+                    var walk = controller.layers.Single(l => l.name == NativePlayerAnimator.CombatWalkLayer);
+                    Assert.That(walk.stateMachine.defaultState.motion, Is.SameAs(state.motion));
+                    Assert.That(walk.defaultWeight, Is.Zero);
+                    Assert.That(walk.avatarMask, Is.Not.Null);
+                }
                 if (name is "staying" or "standup")
                 {
                     var resume = state.transitions.Single();
@@ -305,6 +314,78 @@ namespace FFOne.Tests
 
         [TestCase("male")]
         [TestCase("female")]
+        public void WalkingTurnsTheStrideWhileKeepingTheHeadForward(string gender)
+        {
+            using var straight = new AnimatedRig(gender, true);
+            using var turning = new AnimatedRig(gender, true);
+            float Angle(string bone)
+            {
+                string path = turning.Paths.Single(p => p.EndsWith("/Bip01 " + bone, StringComparison.Ordinal));
+                return Quaternion.Angle(straight.Root.transform.Find(path).rotation, turning.Root.transform.Find(path).rotation);
+            }
+
+            foreach (var (side, forward, turn) in new[]
+            {
+                (-1f, 0f, 1f), (-1f, 1f, .5f), (1f, 1f, .5f), (1f, -.08f, 1f),
+                (.08f, 1f, 0f), (1f, -1f, 0f)
+            })
+            {
+                for (int i = 0; i < 65; i++)
+                {
+                    straight.Motion.UpdateLocomotion(0, 1, true, false, "", false, Frame, walking: true);
+                    turning.Motion.UpdateLocomotion(side, forward, true, false, "", false, Frame, walking: true);
+                    straight.Step(Frame);
+                    turning.Step(Frame);
+                }
+                Assert.That(turning.Animator.GetCurrentAnimatorStateInfo(0).IsName("walk"), Is.True);
+                Assert.That(turning.Animator.GetFloat("LeftTurn"), Is.EqualTo(side < 0 ? turn : 0));
+                Assert.That(turning.Animator.GetFloat("RightTurn"), Is.EqualTo(side > 0 ? turn : 0));
+                Assert.That(Angle("Pelvis"), Is.EqualTo(90 * turn).Within(6));
+                Assert.That(Angle("Spine1"), Is.LessThan(35));
+                Assert.That(Angle("Head"), Is.LessThan(10));
+            }
+        }
+
+        [TestCase("male")]
+        [TestCase("female")]
+        public void CombatWalkKeepsTheRunningWeaponPoseAndStepsWithBothLegs(string gender)
+        {
+            using var running = new AnimatedRig(gender, true);
+            using var walking = new AnimatedRig(gender, true);
+            int layer = walking.Animator.GetLayerIndex(NativePlayerAnimator.CombatWalkLayer);
+            Assert.That(layer, Is.GreaterThan(1));
+            int[] spine = Enumerable.Range(0, walking.Paths.Length).Where(i => walking.Paths[i].Contains("/Bip01 Spine")).ToArray();
+            int[] legs = Enumerable.Range(0, walking.Paths.Length).Where(i => walking.Paths[i].Contains(" Thigh")).ToArray();
+            Assert.That(spine, Is.Not.Empty);
+            Assert.That(legs, Is.Not.Empty);
+            foreach (var prefix in new[] { "rifle", "pistol", "stick", "rocket", "bomb" })
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    if (i == 22)
+                    {
+                        running.Motion.Play(prefix + "attack1upper", true);
+                        walking.Motion.Play(prefix + "attack1upper", true);
+                    }
+                    running.Motion.UpdateLocomotion(0, 1, true, false, prefix, true, Frame);
+                    walking.Motion.UpdateLocomotion(0, 1, true, false, prefix, true, Frame, walking: true);
+                    running.Step(Frame);
+                    walking.Step(Frame);
+                    if (i < 20) continue;
+                    AssertPoseEqual(running.Pose(), walking.Pose(), .1f, .001f, prefix, spine);
+                }
+                Assert.That(walking.Animator.GetLayerWeight(layer), Is.EqualTo(1));
+                Assert.That(MaxAngle(running.Pose(), walking.Pose(), legs), Is.GreaterThan(1), prefix);
+            }
+            walking.Motion.UpdateLocomotion(1, -.08f, true, false, "rifle", true, .5f, walking: true);
+            Assert.That(walking.Animator.GetFloat("RightTurn"), Is.EqualTo(1));
+            Assert.That(walking.Animator.GetFloat("WalkDirection"), Is.EqualTo(1));
+            walking.Motion.UpdateLocomotion(0, 1, false, true, "rifle", true, Frame, walking: true);
+            Assert.That(walking.Animator.GetLayerWeight(layer), Is.Zero);
+        }
+
+        [TestCase("male")]
+        [TestCase("female")]
         public void WalkingLoopsAndReturnsControlToRunJumpAndCombat(string gender)
         {
             using var rig = new AnimatedRig(gender, false);
@@ -321,7 +402,7 @@ namespace FFOne.Tests
             Expect("walk", 180, true);
             Expect("run", 30, false);
             Expect("walk", 30, true);
-            Expect("walk", 30, true, combat: true);
+            Expect("riflerun", 30, true, combat: true);
             Expect("riflerun", 30, false, combat: true);
             Expect("walk", 30, true);
             Expect("jump", 120, true, jump: true);
@@ -370,6 +451,17 @@ namespace FFOne.Tests
                 Move(5, NativePlayerMotor.DefaultWalkSpeed, "walk");
                 Move(1, 1030, "run");
                 Move(1, NativePlayerMotor.DefaultWalkSpeed, "walk");
+                typeof(NetworkEntityView).GetField("attackUntil", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(actor, Time.time + 1);
+                Move(1, NativePlayerMotor.DefaultWalkSpeed, "run");
+                actor.Entity.SpecialStateFlags = ProtocolWorld.CombatFlag;
+                actor.FinishPlayerAttack(Time.time + 2);
+                Move(1, NativePlayerMotor.DefaultWalkSpeed, "run");
+                int legs = animator.GetLayerIndex(NativePlayerAnimator.CombatWalkLayer);
+                Assert.That(animator.GetLayerWeight(legs), Is.EqualTo(1));
+                actor.Entity.SpecialStateFlags = 0;
+                Move(1, NativePlayerMotor.DefaultWalkSpeed, "walk");
+                Assert.That(animator.GetLayerWeight(legs), Is.Zero);
                 Move(0, 0, "stand1");
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }

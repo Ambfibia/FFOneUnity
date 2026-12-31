@@ -221,10 +221,10 @@ namespace FFOne.Content
             if(key=="Tutorial/DexterShipHologram")return "Assets/Rendering/Shaders/DexterShipHologram.shader";
             Ensure();
             if (resources.TryGetValue(key, out var entry)) return CurrentPath(entry);
-            // Equipment and creature sounds added after migration only have an Addressables entry.
+            // Equipment and sound effects added after migration only have an Addressables entry.
             if ((key.StartsWith("NativeEditable/characters/player/", StringComparison.Ordinal) ||
                  key.StartsWith("characters/player/", StringComparison.Ordinal) ||
-                 key.StartsWith("audio/sfx/creatures/", StringComparison.Ordinal)) &&
+                 key.StartsWith("audio/sfx/", StringComparison.Ordinal)) &&
                 PublishedAssetPath?.Invoke(key) is string published)
                 return published;
             if (key.StartsWith("audio/voice/", StringComparison.Ordinal) && NanoComVoicePath(key) is string clip && File.Exists(clip))

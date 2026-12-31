@@ -72,6 +72,7 @@ namespace FFOne.Tests
             type.GetField("worldRoot", flags).SetValue(tutorial, world);
             type.GetField("content", flags).SetValue(tutorial, content);
             type.GetProperty(nameof(tutorial.ViewCamera)).SetValue(tutorial, camera);
+            type.GetField("sound", flags).SetValue(tutorial, Content.GameAudio.AddSource(cameraRoot));
             var actor = tutorial.SpawnActor(3000, 2673, TutorialController.ToWorld(587, -134.24f, 984), WorldCoordinates.FromServerHeading(262));
             Assert.That(Mathf.Abs(Mathf.DeltaAngle(actor.transform.eulerAngles.y, 262)), Is.LessThan(.1f));
             yield return CheckResident(actor);
@@ -105,10 +106,30 @@ namespace FFOne.Tests
             yield return new WaitForSecondsRealtime(.5f);
             if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
                 yield return CheckSporeLight(stream, camera, spore);
+
+            var boss = tutorial.SpawnActor(3001, 2678, TutorialController.ToWorld(587, -134.24f, 984),
+                WorldCoordinates.FromServerHeading(262));
+            camera.transform.position = focus + TutorialScenery.Rotation * new Vector3(4.3f, .55f, .8f);
+            camera.transform.LookAt(focus);
+            yield return new WaitForSecondsRealtime(.5f);
+            var lamp = boss.GetComponentInChildren<WorldLightRange>().GetComponent<Light>();
+            Assert.True(lamp.isActiveAndEnabled);
+            Assert.That(lamp.color.g, Is.GreaterThan(lamp.color.r));
+            Assert.That(lamp.color.r, Is.GreaterThan(lamp.color.b));
+            var binding = content.Actors.Single(a => a.NpcType == 2678).Textures.Single();
+            var body = boss.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Single(renderer => renderer.sharedMaterial.name == binding.Material);
+            var block = new MaterialPropertyBlock();
+            body.GetPropertyBlock(block, 0);
+            Assert.AreEqual(binding.Texture, block.GetTexture("_MainTex"));
+            Assert.AreEqual(1, block.GetFloat("_FusionBoss"));
+            SaveFrame("tutorial-fusion-buttercup");
+
             stream.Anchor = TutorialController.ToWorld(907.65f, 10.43f, 715.58f);
             yield return null;
             yield return null;
             Assert.That(projection.Darkness, Is.Zero);
+            Assert.False(lamp.enabled);
             camera.targetTexture = null;
             tutorial.Stop();
 
@@ -139,7 +160,7 @@ namespace FFOne.Tests
         {
             var lamps = stream.PresentedScenes.SelectMany(scene => scene.GetRootGameObjects())
                 .SelectMany(root => root.GetComponentsInChildren<WorldLightRange>())
-                .Select(range => range.GetComponent<Light>()).Where(lamp => lamp.isActiveAndEnabled).ToArray();
+                .Select(range => range.GetComponent<Light>()).ToArray();
             Assert.IsNotEmpty(lamps);
             Assert.True(lamps.All(lamp => lamp.color.g > lamp.color.r && lamp.color.r > lamp.color.b));
             var nearest = lamps.OrderBy(lamp => (lamp.transform.position - spore).sqrMagnitude).First();
@@ -147,30 +168,45 @@ namespace FFOne.Tests
             // Read the light on the next frame, after LateUpdate has sampled
             // the shell. The four authored clips have different pulse shapes.
             float dim = 0, bright = 0;
+            bool off = false;
             float deadline = Time.realtimeSinceStartup + 12;
-            while (Time.realtimeSinceStartup < deadline && (dim == 0 || bright == 0))
+            while (Time.realtimeSinceStartup < deadline && (dim == 0 || bright == 0 || !off))
             {
                 float glow = shell.sharedMaterial.GetVector("_Emission").x;
                 yield return null;
-                if (glow < .15f && dim == 0)
+                if (!off && glow <= .05f && !nearest.enabled)
+                {
+                    off = true;
+                    Assert.AreEqual(LightShadows.None, nearest.shadows);
+                    Assert.IsTrue(shell.enabled);
+                    SaveFrame("tutorial-spores-off");
+                }
+                if (glow < .15f && dim == 0 && nearest.enabled)
                 {
                     dim = nearest.intensity;
                     SaveFrame("tutorial-spores-dim");
                 }
-                if (glow > .85f && bright == 0)
+                if (glow > .85f && dim > 0 && bright == 0)
                 {
                     bright = nearest.intensity;
                     SaveFrame("tutorial-spores-bright");
                 }
             }
+            Assert.True(off, "The pulse must reach a dark phase without disabling the spore mesh.");
             Assert.That(dim, Is.Positive);
             Assert.That(bright, Is.GreaterThan(dim * 2));
+            while (nearest.intensity < bright * .8f && Time.realtimeSinceStartup < deadline) yield return null;
+            var active = lamps.Where(lamp => lamp.isActiveAndEnabled).ToArray();
+            var closest = active.OrderByDescending(lamp => Vector3.Distance(lamp.transform.position, stream.Anchor) < lamp.range)
+                .ThenBy(lamp => (lamp.transform.position - stream.Anchor).sqrMagnitude).First();
+            Assert.AreEqual(LightShadows.Soft, closest.shadows);
+            Assert.That(active.Count(lamp => lamp.shadows != LightShadows.None), Is.EqualTo(1));
             camera.Render();
             var lit = SaveFrame("tutorial-spores", true);
-            foreach (var lamp in lamps) lamp.enabled = false;
+            foreach (var lamp in active) lamp.enabled = false;
             camera.Render();
             var dark = SaveFrame("tutorial-spores-unlit", true);
-            foreach (var lamp in lamps) lamp.enabled = true;
+            foreach (var lamp in active) lamp.enabled = true;
             // The floor beneath the stalk must also brighten, independently of
             // the cap's emissive texture, which is present in both frames.
             int brighter = 0;

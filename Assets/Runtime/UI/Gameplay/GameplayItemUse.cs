@@ -10,9 +10,21 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         Func<int, int, Task> useInventoryItem;
-        bool itemUsePending;
+        Func<int, int[], Task> summonPreset;
+        uint pendingItemReply;
+        bool itemUsePending => pendingItemReply != 0;
         float itemUseDeadline;
-        public void SetItemUser(Func<int, int, Task> use) => useInventoryItem = use;
+        public void SetItemUser(Func<int, int, Task> use, Func<int, int[], Task> summon = null)
+        {
+            useInventoryItem = use;
+            summonPreset = summon;
+        }
+
+        static bool IsSummoner(GameplayItemState item) =>
+            item.ItemType == 7 && item.ItemId == ProtocolItemUse.NanoSummonerId;
+
+        bool CanUseSummoner => PersonalInventoryOpen && summonPreset != null && CanEditInventory &&
+            !InventoryDeleteMode && prompt == null && gameGuide == null && dragOwner == null && session.Snapshot.Hp > 0;
 
         internal void QuickUsePadItem(VisualElement slot)
         {
@@ -28,6 +40,11 @@ namespace FFOne.UI
             }
             var item = ItemAt(source.container, source.slot);
             if (item.IsEmpty || QuickEquip(source.container, source.slot, item)) return;
+            if (source.container == ItemContainer.Inventory && IsSummoner(item) && slot is Button opener)
+            {
+                PickSummonerPreset(opener, item);
+                return;
+            }
             if (item.ItemType == 9 && serviceClient != null)
             {
                 _ = OpenInventoryChest(source.slot);
@@ -111,6 +128,12 @@ namespace FFOne.UI
                                 ConfirmInventoryDelete(index);
                         },
                         CanDeleteItem && prompt == null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+                if (IsSummoner(item) && PersonalInventoryOpen)
+                {
+                    evt.menu.AppendAction(T("ui.item_use.use_2"), _ => PickSummonerPreset(slot, item),
+                        CanUseSummoner ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+                    return;
+                }
                 if (item.ItemType != 7 || useInventoryItem == null) return;
                 var row = GameplayUiCatalog.Load().Item(7, item.ItemId, language);
                 var skill = row != null ? WorldSkillCatalog.Load().Find(row.LinkedSkillId) : null;
@@ -130,17 +153,26 @@ namespace FFOne.UI
                 else evt.menu.AppendAction(LocalizationCatalog.Lookup("ui.item_use.use_2", language), action => _ = UseInventoryItem(index, 0), status);
             }));
         }
-        async Task UseInventoryItem(int slot, int nanoSlot)
+        async Task UseInventoryItem(int slot, int nanoSlot, int[] preset = null)
         {
-            if (itemUsePending || useInventoryItem == null) return;
-            itemUsePending = true; itemUseDeadline = Time.unscaledTime + 10;
-            try { await useInventoryItem(slot, nanoSlot); }
-            catch (Exception error) { itemUsePending = false; if (!disposed) Error?.Invoke(error.Message); }
+            if (itemUsePending || (preset == null ? useInventoryItem == null : summonPreset == null)) return;
+            pendingItemReply = preset == null ? ProtocolItemUse.Success : ProtocolItemUse.PresetApplied;
+            itemUseDeadline = Time.unscaledTime + 10;
+            try
+            {
+                if (preset == null) await useInventoryItem(slot, nanoSlot);
+                else await summonPreset(slot, preset);
+            }
+            catch (Exception error) { pendingItemReply = 0; if (!disposed) Error?.Invoke(error.Message); }
         }
         public void TickItemUse()
         {
             if (!itemUsePending || Time.unscaledTime < itemUseDeadline) return;
-            itemUsePending = false; Error?.Invoke(LocalizationCatalog.Lookup("ui.item_use.the_server_did_not_confirm_item_use", language));
+            // Preset replies have no request ID. Keep the pending operation until the
+            // shard answers so a late reply cannot confirm a second use.
+            if (pendingItemReply == ProtocolItemUse.PresetApplied) itemUseDeadline = float.PositiveInfinity;
+            else pendingItemReply = 0;
+            Error?.Invoke(LocalizationCatalog.Lookup("ui.item_use.the_server_did_not_confirm_item_use", language));
         }
         int openingChest = -1;
         VisualElement chestDetail;
@@ -185,8 +217,16 @@ namespace FFOne.UI
                 else Error?.Invoke(T("ui.item_use.unable_to_open_this_crate"));
                 return;
             }
+            if (frame.PacketType is ProtocolItemUse.PresetApplied or ProtocolItemUse.PresetFailed)
+            {
+                if (pendingItemReply != ProtocolItemUse.PresetApplied) return;
+                pendingItemReply = 0;
+                if (frame.PacketType == ProtocolItemUse.PresetApplied) playSound?.Invoke("nano_equipped");
+                else Error?.Invoke(T("ui.item_use.this_item_cannot_be_used_now"));
+                return;
+            }
             if (!ProtocolItemUse.TryDecode(frame, out var value) || (!value.Own && !value.Failed)) return;
-            itemUsePending = false;
+            if (pendingItemReply == ProtocolItemUse.Success) pendingItemReply = 0;
             if (value.Failed) Error?.Invoke(LocalizationCatalog.Lookup("ui.item_use.this_item_cannot_be_used_now", language));
         }
     }

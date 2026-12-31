@@ -25,6 +25,7 @@ namespace FFOne.UI
         internal float WorldAmbienceGain => CurrentMode == Mode.World ? ambientGain : 0;
         public RetrobutionAudioChannel Bgm { get; private set; }
         public RetrobutionAudioChannel Ambient { get; private set; }
+        internal RetrobutionAudioChannel Footing { get; private set; }
         public AudioSource Creator { get; private set; }
         public AudioSource UiEffects { get; private set; }
 #if UNITY_EDITOR || DEBUG
@@ -48,6 +49,7 @@ namespace FFOne.UI
             lifetime = new CancellationTokenSource();
             Bgm = new RetrobutionAudioChannel(NewSource("Retrobution BGM", AudioBus.Music), false, lifetime.Token);
             Ambient = new RetrobutionAudioChannel(NewSource("Retrobution ambient", AudioBus.Ambience), true, lifetime.Token);
+            Footing = new RetrobutionAudioChannel(NewSource("Walking surface", AudioBus.Ambience), true, lifetime.Token);
             UiEffects = NewSource("Retrobution UI effects", AudioBus.UI);
             serviceVoice = new Voice(NewSource("Retrobution service voice (2D)", AudioBus.Voice));
             firstUseVoice = new Voice(NewSource("Retrobution first use voice", AudioBus.Voice));
@@ -98,7 +100,8 @@ namespace FFOne.UI
                 "taros" => "environment",
                 "hologramoff" => "character_creation",
                 "nano_creation" or "nano_creation_complete" or "nano_potion" => "nano",
-                "transportation_warp" or "resurrectm_warp" or "dexbot_warp" or "fusionmatter" or "sfx_bouncetech" or "sfx_poisondamage" => "world_events",
+                "transportation_warp" or "resurrectm_warp" or "dexbot_warp" or "foster_door" or
+                    "fusionmatter" or "sfx_bouncetech" or "sfx_poisondamage" => "world_events",
                 _ => "ui"
             };
             string address = "audio/sfx/" + folder + "/" + cue;
@@ -325,6 +328,7 @@ namespace FFOne.UI
             if (modeSelected && CurrentMode == mode) return;
             modeSelected = true;
             CurrentMode = mode; nextScan = 0; Ambient.ResetZone();
+            Footing.Select(null);
             StopVoices();
             if (mode != Mode.Creation) StopCreator();
             if (mode == Mode.Creation || mode == Mode.Tutorial)
@@ -359,6 +363,13 @@ namespace FFOne.UI
             // belongs to Bevy coordinates and must not be applied in Unity.
             playerPosition = value;
             if (instance != inInstance || worldMap != mapNumber || relocated) { instance = inInstance; worldMap = mapNumber; nextScan = 0; Ambient.ResetZone(); }
+        }
+
+        internal void SetWalkingSurface(Bounds? surface)
+        {
+            string cue = surface.HasValue && CurrentMode == Mode.World && !instance && playerPosition.HasValue
+                ? Catalog?.WalkingSound(worldMap, playerPosition.Value, surface.Value) : null;
+            Footing.Select(cue);
         }
 
         // The second KND and Sweet Revenge entrances have no polygons. Their counterparts
@@ -397,6 +408,8 @@ namespace FFOne.UI
                 AmbientAddress(Catalog.Find(Catalog.Ambient, point, inInstance), mapNumber) };
             if (!inInstance)
             {
+                if (RetrobutionMapLayout.Zone(mapNumber, value) == RetrobutionMapLayout.Future)
+                    addresses.Add(RetrobutionAudioCatalog.WoodBridge);
                 // Include the audible boundaries in the next cell and its loading band.
                 const float radius = WorldTileReference.Size + WorldStreamer.LoadDistance;
                 foreach (var zone in Catalog.Music.Concat(Catalog.Ambient))
@@ -426,6 +439,7 @@ namespace FFOne.UI
             Bgm.Tick(Time.unscaledDeltaTime, CurrentMode != Mode.Tutorial && musicEnabled ? musicGain : 0);
             // CnGuiCharSelection.ResetMusicOff mutes ambience immediately.
             Ambient.Tick(Time.unscaledDeltaTime, WorldAmbienceGain);
+            Footing.Tick(Time.unscaledDeltaTime, WorldAmbienceGain);
         }
 
         void RefreshWorldAudio(float now)
@@ -490,11 +504,30 @@ namespace FFOne.UI
         }
         public Zone[] Music { get; }
         public Zone[] Ambient { get; }
+        const string BridgeKey = "sfx/environment/woodbridge";
+        internal const string WoodBridge = "audio/" + BridgeKey;
+        readonly Vector3[] bridgeEmitters;
+
         public RetrobutionAudioCatalog(JObject document)
         {
             if ((string)document["schema"] != "ffone.retrobution-world-audio.v1") throw new InvalidOperationException("Unsupported world audio catalog.");
             Music = Read(document["musicZones"]); Ambient = Read(document["ambientZones"]);
+            // Environment points use native X, unlike the already converted music polygons.
+            bridgeEmitters = document["environmentTiles"].Where(tile => (string)tile["scope"] == "worldMap")
+                .SelectMany(tile => tile["emitters"]).Where(row => (string)row["logicalKey"] == BridgeKey)
+                .Select(row => row["position"]).Select(p => new Vector3(-(float)p[0], (float)p[1], (float)p[2])).ToArray();
         }
+
+        internal string WalkingSound(int map, Vector3 player, Bounds deck)
+        {
+            if (RetrobutionMapLayout.Zone(map, player) != RetrobutionMapLayout.Future) return null;
+            // A span can cross a tile boundary and contain two emitters. Use the actual
+            // supporting mesh so both ends share one loop and the bank stays silent.
+            foreach (var point in bridgeEmitters)
+                if (deck.Contains(point)) return WoodBridge;
+            return null;
+        }
+
         static Zone[] Read(JToken rows) => rows.Select(row => new Zone {
             Index = (int)row["index"], Instance = (bool)row["instance"], Delay = (float)row["delaySeconds"],
             Address = row["logicalKey"].Type == JTokenType.Null ? null : "audio/" + (string)row["logicalKey"],

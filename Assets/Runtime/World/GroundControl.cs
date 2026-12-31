@@ -7,8 +7,9 @@ namespace FFOne.World
     internal static class GroundControl
     {
         static readonly int RoadEdges = Shader.PropertyToID("_RoadEdges");
-        const byte Paved = 1;
-        const byte Exposed = 255;
+        internal const byte Paved = 255;
+        internal const byte HardGround = 128;
+        const byte EdgeBit = 64;
 
         // Height range B encodes depth in metres. Its offset marks paving in
         // every terrain pass without changing the material's smoothness.
@@ -16,7 +17,11 @@ namespace FFOne.World
 
         internal struct PaintCell
         {
-            public byte Edge, Ground;
+            // RGBA in GroundControl.hlsl. Unmasked excludes both asphalt and
+            // paving. Ground excludes only paving. Natural excludes overlays.
+            public byte Unmasked, Ground, Flags, Natural;
+            public byte Surface => Flags == Paved ? Paved : (byte)(Flags & HardGround);
+            public bool IsEdge => Flags != Paved && (Flags & EdgeBit) != 0;
         }
 
         // The pavement mesh covers complete paint cells. Keep a common edge mask
@@ -28,7 +33,7 @@ namespace FFOne.World
             if (!Array.Exists(layers, IsPaving)) return null;
 
             int width = data.alphamapWidth, height = data.alphamapHeight;
-            var mask = new Texture2D(width, height, TextureFormat.RG16, false, true)
+            var mask = new Texture2D(width, height, TextureFormat.RGBA32, false, true)
             {
                 name = "Road edges",
                 wrapMode = TextureWrapMode.Clamp,
@@ -46,13 +51,16 @@ namespace FFOne.World
         internal static void WriteRoadEdges(TerrainData data, TerrainLayer[] layers, Span<PaintCell> cells)
         {
             cells.Clear();
-            // Use the strongest channel just like the sidewalk mesh. At intersections
-            // there can be three or more materials with none above 50%.
+            // At intersections there can be three or more materials with none above 50%.
             using var weights = new NativeArray<byte>(cells.Length, Allocator.Temp);
             var strongest = weights.AsSpan();
             for (int layer = 0; layer < layers.Length; layer++)
             {
-                bool paving = IsPaving(layers[layer]);
+                var material = layers[layer];
+                bool paving = IsPaving(material);
+                bool relief = material && material.maskMapTexture;
+                bool natural = material && !relief && material.maskMapRemapMin.z >= .5f;
+                byte surface = paving ? Paved : relief ? HardGround : (byte)0;
                 var paint = data.GetAlphamapTexture(layer / 4).GetPixelData<byte>(0).AsReadOnlySpan();
                 for (int i = 0, channel = layer % 4; i < cells.Length; i++, channel += 4)
                 {
@@ -60,26 +68,27 @@ namespace FFOne.World
                     if (amount == 0) continue;
                     // Sum before Unity splits the layers into groups of four.
                     // Rounding the individual channels can give a total over 255.
-                    if (!paving) cells[i].Ground = (byte)Math.Min(255, cells[i].Ground + amount);
+                    ref var cell = ref cells[i];
+                    if (!relief) cell.Unmasked = (byte)Math.Min(255, cell.Unmasked + amount);
+                    if (!paving) cell.Ground = (byte)Math.Min(255, cell.Ground + amount);
+                    if (natural) cell.Natural = (byte)Math.Min(255, cell.Natural + amount);
                     if (amount <= strongest[i]) continue;
                     strongest[i] = amount;
-                    cells[i].Edge = paving ? Paved : (byte)0;
+                    cell.Flags = surface;
                 }
             }
 
-            // Only the exposed side changes. Include diagonal neighbours at
-            // corners, then the clean cells whose filter touches a mixed edge.
-            MarkNeighbours(cells, data.alphamapWidth, Paved);
-            MarkNeighbours(cells, data.alphamapWidth, Exposed);
-            for (int i = 0; i < cells.Length; i++)
-                if (cells[i].Edge == Paved) cells[i].Edge = 0;
+            MarkNeighbours(cells, data.alphamapWidth);
         }
 
-        static void MarkNeighbours(Span<PaintCell> cells, int width, byte source)
+        static void MarkNeighbours(Span<PaintCell> cells, int width)
         {
+            // A bilinear footprint can touch a mixed cell even one row past
+            // the kerb. Include diagonal neighbours and open ends of roads.
             for (int i = 0; i < cells.Length; i++)
             {
-                if (cells[i].Edge != source || cells[i].Ground == 255) continue;
+                var source = cells[i];
+                if (source.Unmasked == 255) continue;
                 int x = i % width;
                 int left = x > 0 ? -1 : 0, right = x + 1 < width ? 1 : 0;
                 for (int row = i - width; row <= i + width; row += width)
@@ -87,9 +96,9 @@ namespace FFOne.World
                     if ((uint)row >= cells.Length) continue;
                     for (int j = row + left; j <= row + right; j++)
                     {
-                        if (cells[j].Edge != 0) continue;
-                        if (source == Exposed && cells[j].Ground != 255) continue;
-                        cells[j].Edge = Exposed;
+                        ref var neighbour = ref cells[j];
+                        if (neighbour.Surface == 0 || (neighbour.Surface == HardGround && source.Ground < 255))
+                            neighbour.Flags |= EdgeBit;
                     }
                 }
             }

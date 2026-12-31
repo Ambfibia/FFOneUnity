@@ -3,6 +3,7 @@
 
 // Bound only while rendering the world camera. X is indoor light exposure (0 outside),
 // Y also fades in local lighting across the outdoor night districts.
+// Z enables local light on scenery near an active point source in daylight.
 float4 _FFWorldDarkness;
 
 half3 WorldLocalLight(float3 positionWS, float4 positionCS, half3 normalWS, half wrap, out half3 incident)

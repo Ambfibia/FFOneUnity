@@ -72,7 +72,7 @@ namespace FFOne.Tutorial
         public int RuntimeId, NpcType, Hp, MaxHp, Style, Class;
         public bool IsScenery => NpcType == 2968;
         public bool Hostile, Damaged, Invulnerable, ForceUpdate;
-        internal bool HiddenMarker;
+        internal bool HiddenMarker, IsFusionPortal;
         public string DisplayName;
         public float StunUntil;
         internal FFOne.World.NativeBuffPresentation Status;
@@ -81,6 +81,7 @@ namespace FFOne.Tutorial
         internal Characters.PlayerContactShadow ContactShadow;
         internal TutorialAnimationEffectReceiver[] Animations;
         internal Transform MissionIconAnchor;
+        internal Transform HeadBone;
         internal TutorialNpcPose AnimationPose;
     }
 }

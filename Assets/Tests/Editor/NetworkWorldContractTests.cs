@@ -29,6 +29,7 @@ namespace FFOne.Tests
             var npc = WorldNpcCatalog.Load().Find(type);
             Assert.AreEqual(boss, npc.IsFusionBoss);
             var model = Object.Instantiate(NativeModelAssets.Load(npc.Model));
+            var camera = new GameObject("Cave camera", typeof(Camera), typeof(WorldCameraProjection));
             try
             {
                 var body = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
@@ -36,13 +37,14 @@ namespace FFOne.Tests
                 var properties = new MaterialPropertyBlock();
                 properties.SetFloat("_AvatarVisibility", .4f);
                 body.SetPropertyBlock(properties);
-                WorldNpcSkins.Apply(model, npc);
+                WorldNpcSkins.Apply(model, npc, camera.GetComponent<Camera>());
+                Assert.AreEqual(boss ? 1 : 0, model.GetComponentsInChildren<WorldLightRange>(true).Length);
                 body.GetPropertyBlock(properties);
                 Assert.AreEqual(boss ? 1f : 0f, properties.GetFloat("_FusionBoss"));
                 Assert.AreEqual(.4f, properties.GetFloat("_AvatarVisibility"));
                 Assert.AreEqual(0f, body.sharedMaterial.GetFloat("_FusionBoss"));
             }
-            finally { Object.DestroyImmediate(model); }
+            finally { Object.DestroyImmediate(model); Object.DestroyImmediate(camera); }
         }
 
         [TestCase(1007)]
@@ -135,6 +137,40 @@ namespace FFOne.Tests
                 UnityEngine.Random.state = random;
                 Object.DestroyImmediate(root);
             }
+        }
+
+        [Test]
+        public void ComputressKeepsEyesOpenOutsideTheTalkExpression()
+        {
+            var model = Object.Instantiate(NativeModelAssets.Load(WorldNpcCatalog.Load().Find(730).Model));
+            try
+            {
+                var actor = model.GetComponentInChildren<NativeNpcAnimator>();
+                var head = model.GetComponentsInChildren<Transform>().Single(bone => bone.name == "Bip01 Head");
+                var lids = Enumerable.Range(1, 4).Select(i => head.Find("Box0" + i)).ToArray();
+                var open = lids.Select(lid => lid.localPosition).ToArray();
+                actor.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                actor.Animator.Rebind();
+                actor.Animator.Update(0);
+                foreach (string motion in new[] { "stand1", "stand2", "stand3", "run", "walk", "event1", "event2", "talk" })
+                {
+                    Assert.True(actor.Play(motion, true, fade: 0, restart: true), motion);
+                    var clip = actor.CurrentMotion;
+                    for (int frame = 0; frame < clip.length * 30; frame++)
+                    {
+                        float time = frame / 30f;
+                        // The talk expression lifts the lower lids slightly. Interpolation between
+                        // keys must not bring the two lids together and close the eyes.
+                        float limit = motion == "talk" && time > 1 && time < 2 ? .0065f : .0001f;
+                        clip.SampleAnimation(actor.gameObject, time);
+                        for (int lid = 0; lid < lids.Length; lid++)
+                            Assert.That(Vector3.Distance(lids[lid].localPosition, open[lid]), Is.LessThan(limit), motion);
+                    }
+                }
+                actor.CurrentMotion.SampleAnimation(actor.gameObject, 1.33f);
+                Assert.That(Vector3.Distance(lids[0].localPosition, open[0]), Is.GreaterThan(.003f));
+            }
+            finally { Object.DestroyImmediate(model); }
         }
 
         [TestCase("walk")]

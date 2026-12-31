@@ -48,6 +48,7 @@ namespace FFOne.UI
                 var more = Find<Button>("more");
                 bool toggle = key is "fly" or "invisible";
                 int minimum = key == "level" || grant > 0 ? 1 : 0;
+                var amountInput = toggle ? null : new PadQuantity(field, minimum, minimum);
                 int previous = int.MinValue;
                 int Maximum(int value) => key switch
                 {
@@ -72,8 +73,7 @@ namespace FFOne.UI
 
                 void Step(int delta)
                 {
-                    int.TryParse(field.value, out int amount);
-                    field.value = Mathf.Clamp(amount + delta, minimum, Maximum(CurrentAdminValue(key))).ToString();
+                    amountInput?.Adjust(delta);
                 }
 
                 async void Apply()
@@ -110,6 +110,7 @@ namespace FFOne.UI
                 void Validate()
                 {
                     int max = Maximum(CurrentAdminValue(key));
+                    if (amountInput != null) amountInput.Maximum = max;
                     bool valid = int.TryParse(field.value, out int amount) && amount >= minimum && amount <= max;
                     apply.SetEnabled(valid);
                     more.SetEnabled(amount < max && max >= minimum);

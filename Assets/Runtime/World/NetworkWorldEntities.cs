@@ -35,6 +35,7 @@ namespace FFOne.World
         internal float Speed;
         internal Animation LegacyAnimation;
         internal NativeNpcAnimator NpcAnimator;
+        internal WorldLightRange BossLight;
         internal NativeAvatarPreview Avatar;
         internal bool WantsComputer => Entity.FullUi && Entity.Hp > 0 && !Entity.Hidden &&
             !Entity.Ziplining && !Entity.LauncherFlight && Entity.RideState == 0 && Entity.SlopeId == 0;
@@ -252,6 +253,7 @@ namespace FFOne.World
             ? headBone.position.y + Mathf.Clamp(Definition.Height * .16f, .25f, .45f)
             : transform.position.y + Definition.Height * transform.lossyScale.y * .8f;
         internal float NpcLookHeight => headBone ? headBone.position.y : NpcHeadTop;
+        internal Transform HeadBone => headBone;
 
         // Particle bounds enclose a rotating billboard, including its transparent margin.
         internal float OverheadIconTop => overheadSymbol && !overheadSymbol.forceRenderingOff
@@ -283,7 +285,7 @@ namespace FFOne.World
                 transform.position = position;
             }
             iconAnchor = Array.Find(bones, t => t.name == "GameIcon") ?? transform;
-            headBone = Array.Find(bones, t => t.name == "Bip01 Head");
+            headBone = NpcDialogueLook.FindHead(bones);
             SetMissionIcon(NpcMissionStatus.None, world?.View, raceRunning: null);
         }
 
@@ -430,10 +432,10 @@ namespace FFOne.World
                 input = Vector2.up;
             // MOVE carries speed in cm/s but no gait flag. Use the same crossover
             // as the local motor, including its lower top speed when backing up.
-            bool ready = Time.time < attackUntil;
+            bool ready = Entity.InCombat || Time.time < attackUntil;
             bool walking = Avatar.PersonalVehicleId == 0 && !Entity.Jumping && Entity.Speed > 0 &&
                 Entity.Speed <= Mathf.RoundToInt(NativePlayerMotor.WalkRunCrossover(input.y) * 100);
-            LastClip = Entity.Jumping ? "jumpstart" : walking ? "walk" : input.y < 0 ? "runback" : input == Vector2.zero ? "stand1" : "run";
+            LastClip = Entity.Jumping ? "jumpstart" : walking && !ready ? "walk" : input.y < 0 ? "runback" : input == Vector2.zero ? "stand1" : "run";
             if (Avatar.PersonalVehicleId > 0)
                 Avatar.UpdateVehicleTravel(input.x, input.y, !Entity.Jumping, launch, 1);
             else
@@ -1133,6 +1135,7 @@ namespace FFOne.World
                 if (!view.IsNpc)
                 {
                     if (entity.RideState != 0 && entity.Hp > 0) view.Avatar.SetSkywayPresentation(true);
+                    else if (entity.InCombat && entity.Hp > 0) view.PresentPlayerMovement();
                     else view.Animate(entity.Hp <= 0 ? "death" : view.WantsComputer ? "inven" : "stand1");
                     if (view.WantsComputer) view.Avatar.SetComputerPresentation(true, world?.View);
                 }
@@ -1142,6 +1145,7 @@ namespace FFOne.World
             if (!views.TryGetValue(key, out var current)) return;
             int previousHp = current.Entity.Hp;
             bool hadComputer = current.WantsComputer;
+            bool combatChanged = current.Entity.InCombat != entity.InCombat;
             current.Entity = entity;
             if (update.Kind == WorldUpdateKind.Riding)
             {
@@ -1159,6 +1163,7 @@ namespace FFOne.World
                 }
                 current.transform.localScale = Vector3.one * entity.Scale;
                 foreach (var renderer in current.GetComponentsInChildren<Renderer>(true)) renderer.enabled = !entity.Hidden;
+                if (current.BossLight) current.BossLight.enabled = !entity.Hidden;
                 current.SetContactShadow(world && world.UseContactShadows, this);
             }
             if (current.Nano && (update.Kind == WorldUpdateKind.Nano || update.Kind == WorldUpdateKind.Settings))
@@ -1213,10 +1218,11 @@ namespace FFOne.World
                 if (update.HasHeading && !current.HoldNpcMovement) current.transform.rotation = Quaternion.Euler(0, WorldCoordinates.FromServerHeading(entity.Angle), 0);
                 if (entity.Kind == WorldEntityKind.Player) current.PresentPlayerMovement();
             }
-            if (entity.Kind == WorldEntityKind.Player && current.Avatar && (hadComputer || current.WantsComputer))
+            if (entity.Kind == WorldEntityKind.Player && current.Avatar)
             {
-                current.Avatar.SetComputerPresentation(current.WantsComputer, world?.View);
-                if (hadComputer != current.WantsComputer && entity.Hp > 0) current.PresentPlayerMovement();
+                if (hadComputer || current.WantsComputer)
+                    current.Avatar.SetComputerPresentation(current.WantsComputer, world?.View);
+                if (hadComputer != current.WantsComputer || combatChanged) current.PresentPlayerMovement();
             }
             if (current.IsNpc) current.RefreshNpcAnimation(Time.time);
         }
@@ -1304,7 +1310,6 @@ namespace FFOne.World
             if (prefab)
             {
                 var model = Instantiate(prefab, view.transform, false);
-                WorldNpcSkins.Apply(model, view.Definition);
                 var animators = model.GetComponentsInChildren<NativeNpcAnimator>(true);
                 foreach (var animator in animators)
                 {
@@ -1314,6 +1319,8 @@ namespace FFOne.World
                 if (animators.Length > 0)
                     view.NpcAnimator = Array.Find(animators, NetworkEntityView.CanAnimate) ?? animators[0];
                 view.BindNpcRig(world, model.transform);
+                view.BossLight = WorldNpcSkins.Apply(model, view.Definition, world?.View);
+                if (view.BossLight) view.BossLight.enabled = !view.Entity.Hidden;
                 if (view.Definition.Type == 1386) view.gameObject.AddComponent<RecallPointPresentation>().Initialize(view.Definition, Camera.main, view.Entity.Id == selectedRecallPoint);
                 view.BindNpcRenderers(model.GetComponentsInChildren<Renderer>(true));
                 view.RefreshNpcAnimation(Time.time);

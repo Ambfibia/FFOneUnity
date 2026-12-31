@@ -24,18 +24,21 @@ namespace FFOne.Tests
             settings.Set("camera.dialogue", 1);
             settings.Set("camera.shoulder_x", -50);
             settings.Set("camera.secret", true);
+            settings.Set("camera.npc_dialogue_look", true);
             settings.Set("camera.fov", 75);
             settings.Set("camera.combat_focus", true);
             settings.Apply();
             var input = new LegacyGameplayCameraInput();
             input.Configure(settings, ChatCommandCatalog.Developer);
             Assert.That(input.Secret, Is.True);
+            Assert.That(input.NpcDialogueLook, Is.True);
             Assert.That(input.Fov, Is.EqualTo(45));
             Assert.That(input.CombatFocus, Is.False);
             Assert.That(input.Dialogue, Is.EqualTo(DialogueCameraMode.Stationary));
             Assert.That(input.Shoulder.x, Is.EqualTo(-.5f));
             input.Configure(settings, ChatCommandCatalog.Developer + 1);
             Assert.That(input.Secret, Is.False);
+            Assert.That(input.NpcDialogueLook, Is.False);
             Assert.That(input.Fov, Is.EqualTo(75));
             Assert.That(input.CombatFocus, Is.True);
             Assert.That(input.Dialogue, Is.EqualTo(DialogueCameraMode.Shoulder));
@@ -93,11 +96,14 @@ namespace FFOne.Tests
                 var iso = new IsometricCamera();
                 iso.Turn(0, .8f);
                 iso.Turn(0, .8f);
-                Assert.That(iso.Yaw, Is.EqualTo(75));
+                Assert.That(iso.TargetYaw, Is.EqualTo(75));
+                Assert.That(iso.TurnYaw(0), Is.EqualTo(45));
+                Assert.That(iso.TurnYaw(.08f), Is.EqualTo(60).Within(.001f));
+                Assert.That(iso.TurnYaw(.16f), Is.EqualTo(75));
                 iso.Turn(0, 0);
                 iso.Turn(0, .8f);
                 iso.Turn(-1, 0);
-                Assert.That(iso.Yaw, Is.EqualTo(75));
+                Assert.That(iso.TargetYaw, Is.EqualTo(75));
                 WorldCameraProjection.Apply(view);
                 IsometricCamera.SetProjection(view, true);
                 iso.Frame(view, player.transform, false, 1);
@@ -115,6 +121,12 @@ namespace FFOne.Tests
                 Assert.That(Vector3.Distance(from, view.transform.position), Is.LessThan(.0001f));
                 IsometricCamera.SetProjection(view, false);
                 Assert.That(view.orthographic, Is.False);
+                iso.Reset();
+                iso.Turn(-1, 0);
+                iso.Turn(-1, 0);
+                Assert.That(iso.TargetYaw, Is.EqualTo(345));
+                Assert.That(iso.TurnYaw(.08f), Is.EqualTo(15).Within(.001f));
+                Assert.That(iso.TurnYaw(.16f), Is.EqualTo(345));
             }
             finally
             {
@@ -139,7 +151,11 @@ namespace FFOne.Tests
                 var iso = new IsometricCamera();
                 view.pixelRect = new Rect(30, 20, 800, 600);
                 view.transform.rotation = Quaternion.Euler(0, 180, 0);
-                void Read() => iso.ReadInput(view, player, .016f, true, true, false);
+                void Read()
+                {
+                    var move = GameplayInput.Movement(isometric: true);
+                    iso.ReadInput(view, player, .016f, true, true, false, new Vector2(move.side, move.forward));
+                }
                 void Pad(GamepadState state)
                 {
                     InputSystem.QueueStateEvent(pad, state);
@@ -158,20 +174,34 @@ namespace FFOne.Tests
                 Assert.False(iso.UsesCursor);
                 Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, -45), Is.EqualTo(0).Within(.01f));
                 Assert.AreEqual(1, GameplayInput.Movement(isometric: true).forward);
+                Pad(new GamepadState { leftStick = new Vector2(.5f, -.5f) });
+                Read();
+                Assert.False(iso.UsesCursor);
+                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, 180), Is.EqualTo(0).Within(.01f));
+                Pad(default);
+                Read();
+                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, 180), Is.EqualTo(0).Within(.01f));
                 Pad(new GamepadState(GamepadButton.LeftShoulder) { leftStick = new Vector2(.9f, .4f) });
                 Read();
                 Read();
-                Assert.AreEqual(75, iso.Yaw);
+                Assert.AreEqual(75, iso.TargetYaw);
+                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, 180), Is.EqualTo(0).Within(.01f));
                 Assert.AreEqual((0f, 0f, false), GameplayInput.Movement(isometric: true));
                 InputState.Change(keys, new KeyboardState(Key.A));
                 Assert.AreEqual((-1f, 0f, false), GameplayInput.Movement(isometric: true));
+                Read();
+                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, iso.Yaw - 90), Is.EqualTo(0).Within(.01f));
                 Pad(default);
                 InputState.Change(mouse.delta, Vector2.right);
                 InputState.Change(mouse.position, view.pixelRect.center + Vector2.right * 100);
                 InputState.Change(mouse.scroll, Vector2.up * 2400);
                 Read();
                 Assert.True(iso.UsesCursor);
-                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, 165), Is.EqualTo(0).Within(.01f));
+                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, iso.Yaw + 90), Is.EqualTo(0).Within(.01f));
+                InputState.Change(mouse.delta, Vector2.zero);
+                Read();
+                Assert.False(iso.UsesCursor);
+                Assert.That(Mathf.DeltaAngle(player.eulerAngles.y, iso.Yaw - 90), Is.EqualTo(0).Within(.01f));
                 iso.Frame(view, player, false, 1);
                 var origin = player.position + Vector3.up * .85f;
                 Assert.That(Vector3.Distance(origin, view.transform.position),
@@ -422,6 +452,10 @@ namespace FFOne.Tests
                 Assert.That(Vector3.Distance(model.position, npc.position), Is.EqualTo(2).Within(.001f));
                 Assert.That(model.position.x, Is.LessThan(npc.position.x));
                 Assert.That(view.transform.position.x, Is.GreaterThan(model.position.x));
+                shot.Frame(view, player, npc, 2, .5f, shot: DialogueCameraMode.Shoulder,
+                    model: model, shoulder: new Vector3(.45f, .15f, 1.2f), distanceScale: 3);
+                Assert.That(Vector3.Distance(model.position, npc.position), Is.EqualTo(6).Within(.001f));
+                Assert.That(player.position, Is.EqualTo(original));
                 shot.Restore();
                 Assert.That(model.parent, Is.SameAs(player));
                 Assert.That(model.position, Is.EqualTo(original));
@@ -432,6 +466,18 @@ namespace FFOne.Tests
                 Object.DestroyImmediate(player.gameObject);
                 Object.DestroyImmediate(view.gameObject);
                 Object.DestroyImmediate(npc.gameObject);
+            }
+        }
+
+        [Test]
+        public void SmallSpeakersUseThreeTimesTheShoulderDistance()
+        {
+            var catalog = WorldNpcCatalog.Load();
+            foreach (int type in new[] { 984, 2848, 3109, 3036, 707 })
+            {
+                var model = NativeModelAssets.Load(catalog.Find(type).Model);
+                var actor = model.GetComponentInChildren<NativeNpcAnimator>(true);
+                Assert.That(actor.DialogueDistanceScale, Is.EqualTo(type == 707 ? 1f : 3f), "NPC " + type);
             }
         }
 
@@ -1023,7 +1069,7 @@ namespace FFOne.Tests
                 void Scroll(float amount, NetworkEntityView expected)
                 {
                     InputState.Change(mouse.scroll, Vector2.up * amount);
-                    update.Invoke(world, new object[] { false, .016f });
+                    update.Invoke(world, new object[] { false, .016f, Vector2.zero });
                     Assert.That(focus.GetValue(world), Is.SameAs(expected));
                 }
                 world.ToggleCameraFocus(center);
@@ -1049,6 +1095,72 @@ namespace FFOne.Tests
                 if (!wasOut) zoomOut.Disable();
                 InputSystem.RemoveDevice(mouse);
                 Object.DestroyImmediate(root);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TutorialCombatKeepsWalkingWithPartialStickOrAlt(bool stick)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var player = new GameObject("Tutorial combat gait");
+            var pad = InputSystem.AddDevice<Gamepad>();
+            var keys = InputSystem.AddDevice<Keyboard>();
+            var move = GameplayInput.Map.FindAction("Up", true);
+            bool enabled = move.enabled;
+            try
+            {
+                player.transform.position = new Vector3(-8000, 8000, -8000);
+                var motor = player.AddComponent<CharacterController>();
+                NativePlayerMotor.Configure(motor);
+                var tutorial = player.AddComponent<TutorialController>();
+                var type = typeof(TutorialController);
+                type.GetProperty(nameof(tutorial.Player)).SetValue(tutorial, player.transform);
+                type.GetProperty(nameof(tutorial.Stage)).SetValue(tutorial, TutorialStages.Get(1, 2));
+                type.GetField("motor", flags).SetValue(tutorial, motor);
+                tutorial.FacePlayer(Quaternion.identity);
+                move.Enable();
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                InputSystem.Update();
+                if (stick)
+                {
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = Vector2.up * .5f });
+                    InputSystem.Update();
+                }
+                else InputState.Change(keys, new KeyboardState(Key.W, Key.LeftAlt));
+
+                void ExpectSpeed(float speed)
+                {
+                    const float dt = .05f;
+                    var start = player.transform.position;
+                    type.GetMethod("HandleInput", flags).Invoke(tutorial, new object[] { dt });
+                    Assert.That(player.transform.position.z - start.z, Is.EqualTo(speed * dt).Within(.002f));
+                }
+                ExpectSpeed(NativePlayerMotor.WalkSpeed);
+                LifecycleTest.Invoke(tutorial, "RecordTutorialCombatResult");
+                ExpectSpeed(NativePlayerMotor.WalkSpeed);
+                if (stick)
+                {
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = Vector2.up });
+                    InputSystem.Update();
+                }
+                else InputState.Change(keys, new KeyboardState(Key.W));
+                ExpectSpeed(NativePlayerMotor.RunSpeed);
+                if (stick)
+                {
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = Vector2.up * .5f });
+                    InputSystem.Update();
+                }
+                else InputState.Change(keys, new KeyboardState(Key.W, Key.LeftAlt));
+                type.GetField("tutorialLastCombatResult", flags).SetValue(tutorial, Time.realtimeSinceStartup - 6);
+                ExpectSpeed(NativePlayerMotor.WalkSpeed);
+            }
+            finally
+            {
+                if (!enabled) move.Disable();
+                InputSystem.RemoveDevice(pad);
+                InputSystem.RemoveDevice(keys);
+                Object.DestroyImmediate(player);
             }
         }
 
@@ -1155,7 +1267,7 @@ namespace FFOne.Tests
 
         [TestCase(false)]
         [TestCase(true)]
-        public void MountingReleasesTheFollowHeadingAndPreventsAutomaticTurns(bool stick)
+        public void MountingPreventsAutomaticTurns(bool stick)
         {
             var prefs = new SettingsPreferences();
             prefs.Set("camera.follow", true);
@@ -1163,15 +1275,14 @@ namespace FFOne.Tests
             var camera = new LegacyGameplayCameraInput();
             camera.Configure(prefs);
             float yaw = 0;
-            camera.Follow(ref yaw, 1, 0, .1f, true);
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick: true);
             Assert.That(yaw, Is.GreaterThan(0));
-            Assert.That(camera.MovementYaw(yaw), Is.Zero);
             float before = yaw;
             camera.Follow(ref yaw, 1, 0, .1f, true, stick, mounted: true);
             Assert.That(yaw, Is.EqualTo(before));
-            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(yaw));
             camera.Follow(ref yaw, 1, 0, .1f, true, stick, mounted: false);
-            Assert.That(yaw, Is.GreaterThan(before));
+            if (stick) Assert.That(yaw, Is.GreaterThan(before));
+            else Assert.That(yaw, Is.EqualTo(before));
         }
 
         [Test]
@@ -1183,21 +1294,20 @@ namespace FFOne.Tests
             var camera = new LegacyGameplayCameraInput();
             camera.Configure(prefs);
             float yaw = 0;
-            camera.Follow(ref yaw, 1, 0, .1f, true);
-            Assert.That(camera.MovementYaw(yaw), Is.Zero);
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick: false);
+            Assert.That(yaw, Is.Zero);
             camera.Follow(ref yaw, 1, 0, .1f, true, stick: true);
             Assert.That(yaw, Is.GreaterThan(0));
-            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(yaw));
             float previous = yaw;
             camera.Follow(ref yaw, 1, 0, .1f, true, stick: true);
-            Assert.That(camera.MovementYaw(yaw), Is.GreaterThan(previous));
+            Assert.That(yaw, Is.GreaterThan(previous));
             previous = yaw;
             camera.Follow(ref yaw, 0, 1, .1f, true, stick: true);
-            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(previous));
+            Assert.That(yaw, Is.EqualTo(previous));
         }
 
         [Test]
-        public void FollowingHeldStrafePreservesItsOriginalWorldDirection()
+        public void KeyboardStrafeAndBackpedalNeverTurnTheCameraAfterGamepadInput()
         {
             var prefs = new SettingsPreferences();
             prefs.Set("camera.follow", true);
@@ -1205,11 +1315,11 @@ namespace FFOne.Tests
             var camera = new LegacyGameplayCameraInput();
             camera.Configure(prefs);
             float yaw = 0;
-            for (int i = 0; i < 360; i++) camera.Follow(ref yaw, 1, 0, 1f / 60, true);
-            Assert.That(yaw, Is.EqualTo(90).Within(.02f));
-            Assert.That(camera.MovementYaw(yaw), Is.Zero);
-            camera.Follow(ref yaw, 0, 0, 1f / 60, true);
-            Assert.That(camera.MovementYaw(yaw), Is.EqualTo(yaw));
+            camera.Follow(ref yaw, 1, 0, .1f, true, stick: true);
+            float previous = yaw;
+            for (int i = 0; i < 360; i++) camera.Follow(ref yaw, 1, 0, 1f / 60, true, stick: false);
+            camera.Follow(ref yaw, 0, -1, 1f / 60, true, stick: false);
+            Assert.That(yaw, Is.EqualTo(previous));
         }
 
         [Test]

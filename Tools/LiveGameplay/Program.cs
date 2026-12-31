@@ -175,10 +175,27 @@ static partial class Program
             !landed.Jumping && landed.Speed == 0 && landed.HorizontalVelocity == (0f, 0f),
             "landing restores ground height and stops peer motion without losing heading");
     }
+    static async Task<IReadOnlyList<CharacterInfo>> LoginForProbe(FusionClient client, string name)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return await client.LoginAsync("127.0.0.1", port, "unity" + name.ToLowerInvariant(), "test-only-password");
+            }
+            catch (ServerRejectedException e) when (e.Phase == "Login" && e.ErrorCode == 3 && elapsed.Elapsed < TimeSpan.FromSeconds(7))
+            {
+                // Release servers check the shard roster, which can lag a saved exit by one 5 s update.
+                await Task.Delay(500);
+            }
+        }
+    }
+
     static async Task<Probe> Join(string name)
     {
         var client = new FusionClient();
-        var roster = await client.LoginAsync("127.0.0.1", port, "unity" + name.ToLowerInvariant(), "test-only-password");
+        var roster = await LoginForProbe(client, name);
         var entry = await client.EnterWorldAsync(roster.Single().Uid); await client.CompleteLoadingAsync();
         var probe = new Probe { Name = name, Client = client, Entry = entry, World = new WorldEntitySession(entry.PlayerId), Hp = entry.Hp };
         probe.Taros = Protocol0104.Read32(entry.RawLoadData, 104);

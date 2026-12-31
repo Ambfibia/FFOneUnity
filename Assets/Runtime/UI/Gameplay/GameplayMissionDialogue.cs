@@ -128,7 +128,7 @@ namespace FFOne.UI
         {
             if (conversationNpc != null)
             {
-                worldAnnotations?.DismissGreeting(conversationNpc.Id, keepQuest: false);
+                worldAnnotations?.EndConversation(conversationNpc.Id, showBalloons);
                 var actor = ResolveServiceNpc?.Invoke(conversationNpc.Id);
                 if (actor) actor.InConversation = false;
             }

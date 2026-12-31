@@ -233,6 +233,7 @@ namespace FFOne.Editor
             controller.AddParameter("BodyShape", AnimatorControllerParameterType.Float);
             controller.AddParameter("LeftTurn", AnimatorControllerParameterType.Float);
             controller.AddParameter("RightTurn", AnimatorControllerParameterType.Float);
+            controller.AddParameter("WalkDirection", AnimatorControllerParameterType.Float);
             var layers = new List<AnimatorControllerLayer>();
             var baseMachine = Machine(NativePlayerAnimator.BaseLayer, controllerPath);
             var upperMachine = Machine(NativePlayerAnimator.UpperLayer, controllerPath);
@@ -310,6 +311,21 @@ namespace FFOne.Editor
             for (int i = 0; i < paths.Length; i++) { mask.SetTransformPath(i, paths[i]); mask.SetTransformActive(i, paths[i].Contains("/Bip01 Spine", StringComparison.Ordinal)); }
             Persist(mask, controllerPath);
             layers.Add(new AnimatorControllerLayer { name = NativePlayerAnimator.UpperLayer, stateMachine = upperMachine, defaultWeight = 1, avatarMask = mask });
+            // Apply the gait before additive turning, body shape and damage.
+            var legs = new AvatarMask { name = "Legs", transformCount = paths.Length };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                legs.SetTransformPath(i, paths[i]);
+                legs.SetTransformActive(i, paths[i].Contains("/Bip01 L Thigh", StringComparison.Ordinal) ||
+                    paths[i].Contains("/Bip01 R Thigh", StringComparison.Ordinal));
+            }
+            Persist(legs, controllerPath);
+            var walk = Machine(NativePlayerAnimator.CombatWalkLayer, controllerPath);
+            var step = State(walk, "walk", slots["walk"]);
+            step.speedParameter = "WalkDirection";
+            step.speedParameterActive = true;
+            walk.defaultState = step;
+            layers.Add(new AnimatorControllerLayer { name = NativePlayerAnimator.CombatWalkLayer, stateMachine = walk, defaultWeight = 0, avatarMask = legs });
             foreach (var turn in new[] { (NativePlayerAnimator.LeftTurnLayer, "turnleft", "LeftTurn"), (NativePlayerAnimator.RightTurnLayer, "turnright", "RightTurn") })
             {
                 var machine = Machine(turn.Item1, controllerPath);

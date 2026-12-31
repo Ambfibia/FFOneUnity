@@ -23,6 +23,7 @@ namespace FFOne.UI
         GameplayTradeSession trade;
         GameplayTradeActions tradeActions;
         GameplayPrompt prompt;
+        internal PadQuantity PromptQuantity => prompt?.Quantity;
         GameplayPrompt tradeOfferPrompt;
         bool allowTradeInvites = true;
         bool tradeSending;
@@ -226,6 +227,7 @@ namespace FFOne.UI
                         throw new ArgumentException(T("ui.trade_controller.invalid_amount_or_insufficient_taros"));
                     await tradeActions.Cash(state.FromId, state.ToId, amount);
                 }, () => Task.CompletedTask);
+                prompt.EnableQuantityInput(session.Snapshot.Taros, minimum: 0);
             };
             BindTradeChat(root);
             FFView.Require<Label>(root, "trade-add-taros-label").SetCopy(T("ui.trade_controller.add_taros"));

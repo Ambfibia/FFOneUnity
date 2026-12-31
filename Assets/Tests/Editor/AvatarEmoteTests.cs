@@ -230,6 +230,34 @@ namespace FFOne.Tests
                 Assert.That(Quaternion.Angle(first[i], bones[i].localRotation), Is.LessThan(.1f));
         }
 
+        [Test]
+        public void TwinTailsSettleDuringIdleAndResumeOnMovementFarFromWorldOrigin()
+        {
+            root.transform.position = new Vector3(6320, -55, 1871);
+            ApplyAvatar(2, hairStyle: 28);
+            var motion = avatar.PlayerAnimation;
+            motion.Play("stand1", true);
+            var joints = motion.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(renderer => renderer.bones)
+                .Where(b => b.name.StartsWith("Twinhair")).Distinct().ToArray();
+            Assert.That(joints.Length, Is.GreaterThanOrEqualTo(2));
+            Quaternion[] settled = null;
+            for (int frame = 0; frame < 150; frame++)
+            {
+                float delta = frame % 2 == 0 ? 1f / 30 : 1f / 120;
+                motion.Animator.Update(delta);
+                avatar.FinishPose();
+                avatar.TickHair(delta);
+                if (frame == 50) settled = joints.Select(b => b.localRotation).ToArray();
+                if (frame <= 50) continue;
+                for (int i = 0; i < joints.Length; i++)
+                    Assert.That(Quaternion.Angle(settled[i], joints[i].localRotation), Is.LessThan(.1f), joints[i].name);
+            }
+            root.transform.position += Vector3.forward * .08f;
+            avatar.TickHair(.016f);
+            Assert.True(joints.Where((joint, i) => Quaternion.Angle(settled[i], joint.localRotation) > 2).Any());
+        }
+
         [TestCase(1, 18f)]
         [TestCase(2, -18f)]
         public void BoardSlopeKeepsBothToeContactsAndReleasesLegsWhenAirborne(int gender, float degrees)
@@ -276,14 +304,15 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void HeadTurnsRangeFromOriginalSpeedToInstantWithoutOvershooting()
+        public void HeadTurnsHaveLimitedSpeedAndEaseIntoTheTargetWithoutOvershooting()
         {
             var from = new Vector2(0, 84);
-            Assert.That(NativeAvatarPreview.TurnHead(from, default, .1f, 1).y, Is.EqualTo(57).Within(.001f));
-            Assert.That(NativeAvatarPreview.TurnHead(from, default, .1f, .5f).y, Is.EqualTo(30).Within(.001f));
+            Assert.That(NativeAvatarPreview.TurnHead(from, default, .1f).y, Is.EqualTo(30).Within(.001f));
             var to = new Vector2(-30, -84);
-            Assert.That(NativeAvatarPreview.TurnHead(from, to, .016f, 0), Is.EqualTo(to));
-            Assert.That(NativeAvatarPreview.TurnHead(from, to, 1, 1), Is.EqualTo(to));
+            var first = NativeAvatarPreview.TurnHead(from, to, .016f);
+            Assert.That(Vector2.Distance(from, first), Is.EqualTo(8.64f).Within(.001f));
+            Assert.That(NativeAvatarPreview.TurnHead(default, Vector2.right, .016f).x, Is.InRange(.2f, .4f));
+            Assert.That(NativeAvatarPreview.TurnHead(from, to, 1), Is.EqualTo(to));
         }
 
         [TestCase(1)]
@@ -304,6 +333,9 @@ namespace FFOne.Tests
             LifecycleTest.Invoke(avatar, "Update");
             Assert.That(Quaternion.Angle(animated, head.localRotation), Is.LessThan(.1f));
             avatar.SetLookTarget(null);
+            avatar.TickHeadTracking(.016f);
+            Assert.That(Vector3.Angle(expected, head.TransformDirection(gaze)), Is.InRange(.1f, 10f));
+            LifecycleTest.Invoke(avatar, "Update");
             avatar.TickHeadTracking(1);
             Assert.That(Quaternion.Angle(animated, head.localRotation), Is.LessThan(.1f));
 
@@ -314,6 +346,110 @@ namespace FFOne.Tests
             Assert.That(Vector3.Angle(expected, head.TransformDirection(gaze)), Is.LessThan(.1f));
             LifecycleTest.Invoke(avatar, "OnDisable");
             Assert.That(Quaternion.Angle(animated, head.localRotation), Is.LessThan(.1f));
+        }
+
+        [Test]
+        public void FusionPortalTrackingTurnsSidewaysWithoutLookingUp()
+        {
+            ApplyAvatar(1);
+            var gate = new GameObject("Gate").transform;
+            gate.SetParent(root.transform, false);
+            gate.localPosition = new Vector3(1, 0, 1);
+            var gaze = (Vector3)typeof(NativeAvatarPreview).GetField("headForward", PrivateInstance).GetValue(avatar);
+            var camera = new ConversationCamera();
+            camera.TrackSpeaker(avatar, gate, null, avatar.Head.position.y + 5, false, fusionPortal: true);
+            avatar.TickHeadTracking(1);
+            Assert.That(Vector3.Angle(gate.localPosition, avatar.Head.TransformDirection(gaze)), Is.LessThan(.1f));
+            LifecycleTest.Invoke(avatar, "Update");
+            camera.TrackSpeaker(avatar, gate, null, avatar.Head.position.y + 5, false);
+            avatar.TickHeadTracking(1);
+            Assert.That(Vector3.Angle(gate.localPosition, avatar.Head.TransformDirection(gaze)), Is.EqualTo(30).Within(.1f));
+        }
+
+        [Test]
+        public void DialogueLooksAtTheSpeakerWithProximityTrackingOff()
+        {
+            ApplyAvatar(1);
+            var world = root.AddComponent<NetworkWorldController>();
+            var replicas = root.AddComponent<NetworkWorldEntities>();
+            typeof(NetworkWorldController).GetField("avatar", PrivateInstance).SetValue(world, avatar);
+            typeof(NetworkWorldController).GetProperty(nameof(world.Replicas)).SetValue(world, replicas);
+            var views = (System.Collections.Generic.Dictionary<(WorldEntityKind, int), NetworkEntityView>)
+                typeof(NetworkWorldEntities).GetField("views", PrivateInstance).GetValue(replicas);
+            var speaker = new GameObject("Speaker").AddComponent<NetworkEntityView>();
+            speaker.transform.SetParent(root.transform, false);
+            speaker.transform.localPosition = new Vector3(4, 0, 4);
+            speaker.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 1, Hp = 100 };
+            speaker.Definition = new WorldNpcDefinition { Team = 1, Height = 2 };
+            var head = new GameObject("Bip01 Head").transform;
+            head.SetParent(speaker.transform, false);
+            head.localPosition = Vector3.up * avatar.Head.position.y;
+            speaker.BindNpcRig(null);
+            views.Add((WorldEntityKind.Npc, 1), speaker);
+            world.ConversationNpcId = 1;
+            world.InputBlocked = true;
+            LifecycleTest.Invoke(world, "LateUpdate");
+            avatar.TickHeadTracking(1);
+            var gaze = (Vector3)typeof(NativeAvatarPreview).GetField("headForward", PrivateInstance).GetValue(avatar);
+            Assert.That(Vector3.Angle(new Vector3(1, 0, 1), avatar.Head.TransformDirection(gaze)), Is.LessThan(.1f));
+            Assert.That(head.GetComponent<NpcDialogueLook>(), Is.Null);
+            LifecycleTest.Invoke(avatar, "Update");
+            world.ConversationNpcId = null;
+            LifecycleTest.Invoke(world, "LateUpdate");
+            Assert.That(typeof(NativeAvatarPreview).GetField("lookTarget", PrivateInstance).GetValue(avatar), Is.Null);
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void ExperimentalNpcLookAddsOnlyPitchAndRestoresTheClip(int side)
+        {
+            var speaker = new GameObject("Speaker").transform;
+            speaker.SetParent(root.transform, false);
+            speaker.rotation = Quaternion.Euler(0, 67, 0);
+            var head = new GameObject("Head").transform;
+            head.SetParent(speaker, false);
+            head.localRotation = Quaternion.Euler(10, -5, 3);
+            var animated = head.rotation;
+            var shot = new ConversationCamera();
+            shot.TrackSpeaker(avatar, speaker, head, head.position.y, true);
+            var look = head.GetComponent<NpcDialogueLook>();
+            look.Aim(head.position + speaker.forward + side * Vector3.up * 10, 1);
+            var expected = Quaternion.AngleAxis(-side * 30, speaker.right) * animated;
+            Assert.That(Quaternion.Angle(expected, head.rotation), Is.LessThan(.1f));
+            LifecycleTest.Invoke(look, "Update");
+            Assert.That(Quaternion.Angle(animated, head.rotation), Is.LessThan(.1f));
+            shot.Restore();
+            Assert.False(look.enabled);
+        }
+
+        [Test]
+        public void NanoComKeepsThePreviousGazeGoalUntilTrackingResumes()
+        {
+            ApplyAvatar(1);
+            var head = (Transform)typeof(NativeAvatarPreview).GetField("head", PrivateInstance).GetValue(avatar);
+            var gaze = (Vector3)typeof(NativeAvatarPreview).GetField("headForward", PrivateInstance).GetValue(avatar);
+            var npc = new GameObject("Speaker").transform;
+            npc.SetParent(root.transform, false);
+            npc.localPosition = new Vector3(1, 0, 1);
+            avatar.SetLookTarget(npc, head.position.y);
+            avatar.TickHeadTracking(.001f);
+            LifecycleTest.Invoke(avatar, "Update");
+
+            var world = root.AddComponent<NetworkWorldController>();
+            typeof(NetworkWorldController).GetField("avatar", PrivateInstance).SetValue(world, avatar);
+            typeof(NetworkWorldController).GetProperty(nameof(world.View)).SetValue(world, root.AddComponent<Camera>());
+            world.Preferences["display"]["head_tracking"] = true;
+            world.InputBlocked = world.NanoComOpen = true;
+            LifecycleTest.Invoke(world, "LateUpdate");
+            UnityEngine.Object.DestroyImmediate(npc.gameObject);
+            LifecycleTest.Invoke(world, "LateUpdate");
+            avatar.TickHeadTracking(1);
+            Assert.That(Vector3.Angle(new Vector3(1, 0, 1), head.TransformDirection(gaze)), Is.LessThan(.1f));
+
+            LifecycleTest.Invoke(avatar, "Update");
+            avatar.SetLookTarget(world.View.transform);
+            avatar.TickHeadTracking(1);
+            Assert.That(Vector3.Angle(Vector3.forward, head.TransformDirection(gaze)), Is.LessThan(.1f));
         }
 
         [TestCase(160)]

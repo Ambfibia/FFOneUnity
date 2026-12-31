@@ -76,7 +76,7 @@ namespace FFOne.Tests
             using var ui = new GameplayUiController(new UnityEngine.UIElements.VisualElement(), session, "en", null, null);
             int sent = 0, opened = 0;
             Receive(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1]));
-            Assert.That(ui.VehicleRemaining, Is.InRange(4.9f, 5f));
+            Assert.That(ui.VehicleRemaining, Is.Zero);
             ui.ConfigureVehicle((mount, token) =>
             {
                 if (!mount) sent++;
@@ -92,6 +92,7 @@ namespace FFOne.Tests
             Assert.AreEqual(1, sent);
             Receive(new ProtocolFrame(ProtocolVehicle.StateChanged, ProtocolTravel.Words(session.Snapshot.PlayerId + 1, 0)));
             Assert.That(ui.VehicleBusy, Is.True);
+            Assert.That(ui.VehicleRemaining, Is.Zero, "A foreign broadcast cannot start a local cooldown.");
             Assert.AreEqual(0, opened);
             if (changeWindow)
             {
@@ -107,15 +108,22 @@ namespace FFOne.Tests
             Receive(new ProtocolFrame(reply, payload));
             Assert.That(ui.VehicleBusy, Is.False);
             Assert.That(session.Snapshot.VehicleMounted, Is.EqualTo(reply == ProtocolVehicle.OffFailure));
+            if (reply == ProtocolVehicle.OffFailure) Assert.That(ui.VehicleRemaining, Is.Zero);
+            else Assert.That(ui.VehicleRemaining, Is.InRange(4.9f, 5f));
             Assert.AreEqual(conversations, opened);
+            float remaining = ui.VehicleRemaining;
             Receive(new ProtocolFrame(ProtocolVehicle.OffSuccess, new byte[1]));
+            if (reply != ProtocolVehicle.OffFailure)
+                Assert.That(ui.VehicleRemaining, Is.LessThanOrEqualTo(remaining), "A duplicate receipt cannot extend the cooldown.");
             Assert.AreEqual(conversations, opened, "Late replies must not resume a stale conversation.");
         }
 
         [Test] public void ExpiryRemovesOnlyAuthoritativeSlotsAndDismountsEquippedVehicle()
         {
             var s = Session(); s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1])); var previous = s.Snapshot;
+            using var ui = new GameplayUiController(new UnityEngine.UIElements.VisualElement(), s, "en", null, null);
             s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.ExpiredItems, ProtocolTravel.Words(2, 0, 8, 1, 47)));
+            Assert.That(ui.VehicleRemaining, Is.InRange(4.9f, 5f));
             Assert.IsTrue(s.Snapshot.Equipment[8].IsEmpty); Assert.IsTrue(s.Snapshot.Inventory[47].IsEmpty); Assert.IsFalse(s.Snapshot.VehicleMounted);
             Assert.AreEqual(1, previous.Equipment[8].ItemId); Assert.AreEqual(4, previous.Inventory[47].ItemId); Assert.IsTrue(previous.VehicleMounted);
         }
@@ -293,6 +301,7 @@ namespace FFOne.Tests
                 update[5] = 32;
                 replicas.Receive(new ProtocolFrame(ProtocolWorld.SpecialStateChanged, update));
                 Assert.IsFalse(peer.Entity.FullUi);
+                Assert.IsTrue(peer.Entity.InCombat);
                 Assert.AreEqual(0, peer.Avatar.ComputerId);
                 Assert.AreEqual("stand1", peer.LastClip);
             }
@@ -587,6 +596,51 @@ namespace FFOne.Tests
             {
                 if (!enabled) map.Disable();
                 InputSystem.RemoveDevice(pad);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void IdleBrakeWithinDeadzoneDoesNotBlockVehicleStart(bool keyboard)
+        {
+            var map = GameplayInput.Map;
+            bool enabled = map.enabled;
+            var keys = InputSystem.AddDevice<Keyboard>();
+            GameplayInput.TrackGamepads();
+            var pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                map.Enable();
+                float idle = InputSystem.settings.defaultDeadzoneMin * .8f;
+                InputSystem.QueueStateEvent(pad, new GamepadState { rightTrigger = 1 });
+                InputSystem.Update();
+                Assert.That(GameplayInput.Movement(vehicle: true).forward, Is.Zero, "Wait for neutral on connect");
+
+                InputSystem.QueueStateEvent(pad, new GamepadState { leftTrigger = idle });
+                InputSystem.Update();
+                Assert.That(GameplayInput.ActivePad, Is.SameAs(pad));
+                Assert.That(GameplayInput.Movement(vehicle: true).forward, Is.Zero, "Idle brake");
+
+                if (keyboard) InputSystem.QueueStateEvent(keys, new KeyboardState(Key.W));
+                else InputSystem.QueueStateEvent(pad, new GamepadState { leftTrigger = idle, rightTrigger = 1 });
+                InputSystem.Update();
+                var input = GameplayInput.Movement(vehicle: true);
+                Assert.That(input.forward, Is.EqualTo(1));
+                var motion = new PersonalVehicleMotion();
+                var velocity = motion.Drive(input.side, input.forward, 0, 9, true, 1f / 60,
+                    Vector3.up, false, false, 7.2f, 5, new MotionProfile(), false);
+                Assert.That(velocity.z, Is.Positive);
+
+                InputSystem.QueueStateEvent(pad, new GamepadState { leftTrigger = 1, rightTrigger = keyboard ? 0 : 1 });
+                InputSystem.Update();
+                Assert.That(GameplayInput.Movement(vehicle: true).forward, Is.EqualTo(-1), "Brake overrides gas");
+            }
+            finally
+            {
+                if (!enabled) map.Disable();
+                InputSystem.RemoveDevice(pad);
+                GameplayInput.StopTrackingGamepads();
+                InputSystem.RemoveDevice(keys);
             }
         }
 

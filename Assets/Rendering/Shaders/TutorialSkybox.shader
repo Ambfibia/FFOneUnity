@@ -54,12 +54,15 @@ Shader "FFOne/TutorialSkybox"
         // matrices, placing clouds at the horizon instead of the cyan band.
         float2 SideUV(float2 uv, float4 st) { return (uv - float2(0,1)) * st.xy + float2(0,1) + st.zw; }
 
+        // Only the Future sky uses half-height side faces.
+        bool IsFutureSky() { return _FrontTex_ST.y > 1; }
+
         half CloudCoverage(half3 paint, float elevation)
         {
             // Both paintings are opaque. Measure the clouds above the clear-sky
             // gradient in the original sRGB palette, before district tinting.
             half clear = lerp(.56, .44, smoothstep(.28, .60, elevation));
-            if (_FrontTex_ST.y > 1)
+            if (IsFutureSky())
             {
                 // The half-height Future faces have a dark violet sky with
                 // blue/green clouds and a bright cyan horizon.
@@ -69,67 +72,56 @@ Shader "FFOne/TutorialSkybox"
             return smoothstep(clear, clear + .13, max(paint.g, paint.b));
         }
 
-        float SolarNoise(float2 uv)
+        float SunRay(float2 p, float angle)
         {
-            uint2 cell = (uint2)(floor(uv) + 128);
-            uint i = cell.x + 256u * cell.y;
-            float2 f = smoothstep(0, 1, frac(uv));
-            return lerp(lerp(Hash(i), Hash(i + 1u), f.x), lerp(Hash(i + 256u), Hash(i + 257u), f.x), f.y);
+            float2 axis = float2(cos(radians(angle)), sin(radians(angle)));
+            float offset = abs(dot(p, float2(-axis.y, axis.x)));
+            return step(0, dot(p, axis)) * (1 - smoothstep(0, .03, offset));
         }
 
-        half3 SolarSurface(float2 p, float radius, float aa)
+        half3 FutureSun(half3 sky, float radius, half clouds)
         {
-            // Project the patches onto the visible hemisphere. Compress the
-            // pattern towards the limb and filter small patches at gameplay FOV.
-            float depth = sqrt(saturate(1 - radius * radius));
-            float2 uv = p / (1 + depth);
-            float2 rotated = mul(float2x2(.8, .6, -.6, .8), uv);
-            float fine = 1 - smoothstep(.015, .06, aa);
-            float noise = SolarNoise(uv * 10 + 3.2) * .52 + SolarNoise(rotated * 22) * .32
-                        + lerp(.5, SolarNoise(uv * 47), fine) * .16;
-            float width = .025 + aa * 1.5;
-            float patches = .22 * smoothstep(.47 - width, .47 + width, noise)
-                          + .14 * smoothstep(.66 - width, .66 + width, noise);
-
-            // Uneven hot regions break up the yellow belt and the cooler poles.
-            float2 core = (p - float2(-.25, -.16)) * float2(3.2, 4.4);
-            float2 edge = (p - float2(.98, .04)) * float2(7.5, 3.7);
-            float2 spot = (p - float2(.63, -.18)) * float2(5, 6);
-            float heat = .08 + .25 * p.y - .11 * p.x + .5 * exp2(-5.5 * p.y * p.y)
-                       - .27 * smoothstep(.2, .53, p.y) * smoothstep(-.65, 0, p.x)
-                       + .62 * Pow4(1 - depth) + patches + .22 * (noise - .5)
-                       + .67 * exp2(-dot(core, core)) + .7 * exp2(-dot(edge, edge)) + .53 * exp2(-dot(spot, spot));
-            return half3(1, .2 + .8 * saturate(heat * 1.3),
-                .018 + .09 * saturate(heat) + .08 * smoothstep(.72, 1.05, heat) + .81 * smoothstep(1.1, 1.34, heat));
+            // Let the warm light reach thin cloud edges. The coverage blend
+            // below still occludes both the core and its glow in dense clouds.
+            half3 warmth = SRGBToLinear(half3(255, 231, 197) / 255.0);
+            half glow = .96 * exp2(-32 * radius * radius) * (1 - smoothstep(.30, .44, radius));
+            half3 haze = lerp(sky, warmth, glow);
+            float edge = max(radius - .022, 0);
+            half3 sun = lerp(haze, 1, exp2(-540 * edge * edge));
+            return sun + (sun - sky) * clouds;
         }
 
         half3 Sun(half3 sky, float3 direction, half clouds)
         {
-            // Chord distance in solar radii stays continuous across the cube seams.
             float3 light = _MainLightPosition.xyz;
-            float3 delta = (direction - light) / .052;
-            float radius = length(delta);
-            float aa = max(fwidth(radius) * .55, .003);
+            float alignment = dot(direction, light);
             half daylight = (1 - _FFWorldDarkness.y) * saturate(light.y * 10)
                 * saturate(Max3(_MainLightColor.r, _MainLightColor.g, _MainLightColor.b));
             UNITY_BRANCH
-            if (radius >= 7 || daylight <= 0 || clouds >= 1) return sky;
+            if (alignment < .90 || daylight <= 0) return sky;
 
-            float3 right = light.y < .999 ? normalize(float3(light.z, 0, -light.x)) : float3(1, 0, 0);
-            float2 p = float2(dot(delta, right), dot(delta, cross(light, right)));
-            float rim = max(radius - 1, 0);
-            half glow = .4 * exp2(-8 * rim) + .33 * exp2(-28 * rim);
-            half warmth = saturate(.52 + .42 * p.y - .28 * p.x);
-            half3 haze = sky + (1 - sky) * half3(.1, .08, .055) * exp2(-1.65 * rim);
-            half3 lit = lerp(haze, half3(1, .43 + .45 * warmth, .1 + .16 * warmth), glow);
-            UNITY_BRANCH
-            if (radius < 1 + aa)
-                lit = lerp(lit, SolarSurface(p, radius, aa), 1 - smoothstep(1 - aa, 1 + aa, radius));
+            if (IsFutureSky())
+                return lerp(sky, FutureSun(sky, length(direction - light), clouds), daylight);
 
-            // Only translucent cloud edges catch light. The final coverage
-            // blend cuts off the disc, its glow and this scattering together.
-            lit += half3(.55, .37, .13) * clouds * exp2(-.32 * radius * radius);
-            return lerp(sky, lit, daylight);
+            // In the Past the ring spans 36% of a 45-degree view. Project onto
+            // the light's tangent plane to keep it continuous across skybox faces.
+            float3 up = light.y < .999 ? float3(0, 1, 0) : float3(0, 0, -1);
+            float3 right = normalize(cross(up, light));
+            float2 p = float2(dot(direction, right), dot(direction, cross(light, right))) / (.15 * alignment);
+            float radius = length(p);
+
+            half3 pearl = SRGBToLinear(half3(237, 231, 255) / 255.0);
+            half3 blue = SRGBToLinear(half3(166, 236, 255) / 255.0);
+            half3 core = lerp(1, pearl, smoothstep(.18, .44, radius));
+            half scatter = lerp(.30, .92, Max3(sky.r, sky.g, sky.b));
+            half3 halo = lerp(sky, blue, scatter * (1 - smoothstep(.64, 1.56, radius)));
+            half3 sun = lerp(core, halo, smoothstep(.34, .60, radius));
+
+            half ring = .22 * smoothstep(.87, .99, radius) * (1 - smoothstep(.99, 1.06, radius));
+            half rays = .14 * (SunRay(p, 38) + SunRay(p, 198)) * (1 - smoothstep(.58, 1.42, radius))
+                + .08 * (SunRay(p, 78) + SunRay(p, 168) + SunRay(p, 239) + SunRay(p, 260) + SunRay(p, 358))
+                * (1 - smoothstep(.46, 1, radius));
+            return lerp(sky, lerp(sun, 1, scatter * (ring + rays)), daylight);
         }
 
         half4 Palette(float3 ray, half4 sample)
@@ -158,7 +150,7 @@ Shader "FFOne/TutorialSkybox"
         half4 Back(Varyings i) : SV_Target { return Palette(i.ray, SAMPLE_TEXTURE2D(_BackTex,sampler_BackTex,SideUV(i.uv,_BackTex_ST))); }
         half4 Left(Varyings i) : SV_Target { return Palette(i.ray, SAMPLE_TEXTURE2D(_LeftTex,sampler_LeftTex,SideUV(i.uv,_LeftTex_ST))); }
         half4 Right(Varyings i) : SV_Target { return Palette(i.ray, SAMPLE_TEXTURE2D(_RightTex,sampler_RightTex,SideUV(i.uv,_RightTex_ST))); }
-        half4 Up(Varyings i) : SV_Target { return Palette(i.ray, SAMPLE_TEXTURE2D(_UpTex,sampler_UpTex,(_FrontTex_ST.y > 1 ? float2(1-i.uv.y,i.uv.x) : i.uv)*_UpTex_ST.xy+_UpTex_ST.zw)); }
+        half4 Up(Varyings i) : SV_Target { return Palette(i.ray, SAMPLE_TEXTURE2D(_UpTex,sampler_UpTex,(IsFutureSky() ? float2(1-i.uv.y,i.uv.x) : i.uv)*_UpTex_ST.xy+_UpTex_ST.zw)); }
         half4 Down(Varyings i) : SV_Target { return Palette(i.ray, SAMPLE_TEXTURE2D(_DownTex,sampler_DownTex,i.uv*_DownTex_ST.xy+_DownTex_ST.zw)); }
         ENDHLSL
         Pass { HLSLPROGRAM

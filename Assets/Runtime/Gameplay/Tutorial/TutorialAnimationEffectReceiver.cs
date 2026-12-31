@@ -120,7 +120,8 @@ namespace FFOne.Tutorial
                 for (int i = 0; i < renderer.sharedMaterials.Length; i++)
                     if (renderer.sharedMaterials[i] && renderer.sharedMaterials[i].name == materialName)
                     {
-                        renderer.GetPropertyBlock(block, i); block.SetTexture("_MainTex", texture);
+                        WorldNpcSkins.GetSurfaceProperties(renderer, i, block);
+                        block.SetTexture("_MainTex", texture);
                         renderer.SetPropertyBlock(block, i); block.Clear();
                     }
         }

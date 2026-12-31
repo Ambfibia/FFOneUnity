@@ -51,15 +51,104 @@ namespace FFOne.Tests
             World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
             int row = Mathf.FloorToInt(z * data.alphamapHeight / data.size.z);
             int kerb = row * width + Mathf.RoundToInt(x * width / data.size.x);
-            Assert.That(mask[kerb - 1].Edge, Is.Zero, "Paving must keep its own paint.");
-            Assert.That(mask[kerb].Edge, Is.EqualTo(255), "Exposed terrain must not sample the paving across the kerb.");
-            Assert.That(mask[kerb + 1].Edge, Is.Zero, "Keep ordinary filtering away from the kerb.");
+            Assert.False(mask[kerb - 1].IsEdge, "Paving must keep its own paint.");
+            Assert.AreEqual(World.GroundControl.Paved, mask[kerb - 1].Surface);
+            Assert.True(mask[kerb].IsEdge, "Exposed terrain must not sample the paving across the kerb.");
+            Assert.False(mask[kerb + 1].IsEdge, "Keep the kerb mask local.");
         }
 
-        [TestCase("map_12_01", 402, 339, 200)] // Asphalt and paving are in different passes.
-        [TestCase("map_12_01", 404, 339, 255)] // Clean asphalt borders a mixed cell.
-        [TestCase("map_12_01", 456, 243, 163)] // Three passes share the corner.
-        [TestCase("map_07_07", 422, 143, 128)] // Almost half paving on the road.
+        [Test]
+        public void StoreWalkwayAndDrivewayKeepDistinctSurfaces()
+        {
+            var data = SceneTerrain("map_07_07");
+            int width = data.alphamapWidth;
+            var mask = new World.GroundControl.PaintCell[width * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+            for (int z = 72; z <= 76; z++)
+            {
+                Assert.AreEqual(World.GroundControl.Paved, mask[z * width + 181].Surface);
+                Assert.AreEqual(World.GroundControl.Paved, mask[z * width + 182].Surface);
+                Assert.AreEqual(0, mask[z * width + 180].Surface, "Keep the lawn beside the path.");
+            }
+            for (int x = 193; x <= 195; x++)
+            {
+                var cell = mask[70 * width + x];
+                Assert.AreEqual(World.GroundControl.HardGround, cell.Surface);
+                Assert.AreEqual(0, cell.Natural);
+            }
+        }
+
+        [TestCase("map_08_07", 270, 76, 99, true)] // Peach Creek Commons to under the bridge deck
+        [TestCase("map_08_07", 494, 76, 9, true)]  // Opposite bank
+        [TestCase("map_09_07", 120, 36, 22, false)]
+        [TestCase("map_09_08", 120, 0, 205, false)]
+        public void StreetKeepsBothSidewalksAndTheFullRoadWidth(string tile, int x, int z, int length, bool east)
+        {
+            var data = SceneTerrain(tile);
+            int width = data.alphamapWidth;
+            var mask = new World.GroundControl.PaintCell[width * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+            // Check every cross-section, including places where no mesh was created.
+            for (int along = 0; along < length; along++)
+            for (int across = 0; across < 8; across++)
+            {
+                int column = x / 2 + (east ? along : across);
+                int row = z / 2 + (east ? across : along);
+                var cell = mask[row * width + column];
+                byte expected = across is < 2 or >= 6 ? World.GroundControl.Paved : World.GroundControl.HardGround;
+                Assert.AreEqual(expected, cell.Surface, $"{tile} at {column * 2}, {row * 2}");
+            }
+        }
+
+        [TestCase("map_09_07", 34)]
+        [TestCase("map_09_08", 410)]
+        public void DirtPathStartsAtTheSameLineAcrossTheRoad(string tile, int z)
+        {
+            var data = SceneTerrain(tile);
+            int width = data.alphamapWidth;
+            var mask = new World.GroundControl.PaintCell[width * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+            for (int x = 120; x < 136; x += 2)
+            {
+                var cell = mask[z / 2 * width + x / 2];
+                Assert.AreEqual(0, cell.Surface, $"Dirt at {x}, {z}");
+                Assert.True(cell.IsEdge);
+                Assert.Greater(cell.Unmasked, 0);
+            }
+        }
+
+        // The repaired corners now have uninterrupted paving. Keep their former
+        // road blends as fixtures to exercise the same terrain passes.
+        [TestCase("map_12_01", 0, 200, 55, 200)]
+        [TestCase("map_12_01", 102, 61, 92, 163)]
+        [TestCase("map_07_07", 0, 128, 127, 128)]
+        public void MixedRoadPaintKeepsItsWeightAcrossPasses(string tile, int grass, int road, int paving, int expected)
+        {
+            const int GrassLayer = 0, RoadLayer = 7, PavingLayer = 8;
+            var layers = SceneTerrain(tile).terrainLayers;
+            var data = new TerrainData { alphamapResolution = 16, terrainLayers = layers };
+            try
+            {
+                var paint = new float[1, 3, layers.Length];
+                paint[0, 0, PavingLayer] = 1;
+                paint[0, 1, GrassLayer] = grass / 255f;
+                paint[0, 1, RoadLayer] = road / 255f;
+                paint[0, 1, PavingLayer] = paving / 255f;
+                paint[0, 2, RoadLayer] = 1;
+                data.SetAlphamaps(0, 0, paint);
+                var mask = new World.GroundControl.PaintCell[data.alphamapWidth * data.alphamapHeight];
+                World.GroundControl.WriteRoadEdges(data, layers, mask);
+                Assert.AreEqual(World.GroundControl.Paved, mask[0].Surface);
+                Assert.True(mask[1].IsEdge);
+                Assert.AreEqual(expected, mask[1].Ground);
+                Assert.AreEqual(grass, mask[1].Natural);
+                Assert.True(mask[2].IsEdge, "Clean asphalt borders a mixed cell.");
+                Assert.AreEqual(255, mask[2].Ground);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(data); }
+        }
+
+        [TestCase("map_12_01", 404, 339, 255)]
         [TestCase("map_06_06", 460, 409, 166)] // Grass and road.
         [TestCase("map_04_04", 380, 237, 229)] // Two natural layers.
         public void ExposedPaintRetainsTheCombinedWeightOfAllNonPavingLayers(string tile, int x, int z, int expected)
@@ -70,7 +159,7 @@ namespace FFOne.Tests
             World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
             var cell = mask[Mathf.FloorToInt(z * data.alphamapHeight / data.size.z) * width +
                 Mathf.FloorToInt(x * width / data.size.x)];
-            Assert.AreEqual(255, cell.Edge);
+            Assert.True(cell.IsEdge);
             Assert.AreEqual(expected, cell.Ground);
         }
 

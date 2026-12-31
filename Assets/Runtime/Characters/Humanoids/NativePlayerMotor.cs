@@ -135,14 +135,18 @@ namespace FFOne
 
         internal static bool IsWater(Surface surface) => surface is Surface.Water or Surface.FusionMatter;
 
-        internal static Surface Contact(CharacterController motor, World.WorldStreamer stream)
+        internal static Surface Contact(CharacterController motor, WorldStreamer stream) => Contact(motor, stream, out _);
+
+        internal static Surface Contact(CharacterController motor, WorldStreamer stream, out MeshCollider ground)
         {
+            ground = null;
             // Use the same footprint as grounding. At a bank or a bridge edge
             // the capsule can stand on a different surface than its centre ray.
             if (!stream || !ProbeGround(motor, .5f, out var support) || !stream.Owns(support.collider))
                 return Surface.Other;
             if (support.collider is TerrainCollider) return Surface.Terrain;
             if (support.collider is not MeshCollider mesh) return Surface.Other;
+            ground = mesh;
             return mesh.gameObject.layer switch
             {
                 SurfaceInfection.WaterLayer => Surface.Water,

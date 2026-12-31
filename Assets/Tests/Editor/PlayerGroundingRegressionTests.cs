@@ -22,12 +22,12 @@ namespace FFOne.Tests
         readonly Scene scene;
         readonly string path;
 
-        internal GroundingTestCell()
+        internal GroundingTestCell(string source = "Tools/Validation/Fixtures/AuthoredCell.unity")
         {
             var active = SceneManager.GetActiveScene();
             // Unity cannot create a second unsaved scene alongside an untitled scene.
             path = AssetDatabase.GenerateUniqueAssetPath("Assets/Tests/Editor/GroundingTestCell.unity");
-            System.IO.File.Copy("Tools/Validation/Fixtures/AuthoredCell.unity", path);
+            System.IO.File.Copy(source, path);
             try
             {
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);

@@ -131,6 +131,7 @@ namespace FFOne.Integration
         public void ShowDraft(CharacterInfo info, Image image)
         {
             if (creatorTarget == null) { zoom = 3; RequestFrame(main, 2); }
+            if (draftPreview != null && draftPreview.Style.Gender != info.Style.Gender) StopVoiceSample();
             creatorTarget = image;
             SetTarget(main, image);
             draftPreview = NativeAvatarPreview.Snapshot(info);

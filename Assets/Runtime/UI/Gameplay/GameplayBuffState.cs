@@ -48,6 +48,19 @@ namespace FFOne.UI
     {
         bool ApplyBuffFrame(ProtocolFrame frame)
         {
+            if (frame.PacketType == ProtocolItemUse.PresetFailed)
+            {
+                Protocol0104.RequireSize(frame.Payload, 4);
+                return true;
+            }
+            if (frame.PacketType == ProtocolItemUse.PresetApplied)
+            {
+                var result = ProtocolItemUse.ReadPreset(frame.Payload);
+                ValidateActive(result.active, result.ids);
+                // Publish the bag and all three slots together, even for cyclic swaps.
+                Publish(Snapshot.WithUsedItem(result.item).WithNanos(System.Array.Empty<GameplayNanoState>(), result.ids, result.active));
+                return true;
+            }
             if (frame.PacketType == ProtocolBuff.RadarTarget)
             {
                 // Like player movement, marker movement doesn't invalidate inventory and mission views.

@@ -186,6 +186,7 @@ namespace FFOne.UI
                     int channel = i;
                     var row = rows[i];
                     var input = channels[i] = FFView.RequireClass<TextField>(row, "ff-rgb-value");
+                    new PadQuantity(input, 0, byte.MaxValue);
                     input.RegisterValueChangedCallback(_ => ReadChannels(input));
                     FFView.RequireClass<Button>(row, "ff-rgb-less").clicked += () => Step(channel, -1);
                     FFView.RequireClass<Button>(row, "ff-rgb-more").clicked += () => Step(channel, 1);

@@ -25,6 +25,7 @@ Shader "FFOne/NativeToon"
         [HideInInspector] _ParticleCard("Unlit texture card", Float) = 0
         [HideInInspector] _ParticleTint("Texture card tint", Vector) = (.5,.5,.5,.5)
         [PerRendererData] _AvatarVisibility("Avatar visibility", Range(0,1)) = 1
+        [HideInInspector] _GarmentWaist("Pelvis position and signed garment scale", Vector) = (0,0,0,0)
         [PerRendererData] _FusionBoss("Fusion boss", Float) = 0
         _FusionEffect("Animated Fusion surface", Float) = 0
         _Speed("Fusion scroll speed", Float) = 0
@@ -73,7 +74,7 @@ Shader "FFOne/NativeToon"
         half4 _Color, _Emission, _AmbColor, _OutlineColor;
         half4 _RimColor, _FusionTint, _BubblesTint, _ElectricityTint;
         float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
-        float4 _ParticleTint, _IrisTint, _BlinkBrow, _BlinkBand;
+        float4 _ParticleTint, _IrisTint, _BlinkBrow, _BlinkBand, _GarmentWaist;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode, _DstBlend, _FFLateGlow;
         float _ZWrite, _FusionBoss;
         CBUFFER_END
@@ -113,6 +114,25 @@ Shader "FFOne/NativeToon"
                 output.primary.rgb = input.color.rgb * (max(ndotl, 0) + .2) + _Emission.rgb;
             return output;
         }
+        void ApplyWaistDepth(inout Varyings output)
+        {
+            if (_GarmentWaist.w == 0 || output.positionCS.w <= 0) return;
+            // Some high waistbands protrude 5-6 cm through a fitted top. Split the
+            // separation between the two fabrics and fade it out past the hips.
+            float radius = distance(output.positionWS, _GarmentWaist.xyz) / abs(_GarmentWaist.w);
+            float bias = .035 * _GarmentWaist.w * (1 - smoothstep(.22, .33, radius));
+            if (bias == 0) return;
+            // Change only projected depth, retaining the silhouette, lighting and
+            // shadow caster. Use the actual projection for both portraits and gameplay.
+            float2 zw = output.positionCS.zw + mul(UNITY_MATRIX_P, float4(0, 0, bias, 0)).zw;
+            if (zw.y > 0) output.positionCS.z = zw.x * output.positionCS.w / zw.y;
+        }
+        Varyings SurfaceVertex(Attributes input)
+        {
+            Varyings output = Vertex(input);
+            ApplyWaistDepth(output);
+            return output;
+        }
         Varyings OutlineVertex(Attributes input)
         {
             Varyings output = Vertex(input);
@@ -126,6 +146,7 @@ Shader "FFOne/NativeToon"
                 delta *= clamp(width, 1.1, 2.0) / max(width, .001);
                 output.positionCS.xy = (baseClip.xy / baseClip.w + delta * 2 / _ScaledScreenParams.xy) * output.positionCS.w;
             }
+            ApplyWaistDepth(output);
             return output;
         }
         float3 FixedFog(float3 encoded, float3 positionWS)
@@ -267,7 +288,7 @@ Shader "FFOne/NativeToon"
                 color += color * saturate(WorldLocalLight(input.positionWS, input.positionCS, normal, 0)) * .35;
             float alpha = _Toon > .5 ? saturate(baseColor.a * _Color.a * ramp.a * 2) : baseColor.a;
             alpha = saturate(alpha * _AnimatedAlpha * (_ParticleCard > .5 ? 2 : 1));
-            if (alpha <= _Cutoff) discard;
+            if (alpha <= _Cutoff || (_GarmentWaist.w > 0 && alpha <= 0)) discard;
             return half4(SRGBToLinear(FixedFog(saturate(color), input.positionWS)), alpha);
         }
         half4 Fragment(Varyings input) : SV_Target
@@ -314,7 +335,7 @@ Shader "FFOne/NativeToon"
             Cull [_Cull]
             ColorMask [_ColorMask]
             HLSLPROGRAM
-            #pragma vertex Vertex
+            #pragma vertex SurfaceVertex
             #pragma fragment Fragment
             #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH

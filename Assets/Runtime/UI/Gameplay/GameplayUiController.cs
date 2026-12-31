@@ -328,6 +328,11 @@ namespace FFOne.UI
             if (!Windows.IsOpen && minimap.UpdateClockInput()) playSound?.Invoke("tab_click01");
             if (GameplayInput.Pressed(GameplayAction.Menu)) Windows.Toggle(GameplayWindow.NanoCom);
             else if (GameplayInput.Pressed(GameplayAction.Inventory)) Windows.Toggle(GameplayWindow.Inventory);
+            else if (GameplayInput.CycleMissionPressed())
+            {
+                // Consume the modified press even when there's no other mission to track.
+                if (!InputBlocked) TrackJournalMission(session.NextJournalMission());
+            }
             else if (GameplayInput.Pressed(GameplayAction.Journal)) Windows.Toggle(GameplayWindow.Journal);
             else if (GameplayInput.Pressed(GameplayAction.Email))
             {
@@ -417,6 +422,7 @@ namespace FFOne.UI
                 RefreshInventoryPresentation(Windows.View);
                 if (!ReferenceEquals(boundState.Nanos, state.Nanos)) RefreshNanoCollection(Windows.View);
             }
+            BindVehicle(boundState, state);
             Hud.SetVisible(state.IsActive);
             if (!state.IsActive || (boundState.IsActive && boundState.PlayerId != state.PlayerId)) rewardCounters.Reset();
             if (!ReferenceEquals(boundState.Inventory, state.Inventory))
@@ -427,6 +433,7 @@ namespace FFOne.UI
             if (!ReferenceEquals(boundState.Bank, state.Bank) || boundState.Taros != state.Taros || boundState.WeaponBattery != state.WeaponBattery || boundState.NanoBattery != state.NanoBattery) RefreshService();
             bool missionsChanged = state.MissionDataChanged(boundState);
             if (missionsChanged) missionIconsDirty = mapContentsDirty = true;
+            if (boundState.CurrentMissionId != state.CurrentMissionId) missionIconsDirty = true;
             if (Windows.Current == GameplayWindow.Map && !Windows.Supports(GameplayWindow.Map)) Windows.Close();
             RefreshMap();
             bool journalChanged = showCompletedMissions

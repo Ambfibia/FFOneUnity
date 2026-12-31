@@ -204,16 +204,20 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void CooldownsBelongToEquippedSlotAndSkill()
+        public void CooldownsFollowNanosAcrossPresetsAndResetWhenRetuned()
         {
-            var slots = new NanoCooldown[3];
-            slots[0].Start(1, 1, 8, 10);
-            slots[1].Start(2, 7, 2, 13);
-            Assert.That(slots[0].Remaining(1, 1, 14), Is.EqualTo(.5f));
-            Assert.That(slots[1].Remaining(2, 7, 15), Is.Zero);
-            Assert.That(slots[0].Remaining(1, 2, 15), Is.Zero);
-            Assert.That(slots[0].Remaining(1, 1, 16), Is.Zero);
-            Assert.That(slots[2].Remaining(1, 1, 16), Is.Zero);
+            var cooldowns = new NanoCooldowns();
+            cooldowns.Start(1, 1, 8, 10);
+            cooldowns.Start(2, 7, 2, 13);
+            Assert.That(cooldowns.Remaining(3, 1, 14), Is.Zero);
+            Assert.That(cooldowns.Remaining(2, 7, 14), Is.EqualTo(.5f));
+            Assert.That(cooldowns.Remaining(1, 1, 14), Is.EqualTo(.5f));
+            Assert.That(cooldowns.Remaining(2, 7, 15), Is.Zero);
+            Assert.That(cooldowns.Remaining(1, 2, 15), Is.Zero);
+            Assert.That(cooldowns.Remaining(1, 1, 16), Is.Zero);
+            cooldowns.Start(1, 1, 8, 16);
+            cooldowns.Clear();
+            Assert.That(cooldowns.Remaining(1, 1, 17), Is.Zero);
         }
 
         [Test]

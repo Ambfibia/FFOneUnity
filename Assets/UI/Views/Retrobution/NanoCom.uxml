@@ -6,10 +6,10 @@
   <Style src="../../Styles/RetrobutionScrollbars.uss" />
   <ui:Template name="GameplayGuide" src="GameplayGuide.uxml" />
   <ui:Instance template="GameplayGuide" class="guide-template" />
-  <ff:NanoComMessageCard class="nanocom-message-card retro-control" picking-mode="Ignore" style="right:122px; top:4px; width:372px; height:122px; overflow:hidden;">
-    <ui:VisualElement class="nanocom-message-frame-npc retro-control" picking-mode="Ignore" style="left:51px; top:3px; width:321px; height:119px; background-image:url('../../Artwork/en/gameplay/nanocom/message/npc.png'); -unity-background-scale-mode:stretch-to-fill;" />
+  <ff:NanoComMessageCard class="nanocom-message-card retro-control" picking-mode="Ignore">
+    <ui:VisualElement class="nanocom-message-frame-npc retro-control" picking-mode="Ignore" />
     <ui:VisualElement class="nanocom-message-frame-invitation retro-control" picking-mode="Ignore" style="left:51px; top:3px; width:321px; height:119px; display:none; background-image:url('../../Artwork/en/gameplay/nanocom/nanocom_message_etc.png'); -unity-background-scale-mode:stretch-to-fill;" />
-    <ui:VisualElement class="nanocom-message-frame-nano retro-control" picking-mode="Ignore" style="left:0; top:0; width:372px; height:122px; display:none; background-image:url('../../Artwork/en/gameplay/nanocom/nanocom_message_nano.png'); -unity-background-scale-mode:stretch-to-fill;" />
+    <ui:VisualElement class="nanocom-message-frame-nano retro-control" picking-mode="Ignore" />
     <ui:Image class="nanocom-message-icon retro-control" scale-mode="StretchToFill" picking-mode="Ignore" style="width:64px; height:64px;" />
     <ui:Label class="nanocom-message-heading ff-label retro-control" picking-mode="Ignore" style="left:130px; top:2px; height:30px; color:cyan; -unity-text-align:middle-left;" />
     <ui:Label class="nanocom-message-body ff-copy retro-control" picking-mode="Ignore" style="color:white; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset');" />

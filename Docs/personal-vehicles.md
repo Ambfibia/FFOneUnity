@@ -5,6 +5,8 @@ slot 8, item type 10 is inventory ownership; a mount becomes active only after
 the server's vehicle success or the local player's state bit 8. The V binding
 and HUD button share the same request, modal gates and acknowledgement timeout.
 Mounting is unavailable in tutorial, instances, Skyway or on a Slider.
+The five-second remount cooldown starts on confirmed dismount, including
+equipment changes, expiry and warps. Duplicate confirmations do not extend it.
 When the gamepad's A button targets a nearby NPC, the client requests a
 dismount and waits for confirmation. It rechecks the world, target, range
 and window state before starting that conversation. A rejected request,

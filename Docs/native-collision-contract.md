@@ -25,8 +25,14 @@ reuse the diffuse textures of the surrounding Terrain layers.
 For a paved Terrain layer, assign the same linear height map as the
 sidewalk material. Set the blue mask remap minimum to 0.5 and the maximum
 to 0.5 plus the material's relief depth in metres. Other height-mapped
-layers start at zero. The game uses this offset to exclude paving on the
-exposed side of the kerb while preserving blends of the other surfaces.
+layers start at zero. Paved paths also exist beyond the raised meshes,
+for example between a shop door and the street. Paint complete cells up
+to the lawn, including the ground under a raised sidewalk. At a distance
+the coarser terrain can intersect the paving mesh. The game samples hard
+surfaces at the cell centre across the whole road, including its ends.
+It excludes natural ground with randomized UVs. Grass and dirt keep
+continuous filtering without picking up asphalt or paving. Hand-painted
+overlays such as infection keep their own weight in the layer mix.
 For render checks, use the world terrain material and `GroundControl.Bind`
 as in `WorldStreamer.PrepareTerrain`. Release the returned texture when
 the preview closes. The saved scene uses Unity's terrain painting material.
@@ -34,8 +40,19 @@ the preview closes. The saved scene uses Unity's terrain painting material.
 Keep the road-facing step below the player capsule's 0.3 m step offset.
 When changing a road grade or moving an intersection, adjust the paving
 as well. Terrain brushes edit the ground underneath the static geometry.
-Keep Terrain grass details clear of the paved footprint. Check both ends
-of each section and both sides of a tile boundary.
+Keep Terrain grass details clear of the paved footprint. At driveways,
+continue both sidewalk edges to the street and keep the opening clear
+at the width of the connecting road. Check both ends of each section
+and both sides of a tile boundary.
+
+Check complete cross-sections along a street, including cells with no
+mesh. The strongest paint layer can be wrong for several consecutive
+cells. Compare the kerb, the other row of paving and the width of the
+street on both sides of a gap. At a junction, follow the branch through
+the kerb. Check for parking stops and building entrances before opening
+a gap. Parking bays can end at a continuous footpath. At a bridge, run
+the asphalt under the deck to the point where the terrain is fully covered.
+Keep the deck and riverbank colliders intact.
 
 ## Placing trees
 

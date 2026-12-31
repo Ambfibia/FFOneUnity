@@ -76,6 +76,8 @@ namespace FFOne.Content
         internal bool HasGroundAnchor => groundAnchor;
         [SerializeField, Min(0)] float speechClearance;
         internal float SpeechClearance => speechClearance * transform.lossyScale.y;
+        [SerializeField, Min(.1f)] float dialogueDistanceScale = 1;
+        internal float DialogueDistanceScale => dialogueDistanceScale;
         public TutorialAnimationSound[] AnimationSounds = Array.Empty<TutorialAnimationSound>();
         public TutorialFaceTexture[] Faces = Array.Empty<TutorialFaceTexture>();
         [SerializeField] AnimationClip[] sequenceMotions = Array.Empty<AnimationClip>();
@@ -580,7 +582,7 @@ namespace FFOne.Content
                 {
                     var material = materials[i];
                     if (!material || !material.name.Contains("face") || !material.name.Contains("sub")) continue;
-                    renderer.GetPropertyBlock(block, i);
+                    WorldNpcSkins.GetSurfaceProperties(renderer, i, block);
                     replacedFaces.TryAdd((renderer, i), block.GetTexture("_MainTex") ?? material.mainTexture);
                     block.SetTexture("_MainTex", texture);
                     renderer.SetPropertyBlock(block, i);

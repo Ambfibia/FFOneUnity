@@ -103,7 +103,8 @@
 /* Graphics */
 .option-video-body { flex-grow:1; padding:10px; }
 .option-video-panel, .option-effects-panel { width:452px; }
-.option-video-section { height:152px; padding:0 9px 7px; }
+.option-video-section { height:180px; padding:0 9px 7px; }
+.option-has-nvidia .option-video-section { height:201px; }
 .option-video-section--lower { margin-top:10px; flex-grow:1; }
 .option-video-section > .option-cyan { height:29px; margin-left:5px; }
 .option-video-row, .option-graphics-switch, .option-motion-effect { flex-grow:1; flex-basis:0; }
@@ -243,6 +244,7 @@
 .option-shoulder-row > .option-camera-label { -unity-text-align:middle-right; }
 .option-shoulder-row:disabled { opacity:.55; }
 .option-camera-label { width:244px; margin-right:11px; }
+.option-camera-label > .option-experimental { -unity-text-align:middle-right; }
 .option-camera-choice { width:70px; }
 .option-camera-fov { width:395px; height:27px; }
 .option-camera-distance { width:140px; -unity-text-align:middle-left; }

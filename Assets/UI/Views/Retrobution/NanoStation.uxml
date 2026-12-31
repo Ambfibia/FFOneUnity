@@ -1,6 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
   <ui:Template name="Power" src="NanoStationPower.uxml" />
   <ui:Template name="Controls" src="NanoStationControls.uxml" />
+  <ui:Template name="Preset" src="NanoPresetSlot.uxml" />
   <ui:VisualElement class="nano-card-modal">
     <ui:VisualElement class="nano-station-card">
       <ui:Label class="nano-station-equipped" picking-mode="Ignore" enable-rich-text="false" />
@@ -25,10 +26,14 @@
   </ui:VisualElement>
   <ui:VisualElement class="nano-preset-modal">
     <ui:VisualElement class="nano-preset-dialog">
-      <ui:Label class="ff-label nano-preset-choose" />
-      <ui:Button class="ff-button ff-button--primary nano-preset-slot" />
-      <ui:Button class="ff-button ff-button--primary nano-preset-slot" />
-      <ui:Button class="ff-button ff-button--primary nano-preset-slot" />
+      <ui:Label class="ff-label nano-preset-choose" picking-mode="Ignore" />
+      <ui:VisualElement class="nano-preset-cost" picking-mode="Ignore">
+        <ui:Image class="nano-preset-item" scale-mode="ScaleToFit" picking-mode="Ignore" />
+        <ui:Label class="ff-label nano-preset-price" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Instance template="Preset" picking-mode="Ignore" />
+      <ui:Instance template="Preset" picking-mode="Ignore" />
+      <ui:Instance template="Preset" picking-mode="Ignore" />
       <ui:Button class="ff-button ff-button--primary nano-preset-cancel" />
     </ui:VisualElement>
   </ui:VisualElement>

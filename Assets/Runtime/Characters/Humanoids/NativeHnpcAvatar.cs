@@ -179,6 +179,7 @@ namespace FFOne.Content
                 candidate = Instantiate(appearance.Skeleton, transform, false);
                 candidate.name = "HNPC appearance " + appearance.Index;
                 var bones = candidate.GetComponentsInChildren<Transform>(true).ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
+                var nextWaist = new NativeAvatarMaterials.WaistLayers(bones, actorRoot);
                 GameObject hair = null;
                 FaceBlink nextBlink = null;
                 foreach (var loaded in appearance.Parts)
@@ -204,6 +205,7 @@ namespace FFOne.Content
                             var material = new Material(source); materials.Add(material);
                             NativeAvatarMaterials.Bind(material, kind, loaded.Texture, loaded.SecondaryTexture,
                                 appearance.Skin, appearance.SkinTint, appearance.HairTint);
+                            nextWaist.Add(material, kind);
                             if (kind == "face" && appearance.ClosedEyes && material.GetTexture("_MainTex") == loaded.Texture)
                                 nextBlink = new FaceBlink(material, appearance.FaceTextureName, appearance.ClosedEyes);
                             return material;
@@ -222,6 +224,7 @@ namespace FFOne.Content
                 string idle = WeaponIdle(appearance);
                 if (idle != null && !animator.Play(idle, true)) idle = null;
                 Clear(); actor = candidate; actorGender = appearance.Gender; actorBones = bones; playerAnimation = animator;
+                waistLayers = nextWaist.Bind();
                 maleVoice = actorGender == "male";
                 hairPose = nextHair;
                 blink = nextBlink;
@@ -234,6 +237,7 @@ namespace FFOne.Content
             }
             catch (Exception error)
             {
+                if (candidate == actor) waistLayers = null;
                 foreach (var material in materials) if (material) Release(material);
                 if (candidate) { candidate.SetActive(false); Release(candidate); }
                 ReportHnpcError(error);

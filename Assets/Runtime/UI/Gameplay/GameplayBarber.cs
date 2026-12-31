@@ -200,7 +200,7 @@ namespace FFOne.UI
                 girl = GenderButton("girl", 2);
                 CharacterChoices.Hero(FFView.RequireClass<DropdownField>(root, "ff-character-personality"),
                     Text("ui.character_select.personality", "Personality"), Text);
-                voice = CharacterChoices.Voice(options, owner.barberDraft.Voice, Text, selection =>
+                voice = CharacterChoices.Voice(options, () => Style.Gender, owner.barberDraft.Voice, Text, selection =>
                 {
                     owner.barberDraft.Voice = selection;
                     if (owner.appearancePreview) _ = owner.appearancePreview.PreviewVoiceAsync(selection, Style.Gender);
@@ -238,7 +238,7 @@ namespace FFOne.UI
                 reset.clicked += () =>
                 {
                     owner.ResetBarberDraft();
-                    voice.SetValueWithoutNotify(voice.choices[(int)owner.barberDraft.Voice]);
+                    CharacterChoices.SetVoiceChoices(voice, Style.Gender, owner.barberDraft.Voice, Text);
                     Present("button", true);
                 };
                 pay = FFView.RequireClass<Button>(root, "barber-continue");
@@ -281,6 +281,8 @@ namespace FFOne.UI
                     Style.HairStyle = Corresponding("hair", Style.HairStyle, gender);
                     Style.FaceStyle = Corresponding("face", Style.FaceStyle, gender);
                     Style.Gender = gender;
+                    owner.barberDraft.Voice = AvatarVoice.Auto;
+                    CharacterChoices.SetVoiceChoices(voice, gender, owner.barberDraft.Voice, Text);
                     Present("button", true);
                 };
                 return button;

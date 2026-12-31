@@ -29,7 +29,17 @@ namespace FFOne.Tutorial
         public bool IsCinematic => Stage.Scene != TutorialScene.None && cinematics != null && !cinematics.Finished;
         public bool Russian { get; private set; }
         public bool VoiceRussian { get; private set; }
-        public bool ExternalInputBlocked { get; set; }
+        bool externalInputBlocked;
+        NanoSummonGuard nanoSummonGuard;
+        public bool ExternalInputBlocked
+        {
+            get => externalInputBlocked;
+            set
+            {
+                externalInputBlocked = value;
+                if (projection) projection.SuspendFrameGeneration = value;
+            }
+        }
         public string Language => Russian ? "ru" : "en";
         readonly Dictionary<int, TutorialActor> actors = new();
         readonly List<AudioSource> loops = new();
@@ -169,6 +179,20 @@ namespace FFOne.Tutorial
         void UpdateHeadTracking()
         {
             if (!avatar) return;
+            if (interacting != 0 && !IsCinematic && actors.TryGetValue(interacting, out var speaker) &&
+                speaker && speaker.isActiveAndEnabled && speaker.Hp > 0)
+            {
+                float eyeHeight = speaker.HeadBone ? speaker.HeadBone.position.y : speaker.transform.position.y + .8f * speaker.Height;
+                conversationCamera.TrackSpeaker(avatar, speaker.transform, speaker.HeadBone, eyeHeight,
+                    cameraInput.NpcDialogueLook, speaker.IsFusionPortal);
+                return;
+            }
+            conversationCamera.StopSpeakerLook();
+            if (mainMenu && !SecretCamera && (headTracking || npcHeadTracking))
+            {
+                avatar.HoldLookTarget();
+                return;
+            }
             if (SecretCamera || (!headTracking && !npcHeadTracking) || !CanReadTutorialInput || CombatReady ||
                 focusedEnemy || GameplayInput.Held(GameplayAction.FreeCamera))
             {
@@ -187,7 +211,7 @@ namespace FFOne.Tutorial
                     if (search.Consider(actor.transform.position)) nearest = actor;
                 }
             }
-            if (nearest) avatar.SetLookTarget(nearest.transform, nearest.transform.position.y + .8f * nearest.Height);
+            if (nearest) avatar.SetLookTarget(nearest.transform, nearest.transform.position.y + .8f * nearest.Height, nearest.IsFusionPortal);
             else avatar.SetLookTarget(headTracking && ViewCamera ? ViewCamera.transform : null);
         }
 
@@ -197,6 +221,8 @@ namespace FFOne.Tutorial
             // The physical Ё key also belongs to the shared Escape action.
             if (TrySkipTutorial(keyboard?.backquoteKey.wasPressedThisFrame == true)) return;
             TickHud();
+            nanoSummonGuard.Observe(ExternalInputBlocked || mainMenu || journal || interacting != 0 || TutorialServiceOpen,
+                Time.unscaledTimeAsDouble);
             bool canInput = CanReadTutorialInput;
             readCameraMotion = cameraInput.Capture(canInput && !SecretCamera);
             if (!canInput || !SecretCamera) autoRun = false;
@@ -297,10 +323,16 @@ namespace FFOne.Tutorial
             bool cameraAllowed = Stage.Allows(17) && Application.isFocused;
             int wheel = forcedFocus && cameraAllowed && !cameraInput.AdminCursor ? GameplayInput.FocusWheelStep() : 0;
             if (wheel != 0) SelectCameraFocus(wheel, cycle: true);
+            // The first conversation usually locks movement at five metres.
+            // Allow the final few steps if secret mode was enabled in that lesson.
+            bool approach = SecretCamera && Stage.Chapter == 3 && Stage.Step == 1;
+            var (side, forward, stick) = GameplayInput.Movement(approach || Stage.Allows(0),
+                approach || Stage.Allows(1), approach || Stage.Allows(2), isometric: SecretCamera);
             if (SecretCamera)
             {
                 if (cameraAllowed)
-                    isometric.ReadInput(ViewCamera, Player, delta, true, !cameraInput.AdminCursor, forcedFocus);
+                    isometric.ReadInput(ViewCamera, Player, delta, true, !cameraInput.AdminCursor, forcedFocus,
+                        new Vector2(side, forward));
             }
             else if (Stage.Allows(17))
             {
@@ -325,11 +357,6 @@ namespace FFOne.Tutorial
                 ClearCameraFocus();
                 yaw += turn;
             }
-            // The first conversation usually locks movement at five metres.
-            // Allow the final few steps if secret mode was enabled in that lesson.
-            bool approach = SecretCamera && Stage.Chapter == 3 && Stage.Step == 1;
-            var (side, forward, stick) = GameplayInput.Movement(approach || Stage.Allows(0),
-                approach || Stage.Allows(1), approach || Stage.Allows(2), isometric: SecretCamera);
             autoRun = SecretCamera && Stage.Allows(0) && cameraInput.UpdateAutoRun(autoRun,
                 GameplayInput.Pressed(GameplayAction.AutoRun), side != 0 || forward != 0, Player.eulerAngles.y);
             if (autoRun) { side = 0; forward = 1; }
@@ -344,13 +371,13 @@ namespace FFOne.Tutorial
                 !(Stage.Allows(3) && (GameplayInput.Held(GameplayAction.LeftTurn) || GameplayInput.Held(GameplayAction.RightTurn)));
             bool onFoot = !NativePlayerMotor.IsWater(surface);
             bool ready = CombatReady;
-            var (walking, runBlend, walkScale) = onFoot && (!ready || stick)
+            var (walking, runBlend, walkScale) = onFoot
                 ? NativePlayerMotor.Gait(side, forward, !stick && Keyboard.current?.altKey.isPressed == true)
                 : (false, 1f, 1f);
             bool runningForward = onFoot && !walking && NativePlayerMotor.WallRun.ForwardOnly(side, forward);
             cameraInput.Follow(ref yaw, side, forward, delta, Stage.Allows(17) && onFoot && !ready && !walking && !freeCamera && !focusedEnemy, stick);
             float heading = SecretCamera ? autoRun ? cameraInput.RunYaw : isometric.Yaw :
-                freeCamera ? Player.eulerAngles.y : cameraInput.MovementYaw(yaw);
+                freeCamera ? Player.eulerAngles.y : yaw;
             if (!SecretCamera && onFoot && !ready && !forcedFocus && faceMovement && !freeCamera)
                 heading = NativePlayerMotor.FaceMovement(heading, ref side, ref forward);
             float speed = NativePlayerMotor.GroundSpeed(forward, runBlend, walkSpeed) * walkScale;
@@ -392,7 +419,7 @@ namespace FFOne.Tutorial
             if (Player.position.y < -285) WarpPlayer(stageOrigin);
             if (Stage.Allows(8) && GameplayInput.Pressed(GameplayAction.Menu)) mainMenu = true;
             if (Stage.Allows(11) && GameplayInput.Pressed(GameplayAction.Journal)) { journal = true; if (Stage.Chapter == 3 && Stage.Step == 6) mainMenu = true; }
-            if (Stage.Allows(18) && GameplayInput.Pressed(GameplayAction.Nano1)) ToggleNano();
+            if (Stage.Allows(18) && GameplayInput.NanoPressed(GameplayAction.Nano1, nanoSummonGuard, nanoActive)) ToggleNano();
         }
 
         void UpdatePlayerLocomotion(float side, float forward, bool grounded, bool launched, float delta, bool walking = false)
@@ -408,7 +435,7 @@ namespace FFOne.Tutorial
             }
             else if (launched) Animate(Player.gameObject, prefix + "jumpstart");
             else if (grounded && Time.time >= attackAnimationEnd)
-                Animate(Player.gameObject, walking ? "walk" : prefix + (forward < 0 ? "runback" : forward != 0 || side != 0 ? "run" : "stand1"));
+                Animate(Player.gameObject, walking && !ready ? "walk" : prefix + (forward < 0 ? "runback" : forward != 0 || side != 0 ? "run" : "stand1"));
         }
 
         void ToggleNano()
@@ -591,7 +618,10 @@ namespace FFOne.Tutorial
             if (ViewCamera) IsometricCamera.SetProjection(ViewCamera, SecretCamera);
             if (SecretCamera && ViewCamera && Player)
             {
-                conversationCamera.Restore();
+                if (interacting != 0 && actors.TryGetValue(interacting, out var speaker) && speaker)
+                    conversationCamera.Frame(ViewCamera, Player, speaker.transform, speaker.Height, speaker.Radius,
+                        turnSpeaker: false, shot: DialogueCameraMode.Stationary);
+                else conversationCamera.Restore();
                 isometric.Frame(ViewCamera, Player, interacting != 0, Time.unscaledDeltaTime);
                 return;
             }
@@ -604,12 +634,12 @@ namespace FFOne.Tutorial
         void PositionCamera(float focusHeight, Vector3 localOffset)
         {
             if (!ViewCamera || !Player) return;
-            if (interacting != 0 && !TutorialWarpOpen &&
-                actors.TryGetValue(interacting, out var speaker) && speaker)
+            if (interacting != 0 && actors.TryGetValue(interacting, out var speaker) && speaker &&
+                (!TutorialWarpOpen || speaker.IsFusionPortal && cameraInput.Dialogue == DialogueCameraMode.Shoulder))
             {
                 conversationCamera.Frame(ViewCamera, Player, speaker.transform, speaker.Height, speaker.Radius,
                     turnSpeaker: false, shot: cameraInput.Dialogue, model: avatar?.PlayerAnimation?.transform,
-                    shoulder: cameraInput.Shoulder);
+                    shoulder: cameraInput.Shoulder, fusionPortal: speaker.IsFusionPortal);
                 return;
             }
             Vector3 focus = Player.position + Vector3.up * focusHeight;
@@ -810,13 +840,15 @@ namespace FFOne.Tutorial
             var npc = WorldNpcCatalog.Load().Find(npcType);
             bool hiddenMarker = definition.Class >= 100 && npc?.HiddenMarker == true;
             if (!stagedModel) go.name = "Tutorial NPC " + runtimeId + " " + definition.Name;
-            Transform missionIconAnchor = null;
+            Transform missionIconAnchor = null, headBone = null;
             if (!hiddenMarker)
             {
                 var model = stagedModel ? stagedModel : Instantiate(NativeModelAssets.Resolve(definition.Model), go.transform);
                 if (!stagedModel) model.transform.localScale = Vector3.one * definition.Scale;
-                missionIconAnchor = model.GetComponentsInChildren<Transform>(true).FirstOrDefault(node => node.name == "GameIcon");
-                if (npc != null) WorldNpcSkins.Apply(model, npc);
+                var bones = model.GetComponentsInChildren<Transform>(true);
+                missionIconAnchor = Array.Find(bones, node => node.name == "GameIcon");
+                headBone = NpcDialogueLook.FindHead(bones);
+                if (npc != null) WorldNpcSkins.Apply(model, npc, ViewCamera);
                 else WorldNpcSkins.Apply(model, npcType);
                 foreach (var animation in model.GetComponentsInChildren<NativeNpcAnimator>(true))
                 {
@@ -826,7 +858,9 @@ namespace FFOne.Tutorial
             }
             var actor = go.AddComponent<TutorialActor>(); actor.RuntimeId = runtimeId; actor.NpcType = npcType;
             actor.HiddenMarker = hiddenMarker;
+            actor.IsFusionPortal = npc?.IsFusionPortal == true;
             actor.MissionIconAnchor = missionIconAnchor;
+            actor.HeadBone = headBone;
             actor.Radius = definition.Radius;
             actor.AttackDelay = npc?.AttackDelay ?? 1;
             if (actor.AttackDelay <= 0) actor.AttackDelay = 1;

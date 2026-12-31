@@ -15,9 +15,10 @@ namespace FFOne.Tutorial
         public bool StopAmbience;
         public bool FocusPlayerAudio;
 
-        readonly List<(AudioSource Source, float Gain)> effectsSources = new();
+        readonly List<(AudioSource Source, float Gain, TimelineClip Timing, AudioPlayableAsset Audio)> effects = new();
         readonly List<(double Start, AudioSource Channel, AudioClip Clip)> routedClips = new();
         int nextAudio;
+        double lastEffectTime = double.NegativeInfinity;
 
         internal bool HasVoice => routedClips.Any(c => c.Channel == Dialogue);
 
@@ -29,26 +30,18 @@ namespace FFOne.Tutorial
             {
                 var source = Director.GetGenericBinding(track) as AudioSource;
                 if (!source || track.mutedInHierarchy) continue;
-                if (source != Dialogue && source != Music && source != PersistentLoop)
-                {
-                    // Timeline mixes ordinary effects, including trims, fades and finite loops.
-                    effectsSources.Add((source, source.volume));
-                    if (owner.CinematicSound)
-                    {
-                        source.outputAudioMixerGroup = owner.CinematicSound.outputAudioMixerGroup;
-                        source.volume *= owner.CinematicSound.volume;
-                    }
-                    else source.volume = 0;
-                    continue;
-                }
-
-                // Only the instance relinquishes these outputs. The prefab plays
-                // all tracks in preview, while gameplay owns translated lines and
-                // sounds whose lifetime extends beyond the director.
+                // Manual graph evaluation advances the shot but does not schedule
+                // audio on the DSP clock. Keep all bindings intact on the preview prefab.
                 Director.ClearGenericBinding(track);
+                bool effect = source != Dialogue && source != Music && source != PersistentLoop;
+                if (effect && owner.CinematicSound)
+                    source.outputAudioMixerGroup = owner.CinematicSound.outputAudioMixerGroup;
                 foreach (var clip in track.GetClips())
-                    if (clip.asset is AudioPlayableAsset audio && audio.clip)
-                        routedClips.Add((clip.start, source, audio.clip));
+                {
+                    if (clip.asset is not AudioPlayableAsset audio || !audio.clip) continue;
+                    if (effect) effects.Add((source, source.volume, clip, audio));
+                    else routedClips.Add((clip.start, source, audio.clip));
+                }
             }
             routedClips.Sort((a, b) => a.Start.CompareTo(b.Start));
         }
@@ -64,8 +57,23 @@ namespace FFOne.Tutorial
         {
             owner.SetCinematicAudioFocus(FocusPlayerAudio);
             var sound = owner.CinematicSound;
-            foreach (var effect in effectsSources)
-                effect.Source.volume = sound ? sound.volume * effect.Gain : 0;
+            foreach (var (source, gain, timing, audio) in effects)
+            {
+                if (time < timing.start) continue;
+                if (time >= timing.end)
+                {
+                    if (lastEffectTime >= timing.start && lastEffectTime < timing.end) source.Stop();
+                    continue;
+                }
+                source.volume = sound ? sound.volume * gain * timing.EvaluateMixIn(time) * timing.EvaluateMixOut(time) : 0;
+                if (lastEffectTime >= timing.start) continue;
+                source.clip = audio.clip;
+                source.loop = audio.loop;
+                source.pitch = (float)timing.timeScale;
+                source.time = (float)(timing.ToLocalTime(time) % audio.clip.length);
+                source.Play();
+            }
+            lastEffectTime = time;
             while (nextAudio < routedClips.Count && routedClips[nextAudio].Start <= time + .000001)
             {
                 var cue = routedClips[nextAudio++];
@@ -77,6 +85,7 @@ namespace FFOne.Tutorial
 
         internal void ReleaseAudio(bool skipped)
         {
+            foreach (var effect in effects) effect.Source.Stop();
             owner.SetCinematicAudioFocus(true);
             if (!skipped) return;
             owner.StopCinematicDialogue();

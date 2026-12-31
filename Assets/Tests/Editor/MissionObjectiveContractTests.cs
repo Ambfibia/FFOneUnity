@@ -237,6 +237,38 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void MissionCycleSkipsTechnicalTasksAndFollowsPendingSelection()
+        {
+            var entry = GameplayUiValidationData.Entry();
+            var kinds = new[] { WorldMissionDefinition.Guide, WorldMissionDefinition.Secret,
+                WorldMissionDefinition.Technical, WorldMissionDefinition.Nano };
+            for (int i = 0; i < kinds.Length; i++)
+                Protocol0104.Write32(entry.RawLoadData, 2032 + i * 52, i + 1);
+            Protocol0104.Write32(entry.RawLoadData, 2500, 0);
+            var session = new GameplayUiSession(_ => new GameplayLevelLimits(1000, 10000));
+            session.MissionDefinition = task => new WorldMissionDefinition {
+                TaskId = task, MissionId = 100 + task, MissionType = kinds[task - 1]
+            };
+            session.SetWorld(entry);
+
+            Assert.AreEqual(104, session.NextJournalMission(), "The Nano row comes first when nothing is tracked.");
+            session.SelectMissionAsync(104, _ => System.Threading.Tasks.Task.CompletedTask, false).GetAwaiter().GetResult();
+            Assert.AreEqual(0, session.Snapshot.CurrentMissionId);
+            Assert.AreEqual(101, session.NextJournalMission());
+            Apply(session, 0x310000ef, 0);
+            Assert.AreEqual(104, session.NextJournalMission(), "A rejected selection must not advance the cycle.");
+            Apply(session, 0x310000ef, 101);
+            Assert.AreEqual(102, session.NextJournalMission());
+            Apply(session, 0x310000ef, 102);
+            Assert.AreEqual(104, session.NextJournalMission(), "Wrap past technical tasks.");
+            Apply(session, 0x3100002d, 4);
+            Apply(session, 0x3100002d, 1);
+            Assert.AreEqual(0, session.NextJournalMission(), "The only selectable mission is already tracked.");
+            Apply(session, 0x3100002d, 2);
+            Assert.AreEqual(0, session.NextJournalMission(), "Only a technical mission remains.");
+        }
+
+        [Test]
         public void PendingManualChoiceWinsOverAutomaticFallbackAndStaleAcknowledgments()
         {
             var session = TrackedJournal(586, 621, 587);

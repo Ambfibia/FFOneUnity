@@ -13,6 +13,9 @@ namespace FFOne.Content
 
         public const string BaseLayer = "Base Motion";
         public const string UpperLayer = "Upper Body";
+        internal const string CombatWalkLayer = "Combat Walk";
+        static readonly int WalkDirection = Animator.StringToHash("WalkDirection");
+        int combatWalkLayer = -1;
         public const string DamageLayer = "Damage";
         public const string DamageClip = "woundupper";
         internal const string WeaponChangeClip = "sheath";
@@ -90,6 +93,7 @@ namespace FFOne.Content
             }
             animator.Rebind();
             damageLayer = animator.GetLayerIndex(DamageLayer);
+            combatWalkLayer = animator.GetLayerIndex(CombatWalkLayer);
             SetBodyShape(height, body);
             animator.Update(0);
             animator.SetLayerWeight(1, 0);
@@ -145,9 +149,24 @@ namespace FFOne.Content
             if (swimmingLast.HasValue && swimmingLast.Value != swimming)
                 VoiceCue?.Invoke(swimming ? "waterEnter" : "waterExit");
             swimmingLast = swimming;
-            if (walking && grounded && !launched && !swimming && Play("walk")) return;
-            int stance = swimming ? Swimming : Math.Max(0, Array.IndexOf(Stances, prefix));
             var (x, z) = World.WorldCoordinates.PoseAxes(side, forward);
+            bool step = walking && grounded && !launched && !swimming && (x != 0 || z != 0);
+            if (step && !ready && Play("walk"))
+            {
+                // The turn poses counter-rotate the spine and head over the stride.
+                // Neither rig has a backward walk to pair with a reversed turn.
+                SetMovementDirection(z < 0 ? 0 : x, z, delta);
+                return;
+            }
+            // Keep the weapon-specific run and its attack overlays. Only replace the legs.
+            if (combatWalkLayer >= 0)
+            {
+                if (step && ready) animator.SetFloat(WalkDirection, z < 0 ? -1 : 1);
+                float weight = Mathf.MoveTowards(animator.GetLayerWeight(combatWalkLayer), step && ready ? 1 : 0,
+                    Mathf.Max(0, delta) * 10);
+                animator.SetLayerWeight(combatWalkLayer, airborne || swimming ? 0 : weight);
+            }
+            int stance = swimming ? Swimming : Math.Max(0, Array.IndexOf(Stances, prefix));
             bool enter = animator.GetInteger(Stance) != stance;
             if (!animator.GetBool(Locomotion))
             {
@@ -182,6 +201,7 @@ namespace FFOne.Content
 
         internal void ResetLocomotion()
         {
+            if (combatWalkLayer >= 0) animator.SetLayerWeight(combatWalkLayer, 0);
             swimmingLast = null;
             if (animator.GetBool(Locomotion)) animator.ResetTrigger(PlayMotion);
             animator.SetBool(Locomotion, false);
@@ -253,10 +273,11 @@ namespace FFOne.Content
                 EndWeaponAttack();
             if (layer == 0)
             {
+                if (combatWalkLayer >= 0) animator.SetLayerWeight(combatWalkLayer, 0);
                 animator.SetBool(Locomotion, false);
                 animator.SetBool(Airborne, false);
                 animator.SetInteger(Stance, TurnStance(clip));
-                if (!clip.EndsWith("run", StringComparison.Ordinal) && !clip.EndsWith("runback", StringComparison.Ordinal)
+                if (clip != "walk" && !clip.EndsWith("run", StringComparison.Ordinal) && !clip.EndsWith("runback", StringComparison.Ordinal)
                     && !clip.EndsWith("stand1", StringComparison.Ordinal) && !clip.EndsWith("ready", StringComparison.Ordinal))
                     SetMovementDirection(0, 0, 1);
             }
