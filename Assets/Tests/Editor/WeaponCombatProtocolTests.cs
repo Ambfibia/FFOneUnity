@@ -182,8 +182,8 @@ namespace FFOne.Tests
         [Test] public void AllAcceptedWeaponFamiliesAndProjectileEffectsResolveWithoutSubstitution()
         {
             var catalog = WorldWeaponCatalog.Load(); var weapons = catalog.Weapons.ToArray();
-            Assert.AreEqual(806, weapons.Length); CollectionAssert.AreEqual(new[] { 202, 178, 226, 73, 74, 53 }, Enumerable.Range(1, 6).Select(mode => weapons.Count(w => w.Mode == mode)).ToArray());
-            var projectiles = weapons.Where(w => w.Projectile).ToArray(); Assert.AreEqual(127, projectiles.Length);
+            Assert.AreEqual(839, weapons.Length); CollectionAssert.AreEqual(new[] { 215, 178, 239, 79, 74, 54 }, Enumerable.Range(1, 6).Select(mode => weapons.Count(w => w.Mode == mode)).ToArray());
+            var projectiles = weapons.Where(w => w.Projectile).ToArray(); Assert.AreEqual(128, projectiles.Length);
             var ids = projectiles.SelectMany(w => new[] { w.Effect, w.BoostedEffect }).Distinct().OrderBy(id => id).ToArray();
             CollectionAssert.AreEqual(new[] { 68, 69, 72, 135, 149, 150, 160, 161, 162, 163, 164 }, ids);
             foreach (var weapon in projectiles) { Assert.Greater(weapon.Range, 0); Assert.Greater(weapon.Radius, 0); Assert.Greater(weapon.Duration, 0); Assert.IsNotNull(catalog.Bullet(weapon.Effect)); Assert.IsNotNull(catalog.Bullet(weapon.BoostedEffect)); }
@@ -249,6 +249,14 @@ namespace FFOne.Tests
             Assert.AreSame(catalog.Bullet(172), catalog.Find(758).Bullet(true));
             Assert.AreSame(catalog.Bullet(173), catalog.Find(759).Bullet(false));
             Assert.AreSame(catalog.Bullet(174), catalog.Find(759).Bullet(true));
+            Assert.AreSame(catalog.Bullet(191), catalog.Find(808).Bullet(false));
+            Assert.AreSame(catalog.Bullet(190), catalog.Find(808).Bullet(true));
+            for (int variant = 0; variant < 5; variant++)
+            {
+                var weapon = catalog.Find(816 + variant);
+                Assert.AreSame(catalog.Bullet(197 + 2 * variant), weapon.Bullet(false));
+                Assert.AreSame(catalog.Bullet(198 + 2 * variant), weapon.Bullet(true));
+            }
         }
 
         [TestCase(170, 839, 837, 838, 1f, 1f, 1f, "LaserHvyTarget-05")]
@@ -256,6 +264,18 @@ namespace FFOne.Tests
         [TestCase(172, 849, 847, 848, .5f, .2f, 10f, "ExplosSlimeTarget-02")]
         [TestCase(173, -1, 847, 849, .5f, .2f, 10f, "ExplosSlimeTarget-02")]
         [TestCase(174, -1, 848, 850, .5f, .35f, 12f, "ExplosSlimeTarget-02")]
+        [TestCase(190, 813, 873, 778, 1f, 1.65f, 1f, "SonicTarget-02")]
+        [TestCase(191, 812, 874, 723, 1f, 1.5f, 1f, "SonicTarget-02")]
+        [TestCase(197, 818, 883, 776, 1f, .7f, 1f, "FireTarget-05")]
+        [TestCase(198, 818, 884, 504, 1f, .7f, 2f, "FireTarget-05")]
+        [TestCase(199, 818, 885, 776, 1f, .7f, 1f, "FireTarget-05")]
+        [TestCase(200, 818, 886, 504, 1f, .7f, 2f, "FireTarget-05")]
+        [TestCase(201, 818, 887, 776, 1f, .7f, 1f, "FireTarget-05")]
+        [TestCase(202, 818, 888, 504, 1f, .7f, 2f, "FireTarget-05")]
+        [TestCase(203, 818, 889, 776, 1f, .7f, 1f, "FireTarget-05")]
+        [TestCase(204, 818, 890, 504, 1f, .7f, 2f, "FireTarget-05")]
+        [TestCase(205, 818, 891, 776, 1f, .7f, 1f, "FireTarget-05")]
+        [TestCase(206, 818, 892, 504, 1f, .7f, 2f, "FireTarget-05")]
         public void EmbeddedBulletTableRetainsItsEffectsAndTimings(int id, int fire, int flight, int hit,
             float fireScale, float flightScale, float hitScale, string cue)
         {
@@ -298,6 +318,18 @@ namespace FFOne.Tests
             }
             if (id == 849) Assert.AreEqual(4, effect.Emitters.Length);
             if (id == 850) Assert.AreEqual(3, effect.Emitters.Length);
+            if (id is 873 or 874)
+            {
+                Assert.AreEqual(5, effect.Emitters.Length);
+                Assert.AreEqual(id == 873 ? 2 : 1, effect.Model.GetComponentsInChildren<MeshRenderer>(true).Length);
+                Assert.Greater(effect.Model.GetComponentInChildren<Animation>(true).clip.length, 0f);
+            }
+            if (id is >= 883 and <= 892)
+            {
+                bool charged = id % 2 == 0;
+                Assert.AreEqual(charged ? 2 : 1, effect.Emitters.Length);
+                Assert.AreEqual(charged ? 3 : 1, effect.Model.GetComponentsInChildren<MeshRenderer>(true).Length);
+            }
         }
 
         [Test] public void NativeGrenadeMarkerOneKeepsEveryAcceptedGrenadeVisualAndFlightParameter()
@@ -306,7 +338,7 @@ namespace FFOne.Tests
             // sPCBullet.iID=1, independently of the equipped grenade item ID.
             var catalog = WorldWeaponCatalog.Load(); var native = catalog.Find(1);
             var grenades = catalog.Weapons.Where(w => w.Mode == 6).ToArray();
-            Assert.AreEqual(53, grenades.Length); Assert.AreEqual(72, native.Effect); Assert.AreEqual(163, native.BoostedEffect);
+            Assert.AreEqual(54, grenades.Length); Assert.AreEqual(72, native.Effect); Assert.AreEqual(163, native.BoostedEffect);
             foreach (var grenade in grenades)
             {
                 Assert.AreEqual(1.5f, grenade.Delay, .00001f);

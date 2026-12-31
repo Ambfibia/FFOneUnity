@@ -27,6 +27,8 @@ namespace FFOne.UI
         internal static string WrapDistrict(string name)
         {
             if (string.IsNullOrEmpty(name)) return "";
+            if (string.Equals(name, "Сектор В", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "Sector V", StringComparison.OrdinalIgnoreCase)) return name;
             int split = name.IndexOf(' ');
             return split > 0 && split < name.Length - 1 && split == name.LastIndexOf(' ')
                 ? name.Replace(' ', '\n') : name;
@@ -35,7 +37,7 @@ namespace FFOne.UI
         internal void SetDistrict(string name)
         {
             District = name ?? "";
-            PlaceName.text = WrapDistrict(District);
+            PlaceName.text = LocalizedText.Transform(District, WrapDistrict);
         }
 
         internal void SetFaceVisible(bool visible)
@@ -103,6 +105,8 @@ namespace FFOne.UI
         string displayedTitle;
         readonly Image[] tiles = new Image[4];
         readonly int[] tileIds = new int[4];
+        Texture2D futureMap, detailMap, districtMap;
+        readonly bool tutorial;
         readonly List<TutorialMinimapLayout.Sample> samples = new(4);
         readonly Image camera, player;
         readonly VisualElement viewport;
@@ -112,8 +116,9 @@ namespace FFOne.UI
         Vector3 lastPosition = Vector3.positiveInfinity;
         float lastRatio;
 
-        public GameplayMinimap(VisualElement parent, string prefix, string title)
+        public GameplayMinimap(VisualElement parent, string prefix, string title, bool tutorial = false)
         {
+            this.tutorial = tutorial;
             View = FFWidgets.Group(parent, prefix + "-minimap");
             FFWidgets.Rect(View, 0, -4, 187, 183);
             mapFace = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-face");
@@ -136,6 +141,9 @@ namespace FFOne.UI
             for (int i = 0; i < tiles.Length; i++)
             {
                 var tile = FFWidgets.Image(viewport, prefix + "-minimap-tile-" + i, null, 0, 0, 148, 148);
+                int index = i;
+                tile.generateVisualContent += context =>
+                    WorldMapArt.Minimap(context, tile, tileIds[index], futureMap, detailMap, districtMap);
                 tile.style.transformOrigin = new TransformOrigin(0, 0);
                 tiles[i] = tile;
             }
@@ -169,10 +177,12 @@ namespace FFOne.UI
             if (displayedTitle != title)
             {
                 displayedTitle = title;
-                int part = title.LastIndexOf(" (", StringComparison.Ordinal);
-                objectiveTitle.text = part > 0 && title.EndsWith(")", StringComparison.Ordinal)
-                    ? title.Substring(0, part) + "\n" + title.Substring(part + 1)
-                    : title;
+                objectiveTitle.text = LocalizedText.Transform(title, text =>
+                {
+                    int part = text.LastIndexOf(" (", StringComparison.Ordinal);
+                    return part > 0 && text.EndsWith(")", StringComparison.Ordinal)
+                        ? text.Substring(0, part) + "\n" + text.Substring(part + 1) : text;
+                });
             }
             objectiveBody.text = progress ?? mission?.Objective ?? "";
         }
@@ -210,11 +220,20 @@ namespace FFOne.UI
 
         static string TileAddress(int tile) => Art + "tiles/all_minimap_" + tile.ToString("00");
 
+        const string FutureAtlas = "ui/en/world-map/maps/freezone_002";
+
         public static Task PreloadTilesAsync(Vector3 position, CancellationToken cancellation)
         {
             var initial = new List<TutorialMinimapLayout.Sample>(4);
             TutorialMinimapLayout.Tiles(position, DefaultRatio, initial);
-            return Task.WhenAll(initial.Select(t => ContentAssets.GetAsync<Texture2D>(TileAddress(t.Tile), cancellation)));
+            var requests = initial.Select(t => ContentAssets.GetAsync<Texture2D>(TileAddress(t.Tile), cancellation));
+            requests = requests.Append(ContentAssets.GetAsync<Texture2D>(WorldMapArt.Detail, cancellation));
+            if (initial.Any(t => t.Tile is 15 or 16))
+            {
+                requests = requests.Append(ContentAssets.GetAsync<Texture2D>(FutureAtlas, cancellation));
+                requests = requests.Append(ContentAssets.GetAsync<Texture2D>(WorldMapArt.TutorialArt, cancellation));
+            }
+            return Task.WhenAll(requests);
         }
 
         async Task BindTileAsync(int index, int tile)
@@ -222,6 +241,10 @@ namespace FFOne.UI
             try
             {
                 var texture = await ContentAssets.GetAsync<Texture2D>(TileAddress(tile));
+                if (tile is 15 or 16 && !futureMap)
+                    futureMap = await ContentAssets.GetAsync<Texture2D>(FutureAtlas);
+                if (!detailMap) detailMap = await ContentAssets.GetAsync<Texture2D>(WorldMapArt.Detail);
+                if (tutorial && !districtMap) districtMap = await ContentAssets.GetAsync<Texture2D>(WorldMapArt.TutorialArt);
                 if (tileIds[index] != tile) return;
                 var image = tiles[index];
                 // The player may have moved while this tile was loading. Use the latest crop.
@@ -247,6 +270,19 @@ namespace FFOne.UI
             const float radius = 65;
             if (offset.sqrMagnitude <= radius * radius) return (offset, 0, false);
             return (offset.normalized * radius, Mathf.Atan2(offset.x, -offset.y) * Mathf.Rad2Deg, true);
+        }
+
+        internal static Vector2 RadarOffset(Vector3 delta, float ratio, Vector2? goal)
+        {
+            var offset = Waypoint(GroupOffset(Project(delta, ratio), 0)).offset;
+            // A marked mob can also be the active mission target.
+            if (goal is Vector2 point && (offset - point).sqrMagnitude < 17 * 17)
+            {
+                var side = Vector2.Perpendicular(offset.normalized) * 18;
+                offset += Vector2.Dot(side, offset - point) < 0 ? -side : side;
+                offset = Waypoint(offset).offset;
+            }
+            return offset;
         }
 
         internal void AddMarker(Vector2 offset, Texture2D texture, float angle = 0)
@@ -311,7 +347,7 @@ namespace FFOne.UI
             }
             if (inside || position == lastPosition && ratio == lastRatio) return;
             lastPosition = position; lastRatio = ratio;
-            TutorialMinimapLayout.Tiles(position, ratio, samples);
+            TutorialMinimapLayout.Tiles(position, ratio, samples, tutorial);
             for (int i = 0; i < tiles.Length; i++)
             {
                 var image = tiles[i];

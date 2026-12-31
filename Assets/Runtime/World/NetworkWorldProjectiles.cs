@@ -128,7 +128,8 @@ namespace FFOne.World
                 var start = Player.position + Vector3.up * .8f;
                 bool hit = target || contact.HasValue && Vector3.Distance(start, contact.Value) <= weapon.Range;
                 Vector3 end = target ? contact ?? target.transform.position + Vector3.up * (target.Definition?.Height * .5f ?? .8f)
-                    : hit ? contact.Value : View.transform.position + View.transform.forward *
+                    : hit ? contact.Value : SecretCamera ? start + Player.forward * weapon.Range :
+                    View.transform.position + View.transform.forward *
                         (Vector3.Distance(View.transform.position, start) + weapon.Range);
                 float gain = FFOne.UI.FrontendController.AudioGain(Preferences, "effects");
                 NativeCombatEffect.PresentLocalAttack(avatar, ownedRoot.transform, weapon, charged, bullet,
@@ -223,6 +224,8 @@ namespace FFOne.World
                 // A grenade carries the family marker 1. A rocket carries its own item ID.
                 var equipped = WorldWeaponCatalog.Load().Find(item);
                 var firingWeapon = update.Mode == 6 && equipped?.Mode == 6 ? equipped : weapon;
+                if (update.Mode == 6 && equipped?.Mode == 6 && shooter)
+                    motor.SetThrownModel(shooter.WeaponModel);
                 NativeCombatEffect.QueueAttackSound(shooter, ownedRoot.transform, firingWeapon, update.Charged,
                     muzzle, volume, local: owner == projectilePlayerId, listener: Player);
                 NativeCombatEffect.PresentBullet(ownedRoot.transform, bullet, muzzle, target, View, volume, fly: false);
@@ -237,6 +240,8 @@ namespace FFOne.World
         const float GrenadeGravity = 9.8f;
         internal const float GrenadeCollisionRadius = .2f;
         readonly RaycastHit[] traceHits = new RaycastHit[16];
+        GameObject projectileModel;
+        List<Material> thrownMaterials;
         WorldWeaponDefinition weapon; WorldBulletDefinition bullet; Camera viewCamera;
         Vector3 target, velocity; float age, volume; bool done; int mode; Action<Vector3> impact; Action<string> failure;
 #if UNITY_EDITOR || DEBUG
@@ -247,7 +252,41 @@ namespace FFOne.World
             weapon = definition; bullet = projectile; viewCamera = view; mode = targetMode; target = destination; impact = landed; failure = failed; volume = effectsVolume;
             transform.position = source; velocity = InitialVelocity(source, destination, mode, weapon);
             if (velocity.sqrMagnitude > 0) transform.rotation = Quaternion.LookRotation(velocity);
-            NativeCombatEffect.Spawn(transform, bullet.Particle, bullet.Scale, true, viewCamera, -1);
+            var effect = NativeCombatEffect.Spawn(transform, bullet.Particle, bullet.Scale, true, viewCamera, -1);
+            if (mode == 6 && effect && effect.TryGetComponent<TutorialEffectPlayback>(out var playback))
+                projectileModel = playback.Model;
+        }
+
+        internal void SetThrownModel(GameObject item)
+        {
+            if (!item || !projectileModel || thrownMaterials != null) return;
+            // ES31 supplies the trail for all grenades. Its generic mesh has
+            // different UVs, so take both geometry and paint from the hand.
+            var copy = Instantiate(item, transform, false);
+            var renderers = copy.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) { Destroy(copy); return; }
+            var bounds = renderers[0].bounds;
+            thrownMaterials = new List<Material>();
+            foreach (var renderer in renderers)
+            {
+                renderer.enabled = true;
+                renderer.forceRenderingOff = false;
+                // Changing equipment may release the original materials before impact.
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; ++i)
+                    if (materials[i]) thrownMaterials.Add(materials[i] = new Material(materials[i]));
+                renderer.sharedMaterials = materials;
+                bounds.Encapsulate(renderer.bounds);
+            }
+            copy.transform.position += transform.position - bounds.center;
+            projectileModel.SetActive(false);
+        }
+
+        void OnDestroy()
+        {
+            if (thrownMaterials == null) return;
+            foreach (var material in thrownMaterials)
+                if (Application.isPlaying) Destroy(material); else DestroyImmediate(material);
         }
         void Update()
         {
@@ -307,6 +346,20 @@ namespace FFOne.World
 
         internal static Vector3 GrenadePosition(Vector3 start, Vector3 velocity, float elapsed) =>
             start + elapsed * velocity + Vector3.down * (.5f * GrenadeGravity * elapsed * elapsed);
+
+        internal static Vector3 AssistedDirection(Vector3 delta, WorldWeaponDefinition weapon)
+        {
+            if (weapon.Mode != 6) return Vector3.ClampMagnitude(delta / weapon.Range, 1);
+            // Grenade launch adds a fixed upward impulse after normalizing the
+            // requested direction. Refine flight time with the resulting arc.
+            Vector3 aim = delta;
+            for (int i = 0; i < 5; i++)
+            {
+                float t = Mathf.Min(weapon.Duration, aim.magnitude / weapon.Range);
+                aim.y = delta.y + (.5f * GrenadeGravity * t - weapon.GrenadeVerticalSpeed) * t;
+            }
+            return aim.normalized;
+        }
 
         internal static Vector3 InitialVelocity(Vector3 start, Vector3 target, int mode, WorldWeaponDefinition weapon)
         {

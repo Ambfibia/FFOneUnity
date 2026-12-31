@@ -31,7 +31,7 @@ namespace FFOne.UI
             var clock = root.Q<Label>(className: "mission-clock");
             int? seconds = showCompletedMissions || selectedMissionTask <= 0 ? null : MissionTimeRemaining?.Invoke(selectedMissionTask);
             clock.style.display = seconds.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
-            clock.text = seconds.HasValue ? T("Time remaining: ", "Осталось: ") + seconds.Value + T(" s", " с") : "";
+            clock.text = seconds.HasValue ? T("ui.missions.seconds").Substitute("{seconds}", seconds.Value.ToString()) : "";
         }
         void BindJournal(VisualElement root)
         {
@@ -47,7 +47,7 @@ namespace FFOne.UI
             ActionButton(root, "tab-completed", () => SelectJournalTab(true));
             ActionButton(root, "help", () => OpenGuide(46), "button");
             var decline = FFView.RequireClass<Button>(root, "ff-tutorial-mission-decline");
-            decline.text = T("DECLINE", "ОТКЛОНИТЬ");
+            decline.text = T("ui.missions.decline");
             decline.clicked += () => {
                 if (missionNpc != null) OpenNpcConversation(missionNpc);
                 else Windows.Close();
@@ -247,13 +247,13 @@ namespace FFOne.UI
                     // before automatic TASK_END. It is still part of the active mission.
                     bool canTurnInHere = rule.EndNpc > 0 ? missionNpc?.NpcType == rule.EndNpc : rule.NextTask == 0;
                     bool canComplete = !rule.IsTechnical && !completed && !offered && endMission != null && canTurnInHere && objectivesReady;
-                    string description = completed ? content?.CompletionDescription : offered ? content?.OfferDescription :
+                    string description = completed ? content?.CompletedSummary : offered ? content?.OfferDescription :
                         canComplete ? content?.CompletionDescription : content?.ActiveDescription;
                     string objective = content?.Objective ?? "";
                     string text = string.IsNullOrEmpty(description) ? objective : description;
                     if (!completed && !offered && !canComplete && !string.IsNullOrEmpty(objective) && text != objective)
-                        text = objective + "\n\n" + text;
-                    GameplayJournalView.ShowDetails(root, rule, title, text + objectives, language, offered, completed || canComplete,
+                        text = text.WithPrefix(objective + "\n\n");
+                    GameplayJournalView.ShowDetails(root, rule, title, text.WithSuffix(objectives), language, offered, completed || canComplete,
                         content?.Rewards, archived: completed);
                     RefreshJournalContact();
                     UpdateMissionClock(root);
@@ -265,7 +265,7 @@ namespace FFOne.UI
                     int npc = missionNpc?.Id ?? 0;
                     if ((offered && startMission != null) || canComplete)
                     {
-                        GameplayJournalView.PrimaryAction(root, offered ? T("ACCEPT MISSION", "ПРИНЯТЬ ЗАДАНИЕ") :
+                        GameplayJournalView.PrimaryAction(root, offered ? T("ui.missions.accept_mission") :
                             GameplayJournalView.CompletionCaption(language), () => {
                             playSound?.Invoke("button");
                             _ = MissionCommand(() => offered ? startMission(rule.TaskId, npc) : SubmitMissionEnd(rule.TaskId, npc));
@@ -273,11 +273,11 @@ namespace FFOne.UI
                     }
                     else if (!missionDialog && track != null && !isTracked)
                     {
-                        GameplayJournalView.PrimaryAction(root, T("MAKE PRIMARY", "СДЕЛАТЬ ОСНОВНОЙ"), track);
+                        GameplayJournalView.PrimaryAction(root, T("ui.missions.make_primary"), track);
                     }
                 }
                 if (missionDialog) { Select(); return; }
-                missionRow = GameplayJournalView.AddRow(root, title, completed ? content?.CompletedSummary ?? "" : content?.Objective ?? "",
+                missionRow = GameplayJournalView.AddRow(root, title, (completed ? content?.MissionSummary : null) ?? content?.Objective ?? "",
                     () => { playSound?.Invoke("button"); Select(); }, track, isTracked, rule, list.Rows(rule), language);
                 if (selectedMissionTask == rule.TaskId) Select();
             }
@@ -302,9 +302,9 @@ namespace FFOne.UI
             playSound?.Invoke("abandon_mission");
             string title = GameplayUiCatalog.Load().Mission(rule.TaskId, language)?.Title ?? rule.TaskId.ToString();
             string kind = LocalizationCatalog.Lookup("ui.mission.type." + (rule.MissionType == 1 ? "guide" : "quest"), language);
-            string name = LocalizationCatalog.Lookup("ui.mission.journal.mission_name", language).Replace("{kind}", kind).Replace("{title}", title);
-            string[] lines = LocalizationCatalog.Lookup("ui.mission.delete.confirm", language).Replace("{mission}", name).Split(new[] { '\n' }, 2);
-            ShowPrompt(lines[0], lines.Length > 1 ? lines[1] : name, null, _ => session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)
+            string name = LocalizationCatalog.Lookup("ui.mission.journal.mission_name", language).Substitute("{kind}", kind).Substitute("{title}", title);
+            string message = T("ui.mission.delete.confirm").Substitute("{mission}", name);
+            ShowPrompt(message.MessagePart(0), message.MessagePart(1, name), null, _ => session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)
                 ? MissionCommand(() => stopMission(rule.TaskId)) : Task.CompletedTask, null, deleteMission: true);
         }
         static bool MissionOffered(WorldMissionDefinition r, WorldMissionCatalog rules, GameplayUiState state) =>
@@ -326,14 +326,14 @@ namespace FFOne.UI
                 Error?.Invoke(message);
                 return;
             }
-            string body = T("Free up space for the reward, then turn in the mission again.",
-                "Освободите место для награды и снова сдайте задание.");
+            var body = ChatLine.Localized("ui.hud.chat.reward.inventory_full");
             if (prompt != null || interactionSuspended || Windows.Current != GameplayWindow.Journal)
             {
                 AppendChat(ChatChannel.All, body);
+                RefreshChat(chatView);
                 return;
             }
-            ShowPrompt(T("OPEN INVENTORY?", "ОТКРЫТЬ ИНВЕНТАРЬ?"), body, null, _ =>
+            ShowPrompt(T("ui.missions.open_inventory"), body.Resolve(language), null, _ =>
             {
                 Windows.Open(GameplayWindow.Inventory);
                 return Task.CompletedTask;

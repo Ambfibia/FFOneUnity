@@ -1,0 +1,46 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="ff-palette-shield ff-rgb-shield">
+    <ui:VisualElement class="ff-rgb-shade" picking-mode="Ignore" />
+    <ui:VisualElement class="ff-palette-panel">
+      <ui:Label class="ff-label ff-palette-caption" picking-mode="Ignore" />
+      <ui:Button class="ff-button ff-palette-close" />
+      <ui:VisualElement class="ff-rgb-row ff-rgb-field">
+        <ui:VisualElement class="ff-rgb-spectrum">
+          <ui:VisualElement class="ff-rgb-point" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-rgb-saturation">
+          <ui:VisualElement class="ff-rgb-level" picking-mode="Ignore" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-rgb-row">
+        <ui:VisualElement class="ff-rgb-channel">
+          <ui:Label class="ff-label ff-rgb-red" text="R" />
+          <ui:Button class="ff-button ff-button--primary ff-pad-repeat ff-rgb-less" text="-" />
+          <ui:TextField class="ff-input ff-rgb-value" max-length="3" />
+          <ui:Button class="ff-button ff-button--primary ff-pad-repeat ff-rgb-more" text="+" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-rgb-channel">
+          <ui:Label class="ff-label ff-rgb-green" text="G" />
+          <ui:Button class="ff-button ff-button--primary ff-pad-repeat ff-rgb-less" text="-" />
+          <ui:TextField class="ff-input ff-rgb-value" max-length="3" />
+          <ui:Button class="ff-button ff-button--primary ff-pad-repeat ff-rgb-more" text="+" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-rgb-channel">
+          <ui:Label class="ff-label ff-rgb-blue" text="B" />
+          <ui:Button class="ff-button ff-button--primary ff-pad-repeat ff-rgb-less" text="-" />
+          <ui:TextField class="ff-input ff-rgb-value" max-length="3" />
+          <ui:Button class="ff-button ff-button--primary ff-pad-repeat ff-rgb-more" text="+" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-rgb-row">
+        <ui:VisualElement class="ff-rgb-sample">
+          <ui:VisualElement class="ff-rgb-before" />
+          <ui:VisualElement class="ff-rgb-after" />
+        </ui:VisualElement>
+        <ui:Label class="ff-label ff-rgb-hex-label" text="HEX" />
+        <ui:TextField class="ff-input ff-rgb-hex" max-length="8" />
+        <ui:Button class="ff-button ff-button--primary ff-pad-default ff-rgb-apply" text="OK" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

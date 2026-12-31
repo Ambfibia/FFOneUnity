@@ -10,6 +10,99 @@ namespace FFOne.Tests
     public sealed class SettingsPreferencesTests
     {
         [Test]
+        public void NvidiaLatencyRequiresExplicitOptInAndSurvivesDetailPresets()
+        {
+            const string key = "graphics.nvidia_latency";
+            var prefs = new SettingsPreferences();
+            Assert.That(prefs.Get<int>(key), Is.Zero);
+            prefs.Set(key, 2);
+            Assert.That((int)prefs.Committed.SelectToken(key), Is.Zero);
+            prefs.Cancel();
+            Assert.That(prefs.Get<int>(key), Is.Zero);
+            prefs.Set(key, 1);
+            prefs.Apply();
+            Assert.That((int)prefs.Committed.SelectToken(key), Is.EqualTo(1));
+            prefs.Set(key, 2);
+            prefs.Preset(0);
+            prefs.Apply();
+            Assert.That((int)prefs.Committed.SelectToken(key), Is.EqualTo(2));
+            prefs.Reset("graphics");
+            Assert.That(prefs.Get<int>(key), Is.Zero);
+            prefs.Set(key, 3);
+            Assert.Throws<InvalidDataException>(() => prefs.Apply());
+        }
+
+        [Test]
+        public void SavedWalkSpeedOnlyAppliesDuringAnAdminSession()
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("movement.walk_speed", 330);
+            Assert.That(prefs.WalkSpeed(ChatCommandCatalog.Developer), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            prefs.Apply();
+            Assert.That(prefs.WalkSpeed(null), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(prefs.WalkSpeed(-1), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(prefs.WalkSpeed(ChatCommandCatalog.Developer + 1), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(prefs.WalkSpeed(ChatCommandCatalog.Developer), Is.EqualTo(3.3f).Within(.0001f));
+            Assert.That(prefs.WalkSpeed(0), Is.EqualTo(3.3f).Within(.0001f));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExperimentalToonOptionsAreIndependentAndOptInForExistingProfiles(bool terrain)
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var previous = SettingsPreferences.Defaults();
+                var graphics = (JObject)previous["graphics"];
+                graphics.Remove("outline_objects");
+                graphics.Remove("outline_ground");
+                ((JObject)previous["display"]).Remove("npc_head_tracking");
+                graphics.Remove("toon_objects");
+                graphics.Remove("toon_ground");
+                graphics.Remove("cel_shading");
+                File.WriteAllText(file, previous.ToString());
+                var prefs = new SettingsPreferences(file);
+                Assert.That(prefs.LoadError, Is.Null);
+                Assert.False(prefs.Get<bool>("graphics.toon_objects"));
+                Assert.False(prefs.Get<bool>("graphics.toon_ground"));
+                Assert.False(prefs.Get<bool>("graphics.cel_shading"));
+                Assert.False(prefs.Get<bool>("graphics.outline_objects"));
+                Assert.False(prefs.Get<bool>("graphics.outline_ground"));
+                Assert.False(prefs.Get<bool>("display.npc_head_tracking"));
+                prefs.Set("display.npc_head_tracking", true);
+                prefs.Set("graphics.outline_objects", terrain);
+                prefs.Set("graphics.outline_ground", !terrain);
+                prefs.Set("graphics.toon_ground", terrain);
+                prefs.Set("graphics.cel_shading", !terrain);
+                prefs.Preset(4);
+                prefs.Apply();
+                prefs = new SettingsPreferences(file);
+                Assert.False(prefs.Get<bool>("graphics.toon"));
+                Assert.False(prefs.Get<bool>("graphics.toon_objects"));
+                Assert.That(prefs.Get<bool>("graphics.toon_ground"), Is.EqualTo(terrain));
+                Assert.That(prefs.Get<bool>("graphics.outline_objects"), Is.EqualTo(terrain));
+                Assert.That(prefs.Get<bool>("graphics.outline_ground"), Is.EqualTo(!terrain));
+                Assert.True(prefs.Get<bool>("display.npc_head_tracking"));
+                Assert.False(prefs.Get<bool>("display.head_tracking"));
+                Assert.That(prefs.Get<bool>("graphics.cel_shading"), Is.EqualTo(!terrain));
+                prefs.Set("graphics.cel_shading", true);
+                prefs.Set("graphics.toon_ground", true);
+                prefs.Set("graphics.toon_objects", true);
+                prefs.Apply();
+                prefs = new SettingsPreferences(file);
+                Assert.True(prefs.Get<bool>("graphics.toon_objects"));
+                Assert.True(prefs.Get<bool>("graphics.toon_ground"));
+                Assert.True(prefs.Get<bool>("graphics.cel_shading"));
+                prefs.Reset("graphics");
+                Assert.False(prefs.Get<bool>("graphics.toon_objects"));
+                Assert.False(prefs.Get<bool>("graphics.toon_ground"));
+                Assert.False(prefs.Get<bool>("graphics.cel_shading"));
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
+        [Test]
         public void GraphicsPresetsChooseDynamicShadowQualityAndKeepCustomChoice()
         {
             string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
@@ -54,7 +147,7 @@ namespace FFOne.Tests
                 Assert.That(prefs.Committed["input"]["pad_profile"], Is.Null);
                 Assert.That(prefs.Get<string>("input.bindings.Up.primary"), Is.EqualTo("<Keyboard>/p"));
                 Assert.That(SettingsPreferences.ScreenMode(prefs.Draft["graphics"]), Is.EqualTo(UnityEngine.FullScreenMode.Windowed));
-                Assert.That(prefs.Get<int>("movement.walk_speed"), Is.EqualTo(200));
+                Assert.That(prefs.Get<int>("movement.walk_speed"), Is.EqualTo(170));
                 prefs.Set("graphics.exclusive", true);
                 prefs.Set("graphics.windowed", false);
                 prefs.Set("movement.walk_speed", 210);
@@ -258,10 +351,68 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void SummonedNanoScaleUsesWholePercentagesAndDefaultsToFullSizeInOldProfiles()
+        {
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var previous = SettingsPreferences.Defaults();
+                ((JObject)previous["display"]).Remove("nano_scale");
+                File.WriteAllText(path, previous.ToString());
+                var prefs = new SettingsPreferences(path);
+                Assert.IsNull(prefs.LoadError);
+                Assert.AreEqual(1, SettingsPreferences.NanoScale(prefs.Committed));
+                prefs.Set("display.nano_scale", 50);
+                prefs.Reset("display");
+                prefs.Apply();
+                var loaded = new SettingsPreferences(path);
+                Assert.AreEqual(.5f, SettingsPreferences.NanoScale(loaded.Committed));
+                loaded.Reset("gameplay");
+                Assert.AreEqual(100, loaded.Get<int>("display.nano_scale"));
+                foreach (float invalid in new[] { 49, 50.5f, 101 })
+                {
+                    loaded.Set("display.nano_scale", invalid);
+                    Assert.Throws<InvalidDataException>(() => loaded.Apply());
+                }
+            }
+            finally { if (File.Exists(path)) File.Delete(path); }
+        }
+
+        [Test]
+        public void GameplayAndInterfaceResetsLeaveTheOtherPageIntact()
+        {
+            var prefs = new SettingsPreferences();
+            prefs.Set("display.face_movement", false);
+            prefs.Set("display.head_tracking", true);
+            prefs.Set("display.npc_head_tracking", true);
+            prefs.Set("display.hide_idle_weapon", true);
+            prefs.Set("display.minimap", false);
+            prefs.Set("graphics.speed_effect", false);
+            prefs.Reset("graphics");
+            prefs.Reset("display");
+            Assert.False(prefs.Get<bool>("graphics.speed_effect"));
+            Assert.True(prefs.Get<bool>("display.minimap"));
+            Assert.False(prefs.Get<bool>("display.face_movement"));
+            Assert.True(prefs.Get<bool>("display.head_tracking"));
+            Assert.True(prefs.Get<bool>("display.npc_head_tracking"));
+            Assert.True(prefs.Get<bool>("display.hide_idle_weapon"));
+
+            prefs.Set("display.minimap", false);
+            prefs.Reset("gameplay");
+            Assert.False(prefs.Get<bool>("display.minimap"));
+            Assert.True(prefs.Get<bool>("display.face_movement"));
+            Assert.False(prefs.Get<bool>("display.head_tracking"));
+            Assert.False(prefs.Get<bool>("display.npc_head_tracking"));
+            Assert.False(prefs.Get<bool>("display.hide_idle_weapon"));
+        }
+
+        [Test]
         public void DeviceResetsKeepOtherBindingsAndCameraOptions()
         {
             var prefs = new SettingsPreferences();
             prefs.Set("camera.fov", 60);
+            prefs.Set("input.invert_y", true);
+            prefs.Set("input.pad_sensitivity", 8);
             prefs.Set("input.bindings.WorldMap.primary", "<Keyboard>/t");
             prefs.Set("input.bindings.WorldMap.pad", "<Gamepad>/buttonNorth");
             prefs.ResetBindings(false);
@@ -272,6 +423,12 @@ namespace FFOne.Tests
             Assert.That(prefs.Get<string>("input.bindings.WorldMap.pad"), Is.EqualTo("<Gamepad>/dpad/up"));
             Assert.That(prefs.Get<string>("input.bindings.WorldMap.primary"), Is.EqualTo("<Keyboard>/t"));
             Assert.That(prefs.Get<int>("camera.fov"), Is.EqualTo(60));
+            Assert.True(prefs.Get<bool>("input.invert_y"));
+            Assert.That(prefs.Get<int>("input.pad_sensitivity"), Is.EqualTo(8));
+            prefs.Reset("input");
+            Assert.False(prefs.Get<bool>("input.invert_y"));
+            Assert.That(prefs.Get<int>("input.pad_sensitivity"), Is.EqualTo(5));
+            Assert.That(prefs.Get<string>("input.bindings.WorldMap.primary"), Is.EqualTo("<Keyboard>/t"));
         }
 
         [Test]

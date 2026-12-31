@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using FFOne.World;
+using FFOne.Content;
 using UnityEngine;
 
 namespace FFOne.UI
@@ -25,7 +26,7 @@ namespace FFOne.UI
             {
                 Kind = 1;
                 eggType = egg;
-                Role = language == "ru" ? "Яйцо" : "Egg";
+                Role = LocalizationCatalog.Lookup("ui.admin_npc_catalog.egg", language);
                 Name = $"{Role} #{egg}";
                 Search = $"Egg Яйцо {egg}";
             }
@@ -36,7 +37,7 @@ namespace FFOne.UI
                 Kind = 2;
                 Group = group;
                 Level = leader.Level;
-                Role = language == "ru" ? (boss ? "Босс со свитой" : "Тройка") : (boss ? "Boss and escort" : "Trio");
+                Role = LocalizationCatalog.Lookup(boss ? "ui.admin_npc_catalog.boss" : "ui.admin_npc_catalog.trio", language);
                 Name = $"{leader.Name} ({Role})";
                 Search = leader.Search + "\n" + Role;
             }
@@ -104,22 +105,22 @@ namespace FFOne.UI
         static string AdminNpcRole(WorldNpcDefinition npc, bool ru, bool missionContact)
         {
             if (npc.Hostile) return "";
-            if (npc.IsBank) return ru ? "Банк" : "Bank";
-            if (npc.IsVendor) return ru ? "Торговец" : "Vendor";
+            if (npc.IsBank) return LocalizationCatalog.Lookup("ui.admin_npc_catalog.bank", ru ? "ru" : "en");
+            if (npc.IsVendor) return LocalizationCatalog.Lookup("ui.admin_npc_catalog.vendor", ru ? "ru" : "en");
             return npc.Category switch
             {
-                5 => ru ? "Телепорт" : "Warp",
-                7 or 8 or 9 => ru ? "Нано-станция" : "Nano Station",
-                13 => ru ? "Старт гонки" : "Race start",
-                14 => ru ? "Финиш гонки" : "Race finish",
-                15 or 16 => ru ? "Транспорт" : "Transport",
-                17 => ru ? "Точка возврата" : "Recall point",
-                23 => ru ? "Машина времени" : "Time machine",
-                26 => ru ? "Объединение предметов" : "Item combining",
-                28 => ru ? "Парикмахер" : "Barber",
-                _ when IsMentorCategory(npc.Category) => ru ? "Наставник" : "Guide",
-                _ when npc.IsGroupNpc => ru ? "Напарник" : "Companion",
-                _ when missionContact => ru ? "Задания" : "Missions",
+                5 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.warp", ru ? "ru" : "en"),
+                7 or 8 or 9 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.nano_station", ru ? "ru" : "en"),
+                13 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.race_start", ru ? "ru" : "en"),
+                14 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.race_finish", ru ? "ru" : "en"),
+                15 or 16 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.transport", ru ? "ru" : "en"),
+                17 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.recall_point", ru ? "ru" : "en"),
+                23 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.time_machine", ru ? "ru" : "en"),
+                26 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.item_combining", ru ? "ru" : "en"),
+                28 => LocalizationCatalog.Lookup("ui.admin_npc_catalog.barber", ru ? "ru" : "en"),
+                _ when IsMentorCategory(npc.Category) => LocalizationCatalog.Lookup("ui.admin_npc_catalog.guide", ru ? "ru" : "en"),
+                _ when npc.IsGroupNpc => LocalizationCatalog.Lookup("ui.admin_npc_catalog.companion", ru ? "ru" : "en"),
+                _ when missionContact => LocalizationCatalog.Lookup("ui.admin_npc_catalog.missions", ru ? "ru" : "en"),
                 _ => ""
             };
         }

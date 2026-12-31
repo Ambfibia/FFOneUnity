@@ -17,6 +17,8 @@
 .ff-palette-host { position:absolute; left:0; top:0; right:0; bottom:0; display:none; }
 .ff-palette-host.ff-palette-open { display:flex; }
 .ff-palette-shield { flex-grow:1; align-items:center; justify-content:center; background-color:rgba(0,14,39,.63); }
+.ff-palette-shield.ff-rgb-shield { background-color:transparent; padding-left:44%; }
+.ff-rgb-shade { position:absolute; left:44%; top:0; right:0; bottom:0; background-color:rgba(0,14,39,.63); }
 .ff-palette-panel {
     width:362px; padding:38px 13px 10px 13px;
     background-image:url("../Artwork/en/option/outer-frame.png"); background-color:rgb(5,55,110);
@@ -43,3 +45,28 @@
 .ff-palette-panel .option-swatch:hover > .option-swatch-marker,
 .ff-palette-panel .option-swatch:focus > .option-swatch-marker,
 .ff-palette-panel .option-swatch.selected > .option-swatch-marker { display:flex; }
+.ff-rgb-row { flex-direction:row; align-items:center; justify-content:space-between; margin:4px 3px; }
+.ff-rgb-field { margin-bottom:10px; }
+.ff-rgb-spectrum, .ff-rgb-saturation { height:232px; }
+.ff-rgb-spectrum { width:289px; }
+.ff-rgb-saturation { width:26px; }
+.ff-rgb-point, .ff-rgb-level {
+    position:absolute; border-width:2px; border-color:white;
+    background-color:rgba(0,0,0,.4);
+}
+.ff-rgb-point { width:12px; height:12px; border-radius:6px; margin:-6px 0 0 -6px; }
+.ff-rgb-level { left:-3px; right:-3px; height:7px; margin-top:-3px; }
+.ff-rgb-channel, .ff-rgb-sample { flex-direction:row; align-items:center; }
+.ff-rgb-channel .ff-label { width:17px; }
+.ff-rgb-red { color:rgb(255,154,154); }
+.ff-rgb-green { color:rgb(163,255,158); }
+.ff-rgb-blue { color:rgb(147,218,255); }
+.ff-rgb-channel .ff-button { width:22px; height:26px; padding:0; }
+.ff-rgb-value { width:39px; height:26px; margin:0 2px; }
+.ff-rgb-sample { width:65px; height:28px; border-width:1px; border-color:rgb(181,247,255); }
+.ff-rgb-before, .ff-rgb-after { width:50%; height:100%; }
+.ff-rgb-hex-label { color:rgb(181,247,255); }
+.ff-rgb-hex { width:92px; height:28px; }
+.ff-rgb-row .ff-input > .unity-text-field__input { -unity-text-align:middle-center; padding:1px; }
+.ff-rgb-row .ff-rgb-invalid > .unity-text-field__input { color:rgb(255,155,148); background-color:rgba(120,12,17,.75); }
+.ff-rgb-apply { width:86px; height:30px; }

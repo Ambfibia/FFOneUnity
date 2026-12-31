@@ -1,5 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
-  <ui:Template name="ColorPalette" src="ColorPalette.uxml" />
+  <ui:Template name="ColorPalette" src="RgbPalette.uxml" />
   <ui:Template name="CreationSwatch" src="CreationSwatch.uxml" />
   <Style src="../Styles/FFTheme.uss" />
   <Style src="../Styles/ColorPalette.uss" />
@@ -116,6 +116,10 @@
                 <ui:Button class="ff-button creation-rect creation-slice-standard barber-next creation-body-next" />
               </ui:VisualElement>
             </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:VisualElement class="barber-traits" picking-mode="Ignore">
+            <ui:DropdownField class="ff-character-choice ff-character-voice" />
+            <ui:DropdownField class="ff-character-choice ff-character-personality" />
           </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement class="barber-review" picking-mode="Ignore">

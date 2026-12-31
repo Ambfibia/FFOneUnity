@@ -18,6 +18,7 @@ namespace FFOne.UI
             public readonly ScrollView List;
             public readonly Label Status;
             public readonly List<(Button button, float price)> Rows = new();
+            public VisualElement LastVendorControl, LastInventoryControl;
             public bool Opening = true;
 
             public VendorView(TemplateContainer template)
@@ -32,7 +33,28 @@ namespace FFOne.UI
 
         VendorView vendorView;
         string VendorText(string key) => LocalizationCatalog.Lookup("ui.vendor." + key, language);
-        string VendorPrice(float price) => VendorText("item.price").Replace("{price}", price.ToString("0", CultureInfo.InvariantCulture));
+        string VendorPrice(float price) => VendorText("item.price").Substitute("{price}", price.ToString("0", CultureInfo.InvariantCulture));
+
+        internal VisualElement VendorPadAction(List<VisualElement> choices, bool left, VisualElement current)
+        {
+            var view = vendorView;
+            if (view == null) return null;
+            if (choices.Contains(current))
+            {
+                if (view.Panel.Contains(current)) view.LastVendorControl = current;
+                else view.LastInventoryControl = current;
+            }
+
+            // A tab change or buyback can replace the rows while the inventory has focus.
+            var previous = left ? view.LastVendorControl : view.LastInventoryControl;
+            if (choices.Contains(previous)) return previous;
+            if (left)
+                return choices.Find(b => b.ClassListContains("vendor-row"))
+                    ?? choices.Find(b => b.ClassListContains(serviceBuyback ? "vendor-restore" : "vendor-buy"));
+            return choices.Find(b => b.ClassListContains("inventory-bag-slot") && b.ClassListContains("inventory-item-occupied"))
+                ?? choices.Find(b => b.ClassListContains("inventory-bag-slot"))
+                ?? choices.Find(b => b.ClassListContains("inventory-equipment-tab"));
+        }
 
         void BindVendor(VisualElement root, VisualElement shell, TemplateContainer template)
         {
@@ -42,7 +64,7 @@ namespace FFOne.UI
             shell.Add(panel);
 
             var title = FFView.RequireClass<Label>(panel, "vendor-title");
-            title.text = VendorText("shopkeeper").Replace("{name}", NpcSpeaker(serviceDefinition.Type));
+            title.text = VendorText("shopkeeper").Substitute("{name}", NpcSpeaker(serviceDefinition.Type));
             FFWidgets.AutoFit(title);
             string key = $"tabledata.npc.service.{serviceDefinition.ServiceNumber}.str_service";
             var greeting = FFView.RequireClass<Label>(panel, "vendor-greeting");
@@ -157,9 +179,9 @@ namespace FFOne.UI
             row.tooltip = title.text;
             if (content != null)
             {
-                FFView.RequireClass<Label>(row, "vendor-level").text = VendorText("item.level").Replace("{level}", content.RequiredLevel.ToString());
+                FFView.RequireClass<Label>(row, "vendor-level").text = VendorText("item.level").Substitute("{level}", content.RequiredLevel.ToString());
                 if (item.ItemType == 10)
-                    FFView.RequireClass<Label>(row, "vendor-speed").text = VendorText("item.vehicle_speed").Replace("{speed}", content.VehicleSpeed.ToString());
+                    FFView.RequireClass<Label>(row, "vendor-speed").text = VendorText("item.vehicle_speed").Substitute("{speed}", content.VehicleSpeed.ToString());
             }
             var cost = FFView.RequireClass<Label>(row, "vendor-price");
             cost.text = VendorPrice(price);
@@ -177,10 +199,10 @@ namespace FFOne.UI
                 row.button.EnableInClassList("vendor-row--expensive", row.price > session.Snapshot.Taros);
             view.Panel.EnableInClassList("vendor-panel--empty", view.Rows.Count == 0);
             view.Status.text = serviceMessage.Length > 0 ? serviceMessage
-                : servicePending != 0 ? T("Waiting for server…", "Ожидание сервера…")
+                : servicePending != 0 ? T("ui.vendor.waiting_for_server")
                 : view.Rows.Count > 0 ? ""
-                : serviceBuyback ? T("No items available for buyback.", "Нет предметов для выкупа.")
-                : T("The vendor has no items for sale.", "У продавца нет товаров.");
+                : serviceBuyback ? T("ui.vendor.no_items_available_for_buyback")
+                : T("ui.vendor.the_vendor_has_no_items_for_sale");
         }
 
         enum VendorAction { Buy, Sell, Buyback }
@@ -210,7 +232,7 @@ namespace FFOne.UI
             var field = FFView.RequireClass<TextField>(card, "vendor-quantity");
             var total = FFView.RequireClass<Label>(card, "vendor-total");
             yes.text = VendorText("popup." + action.ToString().ToLowerInvariant());
-            no.text = T("CANCEL", "ОТМЕНА");
+            no.text = T("ui.vendor.cancel");
             card.EnableInClassList("vendor-item-card--stack", maximum > 1);
             field.value = "1";
             if (keypad)
@@ -342,7 +364,7 @@ namespace FFOne.UI
             }
             FFView.RequireClass<Image>(card, "vendor-item-icon").image = FFWidgets.Texture(item.IconAddress);
             Set("item-name", item.Name);
-            Set("item-level", VendorText("item.level").Replace("{level}", item.RequiredLevel.ToString()));
+            Set("item-level", VendorText("item.level").Substitute("{level}", item.RequiredLevel.ToString()));
             FFView.RequireClass<Label>(card, "vendor-item-description").text = item.Description;
             Set("item-status", Copy("popup.status"));
             Set("item-info", Copy("popup.info"));
@@ -359,7 +381,7 @@ namespace FFOne.UI
             Set("range", item.ItemType == 10 ? item.VehicleSpeed.ToString() : item.AttackRange?.ToString("0.##") ?? unavailable);
             Set("rarity-caption", Copy("popup.rarity"));
             Set("rarity", item.Rarity > 0 && item.Rarity < rarities.Length ? Copy("rarity." + rarities[item.Rarity]) : unavailable);
-            Set("trade-caption", T("Trading", "Обмен"));
+            Set("trade-caption", T("ui.vendor.trading"));
             Set("trade", Copy(item.Tradable ? "popup.trade_value" : "popup.not_tradable"));
         }
     }

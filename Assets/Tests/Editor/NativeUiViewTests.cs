@@ -172,6 +172,9 @@ namespace FFOne.Tests
             // Exercise real bindings without connecting to a server or changing user preferences.
             void Invoke(string name) => typeof(FrontendController).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance).Invoke(controller, null);
             Invoke("BuildSelection");
+            settings.clearColor = true;
+            controller.LayoutSelection(target.width, target.height);
+            yield return null;
             yield return CheckRosterMusicLabels(root, controller);
             var roster = root.Q("roster-slot-1");
             yield return null;
@@ -184,13 +187,7 @@ namespace FFOne.Tests
                 var texture = disk.resolvedStyle.backgroundImage;
                 Assert.That(texture.sprite != null || texture.texture != null, Is.True);
             }
-            int requestedSlot = 0;
-            controller.CreateCharacterRequested += slot => requestedSlot = slot;
-            using (var submit = NavigationSubmitEvent.GetPooled())
-            {
-                var create = root.Q<Button>("create-character"); submit.target = create; create.SendEvent(submit);
-            }
-            Assert.That(requestedSlot, Is.EqualTo(1), "UXML create control must call the existing roster controller.");
+            yield return CheckCharacterPrivileges(root, controller);
             root.Q("character-selection").style.display = DisplayStyle.None;
             foreach (string language in new[] { "en", "ru" })
             {
@@ -213,7 +210,61 @@ namespace FFOne.Tests
             }
         }
 
-        static IEnumerator CheckRosterMusicLabels(VisualElement root, FrontendController controller)
+        IEnumerator CheckCharacterPrivileges(VisualElement root, FrontendController controller)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            root.styleSheets.Add(ContentAssets.Load<StyleSheet>("ui/styles/FFTheme"));
+            root.styleSheets.Add(ContentAssets.Load<StyleSheet>("ui/styles/Frontend"));
+            typeof(FrontendController).GetField("frontendDialogsAsset", flags).SetValue(controller,
+                AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(ContentPaths.Resolve("Assets/UI/Views/FrontendDialogs.uxml")));
+            var create = root.Q<Button>("create-character");
+            void Submit(Button target)
+            {
+                using var submit = NavigationSubmitEvent.GetPooled();
+                submit.target = target;
+                target.SendEvent(submit);
+            }
+            int requestedSlot = 0;
+            bool restricted = false;
+            controller.CreateCharacterRequested += (slot, playerOnly) => { requestedSlot = slot; restricted = playerOnly; };
+            Submit(create);
+            Assert.That(requestedSlot, Is.EqualTo(1), "Ordinary accounts go straight to creation.");
+            Assert.That(restricted, Is.False);
+            controller.Session.GetType().GetProperty("CanChooseCharacterPrivileges").SetValue(controller.Session, true);
+            foreach (var language in new[] { "ru", "en" })
+            {
+                typeof(FrontendController).GetField("language", flags).SetValue(controller, language);
+                requestedSlot = 0;
+                Submit(create);
+                yield return null;
+                yield return null;
+                yield return null;
+                var modal = root.Q(className: "ff-frontend-dialog--privileges");
+                Assert.That(requestedSlot, Is.Zero);
+                Assert.That(modal.parent, Is.SameAs(UiLayers.For(root).Host(UiLayer.Dialog)));
+                Assert.That(modal.worldBound, Is.EqualTo(root.worldBound));
+                // The backdrop is the modal itself. Contains only checks descendants.
+                Assert.That(root.panel.Pick(new Vector2(5, 5)), Is.SameAs(modal));
+                foreach (string role in new[] { "ff-create-as-player", "ff-create-as-admin", "ff-cancel-privileges" })
+                {
+                    var button = modal.Q<Button>(className: role);
+                    Assert.That(root.panel.Pick(button.worldBound.center), Is.SameAs(button));
+                    Assert.That(button.text, Is.Not.Empty);
+                }
+                SavePreview("character-privileges-" + language);
+                Submit(modal.Q<Button>(className: "ff-cancel-privileges"));
+                Assert.That(requestedSlot, Is.Zero);
+                Assert.That(modal.parent, Is.Null);
+                Submit(create);
+                yield return null;
+                Submit(root.Q<Button>(className: language == "ru" ? "ff-create-as-player" : "ff-create-as-admin"));
+                Assert.That(requestedSlot, Is.EqualTo(1));
+                Assert.That(restricted, Is.EqualTo(language == "ru"));
+                Assert.That(root.Q(className: "ff-frontend-dialog--privileges"), Is.Null);
+            }
+        }
+
+        IEnumerator CheckRosterMusicLabels(VisualElement root, FrontendController controller)
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var language = typeof(FrontendController).GetField("language", flags);
@@ -229,6 +280,14 @@ namespace FFOne.Tests
                 playMusic.SetValue(controller, enabled);
                 refresh.Invoke(controller, new object[] { null });
                 yield return null;
+                foreach (var role in new[] { "ff-character-class", "ff-character-personality" })
+                {
+                    var choice = FFView.RequireClass<DropdownField>(root, role);
+                    Assert.That(choice.choices, Is.EqualTo(new[] { locale == "ru" ? "Герой" : "Hero" }));
+                    Assert.That(choice.index, Is.Zero);
+                    Assert.That(choice.worldBound.Overlaps(root.Q<Button>("delete-character").worldBound), Is.False);
+                }
+                if (enabled) SavePreview("roster-traits-" + locale);
                 var background = button.resolvedStyle.backgroundImage;
                 var asset = background.sprite ? (Object)background.sprite : background.texture;
                 Assert.That(AssetDatabase.GetAssetPath(asset), Is.EqualTo(

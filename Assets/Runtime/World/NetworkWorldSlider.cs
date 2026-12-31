@@ -34,19 +34,24 @@ namespace FFOne.World
 
     public sealed partial class NetworkWorldController
     {
-        NetworkEntityView slider;
+        NetworkEntityView carrier;
         Transform support;
         Collider supportSurface;
         Matrix4x4 supportMatrix;
         Vector3 passengerLocal;
-        public int SliderId => slider && slider.gameObject.activeInHierarchy ? slider.Entity.Id : 0;
-        public Vector3 SliderLocalPosition => SliderId != 0 ? slider.transform.InverseTransformPoint(Player.position) : Vector3.zero;
+        public int SliderId => carrier && carrier.gameObject.activeInHierarchy &&
+            carrier.Entity.Kind == WorldEntityKind.Transportation ? carrier.Entity.Id : 0;
+        public Vector3 SliderLocalPosition => SliderId != 0 ? carrier.transform.InverseTransformPoint(Player.position) : Vector3.zero;
 
         void CarrySlider()
         {
-            if (!support) return;
+            if (!support)
+            {
+                if (carrier) LeaveSlider();
+                return;
+            }
             if (!supportSurface || !supportSurface.enabled || !supportSurface.gameObject.activeInHierarchy ||
-                Riding || Jumping || Ziplining)
+                carrier && carrier.Entity.Hidden || Riding || Jumping || Ziplining)
             { LeaveSlider(); return; }
             var currentMatrix = support.localToWorldMatrix;
             if (currentMatrix == supportMatrix) return;
@@ -59,7 +64,8 @@ namespace FFOne.World
                 var before = Player.position;
                 // NetworkWorldEntities syncs vehicle colliders. Animated world
                 // platforms also move in Update, before the next physics step.
-                if (slider) NativePlayerMotor.Teleport(motor, destination);
+                if (carrier)
+                    NativePlayerMotor.Teleport(motor, destination);
                 else
                 {
                     Physics.SyncTransforms();
@@ -70,7 +76,7 @@ namespace FFOne.World
                 }
                 if (RevertUncoveredStep(before)) { LeaveSlider(); return; }
                 Stream.Anchor = Player.position;
-                Moved?.Invoke(Player.position, yaw);
+                Moved?.Invoke(Player.position, Player.eulerAngles.y);
             }
         }
         void UpdatePassengerFooting()
@@ -99,26 +105,33 @@ namespace FFOne.World
 
         internal void SliderContact(ControllerColliderHit hit)
         {
+            if (PersonalVehicleMounted)
+                vehicleMotion.ConsiderWall(motor, hit.collider, hit.point, hit.normal, vehicleProfile.Get(MotionField.CanJump, 1) > 0);
             if (jumpPadPower == 0) jumpPadPower = jumpPadContact.Consume(hit.collider);
-            if (hit.normal.y < .5f) return;
+            if (vertical > 0 || hit.normal.y < Mathf.Cos(motor.slopeLimit * Mathf.Deg2Rad)) return;
             AttachSupport(hit.collider);
         }
 
         internal void AttachSupport(Collider surface)
         {
+            if (!surface || surface.isTrigger || surface == supportSurface) return;
             var platform = surface.GetComponentInParent<NetworkEntityView>();
-            if (platform?.Entity?.Kind != WorldEntityKind.Transportation) platform = null;
-            var next = platform ? platform.transform : surface.GetComponentInParent<MovingWorldPlatform>()?.transform;
+            // Cars and trucks are NPCs with a solid mesh under the animated
+            // chassis. Keep that local anchor without sending a bus ID for an NPC.
+            bool chassis = platform && platform.IsNpc && !platform.Entity.Hidden && surface is MeshCollider;
+            if (!chassis && platform?.Entity?.Kind != WorldEntityKind.Transportation) platform = null;
+            var next = chassis ? surface.transform : platform ? platform.transform :
+                surface.GetComponentInParent<MovingWorldPlatform>()?.transform;
             if (!next) return;
             supportSurface = surface;
             if (next != support)
             {
-                slider = platform;
+                carrier = platform;
                 support = next;
                 passengerLocal = next.InverseTransformPoint(Player.position);
                 supportMatrix = next.localToWorldMatrix;
             }
         }
-        void LeaveSlider() { slider = null; support = null; supportSurface = null; }
+        void LeaveSlider() { carrier = null; support = null; supportSurface = null; }
     }
 }

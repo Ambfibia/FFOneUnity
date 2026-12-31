@@ -17,7 +17,18 @@ namespace FFOne.Content
         readonly List<GameObject> displayedParts = new();
         GameObject actor;
         SkirtPose skirtPose;
-        Transform leftFoot, rightFoot;
+        HairPose hairPose;
+        FaceBlink blink;
+        List<(Material material, Color emission)> previewHair;
+        Material previewIris;
+        Transform leftFoot, rightFoot, head;
+        Vector3 headForward;
+        Transform lookTarget;
+        float? lookHeight;
+        Quaternion? animatedHeadPose;
+        Vector2 lookAngles, lastGoal;
+        float turnDurationScale;
+        bool turning;
         int anchoredStance;
         Vector3 footCenter, stanceOrigin;
         string actorGender;
@@ -27,6 +38,7 @@ namespace FFOne.Content
         public string LastError { get; private set; }
         public bool IsReady => actor != null && ready;
         public NativePlayerAnimator PlayerAnimation => playerAnimation;
+        internal IReadOnlyList<GameObject> DisplayedParts => displayedParts;
         internal Action<NativeAvatarPreview, string> MotionSound;
 
         void PlayMotionSound(string cue) => MotionSound?.Invoke(this, cue);
@@ -42,10 +54,25 @@ namespace FFOne.Content
 
         public void Apply(CharacterInfo character) => Apply(character, false);
 
+        internal void ApplyDraftTints(CharacterStyle style)
+        {
+            if (previewHair != null)
+            {
+                var color = ColorAt("hair", style.HairColor);
+                foreach (var (material, emission) in previewHair)
+                    NativeAvatarMaterials.Tint(material, color, emission);
+            }
+            if (previewIris) previewIris.SetVector("_IrisTint", UI.ColorPalette.Tint(style.EyeColor));
+        }
+
         internal void Apply(CharacterInfo character, bool previewPose)
         {
             if (character == null) { Clear(); return; }
             GameObject candidate = null;
+            GameObject hair = null;
+            FaceBlink nextBlink = null;
+            var nextHairMaterials = previewPose ? new List<(Material, Color)>() : null;
+            Material nextIris = null;
             var pendingParts = new List<GameObject>();
             var pendingMaterials = new List<Material>();
             try
@@ -100,15 +127,18 @@ namespace FFOne.Content
                         throw new InvalidDataException($"No accepted {gender} {category} model for ID {itemId} ({exactRoute ?? "unresolved model"}).");
                     var prefab = Load<GameObject>(path);
                     var part = Instantiate(prefab, candidate.transform, false);
+                    if (category == "hair") hair = part;
                     part.SetActive(false);
                     pendingParts.Add(part);
                     var textureName = emptyApparel ? EmptyApparelTexture(gender) : (string)(visual["primaryTexture"] as JObject)?["trueName"];
-                    Texture2D whiteIris = null;
+                    Texture2D whiteIris = null, closedEyes = null;
                     if (category == "face")
                     {
                         if (UI.ColorPalette.IsCustom(style.EyeColor))
                             whiteIris = Load<Texture2D>(BodyTexturePath(category, visual, textureName + "_j"));
                         textureName += EyeTextureSuffix(style.EyeColor);
+                        string blinkPath = BlinkTexturePath(textureName);
+                        if (blinkPath != null) closedEyes = Load<Texture2D>(blinkPath);
                     }
                     if (category == "hair") textureName += "_a";
                     string texturePath = BodyTexturePath(category, emptyApparel ? null : visual, textureName);
@@ -140,11 +170,16 @@ namespace FFOne.Content
                         var replacements = renderer.sharedMaterials.Select(source => {
                             var material = new Material(source);
                             pendingMaterials.Add(material);
-                            NativeAvatarMaterials.Bind(material, category, primary, null, skin, skinColor, hairColor);
-                            if (whiteIris && material.GetTexture("_MainTex") == primary && material.HasProperty("_IrisTint"))
+                            NativeAvatarMaterials.Bind(material, category, primary, null, skin, skinColor, hairColor, nextHairMaterials);
+                            if (category == "face" && material.GetTexture("_MainTex") == primary)
                             {
-                                material.SetTexture("_IrisWhite", whiteIris);
-                                material.SetVector("_IrisTint", UI.ColorPalette.Shade(style.EyeColor - UI.ColorPalette.FirstCustom));
+                                if (whiteIris && material.HasProperty("_IrisTint"))
+                                {
+                                    material.SetTexture("_IrisWhite", whiteIris);
+                                    material.SetVector("_IrisTint", UI.ColorPalette.Tint(style.EyeColor));
+                                    nextIris = material;
+                                }
+                                if (closedEyes) nextBlink = new FaceBlink(material, textureName, closedEyes);
                             }
                             return material;
                         }).ToArray();
@@ -153,6 +188,11 @@ namespace FFOne.Content
                 }
                 int weaponType = AddEquippedParts(character, gender, candidate, bones, actorRootPath, pendingParts, pendingMaterials, hairColor, showGlasses);
                 var nextSkirt = reuse ? skirtPose : SkirtPose.FromRig(bones);
+                // Capture the forward axis before Mecanim evaluates the first pose.
+                // The exported Biped head's local Z is not the character's gaze.
+                bones.TryGetValue(actorRootPath + Spine + "/Bip01 Head", out var nextHead);
+                var forward = !reuse && nextHead ? nextHead.InverseTransformDirection(transform.forward) : headForward;
+                var nextHair = reuse ? hairPose : nextHead ? new HairPose(nextHead, forward) : null;
                 NativePlayerAnimator nextAnimation;
                 if (reuse) nextAnimation = playerAnimation;
                 else
@@ -178,13 +218,20 @@ namespace FFOne.Content
                 ownedMaterials.Clear(); ownedMaterials.AddRange(pendingMaterials);
                 if (skirtPose != nextSkirt) skirtPose?.Dispose();
                 actor = candidate; actorGender = gender; playerAnimation = nextAnimation; actorBones = bones; skirtPose = nextSkirt;
+                maleVoice = character.MaleVoice;
+                hairPose = nextHair;
+                hairPose?.Bind(hair);
+                blink = nextBlink;
+                previewHair = nextHairMaterials;
+                previewIris = nextIris;
                 HnpcWeaponIdle = null;
                 if (!reuse)
                 {
                     playerAnimation.SourceSound += PlayMotionSound;
-                    actorBones.TryGetValue(RigRoot + LeftToe, out leftFoot);
-                    actorBones.TryGetValue(RigRoot + LeftToe.Replace(" L ", " R "), out rightFoot);
-                    anchoredStance = 0;
+                    head = nextHead;
+                    headForward = forward;
+                    ResetHeadTracking();
+                    BindStance();
                 }
                 skirtPose?.BindGarment(displayedParts);
                 foreach (var part in displayedParts)
@@ -289,6 +336,12 @@ namespace FFOne.Content
             int appearance = item.Option >> 16;
             return item.ItemId > 0 && item.ItemType is >= 0 and <= 6 && appearance > 0 ? appearance : item.ItemId;
         }
+        static string BlinkTexturePath(string textureName)
+        {
+            var brow = FaceBlink.BrowLine(textureName);
+            return brow == default ? null : TexturePath(textureName[0] + "_face_008_i");
+        }
+
         static string EyeTextureSuffix(int code)
         {
             if (UI.ColorPalette.IsCustom(code)) return "_e";
@@ -299,7 +352,7 @@ namespace FFOne.Content
         static Color ColorAt(string field, int code)
         {
             if (field == "hair" && UI.ColorPalette.IsCustom(code))
-                return UI.ColorPalette.Shade(code - UI.ColorPalette.FirstCustom);
+                return UI.ColorPalette.Tint(code);
             var rows = customization[field] as JArray ?? throw new InvalidDataException("Missing color table " + field);
             if (code < 1 || code > rows.Count) throw new InvalidDataException($"Invalid {field} code {code}.");
             var row = rows[code - 1];
@@ -346,6 +399,13 @@ namespace FFOne.Content
             parts.Reverse();
             return string.Join("/", parts);
         }
+        void BindStance()
+        {
+            actorBones.TryGetValue(RigRoot + LeftToe, out leftFoot);
+            actorBones.TryGetValue(RigRoot + LeftToe.Replace(" L ", " R "), out rightFoot);
+            anchoredStance = 0;
+        }
+
         // The standing clips translate both feet together. Compensate only on the
         // visual rig so breathing remains intact and the motor never moves.
         void StabilizeStance()
@@ -372,6 +432,7 @@ namespace FFOne.Content
         public void FinishPose()
         {
             if (!actor) return;
+            boardPose?.Restore();
             StabilizeStance();
             foreach (var part in displayedParts)
                 if (part && part.transform.parent && part.transform.parent != actor.transform)
@@ -381,7 +442,206 @@ namespace FFOne.Content
             FinishBoardPose();
             playerAnimation?.SampleWeaponTrail();
         }
-        void LateUpdate() { TickEmote(); FinishPose(); TickComputer(); }
+        const float MaxLookYaw = 84, MaxLookPitch = 30;
+
+        internal struct NpcLookSearch
+        {
+            readonly Vector3 origin, forward;
+            float nearestSquared;
+
+            internal NpcLookSearch(Transform player)
+            {
+                origin = player.position;
+                forward = player.forward;
+                const float range = 300 * .01f; // Server coordinates are centimetres.
+                nearestSquared = range * range;
+            }
+
+            internal bool Consider(Vector3 position)
+            {
+                var offset = position - origin;
+                float squared = offset.sqrMagnitude;
+                if (squared > nearestSquared) return false;
+                offset.y = 0;
+                if (offset.sqrMagnitude < .0001f || BeyondShoulder(Vector3.Angle(forward, offset))) return false;
+                nearestSquared = squared;
+                return true;
+            }
+        }
+
+        internal void SetLookTarget(Transform target, float? eyeHeight = null)
+        {
+            if (lookTarget != target) turning = false;
+            lookTarget = target;
+            lookHeight = eyeHeight;
+        }
+
+        void ResetHeadTracking()
+        {
+            lookTarget = null;
+            lookHeight = null;
+            animatedHeadPose = null;
+            lookAngles = lastGoal = default;
+            turning = false;
+        }
+
+        static bool BeyondShoulder(float degrees) => degrees > MaxLookYaw && !Mathf.Approximately(degrees, MaxLookYaw);
+
+        internal static Vector2 HeadAngles(Vector3 localDirection)
+        {
+            float yaw = Mathf.Atan2(localDirection.x, localDirection.z) * Mathf.Rad2Deg;
+            if (BeyondShoulder(Mathf.Abs(yaw))) return default;
+            float horizontal = new Vector2(localDirection.x, localDirection.z).magnitude;
+            float pitch = -Mathf.Atan2(localDirection.y, horizontal) * Mathf.Rad2Deg;
+            return new Vector2(Mathf.Clamp(pitch, -MaxLookPitch, MaxLookPitch), Mathf.Clamp(yaw, -MaxLookYaw, MaxLookYaw));
+        }
+
+        internal static Vector2 TurnHead(Vector2 current, Vector2 goal, float delta, float durationScale) =>
+            durationScale <= 0 ? goal : Vector2.MoveTowards(current, goal, 270 * delta / durationScale);
+
+        internal void TickHeadTracking(float delta)
+        {
+            if (!lookTarget || !head || HasActiveEmote || playerAnimation.IsDying)
+            {
+                ResetHeadTracking();
+                return;
+            }
+            Vector3 direction;
+            if (lookHeight is float height)
+            {
+                // Use the same horizontal origin as the search, independent of the clip's head sway.
+                direction = lookTarget.position - transform.position;
+                direction.y = height - head.position.y;
+            }
+            else direction = lookTarget.forward;
+            var goal = HeadAngles(transform.InverseTransformDirection(direction));
+            // Sample once per turn, including a change of speaker mid-turn. A moving
+            // camera keeps its rate until the head catches up and the input rests.
+            if (!turning && lookAngles != goal) turnDurationScale = UnityEngine.Random.value;
+            lookAngles = TurnHead(lookAngles, goal, delta, turnDurationScale);
+            turning = lookAngles != goal || goal != lastGoal;
+            lastGoal = goal;
+            var animated = Quaternion.LookRotation(head.TransformDirection(headForward), Vector3.up);
+            var desired = transform.rotation * Quaternion.Euler(lookAngles.x, lookAngles.y, 0);
+            animatedHeadPose = head.localRotation;
+            head.rotation = desired * Quaternion.Inverse(animated) * head.rotation;
+        }
+
+        void RestoreHeadPose()
+        {
+            if (animatedHeadPose is Quaternion pose && head) head.localRotation = pose;
+            animatedHeadPose = null;
+        }
+
+        sealed class FaceBlink
+        {
+            readonly Material face;
+            readonly Vector4 brow;
+            bool closed;
+            float remaining = NextDelay();
+
+            static float NextDelay() => UnityEngine.Random.Range(15f, 32f);
+
+            // The 256px eye decals share a UV layout, but the inner ends of the
+            // brows dip below the outer lashes. Trace the gap in top-left pixels
+            // with max(outerY, innerY - slope * abs(x - centreX)).
+            internal static Vector4 BrowLine(string textureName)
+            {
+                // The bearded variant uses the same joined brow as face 005.
+                if (textureName == "m_face_rugged") textureName = "m_face_005_a";
+                if (textureName?.Length != 12 || textureName[10] != '_') return default;
+                char variant = textureName[11];
+                if (variant is < 'a' or > 'j') return default;
+                return textureName[..10] switch
+                {
+                    "m_face_001" => new Vector4(128, 78, 95, .4f),
+                    "m_face_002" => new Vector4(128, 80, 93, .4f),
+                    "m_face_003" => new Vector4(128, 68, 80, .25f),
+                    "m_face_004" => new Vector4(128, 74, 89, .45f),
+                    "m_face_005" => new Vector4(128, 83, 106, .4f),
+                    "m_face_006" when variant == 'a' => new Vector4(128, 64, 64, 0),
+                    "m_face_006" when variant == 'e' => new Vector4(128, 80, 89, .2f),
+                    "m_face_007" => new Vector4(128, 76, 84, .2f),
+                    "m_face_008" when variant is 'b' or 'd' or 'g' => new Vector4(128, 81, 81, 0),
+                    "m_face_008" when variant < 'h' => new Vector4(128, 74, 79, .1f),
+                    "f_face_001" => new Vector4(115, 101, 111, .3f),
+                    "f_face_002" => new Vector4(115, 100, 108, .25f),
+                    "f_face_003" => new Vector4(115, 107, 119, .35f),
+                    "f_face_004" => new Vector4(115, 103, 121, .5f),
+                    "f_face_005" => new Vector4(115, 105, 120, .3f),
+                    "f_face_006" when variant == 'd' => new Vector4(115, 106, 115, .2f),
+                    "f_face_006" when variant <= 'e' => new Vector4(115, 100, 108, .25f),
+                    "f_face_007" => new Vector4(115, 99, 121, .6f),
+                    "f_face_008" when variant is 'b' or 'd' or 'g' => new Vector4(115, 113, 113, 0),
+                    "f_face_008" when variant < 'h' => new Vector4(115, 107, 113, .15f),
+                    // Closed expressions, full-face paint and unknown NPC decals.
+                    _ => default
+                };
+            }
+
+            internal FaceBlink(Material face, string textureName, Texture2D closedEyes)
+            {
+                this.face = face;
+                brow = BrowLine(textureName);
+                face.SetTexture("_BlinkEyes", closedEyes);
+                face.SetVector("_BlinkBand", textureName[0] == 'm'
+                    ? new Vector4(81, 126, 16, 240) : new Vector4(113, 158, 16, 215));
+            }
+
+            internal void Tick(float delta, bool emoting, NativePlayerAnimator motion)
+            {
+                if (!closed && emoting) return;
+                remaining -= delta;
+                if (closed)
+                {
+                    if (remaining <= 0 || emoting || motion.IsDying) Open();
+                    return;
+                }
+                if (remaining > 0) return;
+                if (motion.IsDying) { remaining = NextDelay(); return; }
+                closed = true;
+                remaining = .1f;
+                face.SetVector("_BlinkBrow", brow);
+            }
+
+            internal void Open()
+            {
+                remaining = NextDelay();
+                if (!closed || !face) return;
+                closed = false;
+                face.SetVector("_BlinkBrow", Vector4.zero);
+            }
+        }
+
+        internal void TickBlink(float delta) => blink?.Tick(delta, HasActiveEmote, playerAnimation);
+        internal void TickHair(float delta) => hairPose?.Tick(delta);
+
+        // Remove the previous procedural correction before Mecanim samples the next frame.
+        void Update()
+        {
+            RestoreHeadPose();
+            boardPose?.Restore();
+        }
+
+        void LateUpdate()
+        {
+            TickEmote();
+            TickBlink(Time.deltaTime);
+            FinishPose();
+            TickHeadTracking(Time.deltaTime);
+            TickHair(Time.deltaTime);
+            TickComputer();
+        }
+
+        void OnDisable()
+        {
+            RestoreHeadPose();
+            ResetHeadTracking();
+            blink?.Open();
+            boardPose?.Restore();
+            hairPose?.Reset();
+        }
+
         public void Clear()
         {
             ClearComputer();
@@ -393,8 +653,13 @@ namespace FFOne.Content
             ClearPersonalVehicle();
             if (actor) { actor.SetActive(false); Release(actor); }
             actor = null;
+            hairPose = null;
+            blink = null;
+            previewHair = null;
+            previewIris = null;
             HnpcWeaponIdle = null;
-            anchoredStance = 0; leftFoot = rightFoot = null;
+            anchoredStance = 0; leftFoot = rightFoot = head = null;
+            ResetHeadTracking();
             actorGender = null; playerAnimation = null; actorBones = null; skirtPose?.Dispose(); skirtPose = null; displayedParts.Clear();
             ready = false;
             foreach (var material in ownedMaterials) if (material) Release(material);

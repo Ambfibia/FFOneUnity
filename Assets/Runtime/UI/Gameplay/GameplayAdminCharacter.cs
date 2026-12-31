@@ -1,3 +1,4 @@
+using FFOne.Content;
 using System;
 using System.Threading.Tasks;
 using FFOne.Network;
@@ -28,11 +29,11 @@ namespace FFOne.UI
         {
             socialToken.ThrowIfCancellationRequested();
             if (!AdminAvailable || socialClient.World == null || socialClient.World.UserLevel > ChatCommandCatalog.Developer)
-                throw new InvalidOperationException(T("Admin menu unavailable.", "Меню администратора недоступно."));
+                throw new InvalidOperationException(T("ui.admin_character.admin_menu_unavailable"));
             int player = session.Snapshot.PlayerId;
             int current = CurrentAdminValue(key);
             if (player != socialClient.World.PlayerId || current < 0 || key == "level" && sendChat == null)
-                throw new InvalidOperationException(T("Character unavailable.", "Персонаж недоступен."));
+                throw new InvalidOperationException(T("ui.admin_character.character_unavailable"));
 
             int target = AdminCharacterTarget(key, current, amount, language == "ru");
             if (key == "invisible")
@@ -41,18 +42,18 @@ namespace FFOne.UI
                 if (target != current)
                     await AwaitChatReply(() => SendWorldChat("/invisible"), ProtocolWorld.SpecialStateSuccess,
                         p => MatchesAdminValueReply(key, player, target, p));
-                return target == 1 ? T("Mobs now ignore you.", "Мобы вас не замечают.") :
-                    T("Mobs can see you again.", "Мобы снова вас видят.");
+                return target == 1 ? T("ui.admin_character.mobs_now_ignore_you") :
+                    T("ui.admin_character.mobs_can_see_you_again");
             }
             if (key == "fly")
             {
                 if (target == 1 && !locationDebugWorld.CanFly)
-                    throw new InvalidOperationException(T("Cannot fly right now.", "Сейчас нельзя включить полёт."));
+                    throw new InvalidOperationException(T("ui.admin_character.cannot_fly_right_now"));
                 // Flight is a local motor mode and has no server reply.
                 await SendWorldChat(target == 1 ? "/fly on" : "/fly off");
                 if (CurrentAdminValue(key) != target)
-                    throw new InvalidOperationException(T("Flight mode did not change.", "Не удалось изменить режим полёта."));
-                return target == 1 ? T("Flight enabled.", "Полёт включён.") : T("Flight disabled.", "Полёт выключен.");
+                    throw new InvalidOperationException(T("ui.admin_character.flight_mode_did_not_change"));
+                return target == 1 ? T("ui.admin_character.flight_enabled") : T("ui.admin_character.flight_disabled");
             }
 
             await AwaitChatReply(() => SendWorldChat($"/{key} {target}"),
@@ -61,13 +62,13 @@ namespace FFOne.UI
 
             return key switch
             {
-                "level" => T($"Character level set to {target}.", $"Установлен уровень {target}."),
-                "batteryW" => T($"+{amount} weapon boosts. Total {target}.", $"+{amount} бустов оружия. Всего {target}."),
-                "batteryN" => T($"+{amount} Nano potions. Total {target}.", $"+{amount} зелий Нано. Всего {target}."),
-                "speed" => T($"Run speed set to {target} cm/s.", $"Скорость бега — {target} см/с."),
-                "jump" => T($"Jump speed set to {target} cm/s.", $"Скорость прыжка — {target} см/с."),
-                "taro" => T($"+{amount} Taros. Balance {target}.", $"+{amount} таро. На счету {target}."),
-                "fm" => T($"+{amount} Fusion Matter. Balance {target}.", $"+{amount} ед. материи слияния. Всего {target}."),
+                "level" => T("ui.admin_character.character_level_set_to_target").Substitute("{target}", target.ToString()),
+                "batteryW" => T("ui.admin_character.amount_weapon_boosts_total_target").Substitute("{amount}", amount.ToString()).Substitute("{target}", target.ToString()),
+                "batteryN" => T("ui.admin_character.amount_nano_potions_total_target").Substitute("{amount}", amount.ToString()).Substitute("{target}", target.ToString()),
+                "speed" => T("ui.admin_character.run_speed_set_to_target_cm_s").Substitute("{target}", target.ToString()),
+                "jump" => T("ui.admin_character.jump_speed_set_to_target_cm_s").Substitute("{target}", target.ToString()),
+                "taro" => T("ui.admin_character.amount_taros_balance_target").Substitute("{amount}", amount.ToString()).Substitute("{target}", target.ToString()),
+                "fm" => T("ui.admin_character.amount_fusion_matter_balance_target").Substitute("{amount}", amount.ToString()).Substitute("{target}", target.ToString()),
                 _ => throw new ArgumentOutOfRangeException(nameof(key))
             };
         }
@@ -78,13 +79,13 @@ namespace FFOne.UI
             {
                 case "level":
                     if (amount is < 1 or > 36)
-                        throw new ArgumentException(ru ? "Укажите уровень от 1 до 36." : "Enter a level from 1 to 36.");
+                        throw new ArgumentException(LocalizationCatalog.Lookup("ui.admin_character.enter_a_level_from_1_to_36", ru ? "ru" : "en"));
                     return amount;
                 case "speed":
                 case "jump":
                     const int max = NetworkWorldController.MaxChatMovementValue;
                     if (amount < 0 || amount > max)
-                        throw new ArgumentException(ru ? $"Укажите скорость от 0 до {max} см/с." : $"Enter a speed from 0 to {max} cm/s.");
+                        throw new ArgumentException(LocalizationCatalog.Lookup("ui.admin_character.enter_a_speed_from_0_to_max", ru ? "ru" : "en").Substitute("{max}", max.ToString()));
                     return amount;
                 case "fly":
                 case "invisible":
@@ -97,10 +98,10 @@ namespace FFOne.UI
                     // GM_SET_VALUE accepts an absolute balance. Check the headroom before adding.
                     int limit = key is "batteryW" or "batteryN" ? 9999 : AdminBalanceLimit;
                     if (current < 0 || current >= limit)
-                        throw new InvalidOperationException(ru ? "Баланс достиг предела." : "Balance limit reached.");
+                        throw new InvalidOperationException(LocalizationCatalog.Lookup("ui.admin_character.balance_limit_reached", ru ? "ru" : "en"));
                     int remaining = limit - current;
                     if (amount < 1 || amount > remaining)
-                        throw new ArgumentException(ru ? $"Можно добавить от 1 до {remaining}." : $"Add between 1 and {remaining}.");
+                        throw new ArgumentException(LocalizationCatalog.Lookup("ui.admin_character.add_between_1_and_remaining", ru ? "ru" : "en").Substitute("{remaining}", remaining.ToString()));
                     return current + amount;
                 default: throw new ArgumentOutOfRangeException(nameof(key));
             }

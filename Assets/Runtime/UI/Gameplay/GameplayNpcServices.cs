@@ -67,8 +67,8 @@ namespace FFOne.UI
                     }));break;
             }
             if (ShowServiceMissions(npc))
-                rows.Add(("npc-missions",T("MISSIONS","ЗАДАНИЯ"),MissionServiceIcon,()=>OpenNpcConversation(npc)));
-            rows.Add(("npc-dismiss",T("CLOSE","ЗАКРЫТЬ"),quest+"npcicon_exit",()=>Windows.Close()));
+                rows.Add(("npc-missions",T("ui.npc_services.missions"),MissionServiceIcon,()=>OpenNpcConversation(npc)));
+            rows.Add(("npc-dismiss",T("ui.npc_services.close"),quest+"npcicon_exit",()=>Windows.Close()));
 
             var root = BuildServiceRows(definition, rows);
             if (transportHub?.Npc == npc.NpcType)

@@ -27,6 +27,7 @@ namespace FFOne.UI
         public FusionClient Session { get; private set; }
         public string Language => language;
         public string VoiceLanguage => (string)preferences?.Committed["voice_locale"] ?? language;
+        internal float VoiceVolume => preferences == null ? 0 : AudioGain(preferences.Committed, "voice");
         public CharacterInfo SelectedCharacter { get; private set; }
         public VisualElement Root { get; private set; }
         public Image PreviewImage { get; private set; }
@@ -36,7 +37,7 @@ namespace FFOne.UI
         public event Action<float> RotatePreview;
         public event Action<WorldEntry> WorldEntered;
         public event Action<NetworkEvent> NetworkEventReceived;
-        public event Action<int> CreateCharacterRequested;
+        public event Action<int, bool> CreateCharacterRequested;
 
         CancellationTokenSource lifetime;
         RetrobutionAudioController audio;
@@ -178,7 +179,7 @@ namespace FFOne.UI
             TickServerHealth();
             DispatchNetworkEvents();
             TickGameplayUi();
-            TickGamepadNavigation();
+            if (gameplayUi?.TranslationConsumesInput != true && (!networkWorld || !networkWorld.DetachedCameraActive)) TickGamepadNavigation();
             if (!showingSelection || selectionRoot.style.display == DisplayStyle.None) return;
             RefreshSelectionPreviewStatus();
             selectionTime = (selectionTime + Time.unscaledDeltaTime) % FrontendLayout.BackgroundPeriod;
@@ -244,6 +245,16 @@ namespace FFOne.UI
 
         public void RefreshRoster() => PresentRoster(Session.Characters);
 
+        string VoiceKey(long uid) => $"ffone.voice.{profiles.Current.Key}.{uid}";
+
+        internal void SaveCharacterVoice(long uid, AvatarVoice voice)
+        {
+            if (uid <= 0) return;
+            if (voice == AvatarVoice.Auto) PlayerPrefs.DeleteKey(VoiceKey(uid));
+            else PlayerPrefs.SetInt(VoiceKey(uid), (int)voice);
+            PlayerPrefs.Save();
+        }
+
         void PresentRoster(IReadOnlyList<CharacterInfo> characters)
         {
             long selectedUid = SelectedCharacter?.Uid ?? 0;
@@ -254,17 +265,25 @@ namespace FFOne.UI
             {
                 var character = characters.FirstOrDefault(c => c.Slot == slot + 1);
                 bool occupied = character != null;
+                if (occupied)
+                    character.Voice = PlayerPrefs.GetInt(VoiceKey(character.Uid)) switch
+                    {
+                        1 => AvatarVoice.Male,
+                        2 => AvatarVoice.Female,
+                        _ => AvatarVoice.Auto
+                    };
                 slotButtons[slot].userData = character;
                 slotRows[slot].EnableInClassList("selection-slot-occupied", occupied);
                 slotButtons[slot].pickingMode = occupied ? PickingMode.Position : PickingMode.Ignore;
                 slotButtons[slot].focusable = occupied;
                 slotNames[slot].text = occupied ? character.DisplayName : "";
-                slotLevels[slot].text = occupied ? T("ui.character_select.level", "LEVEL {level}").Replace("{level}", character.Level.ToString()) : "";
+                slotLevels[slot].text = occupied ? T("ui.character_select.level", "LEVEL {level}").Substitute("{level}", character.Level.ToString()) : "";
                 slotLocations[slot].text = occupied ? CharacterLocations.Describe(character, language) : "";
                 RefreshSlotHighlight(slot);
             }
             avatarName.text = SelectedCharacter?.DisplayName ?? "";
             avatarGroup.EnableInClassList("roster-avatar-empty", SelectedCharacter == null);
+            rosterTraits.EnableInClassList("roster-traits--empty", SelectedCharacter == null);
             string background = SelectedCharacter == null ? "future/CSFutureBG_" : CharacterLocations.RosterLocation(SelectedCharacter)?.Background ?? "future/CSFutureBG_";
             if (background != currentBackground)
             {
@@ -297,11 +316,17 @@ namespace FFOne.UI
 
         void RequestCreate(int slot = 0)
         {
-            if (busy) return;
+            if (busy || modal != null) return;
             if (slot == 0) slot = Enumerable.Range(1, 4).FirstOrDefault(i => !Session.Characters.Any(c => c.Slot == i));
             if (slot == 0) return;
-            if (CreateCharacterRequested != null) CreateCharacterRequested(slot);
-            else ShowError(language == "ru" ? "Редактор персонажа ещё не подключён." : "Character creator is not connected yet.");
+            if (Session.CanChooseCharacterPrivileges) CharacterPrivilegesDialog(slot);
+            else BeginCharacterCreation(slot, false);
+        }
+
+        void BeginCharacterCreation(int slot, bool playerOnly)
+        {
+            if (CreateCharacterRequested != null) CreateCharacterRequested(slot, playerOnly);
+            else ShowError(T("ui.character_create.not_connected", "Character creator is not connected yet."));
         }
 
         async void Login()
@@ -310,7 +335,7 @@ namespace FFOne.UI
             SetPasswordVisible(false);
             string user = savedAccount ?? username.value?.Trim();
             if (string.IsNullOrWhiteSpace(user) || (savedAccount == null && string.IsNullOrEmpty(password.value)))
-            { ShowError(language == "ru" ? "Введите логин и пароль." : "Enter your username and password."); return; }
+            { ShowError(T("ui.login.missing_credentials", "Enter your username and password.")); return; }
             string secret = password.value;
             var server = profiles.Current;
             bool saved = savedAccount != null, remember = rememberAccount;
@@ -352,7 +377,8 @@ namespace FFOne.UI
             if (busy || SelectedCharacter == null) return;
             if (!SelectedCharacter.Style.AppearanceComplete)
             {
-                if (CreateCharacterRequested != null) CreateCharacterRequested(SelectedCharacter.Slot);
+                // A reserved name already has its privileges stored with the UID.
+                BeginCharacterCreation(SelectedCharacter.Slot, false);
                 return;
             }
             await RunOperation(EnterSelectedWorldAsync);
@@ -378,7 +404,7 @@ namespace FFOne.UI
                         var server = profiles.Current;
                         bool connectionLost = failure == null || IsLoginTransportFailure(failure);
                         if (connectionLost) MarkServerOffline(server);
-                        ReturnToLoginAfterDisconnect(failure?.Message ?? (language == "ru" ? "Сервер закрыл соединение." : "Server closed the connection."),
+                        ReturnToLoginAfterDisconnect(failure?.Message ?? T("ui.login.server_closed", "Server closed the connection."),
                             connectionLost ? server.Key : null);
                     }
                     else
@@ -416,6 +442,7 @@ namespace FFOne.UI
             create?.SetEnabled(!value && Session.Characters.Count < 4 && !Session.IsInWorld);
             delete?.SetEnabled(!value && SelectedCharacter != null && !Session.IsInWorld);
             enter?.SetEnabled(!value && SelectedCharacter != null && !Session.IsInWorld);
+            rosterTraits?.SetEnabled(!value && SelectedCharacter != null && !Session.IsInWorld);
             if (create != null) create.style.display = Session.Characters.Count < 4 ? DisplayStyle.Flex : DisplayStyle.None;
             if (delete != null) delete.style.display = SelectedCharacter != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (enter != null) enter.style.display = SelectedCharacter != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -479,6 +506,7 @@ namespace FFOne.UI
             if (busy) return;
             bool submitKey = evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter;
             var target = evt.target as VisualElement;
+            if (target is DropdownField || target?.GetFirstAncestorOfType<DropdownField>() != null) return;
             var targetButton = target as Button ?? target?.GetFirstAncestorOfType<Button>();
             if (loginRoot.style.display != DisplayStyle.None)
             {
@@ -512,6 +540,21 @@ namespace FFOne.UI
             }
         }
 
+        internal void LayoutSelection(float width, float height)
+        {
+            characterScale = FrontendLayout.CharacterScale(width, height);
+            var center = new Vector2(width / 2, height / 2);
+            FFWidgets.ScaledRect(selectionGroup, FrontendLayout.Selection(width, height), characterScale, center);
+            FFWidgets.ScaledRect(avatarGroup, FrontendLayout.Avatar(width, height), characterScale, center);
+            FFWidgets.ScaledRect(chrome, FrontendLayout.Chrome(width, height), characterScale, center);
+            // Wrap at the actual left edge, including windows smaller than the logical canvas.
+            FFWidgets.ScaledRect(panorama, new Rect(0, (height - 1440) / 2 + 418,
+                FrontendLayout.BackgroundWidth * backgrounds.Length, 477), characterScale, new Vector2(0, center.y));
+            PositionPanorama();
+            FFWidgets.ScaledRect(quit, new Rect(20, height - 38, 90, 23), characterScale, new Vector2(0, height));
+            FFWidgets.ScaledRect(fullscreen, new Rect(width - 45, height - 35, 35, 31), characterScale, new Vector2(width, height));
+        }
+
         void Layout()
         {
             if (!frontendInitialized || Root == null) return;
@@ -519,7 +562,6 @@ namespace FFOne.UI
             if (float.IsNaN(width) || width <= 0) width = Screen.width;
             if (float.IsNaN(height) || height <= 0) height = Screen.height;
             float uiScale = FrontendLayout.UiScale(height);
-            characterScale = FrontendLayout.CharacterScale(width, height);
             var center = new Vector2(width / 2, height / 2);
             FFWidgets.ScaledRect(loginPanel, FrontendLayout.Login(width, height), uiScale, center);
             if (browserPanel != null)
@@ -533,15 +575,7 @@ namespace FFOne.UI
             FFWidgets.Rect(loginBackground, (width - 1920 * backgroundScale) / 2,
                 (height - 1080 * backgroundScale) / 2, 1920 * backgroundScale, 1080 * backgroundScale);
             if (selectionGroup == null) return;
-            FFWidgets.ScaledRect(selectionGroup, FrontendLayout.Selection(width, height), characterScale, center);
-            FFWidgets.ScaledRect(avatarGroup, FrontendLayout.Avatar(width, height), characterScale, center);
-            FFWidgets.ScaledRect(chrome, FrontendLayout.Chrome(width, height), characterScale, center);
-            // Wrap at the actual left edge, including windows smaller than the logical canvas.
-            FFWidgets.ScaledRect(panorama, new Rect(0, (height - 1440) / 2 + 418,
-                FrontendLayout.BackgroundWidth * backgrounds.Length, 477), characterScale, new Vector2(0, center.y));
-            PositionPanorama();
-            FFWidgets.ScaledRect(quit, new Rect(20, height - 38, 90, 23), characterScale, new Vector2(0, height));
-            FFWidgets.ScaledRect(fullscreen, new Rect(width - 45, height - 35, 35, 31), characterScale, new Vector2(width, height));
+            LayoutSelection(width, height);
             if (status != null) FFWidgets.Rect(status, (width - 580) / 2, height - 68, 580, 58);
             LayoutFrontendDialog(width, height);
             FFWidgets.FitTree(Root);

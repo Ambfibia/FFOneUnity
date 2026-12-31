@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FFOne.Network;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -61,7 +62,7 @@ namespace FFOne.UI
             if (draft.Length == 0 || draft[0] is not ('/' or '!')) return;
             prefix = draft[0];
             russian = language == "ru";
-            title.text = russian ? "КОМАНДЫ" : "COMMANDS";
+            title.text = LocalizationCatalog.Lookup("ui.chat_command_hints.commands", russian ? "ru" : "en");
             first = selected = 0;
             nextArgument = null;
             int end = 1;
@@ -101,32 +102,32 @@ namespace FFOne.UI
                     (label == null || !label.StartsWith(partial, StringComparison.OrdinalIgnoreCase))) return;
                 string completed = start + value;
                 if (completed.Length <= ProtocolChat.MaximumTextUnits)
-                    matches.Add((command, label == null ? completed : completed + " — " + label, completed));
+                    matches.Add((command, label == null ? completed : label.WithPrefix(completed + " — "), completed));
             }
 
             void Formats()
             {
-                Offer("server", russian ? "Сантиметры, Z вверх" : "Centimetres, Z up");
-                Offer("unity", russian ? "Метры, Y вверх" : "Metres, Y up");
-                Offer("tile", russian ? "Сектор для /warp" : "Tile for /warp");
+                Offer("server", LocalizationCatalog.Lookup("ui.chat_command_hints.centimetres_z_up", russian ? "ru" : "en"));
+                Offer("unity", LocalizationCatalog.Lookup("ui.chat_command_hints.metres_y_up", russian ? "ru" : "en"));
+                Offer("tile", LocalizationCatalog.Lookup("ui.chat_command_hints.tile_for_warp", russian ? "ru" : "en"));
             }
 
             switch (command.Name, index)
             {
                 case ("viewloc" or "viweloc", 0):
-                    Offer("npc", russian ? "Мирные NPC" : "Friendly NPCs");
-                    Offer("mob", russian ? "Мобы" : "Mobs");
-                    Offer("player", russian ? "Все игроки" : "All players");
-                    Offer("all", russian ? "Все группы" : "All groups");
-                    Offer("self", russian ? "Мой персонаж" : "My character");
-                    Offer("pc", russian ? "Другие игроки" : "Other players");
-                    Offer("target", russian ? "Цель под прицелом" : "Current target");
-                    Offer("camera", russian ? "Камера" : "Camera");
-                    Offer("nano", russian ? "Мой Нано" : "My Nano");
-                    Offer("shiny", russian ? "Предметы в мире" : "World pickups");
-                    Offer("transport", russian ? "Транспорт" : "Transport");
-                    Offer("on", russian ? "Включить все" : "Show all");
-                    Offer("off", russian ? "Выключить все" : "Hide all");
+                    Offer("npc", LocalizationCatalog.Lookup("ui.chat_command_hints.friendly_npcs", russian ? "ru" : "en"));
+                    Offer("mob", LocalizationCatalog.Lookup("ui.chat_command_hints.mobs", russian ? "ru" : "en"));
+                    Offer("player", LocalizationCatalog.Lookup("ui.chat_command_hints.all_players", russian ? "ru" : "en"));
+                    Offer("all", LocalizationCatalog.Lookup("ui.chat_command_hints.all_groups", russian ? "ru" : "en"));
+                    Offer("self", LocalizationCatalog.Lookup("ui.chat_command_hints.my_character", russian ? "ru" : "en"));
+                    Offer("pc", LocalizationCatalog.Lookup("ui.chat_command_hints.other_players", russian ? "ru" : "en"));
+                    Offer("target", LocalizationCatalog.Lookup("ui.chat_command_hints.current_target", russian ? "ru" : "en"));
+                    Offer("camera", LocalizationCatalog.Lookup("ui.chat_command_hints.camera", russian ? "ru" : "en"));
+                    Offer("nano", LocalizationCatalog.Lookup("ui.chat_command_hints.my_nano", russian ? "ru" : "en"));
+                    Offer("shiny", LocalizationCatalog.Lookup("ui.chat_command_hints.world_pickups", russian ? "ru" : "en"));
+                    Offer("transport", LocalizationCatalog.Lookup("ui.chat_command_hints.transport", russian ? "ru" : "en"));
+                    Offer("on", LocalizationCatalog.Lookup("ui.chat_command_hints.show_all", russian ? "ru" : "en"));
+                    Offer("off", LocalizationCatalog.Lookup("ui.chat_command_hints.hide_all", russian ? "ru" : "en"));
                     Formats();
                     break;
                 case ("viewloc" or "viweloc", 1 or 2 or 3):
@@ -134,8 +135,8 @@ namespace FFOne.UI
                     if (!ChatLocation.AcceptsId(subject) && subject is not ("all" or "self" or "camera" or "nano" or "target" or "on")) break;
                     if (index == 1 && subject != "on")
                     {
-                        Offer("on", russian ? "Включить" : "Show");
-                        Offer("off", russian ? "Выключить" : "Hide");
+                        Offer("on", LocalizationCatalog.Lookup("ui.chat_command_hints.show", russian ? "ru" : "en"));
+                        Offer("off", LocalizationCatalog.Lookup("ui.chat_command_hints.hide", russian ? "ru" : "en"));
                     }
                     int idIndex = index > 1 && words[2].Equals("on", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
                     bool acceptsId = ChatLocation.AcceptsId(subject);
@@ -146,29 +147,29 @@ namespace FFOne.UI
                         if (index == idIndex && acceptsId && locationChoices != null)
                             foreach (var choice in locationChoices(subject))
                                 Offer(choice.Id.ToString(), choice.Name);
-                        nextArgument = index == 1 && subject != "on" ? (russian ? "Режим" : "Mode")
-                            : index == idIndex && acceptsId ? (russian ? "ID или формат" : "ID or format")
-                            : (russian ? "Формат" : "Format");
+                        nextArgument = index == 1 && subject != "on" ? (LocalizationCatalog.Lookup("ui.chat_command_hints.mode", russian ? "ru" : "en"))
+                            : index == idIndex && acceptsId ? (LocalizationCatalog.Lookup("ui.chat_command_hints.id_or_format", russian ? "ru" : "en"))
+                            : (LocalizationCatalog.Lookup("ui.chat_command_hints.format", russian ? "ru" : "en"));
                     }
                     break;
                 case ("rule", 0):
-                    Offer("1", russian ? "Транспорт" : "Vehicles");
-                    Offer("2", russian ? "Объединение предметов" : "Combining items");
+                    Offer("1", LocalizationCatalog.Lookup("ui.chat_command_hints.vehicles", russian ? "ru" : "en"));
+                    Offer("2", LocalizationCatalog.Lookup("ui.chat_command_hints.combining_items", russian ? "ru" : "en"));
                     break;
                 case ("viewnetinfo", 0): Offer("history"); break;
                 case ("announce" or "bcast", 0):
-                    Offer("0", russian ? "Зона" : "Area"); Offer("1", russian ? "Канал" : "Channel");
-                    Offer("2", russian ? "Шард" : "Shard"); Offer("3", russian ? "Все" : "Everyone");
+                    Offer("0", LocalizationCatalog.Lookup("ui.chat_command_hints.area", russian ? "ru" : "en")); Offer("1", LocalizationCatalog.Lookup("ui.chat_command_hints.channel", russian ? "ru" : "en"));
+                    Offer("2", LocalizationCatalog.Lookup("ui.chat_command_hints.shard", russian ? "ru" : "en")); Offer("3", LocalizationCatalog.Lookup("ui.chat_command_hints.everyone", russian ? "ru" : "en"));
                     break;
                 case ("fly", 0):
                 case ("user", 0): Offer("on"); Offer("off"); break;
-                case ("perms", 0): Offer(".", russian ? "Мои права" : "My permissions"); break;
+                case ("perms", 0): Offer(".", LocalizationCatalog.Lookup("ui.chat_command_hints.my_permissions", russian ? "ru" : "en")); break;
                 case ("perms", 2) when userLevel < 99: Offer("save"); break;
                 case ("changeai", 0): Offer("none"); break;
                 case ("changeai", 1): Offer("when_loaded"); Offer("always"); break;
                 case ("nano_active" or "nano_unequip", 0):
                 case ("nano_equip", 1):
-                    if (command.Name == "nano_active") Offer("-1", russian ? "Отозвать" : "Dismiss");
+                    if (command.Name == "nano_active") Offer("-1", LocalizationCatalog.Lookup("ui.chat_command_hints.dismiss", russian ? "ru" : "en"));
                     Offer("0"); Offer("1"); Offer("2"); break;
                 case ("nanoskill", 1) when int.TryParse(words[1], out int nanoId):
                     foreach (var tune in GameplayUiCatalog.Load().Tunes(nanoId))
@@ -232,21 +233,19 @@ namespace FFOne.UI
                 int index = first + i;
                 rows[i].EnableInClassList("ff-chat-choice--visible", index < matches.Count);
                 rows[i].EnableInClassList("ff-chat-choice--selected", index == selected);
-                rows[i].text = index < matches.Count ? matches[index].Caption : "";
+                rows[i].SetCopy(index < matches.Count ? matches[index].Caption : "");
             }
             var choice = matches[selected];
-            description.text = choice.Command.Description;
-            example.text = (russian ? "Пример  " : "Example  ") + prefix + choice.Command.Example;
+            description.SetCopy(choice.Command.Description);
+            string Text(string id) => LocalizationCatalog.Lookup("ui.chat_command_hints." + id, russian ? "ru" : "en");
+            example.SetCopy(Text("example").WithSuffix(prefix + choice.Command.Example));
             count.text = matches.Count > 1 ? $"{selected + 1} / {matches.Count}" : "";
             bool canComplete = choice.Completion != null && choice.Completion != input.value;
-            keys.text = nextArgument != null ? (russian ? "Аргумент  " : "Argument  ") + nextArgument
-                : matches.Count > 1 ? (russian ? "Вверх / вниз — выбор" : "Up / down — select")
-                : canComplete ? "" : (russian ? "Enter — отправить" : "Enter — send");
-            if (canComplete)
-            {
-                if (keys.text.Length != 0) keys.text += "    •    ";
-                keys.text += russian ? "Tab — дополнить" : "Tab — complete";
-            }
+            string hint = nextArgument != null ? Text("argument").WithSuffix(nextArgument)
+                : matches.Count > 1 ? Text("up_down_select")
+                : canComplete ? "" : Text("enter_send");
+            if (canComplete) hint = hint.Length == 0 ? Text("tab_complete") : hint.WithSuffix("    •    " + Text("tab_complete"));
+            keys.SetCopy(hint);
         }
     }
 }

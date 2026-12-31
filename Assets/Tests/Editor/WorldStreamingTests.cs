@@ -100,7 +100,36 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void CoordinateLookupMatchesEveryPublishedCellAcrossEdgesAndTeleports()
+        public void DetachedCameraStreamsSceneryWhileMotorRetainsItsOwnBorder()
+        {
+            var owner = new GameObject("Detached camera coverage");
+            try
+            {
+                var stream = owner.AddComponent<WorldStreamer>();
+                var plan = new WorldTilePlan();
+                stream.Anchor = new Vector3(3072, 0, 3072);
+                var eye = new GameObject("Eye").transform;
+                eye.SetParent(owner.transform);
+                eye.position = new Vector3(11.5f, 0, 6.5f) * WorldTileReference.Size;
+                stream.DetachedView = eye;
+                plan.Refresh(stream, WorldStreamer.MaximumViewRadius);
+                Assert.That(plan.MotorCells.Count, Is.EqualTo(4));
+                Assert.That(plan.Required.Count, Is.LessThanOrEqualTo(WorldStreamer.MaximumRoots));
+                Assert.True(plan.Contains(WorldTileReference.At(11, 6)));
+                foreach (var target in plan.MotorCells) Assert.True(plan.Contains(target.Tile));
+                stream.Anchor = eye.position;
+                plan.Refresh(stream, WorldStreamer.MaximumViewRadius);
+                Assert.That(plan.MotorCells.Count, Is.EqualTo(1));
+                Assert.AreEqual(plan.Required.Count, plan.Required.Select(c => c.Tile.Id).Distinct().Count());
+                stream.DetachedView = null;
+                plan.Refresh(stream, WorldStreamer.MaximumViewRadius);
+                Assert.AreSame(plan.Required, plan.MotorCells);
+            }
+            finally { Object.DestroyImmediate(owner); }
+        }
+
+        [Test]
+        public void CoordinateLookupMatchesEveryOverworldCellAcrossEdgesAndTeleports()
         {
             var owner = new GameObject("Coordinate streaming");
             try
@@ -109,6 +138,8 @@ namespace FFOne.Tests
                 var plan = new WorldTilePlan();
                 var cells = WorldTileReference.All();
                 Assert.AreEqual(170, cells.Length);
+                var overworld = cells.Where(tile => tile.X >= 3 || tile.Z >= 3).ToArray();
+                Assert.AreEqual(161, overworld.Length);
                 var probes = cells.SelectMany(tile => new[] { tile.Minimum, tile.Maximum,
                     (tile.Minimum + tile.Maximum) * .5f, tile.Minimum - new Vector3(.01f, 0, .01f) })
                     .Concat(new[] { new Vector3(179, 0, 4050), new Vector3(-100000, 0, -100000), Vector3.zero });
@@ -117,7 +148,7 @@ namespace FFOne.Tests
                 {
                     stream.Anchor = position;
                     plan.Refresh(stream, radius);
-                    var expected = cells.Select(t => (t.Id, Distance: t.DistanceSquared(position), t.X, t.Z))
+                    var expected = overworld.Select(t => (t.Id, Distance: t.DistanceSquared(position), t.X, t.Z))
                         .Where(t => t.Distance < radius * radius)
                         .OrderBy(t => t.Distance).ThenBy(t => t.Z).ThenBy(t => t.X)
                         .Select(t => (t.Id, t.Distance));
@@ -125,12 +156,14 @@ namespace FFOne.Tests
                         $"position={position}, radius={radius}");
                     Assert.LessOrEqual(plan.Required.Count, WorldStreamer.MaximumRoots);
                 }
+                Assert.IsEmpty(plan.Required, "The original tutorial district must not stream at the world origin.");
+                stream.Anchor = new Vector3(64, 10, 4864);
                 stream.MapNumber = int.MaxValue;
                 plan.Refresh(stream, 356);
                 Assert.IsEmpty(plan.Required);
                 stream.MapNumber = 0;
                 plan.Refresh(stream, 356);
-                Assert.AreEqual("map_00_00", plan.Required.Single().Tile.Id);
+                Assert.AreEqual("map_00_09", plan.Required.Single().Tile.Id);
             }
             finally { Object.DestroyImmediate(owner); }
         }
@@ -376,6 +409,107 @@ namespace FFOne.Tests
         GameObject owner;
 
         [UnityTest]
+        public IEnumerator TechSquareChangesFromTutorialToFloodedShore()
+        {
+            yield return new EnterPlayMode();
+            yield return ExerciseTechSquare();
+        }
+
+        IEnumerator ExerciseTechSquare()
+        {
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+
+            owner = new GameObject("Tech Square");
+            owner.SetActive(false);
+            var stream = owner.AddComponent<WorldStreamer>();
+            stream.terrainMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
+            stream.sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
+            stream.sun.transform.SetParent(owner.transform, false);
+            stream.sun.type = LightType.Directional;
+            stream.sun.transform.rotation = Quaternion.Euler(48, 75, 0);
+            var camera = new GameObject("Shore", typeof(Camera)).GetComponent<Camera>();
+            camera.transform.SetParent(owner.transform, false);
+            camera.fieldOfView = 52;
+            camera.farClipPlane = WorldObjectRange.DefaultHorizon;
+            var sky = camera.gameObject.AddComponent<Skybox>();
+            sky.material = Content.ContentAssets.Load<Tutorial.TutorialContent>("Tutorial/Content").Skybox;
+            var projection = camera.gameObject.AddComponent<WorldCameraProjection>();
+            stream.View = camera;
+            var target = RenderTexture.GetTemporary(1280, 720, 24);
+            camera.targetTexture = target;
+            try
+            {
+                Tutorial.TutorialController.SelectTutorialScenes(stream);
+                projection.Configure(stream, true);
+                stream.Anchor = camera.transform.position = Tutorial.TutorialController.StartPosition;
+                owner.SetActive(true);
+                yield return WaitForScene(stream, "map_11_00");
+                Assert.True(stream.CanMove);
+                Assert.NotNull(stream.SurfaceAt(stream.Anchor));
+                CollectionAssert.Contains(stream.LoadedSceneTileIds, "map_01_01");
+                CollectionAssert.Contains(stream.LoadedSceneTileIds, "map_00_01");
+                CollectionAssert.DoesNotContain(stream.LoadedSceneTileIds, "map_12_00");
+                Assert.True(stream.TilePresented("map_12_00"));
+                Assert.NotNull(stream.SurfaceAt(Tutorial.TutorialController.ToWorld(473.35745f, -100.82626f, 631.1213f)));
+                CollectionAssert.DoesNotContain(stream.LoadedSceneTileIds, "map_11_00");
+                CollectionAssert.Contains(stream.LoadedSceneTileIds, "map_11_01");
+                yield return ShoreView("channel", true);
+                yield return ShoreView("tutorial");
+                stream.Anchor = camera.transform.position = Tutorial.TutorialController.ToWorld(596.12f, -133, 985.67f);
+                yield return WaitForScene(stream, "map_11_00");
+                Assert.True(stream.CanMove);
+                Assert.NotNull(stream.SurfaceAt(stream.Anchor));
+
+                owner.SetActive(false);
+                stream.Tutorial = false;
+                sky.material = null;
+                projection.Configure(stream, false);
+                owner.SetActive(true);
+                yield return ShoreView("future");
+                CollectionAssert.DoesNotContain(stream.LoadedSceneTileIds, "map_01_01");
+                CollectionAssert.DoesNotContain(stream.LoadedSceneTileIds, "map_00_01");
+                CollectionAssert.Contains(stream.LoadedSceneTileIds, "map_11_00");
+                CollectionAssert.Contains(stream.LoadedSceneTileIds, "map_12_00");
+                for (int x = 0; x < 3; x++)
+                for (int z = 0; z < 3; z++)
+                    Assert.False(stream.Includes(x, z), WorldTileReference.IdAt(x, z));
+                Assert.True(stream.CanMove);
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+            }
+
+            IEnumerator ShoreView(string phase, bool channel = false)
+            {
+                stream.Anchor = camera.transform.position = channel
+                    ? new Vector3(6090, 65, 347)
+                    : new Vector3(5790, 37, 392);
+                camera.transform.LookAt(channel ? new Vector3(6110, -110, 465) : new Vector3(5700, -44, 265));
+                yield return WaitForScene(stream, "map_11_00");
+                for (int i = 0; i < 10; i++) yield return null;
+                Assert.True(sky.material, phase);
+                var previous = RenderTexture.active;
+                var frame = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+                try
+                {
+                    RenderTexture.active = target;
+                    frame.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                    System.IO.Directory.CreateDirectory("Logs/TechSquare");
+                    System.IO.File.WriteAllBytes("Logs/TechSquare/shore-" + phase + ".png", frame.EncodeToPNG());
+                }
+                finally
+                {
+                    RenderTexture.active = previous;
+                    Object.Destroy(frame);
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AddressablesLoadSparseGridAndReleaseWaterAfterAWarp()
         {
             yield return new EnterPlayMode();
@@ -400,13 +534,16 @@ namespace FFOne.Tests
             sceneWorld.transform.SetParent(owner.transform, false);
             var stream = sceneWorld.AddComponent<WorldStreamer>();
             stream.View = camera;
-            stream.Anchor = camera.transform.position = new Vector3(64, 10, 768);
+            // The eastern edge loads three scenes and borrows water from the next column.
+            var shore = new Vector3(8128, 10, 768);
+            var shoreScenes = new[] { "map_15_00", "map_15_01", "map_15_02" };
+            stream.Anchor = camera.transform.position = shore;
             camera.gameObject.AddComponent<WorldCameraProjection>().Configure(stream, false);
             sceneWorld.SetActive(true);
-            yield return WaitForScene(stream, "map_00_01");
-            var firstScene = stream.PresentedScenes.Single(scene => WorldTileReference.SceneId(scene.name) == "map_00_01");
+            yield return WaitForScene(stream, "map_15_01");
+            var firstScene = stream.PresentedScenes.Single(scene => WorldTileReference.SceneId(scene.name) == "map_15_01");
             Assert.AreEqual(active, SceneManager.GetActiveScene());
-            CollectionAssert.AreEquivalent(new[] { "map_00_00", "map_00_01", "map_00_02" }, stream.LoadedSceneTileIds);
+            CollectionAssert.AreEquivalent(shoreScenes, stream.LoadedSceneTileIds);
             Assert.Greater(stream.NeighborWaterVisuals, 0);
             Assert.Greater(stream.ColliderCount, 0);
 
@@ -423,9 +560,9 @@ namespace FFOne.Tests
             Assert.Zero(stream.VisualCount);
             Assert.Zero(stream.ColliderCount);
             Assert.Zero(stream.NeighborWaterVisuals);
-            stream.Anchor = camera.transform.position = new Vector3(64, 10, 768);
+            stream.Anchor = camera.transform.position = shore;
             sceneWorld.SetActive(true);
-            yield return WaitForScene(stream, "map_00_01");
+            yield return WaitForScene(stream, "map_15_01");
             Assert.Greater(stream.NeighborWaterVisuals, 0);
             Assert.Greater(stream.ColliderCount, 0);
             Assert.AreEqual(active, SceneManager.GetActiveScene());
@@ -442,11 +579,11 @@ namespace FFOne.Tests
             }
             sceneWorld.SetActive(false);
             Assert.False(stream.CanMove);
-            stream.Anchor = camera.transform.position = new Vector3(64, 10, 768);
+            stream.Anchor = camera.transform.position = shore;
             sceneWorld.SetActive(true);
-            yield return WaitForScene(stream, "map_00_01");
+            yield return WaitForScene(stream, "map_15_01");
             Assert.True(stream.CanMove);
-            CollectionAssert.AreEquivalent(new[] { "map_00_00", "map_00_01", "map_00_02" },
+            CollectionAssert.AreEquivalent(shoreScenes,
                 WorldDistrictSmoke.LoadedCells().Select(scene => WorldTileReference.SceneId(scene.name)));
             Assert.AreEqual(active, SceneManager.GetActiveScene());
         }

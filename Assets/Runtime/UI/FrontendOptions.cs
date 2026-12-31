@@ -17,6 +17,17 @@ namespace FFOne.UI
         int menuDismissedFrame = -1;
         JObject appliedGraphics;
         bool applySavedResolution;
+        readonly NvidiaLatency latency = new();
+
+        void OnEnable() => ApplyLatency(Application.isFocused);
+        void OnApplicationFocus(bool focused) => ApplyLatency(focused);
+        void OnDisable() => latency.Apply(0);
+
+        void ApplyLatency(bool focused)
+        {
+            if (isActiveAndEnabled && settings != null)
+                latency.Apply(focused ? (int)preferences.Committed["graphics"]["nvidia_latency"] : 0);
+        }
 
         void InitializeOptions()
         {
@@ -56,10 +67,10 @@ namespace FFOne.UI
 
         public void OpenSettings()
         {
-            if (busy || settings == null || settings.Visible) return;
+            if (busy || settings == null || settings.Visible || gameplayUi?.TranslationConsumesInput == true) return;
             CloseWorldMenu();
             RefreshBlockedPlayers();
-            settings.Open();
+            settings.Open(Session?.World?.UserLevel);
             if (networkWorld && gameplayUi != null) PlayUiSound("open_screen");
             UpdateWorldInputGate();
         }
@@ -88,19 +99,22 @@ namespace FFOne.UI
             string nextLanguage = (string)value["text_locale"];
             if (nextLanguage != language) SetLanguage(nextLanguage);
             PrepareAudioPreferences();
-            tutorial?.ConfigureCamera(preferences);
-            tutorial?.ApplyPreferences(value, playMusic);
-            gameplayUi?.ApplyDisplayPreferences(value);
+            tutorial?.ConfigureCamera(preferences, Session?.World?.UserLevel);
+            float walkSpeed = preferences.WalkSpeed(Session?.World?.UserLevel);
+            tutorial?.ApplyPreferences(value, playMusic, walkSpeed);
             if (networkWorld)
             {
                 networkWorld.Preferences = value;
-                networkWorld.ConfigureCamera(preferences);
+                networkWorld.WalkSpeed = walkSpeed;
+                networkWorld.ConfigureCamera(preferences, Session?.World?.UserLevel);
                 networkWorld.ApplyGraphics();
                 networkWorld.ApplyAvatarEffectsGain();
                 networkWorld.MouseSensitivity = (float)value["input"]["sensitivity"] / 5;
                 networkWorld.InvertMouseY = (bool)value["input"]["invert_y"];
             }
+            gameplayUi?.ApplyDisplayPreferences(value);
             var graphics = (JObject)value["graphics"];
+            ApplyLatency(Application.isFocused);
             if (appliedGraphics == null || !JToken.DeepEquals(graphics, appliedGraphics))
             {
                 if (appliedGraphics == null ? applySavedResolution : ((int)graphics["width"] != (int)appliedGraphics["width"] ||
@@ -120,6 +134,9 @@ namespace FFOne.UI
                 QualitySettings.anisotropicFiltering = (bool)graphics["anisotropic"] ? AnisotropicFiltering.ForceEnable : AnisotropicFiltering.Disable;
                 Shader.SetGlobalFloat("_FFOneDisableTerrainAnisotropy", (bool)graphics["anisotropic"] ? 0 : 1);
                 Shader.SetGlobalFloat("_FFOneDisableToon", (bool)graphics["toon"] ? 0 : 1);
+                Shader.SetGlobalFloat("_FFOneToonObjects", (bool)graphics["toon_objects"] ? 1 : 0);
+                Shader.SetGlobalFloat("_FFOneToonGround", (bool)graphics["toon_ground"] ? 1 : 0);
+                Shader.SetGlobalFloat("_FFOneCelShading", (bool)graphics["cel_shading"] ? 1 : 0);
                 QualitySettings.globalTextureMipmapLimit = (int)graphics["texture"];
             }
             appliedGraphics = (JObject)graphics.DeepClone();
@@ -161,7 +178,9 @@ namespace FFOne.UI
                 networkWorld.ConversationNpcId = gameplayUi?.ConversationNpcId;
                 networkWorld.InputBlocked = blocked;
                 networkWorld.MenuAutoRun = !modal && revivePrompt == null && gameplayState?.Snapshot.Hp > 0 && gameplayUi?.AllowsMenuAutoRun == true;
-                networkWorld.FullUiRequested = gameplayUi != null && (gameplayUi.UsesComputer || settings?.Visible == true);
+                // Opening the admin camera page must not replace a dance or autorun with the computer pose.
+                bool preserveMotion = gameplayUi?.Windows.Current == GameplayWindow.Admin && networkWorld.PreserveAdminMotion;
+                networkWorld.FullUiRequested = gameplayUi != null && (gameplayUi.UsesComputer && !preserveMotion || settings?.Visible == true);
                 networkWorld.InventoryLoopRequested = gameplayUi?.UsesInventoryLoop == true && settings?.Visible != true;
             }
             if (tutorial) tutorial.ExternalInputBlocked = blocked;
@@ -171,7 +190,7 @@ namespace FFOne.UI
 
         void ToggleWorldMenuCore(bool fromGameplayNavigation)
         {
-            if (busy || !fromGameplayNavigation && Time.frameCount == menuDismissedFrame) return;
+            if (busy || gameplayUi?.TranslationConsumesInput == true || !fromGameplayNavigation && Time.frameCount == menuDismissedFrame) return;
             if (settings?.Visible == true) { settings.GoBack(); return; }
             if (worldMenu != null) { CloseWorldMenu(); return; }
             if (!fromGameplayNavigation && gameplayUi?.CloseWindow() == true) { UpdateWorldInputGate(); return; }
@@ -203,7 +222,7 @@ namespace FFOne.UI
         {
             var button = FFView.Require<Button>(worldMenu, name);
             var label = FFView.Require<Label>(button, name + "-label");
-            label.text = FFStyle.Caption(T(key, fallback));
+            label.SetCopy(FFStyle.Caption(T(key, fallback)));
             FFWidgets.Font(label, false, 12);
             button.clicked += action;
         }

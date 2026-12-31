@@ -274,6 +274,7 @@ GameObject:
   - component: {fileID: 372413161179095914}
   - component: {fileID: 5491858826313634014}
   - component: {fileID: 6887548157097912465}
+  - component: {fileID: 2827912118917732936}
   m_Layer: 0
   m_Name: model
   m_TagString: Untagged
@@ -2379,3 +2380,24 @@ Transform:
   - {fileID: 3157035312660485480}
   m_Father: {fileID: 4060776271917273418}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2827912118917732936
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 766876445525753727}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5ee3989daf214b8c805f250337cb2f41, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldNpcSkins
+  surfaces:
+  - Renderer: {fileID: 1246832149103222594}
+    Slot: 0
+    Default: {fileID: 2100000, guid: 09031ac7228ac834b9c34593e9a716d4, type: 2}
+    Choices:
+    - Types: e3000000a5010000
+      Material: {fileID: 2100000, guid: cc7b4f43f10f548b94ec53e88607c2b8, type: 2}
+    - Types: 3202000067020000
+      Material: {fileID: 2100000, guid: 12213ba79952555bb03e22b687a3f757, type: 2}

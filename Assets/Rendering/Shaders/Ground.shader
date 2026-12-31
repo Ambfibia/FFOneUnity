@@ -8,6 +8,10 @@ Shader "FFOne/Ground"
         [HideInInspector] _Splat1("Layer 1", 2D) = "grey" {}
         [HideInInspector] _Splat2("Layer 2", 2D) = "grey" {}
         [HideInInspector] _Splat3("Layer 3", 2D) = "grey" {}
+        [HideInInspector] _Mask0("Mask 0", 2D) = "white" {}
+        [HideInInspector] _Mask1("Mask 1", 2D) = "white" {}
+        [HideInInspector] _Mask2("Mask 2", 2D) = "white" {}
+        [HideInInspector] _Mask3("Mask 3", 2D) = "white" {}
         [HideInInspector] _Metallic0("Metallic 0", Float) = 0
         [HideInInspector] _Metallic1("Metallic 1", Float) = 0
         [HideInInspector] _Metallic2("Metallic 2", Float) = 0
@@ -28,6 +32,7 @@ Shader "FFOne/Ground"
         {
             Name "ForwardLit"
             Tags { "LightMode"="UniversalForward" }
+            Stencil { Ref 2 WriteMask 3 Comp Always Pass Replace }
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex SplatmapVert
@@ -45,7 +50,7 @@ Shader "FFOne/Ground"
         UsePass "Hidden/Nature/Terrain/Utilities/PICKING"
     }
     Dependency "AddPassShader" = "Hidden/FFOne/GroundAdd"
-    Dependency "BaseMapShader" = "Hidden/Universal Render Pipeline/Terrain/Lit (Base Pass)"
+    Dependency "BaseMapShader" = "Hidden/FFOne/GroundBase"
     Dependency "BaseMapGenShader" = "Hidden/Universal Render Pipeline/Terrain/Lit (Basemap Gen)"
     Fallback "Universal Render Pipeline/Terrain/Lit"
 }

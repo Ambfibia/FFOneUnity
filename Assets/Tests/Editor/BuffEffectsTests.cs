@@ -14,6 +14,35 @@ namespace FFOne.Tests
         static void L(byte[] p, int o, long v) => Buffer.BlockCopy(BitConverter.GetBytes(v), 0, p, o, 8);
 
         [Test]
+        public void RadarAcceptsOnlyACompleteTargetOrAnExplicitReset()
+        {
+            var session = new GameplayUiSession(_ => null);
+            var entry = new WorldEntry { RawLoadData = new byte[2688], PlayerId = 1, Level = 1 };
+            session.SetWorld(entry);
+            ProtocolFrame Target(params int[] words) => new(ProtocolBuff.RadarTarget, ProtocolTravel.Words(words));
+            var frame = Target(72, 300, 500, -100);
+            Assert.IsTrue(session.ApplyFrame(frame));
+            Assert.That(session.Snapshot.RadarTarget.Value, Is.EqualTo((72, new Vector3(3, -1, 5))));
+            var before = session.Snapshot;
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Target(72, 300, 500)));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Target(72, 300, 500, -100, 1)));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Target(-1, 300, 500, -100)));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Target(0, 0, 0, 1)));
+            Assert.AreSame(before, session.Snapshot);
+            session.ApplyFrame(Target(72, 700, 500, -100));
+            Assert.That(session.Snapshot.RadarTarget.Value.Position.x, Is.EqualTo(7));
+            session.ApplyFrame(Target(0, 0, 0, 0));
+            Assert.IsNull(session.Snapshot.RadarTarget);
+            session.ApplyFrame(frame);
+            session.Relocate(7, 300, 500, -100);
+            Assert.IsNull(session.Snapshot.RadarTarget);
+            session.ApplyFrame(frame);
+            session.Clear();
+            Assert.IsNull(session.Snapshot.RadarTarget);
+            Assert.IsFalse(session.ApplyFrame(frame));
+        }
+
+        [Test]
         public void EggAcknowledgementReplaysOnlyItsAlreadyVisibleBuff()
         {
             var root = new GameObject("Nano and E.G.G. buffs");
@@ -130,6 +159,66 @@ namespace FFOne.Tests
             Assert.That(ProtocolBuff.TryNanoCondition(frame, 9, out int condition), Is.True);
             Assert.That(condition, Is.EqualTo(1 << 7));
         }
+        [TestCase(1)]
+        [TestCase(BuffState.EggSource)]
+        public void RunPowerOnlyAcceleratesTheRunningPartOfMovement(int source)
+        {
+            var player = new GameObject("Run power");
+            try
+            {
+                var world = player.AddComponent<NetworkWorldController>();
+                world.Buffs.Apply(new BuffUpdate { Id = 1, Source = source, Operation = 1, Condition = 1, Value = 230 }, 0);
+
+                float Speed(float forward, bool alt = false)
+                {
+                    var gait = NativePlayerMotor.Gait(0, forward, alt);
+                    return world.GroundSpeed(forward, gait.runBlend) * gait.walkScale;
+                }
+
+                float walk = NativePlayerMotor.WalkSpeed;
+                Assert.That(Speed(1, true), Is.EqualTo(walk));
+                Assert.That(Speed(-1, true), Is.EqualTo(walk));
+                Assert.That(Speed(.25f), Is.EqualTo(walk * .5f).Within(.0001f));
+                Assert.That(Speed(.6f), Is.EqualTo(walk));
+                Assert.That(Speed(.7f), Is.EqualTo(walk));
+                Assert.That(Speed(.85f), Is.EqualTo((walk + 10.3f) * .5f).Within(.0001f));
+                Assert.That(Speed(1), Is.EqualTo(10.3f).Within(.0001f));
+                Assert.That(Speed(-1), Is.EqualTo(6.3f).Within(.0001f));
+
+                world.ApplyChatMovementValue(6, 1200);
+                Assert.That(Speed(1, true), Is.EqualTo(walk));
+                Assert.That(Speed(1), Is.EqualTo(14.3f).Within(.0001f));
+                world.Buffs.Apply(new BuffUpdate { Id = 8, Operation = 1, Condition = 1 | (1 << 7), Value = 50 }, 0);
+                Assert.That(Speed(1, true), Is.EqualTo(walk - .5f).Within(.0001f));
+                Assert.That(Speed(1), Is.EqualTo(13.8f).Within(.0001f));
+                world.Buffs.SetCondition(1 | (1 << 9));
+                Assert.Zero(Speed(1, true));
+                Assert.Zero(Speed(1));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(player); }
+        }
+
+        [Test]
+        public void MountedStunStillBlocksMovementWithoutTakingOverTheRiderPose()
+        {
+            var root = new GameObject("Mounted stun");
+            try
+            {
+                var world = root.AddComponent<NetworkWorldController>();
+                const int stun = 1 << 9, sleep = 1 << 10;
+                world.Buffs.SetCondition(stun);
+                Assert.True(world.BuffMovementBlocked);
+                Assert.Zero(world.GroundSpeed(1));
+                Assert.False(NativeBuffPresentation.OverridesLocomotion(stun, true));
+                Assert.True(NativeBuffPresentation.OverridesLocomotion(stun, false));
+                Assert.True(NativeBuffPresentation.OverridesLocomotion(stun | sleep, true));
+                world.Buffs.SetCondition(0);
+                Assert.False(world.BuffMovementBlocked);
+                Assert.That(world.GroundSpeed(1), Is.GreaterThan(0));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
         [Test]
         public void SnareConditionSlowsImmediatelyThenUsesExplicitValueAndClears()
         {

@@ -37,6 +37,7 @@ namespace FFOne.UI
 
         string captureAction, captureSlot;
         Button captureTrigger;
+        readonly Button cameraSettings, cameraBack;
         double captureDeadline;
         IVisualElementScheduledItem captureTimer;
         InputActionRebindingExtensions.RebindingOperation rebind;
@@ -101,6 +102,7 @@ namespace FFOne.UI
                     foreach (string slot in slots)
                     {
                         var binding = FFView.RequireClass<Button>(rows[row], "option-mapping-" + slot);
+                        FFWidgets.AutoFit(binding);
                         binding.name = "binding-" + action + "-" + slot;
                         binding.clicked += () => BeginCapture(action, slot, binding);
                         refreshers.Add(() =>
@@ -122,8 +124,6 @@ namespace FFOne.UI
             }
             B("default-bindings").clicked += () => { Preferences.ResetBindings(false); Refresh(); };
             B("default-gamepad").clicked += () => { Preferences.ResetBindings(true); Refresh(); };
-            BindControlsPage("camera-settings", "option-camera-open", "option-speed-open");
-            BindControlsPage("speed-settings", "option-speed-open", "option-camera-open");
             BindSpeed("option-walk", "movement.walk_speed", NativePlayerMotor.MinWalkSpeed, NativePlayerMotor.MaxWalkSpeed);
             BindSpeed("option-uphill", "movement.uphill_penalty", NativePlayerMotor.MinUphillPenalty, NativePlayerMotor.MaxUphillPenalty);
             BindSpeed("option-rollback", "movement.rollback_acceleration", NativePlayerMotor.MinRollbackAcceleration, NativePlayerMotor.MaxRollbackAcceleration);
@@ -139,13 +139,29 @@ namespace FFOne.UI
                 Refresh();
             };
             var camera = FFView.RequireClass<VisualElement>(window, "option-camera");
-            var values = camera.Query<Label>(className: "option-camera-value").ToList();
-            int valueIndex = 0;
-            camera.Query<Slider>().ForEach(slider =>
+            BindChoice("dialogue", new[]
             {
-                var value = values[valueIndex++];
-                refreshers.Add(() => value.text = Preferences.Get<int>(slider.name).ToString());
+                ("ui.option.controls.dialogue.normal", "Normal"),
+                ("ui.option.controls.dialogue.shoulder", "Over the shoulder"),
+                ("ui.option.controls.dialogue.static", "No movement")
+            }, () => Preferences.Get<int>("camera.dialogue"), index => Preferences.Set("camera.dialogue", index));
+            var shoulder = FFView.RequireClass<VisualElement>(window, "option-shoulder-row");
+            refreshers.Add(() =>
+            {
+                bool secret = window.ClassListContains("option-has-admin") && Preferences.Get<bool>("camera.secret");
+                camera.SetEnabled(!secret);
+                shoulder.SetEnabled(!secret && Preferences.Get<int>("camera.dialogue") == 1);
             });
+            foreach (var panel in new[] { camera, shoulder })
+            {
+                var values = panel.Query<Label>(className: "option-camera-value").ToList();
+                int valueIndex = 0;
+                panel.Query<Slider>().ForEach(slider =>
+                {
+                    var value = values[valueIndex++];
+                    refreshers.Add(() => value.text = Preferences.Get<int>(slider.name).ToString());
+                });
+            }
             overlay.RegisterCallback<WheelEvent>(e =>
             {
                 if (captureAction == null || captureSlot == "pad") return;
@@ -154,20 +170,15 @@ namespace FFOne.UI
                 e.StopImmediatePropagation();
             },TrickleDown.TrickleDown);
         }
-        void BindControlsPage(string role, string active, string other)
+        void ShowCamera(bool visible)
         {
-            var button = B(role);
-            button.clicked += () =>
+            if (modalOpen) return;
+            window.EnableInClassList("option-camera-open", visible);
+            var target = visible ? cameraBack : cameraSettings;
+            target.schedule.Execute(() =>
             {
-                EndCapture();
-                window.RemoveFromClassList(other);
-                window.ToggleInClassList(active);
-                Refresh();
-            };
-            refreshers.Add(() =>
-            {
-                if (window.ClassListContains(active))
-                    button.text = T("ui.option.controls.key_mapping", "KEY MAPPING");
+                if (Visible && !modalOpen && window.ClassListContains("option-camera-open") == visible)
+                    target.Focus();
             });
         }
 
@@ -285,7 +296,9 @@ namespace FFOne.UI
         internal VisualElement ActivePalette => colorPalette?.ActiveView;
         internal void GoBack()
         {
-            if (modalOpen) DismissPopup(); else Close();
+            if (modalOpen) DismissPopup();
+            else if (window.ClassListContains("option-camera-open")) ShowCamera(false);
+            else Close();
         }
         void BindPalettes()
         {

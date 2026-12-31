@@ -16,30 +16,29 @@ namespace FFOne.UI
 
         internal static void AddGameplayCommands(List<ChatCommand> commands, bool ru)
         {
-            void Add(string name, string arguments, string example, string en, string russian)
+            string Text(string key) => LocalizationCatalog.Lookup(key, ru ? "ru" : "en");
+            void Add(string name, string arguments, string example, string description)
             {
-                commands.Add(new ChatCommand(name, arguments, ru ? russian : en, example,
+                commands.Add(new ChatCommand(name, arguments, description, example,
                     ChatCommandKind.Gameplay, ChatCommandCatalog.Developer));
             }
 
-            Add("nano_equip", ru ? "<ID Нано> <слот 0-2>" : "<Nano ID> <slot 0-2>", "1 0",
-                "Equips a tuned Nano in a carry slot.", "Ставит настроенного Нано в выбранную ячейку.");
-            Add("nano_unequip", ru ? "<слот 0-2>" : "<slot 0-2>", "0",
-                "Returns a carried Nano to the bank.", "Возвращает Нано из ячейки в коллекцию.");
-            Add("nano_active", ru ? "<слот 0-2 или -1>" : "<slot 0-2 or -1>", "0",
-                "Summons a carried Nano. Use -1 to dismiss it.", "Вызывает Нано из ячейки. Значение -1 отзывает его.");
-            Add("nanoArr", ru ? "<новый уровень до 36>" : "<higher level up to 36>", "10",
-                "Raises your level and grants growth Nanos with their first power.",
-                "Повышает уровень и выдаёт Нано за новые уровни с первой способностью.");
-            Add("nanoskill", ru ? "<ID Нано> <ID навыка>" : "<Nano ID> <skill ID>", "1 2",
-                "Tunes a Nano. Changing a power spends Fusion Matter and items.",
-                "Настраивает Нано. Смена навыка расходует материю слияния и предметы.");
-            Add("mission", ru ? "<ID миссии>" : "<mission ID>", "3",
-                "Marks a mission complete without rewards.", "Отмечает миссию завершённой без награды.");
-            Add("task", ru ? "<ID задания>" : "<task ID>", "1",
-                "Completes an active task without rewards.", "Завершает активное задание без награды.");
-            Add("equipitem", ru ? "<ячейка инвентаря 0-49>" : "<inventory slot 0-49>", "0",
-                "Equips the item in this inventory slot.", "Надевает предмет из указанной ячейки инвентаря.");
+            Add("nano_equip", Text("ui.command.nano_equip.arguments"), "1 0",
+                Text("ui.command.nano_equip.description"));
+            Add("nano_unequip", Text("ui.command.nano_unequip.arguments"), "0",
+                Text("ui.command.nano_unequip.description"));
+            Add("nano_active", Text("ui.command.nano_active.arguments"), "0",
+                Text("ui.command.nano_active.description"));
+            Add("nanoArr", Text("ui.command.nanoarr.arguments"), "10",
+                Text("ui.command.nanoarr.description"));
+            Add("nanoskill", Text("ui.command.nanoskill.arguments"), "1 2",
+                Text("ui.command.nanoskill.description"));
+            Add("mission", Text("ui.command.mission.arguments"), "3",
+                Text("ui.command.mission.description"));
+            Add("task", Text("ui.command.task.arguments"), "1",
+                Text("ui.command.task.description"));
+            Add("equipitem", Text("ui.command.equipitem.arguments"), "0",
+                Text("ui.command.equipitem.description"));
         }
 
         internal bool IsChatGrowthNano(int id) => id > 0 && growthNano == id;
@@ -54,7 +53,7 @@ namespace FFOne.UI
         async Task AwaitChatReply(Func<Task> send, uint success, Func<byte[], bool> matches, uint failure = 0)
         {
             socialToken.ThrowIfCancellationRequested();
-            if (disposed || pendingChatReply != null) throw new InvalidOperationException(T("Chat unavailable.", "Чат недоступен."));
+            if (disposed || pendingChatReply != null) throw new InvalidOperationException(T("ui.chat_gameplay_actions.chat_unavailable"));
             var reply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(socialToken);
             using var registration = timeout.Token.Register(() => reply.TrySetCanceled());
@@ -68,11 +67,11 @@ namespace FFOne.UI
                 await send();
                 timeout.CancelAfter(TimeSpan.FromSeconds(6));
                 if (!await reply.Task)
-                    throw new InvalidOperationException(T("The server rejected the command.", "Сервер отклонил команду."));
+                    throw new InvalidOperationException(T("ui.chat_gameplay_actions.the_server_rejected_the_command"));
             }
             catch (OperationCanceledException) when (!socialToken.IsCancellationRequested)
             {
-                throw new TimeoutException(T("No confirmation from the server.", "Сервер не подтвердил действие."));
+                throw new TimeoutException(T("ui.chat_gameplay_actions.no_confirmation_from_the_server"));
             }
             finally { pendingChatReply = null; }
         }
@@ -80,9 +79,9 @@ namespace FFOne.UI
         internal async Task SendChatGameplay(ChatCommand command, string[] args)
         {
             if (socialClient?.World == null || socialClient.World.UserLevel > command.MaxUserLevel)
-                throw new InvalidOperationException(T("Access denied.", "Недостаточно прав."));
+                throw new InvalidOperationException(T("ui.chat_gameplay_actions.access_denied"));
             ArgumentException Usage() => new ArgumentException(command.Usage('/') +
-                T("\nExample  /", "\nПример  /") + command.Example);
+                T("ui.chat_gameplay_actions.example") + command.Example);
             int count = command.Name is "nano_equip" or "nanoskill" ? 2 : 1;
             int second = 0;
             if (args.Length != count || !int.TryParse(args[0], out int id) ||
@@ -92,19 +91,18 @@ namespace FFOne.UI
             {
                 case "nano_equip" when id > 0 && second is >= 0 and <= 2:
                     if (!state.Nanos.Any(n => n.Id == id && n.SkillId > 0) || state.NanoSlots.Contains(id))
-                        throw new InvalidOperationException(T("Choose a tuned Nano that is not equipped.",
-                            "Выберите настроенного Нано, которого нет в ячейках."));
+                        throw new InvalidOperationException(T("ui.chat_gameplay_actions.choose_a_tuned_nano_that_is_not"));
                     await AwaitChatReply(() => socialClient.EquipNanoAsync(id, second, socialToken),
                         ProtocolGameplay.NanoEquipSuccess, p => p.Length == 8 && Protocol0104.Read16(p, 0) == id && Protocol0104.Read16(p, 2) == second);
                     break;
                 case "nano_unequip" when id is >= 0 and <= 2:
-                    if (state.NanoSlots[id] == 0) throw new InvalidOperationException(T("Empty slot.", "Ячейка пуста."));
+                    if (state.NanoSlots[id] == 0) throw new InvalidOperationException(T("ui.chat_gameplay_actions.empty_slot"));
                     await AwaitChatReply(() => socialClient.UnequipNanoAsync(id, socialToken),
                         ProtocolGameplay.NanoUnequipSuccess, p => p.Length == 8 && Protocol0104.Read16(p, 0) == id);
                     break;
                 case "nano_active" when id is >= -1 and <= 2:
                     if (id >= 0 && (state.Hp <= 0 || state.VehicleMounted || state.NanoSlots[id] == 0))
-                        throw new InvalidOperationException(T("Cannot summon this Nano.", "Нельзя вызвать этого Нано."));
+                        throw new InvalidOperationException(T("ui.chat_gameplay_actions.cannot_summon_this_nano"));
                     await AwaitChatReply(() => socialClient.ActivateNanoAsync(id, socialToken),
                         ProtocolGameplay.NanoActiveSuccess, p => p.Length == 8 && Protocol0104.Read16(p, 0) == id);
                     break;
@@ -124,7 +122,7 @@ namespace FFOne.UI
                     break;
                 case "task" when id > 0:
                     if (!state.RunningQuests.Any(q => q.TaskId == id))
-                        throw new InvalidOperationException(T("The task is not active.", "Задание не активно."));
+                        throw new InvalidOperationException(T("ui.chat_gameplay_actions.the_task_is_not_active"));
                     await AwaitChatReply(() => socialClient.CompleteOperatorTaskAsync(id, socialToken),
                         0x3100001e, p => p.Length == 4 && Protocol0104.Read32(p, 0) == id);
                     break;
@@ -133,7 +131,7 @@ namespace FFOne.UI
                     int slot = item.ItemType;
                     if (slot is < 0 or > 6 || !session.CanMoveItem(ItemContainer.Inventory, id, ItemContainer.Equipment, slot) ||
                         GameplayUiCatalog.Load().Item(slot, item.ItemId, language)?.UnavailableTo(state) != false)
-                        throw new InvalidOperationException(T("Cannot equip this item.", "Этот предмет нельзя надеть."));
+                        throw new InvalidOperationException(T("ui.chat_gameplay_actions.cannot_equip_this_item"));
                     await AwaitChatReply(() => socialClient.SendItemMoveAsync(ItemContainer.Inventory, id, ItemContainer.Equipment, slot, socialToken),
                         ProtocolInventory.MoveSuccess, p => p.Length == 40 && Protocol0104.Read32(p, 0) == (int)ItemContainer.Inventory &&
                             Protocol0104.Read32(p, 4) == id && Protocol0104.Read32(p, 20) == (int)ItemContainer.Equipment &&
@@ -172,8 +170,7 @@ namespace FFOne.UI
                 int cost = GameplayUiCatalog.Load().TuningPrice(state.Level);
                 slots = ChatTuningSlots(state.Inventory, tune.Item, tune.Count);
                 if (slots == null || cost > state.FusionMatter)
-                    throw new InvalidOperationException(T($"Requires {cost} FM and {tune.Count} of item {tune.Item}.",
-                        $"Требуется {cost} ед. материи слияния и {tune.Count} шт. предмета {tune.Item}."));
+                    throw new InvalidOperationException(T("ui.chat_gameplay_actions.requires_cost_fm_and_count_of_item").Substitute("{cost}", cost.ToString()).Substitute("{count}", tune.Count.ToString()).Substitute("{item}", tune.Item.ToString()));
             }
             // 0104 tuning uses the tune row on the request and its skill ID on the reply.
             await AwaitChatReply(() => socialClient.TuneNanoAsync(id, tune.Id, slots, socialToken), 0x31000029,

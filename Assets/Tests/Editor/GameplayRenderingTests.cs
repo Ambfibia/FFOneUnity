@@ -22,6 +22,7 @@ namespace FFOne.Tests
             {
                 var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
                 Assert.That(pipeline, Is.Not.Null, path);
+                Assert.That(pipeline.supportsAdditionalLightShadows, Is.True, path);
                 var renderer = pipeline.rendererDataList[0] as UniversalRendererData;
                 Assert.That(renderer, Is.Not.Null, path);
                 Assert.That(renderer.renderingMode, Is.EqualTo(RenderingMode.ForwardPlus), path);

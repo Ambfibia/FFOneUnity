@@ -10,15 +10,17 @@ namespace FFOne.Tutorial
         bool showComputressHints = true;
         bool tutorialBalloons = true;
         bool tutorialAnimatedNanos = true, tutorialNpcMessagesInChat = true;
+        float summonedNanoScale = 1;
         bool tutorialClock = true;
         bool tutorialChatTimestamp;
-        bool faceMovement = true, hideIdleWeapon;
+        bool faceMovement = true, hideIdleWeapon, headTracking, npcHeadTracking;
         float walkSpeed = NativePlayerMotor.WalkSpeed;
         UnityEngine.Vector2? tutorialChatSize;
 
-        public void ApplyPreferences(JObject options, bool musicEnabled = true)
+        public void ApplyPreferences(JObject options, bool musicEnabled = true, float walkSpeed = NativePlayerMotor.WalkSpeed)
         {
             Russian = (string)options["text_locale"] == "ru";
+            speedEffects.Configure(options);
             if (worldStream) worldStream.ApplyGraphics(options["graphics"]);
             if (projection) projection.ApplyGraphics(options["graphics"]);
             useContactShadows = (int?)options["graphics"]?["shadow"] == 0;
@@ -28,13 +30,22 @@ namespace FFOne.Tutorial
             showComputressHints = (bool?)options["display"]?["game_hint"] ?? true;
             tutorialBalloons = (bool?)options["display"]?["balloon"] ?? true;
             tutorialAnimatedNanos = (bool?)options["display"]?["animated_nanos"] ?? true;
+            summonedNanoScale = SettingsPreferences.NanoScale(options);
+            if (companion) companion.SetSummonedScale(summonedNanoScale);
             tutorialClock = (bool?)options["display"]?["nanocom_clock"] ?? true;
             minimapDisk?.SetClockEnabled(tutorialClock);
             tutorialNpcMessagesInChat = (bool?)options["display"]?["npc_messages_in_chat"] ?? true;
             tutorialChatTimestamp = (bool?)options["display"]?["chat_timestamp"] ?? false;
             faceMovement = (bool?)options["display"]?["face_movement"] ?? true;
-            walkSpeed = NativePlayerMotor.ConfiguredWalkSpeed(options);
-            hideIdleWeapon = (bool?)options["display"]?["hide_idle_weapon"] ?? false;
+            headTracking = (bool?)options["display"]?["head_tracking"] == true;
+            npcHeadTracking = (bool?)options["display"]?["npc_head_tracking"] == true;
+            this.walkSpeed = walkSpeed;
+            bool hideWeapon = (bool?)options["display"]?["hide_idle_weapon"] ?? false;
+            if (hideIdleWeapon != hideWeapon)
+            {
+                hideIdleWeapon = hideWeapon;
+                if (interacting != 0 && !IsCinematic) StopPlayerAction();
+            }
             if (options["chat"] is JObject chat)
             {
                 tutorialChatSize = new UnityEngine.Vector2((float)chat["width"], (float)chat["height"]);

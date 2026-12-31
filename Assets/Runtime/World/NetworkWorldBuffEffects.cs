@@ -22,7 +22,7 @@ namespace FFOne.World
                 // Only local collision needs to be ready. Waiting for scenery
                 // at the far end of the camera view can miss an entire strip.
                 PoisonContact = MovementEnabled && !playerDead && !PersonalVehicleMounted && !Riding &&
-                    !Ziplining && !UsingLauncher && !slider && Stream.CanMove &&
+                    !Ziplining && !UsingLauncher && !carrier && Stream.CanMove &&
                     NativePlayerMotor.IsPoisoned(surface, Player.position, Stream);
             }
             if (pendingPoison != null)
@@ -47,17 +47,18 @@ namespace FFOne.World
         }
         public void RefreshBuffPresentation()
         { if (Player) Player.GetComponent<NativeBuffPresentation>()?.SetCondition(Buffs.Condition, View); }
-        public static float ResolveBuffSpeed(float baseSpeed, int positive, int negative, float vehicleSpeed = 0)
+        public static float ResolveBuffSpeed(float baseSpeed, float positive, float negative, float vehicleSpeed = 0)
             => Mathf.Max(0, Mathf.Max(vehicleSpeed, baseSpeed + positive / 100f) - negative / 100f);
         public float BuffJumpVelocity => PersonalVehicleMounted ? NativePlayerMotor.JumpSpeed : Mathf.Max(0, jumpSpeed + Buffs.Value(3) / 100f);
-        internal float BuffGroundSpeed(float baseSpeed) => CurrentBuffSpeed(baseSpeed);
-        float BuffVehicleSpeed => CurrentBuffSpeed(NativePlayerMotor.RunSpeed, PersonalVehicleSpeed);
-        float CurrentBuffSpeed(float baseSpeed, float vehicleSpeed = 0)
+        internal float BuffGroundSpeed(float baseSpeed, float runBlend = 1) => CurrentBuffSpeed(baseSpeed, runBlend: runBlend);
+        float BuffVehicleSpeed => CurrentBuffSpeed(Mathf.Min(NativePlayerMotor.RunSpeed, PersonalVehicleSpeed), PersonalVehicleSpeed);
+        float CurrentBuffSpeed(float baseSpeed, float vehicleSpeed = 0, float runBlend = 1)
         {
             if (BuffMovementBlocked) return 0;
             int slow = Buffs.Value(8);
-            // The egg gives a percentage on a vehicle instead of adding walking speed.
-            int bonus = vehicleSpeed > 0 && Buffs.FromEgg(1) ? 0 : Buffs.Value(1);
+            // Only the running part of stick travel gains speed. Snare still affects both gaits.
+            // On a vehicle the egg gives a percentage in PersonalVehicleMotion.
+            float bonus = vehicleSpeed > 0 && Buffs.FromEgg(1) ? 0 : Buffs.Value(1) * runBlend;
             float speed = ResolveBuffSpeed(baseSpeed, bonus, slow, vehicleSpeed);
             return slow == 0 && Buffs.Has(8) ? speed * .5f : speed;
         }

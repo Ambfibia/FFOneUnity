@@ -21,10 +21,12 @@ namespace FFOne.Tests
         GameObject owner;
         PanelSettings panelSettings;
         RenderTexture target;
+        VisualElement root;
         SettingsWindow settings;
         Keyboard keyboard;
         Gamepad gamepad;
         int worldClicks;
+        int unblocked;
 
         [UnityTest]
         public IEnumerator NativeWindowDropdownsLocalesCaptureAndModalPicking()
@@ -36,7 +38,7 @@ namespace FFOne.Tests
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("This acceptance test requires a graphics device; run without -nographics.");
 
-            target = new RenderTexture(1264, 681, 0, RenderTextureFormat.ARGB32);
+            target = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32);
             target.Create();
             var productionPanel = AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset"));
             Assert.That(productionPanel, Is.Not.Null, "Use the production panel's runtime theme and font settings for visual acceptance.");
@@ -48,7 +50,7 @@ namespace FFOne.Tests
             owner.SetActive(false);
             var panel = new PanelTestRig(owner, panelSettings);
             yield return panel.WaitForRoot();
-            var root = panel.Root;
+            root = panel.Root;
             root.style.width = 1264; root.style.height = 681;
             worldClicks = 0;
             var worldButton = new Button(() => worldClicks++) { name = "world-underlay" };
@@ -62,12 +64,14 @@ namespace FFOne.Tests
             Assert.That(root.panel, Is.Not.Null);
             Assert.That(settings.Visible, Is.False);
 
-            settings.Open(); yield return null; yield return null;
+            settings.Open(ChatCommandCatalog.Developer); yield return null; yield return null;
             var overlay = root.Q("settings-overlay");
             Assert.That(settings.Visible, Is.True);
-            Assert.That(root.Q<Button>("tab-graphics").text, Is.EqualTo("GRAPHICS & SOUND"));
+            Assert.That(root.Q<Button>("tab-graphics").text, Is.EqualTo("GRAPHICS"));
             Assert.That(root.Q("settings-window").resolvedStyle.width, Is.EqualTo(1020).Within(.1f));
             Assert.That(root.Q("page-graphics").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            var effect = root.Q("page-graphics").Q(className: "option-motion-effect");
+            Assert.That(effect.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             Assert.That(root.panel.Pick(new Vector2(4,4)), Is.SameAs(overlay), "The visible modal must absorb world clicks outside its window.");
             Assert.That(root.Q<Button>("settings-close").resolvedStyle.unitySliceLeft, Is.Zero,
                 "A circular close icon must render as a single image.");
@@ -76,6 +80,15 @@ namespace FFOne.Tests
             Assert.That(frameTexture, Is.Not.Null, "Option textures must import as Texture2D, never auto-detected cubemaps.");
             Assert.That(frameImage.texture == frameTexture || frameImage.sprite != null && frameImage.sprite.texture == frameTexture, Is.True, "The frame must render its actual native artwork, not the missing-image warning texture.");
             WritePreview("settings-en-graphics.png");
+            yield return CheckTabs(root, "en", true);
+            yield return CheckToonControls(root, "en");
+            Assert.True(preferences.Get<bool>("graphics.ambient_occlusion"));
+            var occlusionOff = root.Q<Button>("graphics.ambient_occlusion-off");
+            Assert.That(root.panel.Pick(occlusionOff.worldBound.center), Is.SameAs(occlusionOff));
+            Submit(occlusionOff);
+            Assert.False(preferences.Get<bool>("graphics.ambient_occlusion"));
+            Submit(root.Q<Button>("graphics.ambient_occlusion-on"));
+            Assert.True(preferences.Get<bool>("graphics.ambient_occlusion"));
 
             Submit(root.Q<Button>("detail")); yield return null;
             var choices = root.Query<Button>(className:"option-choice").ToList();
@@ -85,6 +98,7 @@ namespace FFOne.Tests
             Submit(choices[4]); yield return null;
             Assert.That(preferences.Get<int>("graphics.detail"), Is.EqualTo(4));
             Assert.That(preferences.Get<bool>("graphics.glow"), Is.False);
+            Assert.False(preferences.Get<bool>("graphics.ambient_occlusion"));
             Assert.That((int)preferences.Committed["graphics"]["detail"], Is.EqualTo(2), "Graphics remain draft until Apply or Save.");
             Submit(root.Q<Button>("settings-apply"));
             Assert.That((int)preferences.Committed["graphics"]["detail"], Is.EqualTo(4));
@@ -92,8 +106,29 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
             AssertGameUiGeometry(root.Q("page-game-ui"));
             WritePreview("settings-en-game-ui.png");
+            Submit(root.Q<Button>("tab-gameplay")); yield return null; yield return null;
+            var nanoScale = root.Q<Slider>(className: "option-nano-scale");
+            Assert.That(root.panel.Pick(nanoScale.worldBound.center).GetFirstAncestorOfType<Slider>(), Is.SameAs(nanoScale));
+            Assert.AreEqual(50, nanoScale.lowValue);
+            Assert.AreEqual(100, nanoScale.highValue);
+            Assert.AreEqual(100, nanoScale.value);
+            nanoScale.value = 75;
+            Assert.AreEqual("75%", root.Q<Label>(className: "option-nano-percent").text);
+            Assert.AreEqual(75, preferences.Get<int>("display.nano_scale"));
+            Assert.AreEqual(100, (int)preferences.Committed["display"]["nano_scale"]);
+            yield return null; yield return null;
+            WritePreview("settings-en-gameplay.png");
             Assert.That(preferences.Get<bool>("display.face_movement"), Is.True);
             Assert.That(preferences.Get<bool>("display.hide_idle_weapon"), Is.False);
+            Assert.That(preferences.Get<bool>("display.head_tracking"), Is.False);
+            Assert.False(preferences.Get<bool>("display.npc_head_tracking"));
+            Submit(root.Q<Button>("display.npc_head_tracking-on"));
+            Assert.True(preferences.Get<bool>("display.npc_head_tracking"));
+            Assert.False(preferences.Get<bool>("display.head_tracking"));
+            yield return null; yield return null;
+            WritePreview("settings-en-npc-look.png");
+            Submit(root.Q<Button>("display.head_tracking-on"));
+            Assert.That(preferences.Get<bool>("display.head_tracking"), Is.True);
             Submit(root.Q<Button>("display.face_movement-off"));
             Submit(root.Q<Button>("display.hide_idle_weapon-on"));
             yield return null;
@@ -101,23 +136,31 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<bool>("display.hide_idle_weapon"), Is.True);
             Submit(root.Q<Button>("display.face_movement-on"));
             Submit(root.Q<Button>("tab-controls")); yield return null; yield return null;
-            var englishControls = root.Q("page-controls");
             WritePreview("settings-en-controls.png");
-            AssertControlsGeometry(englishControls);
-            var englishMovement = englishControls.Q<Button>(className: "option-role-speed-settings");
-            Submit(englishMovement); yield return null; yield return null;
-            yield return CheckMovementLayouts(root, englishControls, "en");
-            var englishCamera = englishControls.Q<Button>(className: "option-role-camera-settings");
-            Submit(englishCamera); yield return null; yield return null;
+            AssertHeaders(root.Q("page-controls"), 1);
+            Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
+            var gameUi = root.Q("page-game-ui");
+            var cameraOptions = gameUi.Q<Button>(className: "option-role-camera-settings");
+            Submit(cameraOptions); yield return null; yield return null;
             WritePreview("settings-en-camera.png");
-            AssertControlsGeometry(englishControls);
-            Submit(englishCamera); yield return null;
+            AssertCameraGeometry(gameUi);
+            Submit(gameUi.Q<Button>(className: "option-role-camera-back")); yield return null; yield return null;
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(cameraOptions));
+            var adminTab = root.Q<Button>("tab-admin");
+            var admin = root.Q("page-admin");
+            Assert.That(root.panel.Pick(adminTab.worldBound.center), Is.SameAs(adminTab));
+            Submit(adminTab); yield return null; yield return null;
+            Assert.That(admin.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(admin.Q<Slider>(className: "option-walk").worldBound.width, Is.GreaterThan(0));
+            WritePreview("settings-en-admin.png");
+            yield return CheckMovementLayouts(root, admin, "en");
             Submit(root.Q<Button>("tab-social")); yield return null;
             Assert.That(root.Q("page-social").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             AssertBlockedHelpBeforeList(root.Q("page-social"));
+            WritePreview("settings-en-social.png");
+            Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
             Assert.That(root.Q<Button>("text-locale").resolvedStyle.unitySliceRight, Is.EqualTo(27),
                 "Narrow dropdowns must preserve the native arrow cap.");
-            WritePreview("settings-en-social.png");
             Submit(root.Q<Button>("text-locale")); yield return null;
             choices = root.Query<Button>(className:"option-choice").ToList();
             Assert.That(choices.Select(c => c.text), Is.EqualTo(new[] { "ENGLISH", "RUSSIAN" }));
@@ -127,11 +170,28 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<string>("voice_locale"), Is.EqualTo("en"));
             Assert.That(root.Q<Button>("settings-save").text, Is.EqualTo(LocalizationCatalog.Lookup("ui.option.save_exit", "ru")));
             Assert.That(root.Q<Button>("voice-locale").text, Is.EqualTo(LocalizationCatalog.Lookup("ui.option.language.english", "ru")));
-            AssertBlockedHelpBeforeList(root.Q("page-social"));
+            AssertGameUiGeometry(gameUi);
             var save = root.Q<Button>("settings-save");
             var saveSize = save.MeasureTextSize(save.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
             Assert.That(saveSize.x, Is.LessThanOrEqualTo(save.resolvedStyle.width - save.resolvedStyle.paddingLeft - save.resolvedStyle.paddingRight + 1), "Russian Save and Exit must fit its original button rectangle.");
-            WritePreview("settings-ru-social.png");
+            yield return CheckTabs(root, "ru", true);
+            Submit(root.Q<Button>("tab-audio")); yield return null; yield return null;
+            var audio = root.Q("page-audio");
+            AssertRanges(audio, 5);
+            WritePreview("settings-ru-audio.png");
+            foreach (var channel in new[] { "master", "effects", "voice", "ambient", "music" })
+            {
+                string key = "sound." + channel;
+                Submit(audio.Q<Button>(key + "_enabled-off"));
+                Assert.False(preferences.Get<bool>(key + "_enabled"));
+                Submit(audio.Q<Button>(key + "_enabled-on"));
+                var slider = audio.Q<Slider>(key);
+                Assert.That(slider.Contains(root.panel.Pick(slider.worldBound.center)), Is.True);
+                slider.value = 8;
+                Assert.That(preferences.Get<int>(key), Is.EqualTo(8));
+            }
+            yield return null; yield return null;
+            WritePreview("settings-ru-volume.png");
             Submit(root.Q<Button>("voice-locale")); yield return null;
             Assert.That(root.Query<Button>(className:"option-choice").ToList().Count, Is.EqualTo(2));
             WritePreview("settings-ru-voice-dropdown.png");
@@ -139,9 +199,36 @@ namespace FFOne.Tests
             Assert.That(settings.Visible, Is.True, "Escape first dismisses the dropdown, not the entire modal.");
             Assert.That(root.Query<Button>(className:"option-choice").ToList(), Is.Empty);
 
-            Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
-            AssertGameUiGeometry(root.Q("page-game-ui"));
-            WritePreview("settings-ru-game-ui.png");
+            Submit(audio.Q<Button>("voice-locale")); yield return null;
+            Submit(root.Query<Button>(className: "option-choice").ToList()[1]);
+            Submit(audio.Q<Button>("default-sound")); yield return null; yield return null;
+            Assert.That(preferences.Get<string>("voice_locale"), Is.EqualTo("ru"));
+            Assert.That(preferences.Get<int>("sound.voice"), Is.EqualTo(5));
+            WritePreview("settings-ru-voice.png");
+
+            Submit(root.Q<Button>("tab-social")); yield return null; yield return null;
+            var social = root.Q("page-social");
+            AssertBlockedHelpBeforeList(social);
+            WritePreview("settings-ru-social.png");
+            Assert.False(social.Q<Button>("unignore").enabledSelf);
+            unblocked = -1;
+            settings.UnignoreRequested += slot => unblocked = slot;
+            settings.SetBlockedPlayers(new[] { (3, "Александр"), (7, "Sky Runner") });
+            yield return null; yield return null;
+            Submit(social.Q<Button>(className: "option-blocked-player"));
+            yield return null; yield return null;
+            WritePreview("settings-ru-blocked.png");
+            Submit(social.Q<Button>("unignore"));
+            Assert.That(unblocked, Is.EqualTo(3));
+            settings.SetBlockedPlayers(System.Array.Empty<(int, string)>());
+            Assert.False(social.Q<Button>("unignore").enabledSelf);
+            foreach (var request in new[] { "group", "buddy", "trade" })
+            {
+                Submit(social.Q<Button>("social." + request + "-off"));
+                Assert.False(preferences.Get<bool>("social." + request));
+            }
+            Submit(social.Q<Button>("default-social"));
+            Assert.True(preferences.Get<bool>("social.group"));
             foreach (var channel in new[] { "general", "buddy", "group" })
             {
                 var trigger = FFView.RequireClass<Button>(root, "option-role-palette-" + channel);
@@ -159,6 +246,11 @@ namespace FFOne.Tests
                 Assert.That(preferences.Get<int>("colors." + channel), Is.EqualTo(57));
                 Assert.That(palette.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             }
+            Submit(social.Q<Button>("default-colors"));
+            Assert.That(preferences.Get<int>("colors.general"), Is.EqualTo(1));
+            Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
+            AssertGameUiGeometry(gameUi);
+            WritePreview("settings-ru-game-ui.png");
             foreach (var key in new[] { "player_status", "minimap", "nano_hud", "compass" })
             {
                 bool desired = key == "compass";
@@ -187,48 +279,103 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("default-display"));
             Assert.That(preferences.Get<bool>("display.objective"), Is.True);
             Assert.That(preferences.Get<bool>("display.nano_hud_auto"), Is.False);
-            Submit(root.Q<Button>("default-colors"));
-            Submit(root.Q<Button>("tab-controls")); yield return null;
+            Assert.True(preferences.Get<bool>("display.head_tracking"));
+            Submit(root.Q<Button>("tab-gameplay")); yield return null; yield return null;
+            Submit(root.Q<Button>("default-gameplay")); yield return null; yield return null;
+            Assert.False(preferences.Get<bool>("display.head_tracking"));
+            Assert.AreEqual(100, nanoScale.value);
+            Assert.AreEqual("100%", root.Q<Label>(className: "option-nano-percent").text);
+            WritePreview("settings-ru-gameplay.png");
+            Submit(root.Q<Button>("tab-controls")); yield return null; yield return null;
             var controls = root.Q("page-controls");
-            var sensitivityLabels = controls.Query<Label>(className:"option-slider-range-start").ToList();
-            var sensitivitySliders = controls.Query<Slider>(className:"option-slider").ToList();
-            Assert.That(sensitivityLabels.Count, Is.EqualTo(2));
-            Assert.That(sensitivityLabels.Zip(sensitivitySliders, (label, slider) => slider.worldBound.xMin - label.worldBound.xMax),
-                Is.All.GreaterThanOrEqualTo(6f), "Sensitivity captions must clear their tracks.");
             WritePreview("settings-ru-controls.png");
-            AssertControlsGeometry(controls);
+            AssertHeaders(controls, 1);
             Assert.That(controls.Q<Button>("pad-profile"), Is.Null);
-            var movement = controls.Q<Button>(className: "option-role-speed-settings");
-            Submit(movement); yield return null; yield return null;
-            var speeds = controls.Q(className: "option-speed");
+            var mappings = controls.Q<ScrollView>("key-mappings");
+            foreach (var group in mappings.Query(className: "option-mapping-group").ToList())
+            {
+                foreach (var column in new[] { "primary", "alternate", "pad" })
+                {
+                    var caption = group.Q<Label>(className: "option-mapping-" + column);
+                    var binding = group.Q<Button>(className: "option-mapping-" + column);
+                    Assert.That(caption.worldBound.center.x, Is.EqualTo(binding.worldBound.center.x).Within(1));
+                }
+            }
+            mappings.ScrollTo(controls.Q<Button>("binding-VehicleToggle-pad"));
+            yield return null; yield return null;
+            WritePreview("settings-ru-controls-bottom.png");
+            mappings.scrollOffset = Vector2.zero;
+            Submit(adminTab); yield return null; yield return null;
+            var speeds = admin.Q(className: "option-speed");
             Assert.That(speeds.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-            Assert.That(controls.Q("key-mappings").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
-            yield return CheckMovementLayouts(root, controls, "ru");
+            Assert.That(controls.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            yield return CheckMovementLayouts(root, admin, "ru");
+            WritePreview("settings-ru-admin.png");
+            var sensation = admin.Q<Button>(className: "option-role-sensation");
+            Assert.That(root.panel.Pick(sensation.worldBound.center), Is.SameAs(sensation));
+            Submit(sensation);
+            yield return null; yield return null;
+            var curveRows = root.Q<ScrollView>(className: "option-curve-rows");
+            Assert.That(curveRows.childCount, Is.EqualTo(1));
+            curveRows.Q<TextField>(className: "option-curve-fov").value = "-5";
+            Submit(root.Q<Button>(className: "option-role-add-point"));
+            yield return null; yield return null;
+            Assert.That(curveRows.childCount, Is.EqualTo(2));
+            curveRows[1].Q<TextField>(className: "option-curve-blur").value = "35,5";
+            curveRows[1].Q<TextField>(className: "option-curve-fov").value = "9";
+            yield return null; yield return null;
+            WritePreview("settings-ru-speed-curve.png");
+            Submit(root.Q<Button>(className: "option-role-keep-curve"));
+            yield return null; yield return null;
+            Assert.That(preferences.Get<float>("movement.speed_curve[1].blur"), Is.EqualTo(35.5f));
+            Submit(root.Q<Button>("tab-graphics"));
+            yield return null; yield return null;
+            Assert.That(effect.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(preferences.Get<bool>("graphics.speed_effect"), Is.True);
+            AssertPage(root.Q("page-graphics"));
+            var preset = preferences.Get<int>("graphics.detail");
+            Submit(effect.Q<Button>("graphics.speed_effect-off"));
+            Assert.That(preferences.Get<bool>("graphics.speed_effect"), Is.False);
+            Assert.That(preferences.Get<int>("graphics.detail"), Is.EqualTo(preset));
+            yield return null; yield return null;
+            WritePreview("settings-ru-speed-effect.png");
+            Submit(adminTab);
+            yield return null; yield return null;
             foreach (var slider in speeds.Query<Slider>().ToList())
                 Assert.That(root.panel.Pick(slider.worldBound.center).GetFirstAncestorOfType<Slider>(), Is.SameAs(slider));
-            speeds.Q<Slider>(className: "option-walk").value = 173;
+            var walk = admin.Q<Slider>(className: "option-walk");
+            Assert.That(root.panel.Pick(walk.worldBound.center).GetFirstAncestorOfType<Slider>(), Is.SameAs(walk));
+            walk.value = 173;
             speeds.Q<Slider>(className: "option-uphill").value = 1010;
             speeds.Q<Slider>(className: "option-rollback").value = 780;
             Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(170));
-            var walk = speeds.Q<Slider>(className: "option-walk");
             using (var move = NavigationMoveEvent.GetPooled(Vector2.right))
             {
                 move.target = walk;
                 walk.SendEvent(move);
             }
             Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(180));
-            Submit(speeds.Q<Button>(className: "option-role-default-walk"));
-            Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(200));
+            Submit(admin.Q<Button>(className: "option-role-default-walk"));
+            Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(170));
             Assert.That(preferences.Get<int>("movement.uphill_penalty"), Is.EqualTo(1010));
             Assert.That(preferences.Get<int>("movement.rollback_acceleration"), Is.EqualTo(780));
             Submit(speeds.Q<Button>(className: "option-role-default-board"));
             Assert.That(preferences.Get<int>("movement.uphill_penalty"), Is.EqualTo(720));
             Assert.That(preferences.Get<int>("movement.rollback_acceleration"), Is.EqualTo(500));
-            var cameraOptions = controls.Q<Button>(className: "option-role-camera-settings");
-            Submit(cameraOptions); yield return null;
-            var cameraPanel = controls.Q(className: "option-camera");
+            Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
+            Submit(cameraOptions); yield return null; yield return null;
+            var cameraPanel = gameUi.Q(className: "option-camera");
+            var adminCamera = gameUi.Q(className: "option-admin-camera");
             Assert.That(cameraPanel.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-            Assert.That(controls.Q(className: "option-role-key-mappings").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(controls.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            AssertCameraGeometry(gameUi);
+            AssertRanges(gameUi.Q(className: "option-input-panel"), 2);
+            Submit(gameUi.Q<Button>("input.invert_y-on"));
+            gameUi.Q<Slider>("input.pad_sensitivity").value = 8;
+            Assert.True(preferences.Get<bool>("input.invert_y"));
+            Submit(gameUi.Q<Button>("default-input"));
+            Assert.False(preferences.Get<bool>("input.invert_y"));
+            Assert.That(preferences.Get<int>("input.pad_sensitivity"), Is.EqualTo(5));
             Submit(cameraPanel.Q<Button>("camera.follow-on"));
             Submit(cameraPanel.Q<Button>("camera.combat_focus-on"));
             cameraPanel.Q<Slider>("camera.fov").value = 60;
@@ -239,12 +386,46 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<int>("camera.fov"), Is.EqualTo(60));
             Assert.That(preferences.Get<int>("camera.vehicle.near_x"), Is.EqualTo(40));
             Assert.That(preferences.Get<int>("camera.foot.near_x"), Is.Zero);
+            var dialogue = cameraPanel.Q<Button>(className: "option-role-dialogue");
+            var distance = adminCamera.Q<Slider>("camera.shoulder_distance");
+            Assert.False(distance.enabledInHierarchy);
+            Submit(dialogue); yield return null;
+            var dialogueChoices = root.Query<Button>(className: "option-choice").ToList();
+            Assert.That(dialogueChoices.Select(button => button.text), Is.EqualTo(new[] { "Обычный", "Восьмёрка", "Без движения" }));
+            WritePreview("settings-ru-dialogue-camera.png");
+            Submit(dialogueChoices[1]); yield return null;
+            Assert.True(distance.enabledInHierarchy);
+            Assert.That(root.panel.Pick(distance.worldBound.center).GetFirstAncestorOfType<Slider>(), Is.SameAs(distance));
+            distance.value = 140;
+            Submit(adminCamera.Q<Button>("camera.secret-on"));
+            Assert.That(preferences.Get<int>("camera.dialogue"), Is.EqualTo(1));
+            Assert.That(preferences.Get<int>("camera.shoulder_distance"), Is.EqualTo(140));
+            Assert.That(preferences.Get<bool>("camera.secret"), Is.True);
+            Assert.False(cameraPanel.enabledInHierarchy);
+            Assert.False(distance.enabledInHierarchy);
+            Assert.True(adminCamera.Q<Button>("camera.secret-off").enabledInHierarchy);
+            yield return null; yield return null;
+            WritePreview("settings-ru-admin-camera.png");
             WritePreview("settings-ru-camera.png");
-            AssertControlsGeometry(controls);
-            Submit(cameraPanel.Q<Button>(className: "option-role-default-camera")); yield return null;
+            AssertCameraGeometry(gameUi);
+            Submit(adminCamera.Q<Button>("camera.secret-off"));
+            Assert.True(cameraPanel.enabledInHierarchy);
+            Assert.True(distance.enabledInHierarchy);
+            Assert.AreEqual(60, preferences.Get<int>("camera.fov"));
+            Submit(adminCamera.Q<Button>("camera.secret-on"));
+            Submit(gameUi.Q<Button>(className: "option-role-default-camera")); yield return null;
             Assert.That(preferences.Get<int>("camera.fov"), Is.EqualTo(45));
-            Submit(cameraOptions); yield return null;
-            Assert.That(cameraPanel.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(preferences.Get<int>("camera.dialogue"), Is.Zero);
+            Assert.True(preferences.Get<bool>("camera.secret"));
+            Assert.AreEqual(140, preferences.Get<int>("camera.shoulder_distance"));
+            Submit(adminCamera.Q<Button>(className: "option-role-default-admin-camera"));
+            Assert.AreEqual(120, preferences.Get<int>("camera.shoulder_distance"));
+            Assert.That(preferences.Get<bool>("camera.secret"), Is.False);
+            Assert.True(cameraPanel.enabledInHierarchy);
+            Key(overlay, KeyCode.Escape); yield return null; yield return null;
+            Assert.That(gameUi.Q(className: "option-camera-view").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(cameraOptions));
+            Submit(root.Q<Button>("tab-controls")); yield return null; yield return null;
             var forwardPrimary = root.Q<Button>("binding-Up-primary");
             keyboard = InputSystem.AddDevice<Keyboard>();
             gamepad = InputSystem.AddDevice<Gamepad>();
@@ -279,12 +460,10 @@ namespace FFOne.Tests
             Submit(worldButton); Assert.That(worldClicks, Is.EqualTo(1));
             settings.Open(); yield return null;
             Assert.That(root.Q("page-graphics").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-            var rangeLabels = root.Q("page-graphics").Query<Label>(className:"option-slider-range-start").ToList();
-            Assert.That(rangeLabels.Count, Is.EqualTo(7));
-            var sliders = root.Q("page-graphics").Query<Slider>(className:"option-slider").ToList();
-            Assert.That(rangeLabels.Zip(sliders, (label, slider) => slider.worldBound.xMin - label.worldBound.xMax),
-                Is.All.GreaterThanOrEqualTo(6f), "The Russian range captions must clear the slider track.");
+            yield return CheckTabs(root, "ru", false);
+            AssertRanges(root.Q("page-graphics"), 2);
             WritePreview("settings-ru-graphics.png");
+            yield return CheckToonControls(root, "ru");
             var mode = root.Q<Button>(className: "option-role-screen-mode");
             Assert.That(mode.worldBound.yMin, Is.GreaterThan(root.Q("resolution").worldBound.yMax));
             Assert.That(mode.worldBound.yMax, Is.LessThan(root.Q("detail").worldBound.yMin));
@@ -314,34 +493,211 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("settings-apply"));
             Assert.That(forward.bindings[0].effectivePath, Is.EqualTo("<Keyboard>/t"));
             Assert.That(forward.bindings[2].effectivePath, Is.EqualTo("<Gamepad>/leftShoulder"));
+            Assert.That(adminTab.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.False(adminTab.enabledSelf);
+            Assert.That(admin.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.IsNull(controls.Q(className: "option-walk-row"));
+            Assert.IsNull(controls.Q(className: "option-speed"));
+            Assert.IsNull(controls.Q("camera.secret-on"));
+            Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
+            Submit(cameraOptions); yield return null; yield return null;
+            Assert.That(adminCamera.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(adminCamera.Q<Button>("camera.secret-on").worldBound.width, Is.Zero);
+            WritePreview("settings-ru-camera-player.png");
+
+            Submit(root.Q<Button>("tab-graphics")); yield return null;
+            Submit(root.Q<Button>("graphics.toon_ground-on"));
+            Submit(root.Q<Button>("graphics.cel_shading-on"));
+            Submit(root.Q<Button>("settings-save"));
+            Assert.False(settings.Visible);
+            settings.Open();
+            yield return null; yield return null;
+            Assert.True(root.Q<Button>("graphics.toon_ground-on").ClassListContains("selected"));
+            Assert.True(root.Q<Button>("graphics.cel_shading-on").ClassListContains("selected"));
+            Assert.True(root.Q<Button>("graphics.toon_objects-off").ClassListContains("selected"));
+            WritePreview("settings-ru-toon-reopened.png");
+            Submit(root.Q<Button>("default-graphics"));
+            Assert.False(preferences.Get<bool>("graphics.toon_ground"));
+            Assert.False(preferences.Get<bool>("graphics.cel_shading"));
+            Assert.True((bool)preferences.Committed["graphics"]["toon_ground"]);
+            Assert.True((bool)preferences.Committed["graphics"]["cel_shading"]);
+            Submit(root.Q<Button>("settings-apply"));
+            Assert.False((bool)preferences.Committed["graphics"]["toon_ground"]);
+            Assert.False((bool)preferences.Committed["graphics"]["cel_shading"]);
+            yield return null; yield return null;
+            WritePreview("settings-ru-toon-reset.png");
+            settings.Close();
+            settings.Open(ChatCommandCatalog.Developer);
+            yield return CheckTabs(root, "ru", true, 1920, 1080);
+            preferences.Set("movement.speed_curve[0].blur", 30f);
+            preferences.Apply();
+            settings.Close();
+            settings.Open();
+            yield return null; yield return null;
+            Assert.That(effect.ClassListContains("option-effect-available"), Is.True);
+            Assert.That(effect.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
         }
 
-        IEnumerator CheckMovementLayouts(VisualElement root, VisualElement controls, string locale)
+        IEnumerator CheckTabs(VisualElement root, string locale, bool admin, int width = 960, int height = 600)
         {
-            WritePreview($"settings-{locale}-movement.png");
-            AssertControlsGeometry(controls, movement: true);
+            root.style.width = width;
+            root.style.height = height;
+            yield return null; yield return null;
+            var tabs = root.Query<Button>(className: "option-tab").ToList().Where(b => b.enabledSelf).ToList();
+            Assert.That(tabs.Count, Is.EqualTo(admin ? 7 : 6));
+            foreach (var tab in tabs)
+            {
+                Assert.That(root.panel.Pick(tab.worldBound.center), Is.SameAs(tab), tab.name);
+                Submit(tab);
+                yield return null; yield return null;
+                string name = tab.name.Substring(4);
+                var page = root.Q("page-" + name);
+                Assert.That(page.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(root.Query(className: "option-page--selected").ToList(), Is.EquivalentTo(new[] { page }));
+                var role = admin ? "admin" : "player";
+                WritePreview($"settings-{locale}-{role}-{name}-{width}x{height}.png");
+                foreach (var button in tabs)
+                {
+                    Assert.That(root.panel.Pick(button.worldBound.center), Is.SameAs(button), button.name);
+                    AssertCaption(button);
+                }
+                AssertPage(page);
+                if (name == "graphics") AssertGraphicsColumns(page);
+                if (name == "game-ui")
+                {
+                    Submit(page.Q<Button>(className: "option-role-camera-settings"));
+                    yield return null; yield return null;
+                    WritePreview($"settings-{locale}-{role}-camera-{width}x{height}.png");
+                    AssertPage(page);
+                    Assert.That(page.Q(className: "option-admin-camera").resolvedStyle.display,
+                        Is.EqualTo(admin ? DisplayStyle.Flex : DisplayStyle.None));
+                }
+            }
+            root.style.width = 1264;
+            root.style.height = 681;
+            Submit(root.Q<Button>("tab-graphics"));
+            yield return null; yield return null;
+        }
+
+        static void AssertCaption(TextElement text)
+        {
+            if (string.IsNullOrEmpty(text.text) || text.worldBound.width <= 0) return;
+            bool wrap = text.resolvedStyle.whiteSpace == WhiteSpace.Normal;
+            var size = text.MeasureTextSize(text.text, text.contentRect.width,
+                wrap ? VisualElement.MeasureMode.Exactly : VisualElement.MeasureMode.Undefined,
+                0, VisualElement.MeasureMode.Undefined);
+            Assert.That(size.x, Is.LessThanOrEqualTo(text.contentRect.width + 1), text.text);
+            Assert.That(size.y, Is.LessThanOrEqualTo(text.contentRect.height + 1), text.text);
+        }
+
+        static void AssertPage(VisualElement page)
+        {
+            foreach (var caption in page.Query<TextElement>().ToList()) AssertCaption(caption);
+            foreach (var button in page.Query<Button>().ToList())
+            {
+                if (button.worldBound.width <= 0 || !button.enabledInHierarchy ||
+                    button.GetFirstAncestorOfType<ScrollView>() != null) continue;
+                Assert.That(page.panel.Pick(button.worldBound.center), Is.SameAs(button), button.name + button.text);
+            }
+        }
+
+        static void AssertGraphicsColumns(VisualElement page)
+        {
+            var left = page.Q(className: "option-video-panel");
+            var right = page.Q(className: "option-effects-panel");
+            Assert.That(left.worldBound.xMax, Is.LessThan(right.worldBound.xMin));
+            var quality = left.Q(className: "option-video-section--lower");
+            var stylization = right.Q(className: "option-video-section--lower");
+            Assert.That(quality.worldBound.yMin, Is.EqualTo(stylization.worldBound.yMin).Within(1));
+            Assert.That(left.Q<Button>("resolution"), Is.Not.Null);
+            foreach (string key in new[] { "anisotropic", "vegetation", "fade" })
+                Assert.That(quality.Q<Button>("graphics." + key + "-on"), Is.Not.Null, key);
+            foreach (string key in new[] { "glow", "ambient_occlusion", "speed_effect" })
+                Assert.That(right.Q<Button>("graphics." + key + "-on"), Is.Not.Null, key);
+            foreach (string key in new[] { "toon", "outline_objects", "outline_ground", "toon_objects", "toon_ground", "cel_shading" })
+                Assert.That(stylization.Q<Button>("graphics." + key + "-on"), Is.Not.Null, key);
+        }
+
+        static void AssertRanges(VisualElement page, int count)
+        {
+            var labels = page.Query<Label>(className: "option-slider-range-start").ToList();
+            var sliders = page.Query<Slider>(className: "option-slider").ToList();
+            Assert.That(labels.Count, Is.EqualTo(count));
+            Assert.That(sliders.Count, Is.EqualTo(count));
+            Assert.That(labels.Zip(sliders, (label, slider) => slider.worldBound.xMin - label.worldBound.xMax),
+                Is.All.GreaterThanOrEqualTo(6f), "Range captions must clear their tracks.");
+        }
+
+        IEnumerator CheckToonControls(VisualElement root, string locale)
+        {
+            foreach (string key in new[] { "outline_objects", "outline_ground", "toon_objects", "toon_ground", "cel_shading" })
+            {
+                var on = root.Q<Button>("graphics." + key + "-on");
+                var off = root.Q<Button>("graphics." + key + "-off");
+                Assert.That(root.panel.Pick(on.worldBound.center), Is.SameAs(on));
+                Assert.That(root.panel.Pick(off.worldBound.center), Is.SameAs(off));
+                Assert.That(off.ClassListContains("selected"), Is.True);
+                Submit(on);
+                Assert.True(settings.Preferences.Get<bool>("graphics." + key));
+                Assert.False((bool)settings.Preferences.Committed["graphics"][key]);
+                Assert.That(on.ClassListContains("selected"), Is.True);
+                yield return null; yield return null;
+                WritePreview($"settings-{locale}-{key}.png");
+            }
             root.style.width = 960; root.style.height = 600;
             yield return null; yield return null;
-            WritePreview($"settings-{locale}-movement-small.png", root.worldBound);
-            AssertControlsGeometry(controls, movement: true);
+            WritePreview($"settings-{locale}-toon-small.png");
+            foreach (var row in root.Query(className: "option-graphics-switch").ToList())
+            {
+                foreach (var button in row.Query<Button>().ToList())
+                    Assert.That(root.panel.Pick(button.worldBound.center), Is.SameAs(button), button.name);
+                foreach (var label in row.Query<Label>().ToList())
+                    Assert.That(label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined,
+                        0, VisualElement.MeasureMode.Undefined).x, Is.LessThanOrEqualTo(label.layout.width + 1), label.text);
+            }
+            Submit(root.Q<Button>("graphics.outline_objects-off"));
+            Assert.True(settings.Preferences.Get<bool>("graphics.outline_ground"));
+            Assert.False(settings.Preferences.Get<bool>("graphics.outline_objects"));
+            Submit(root.Q<Button>("graphics.outline_ground-off"));
+            Assert.True(settings.Preferences.Get<bool>("graphics.toon_objects"));
+            Submit(root.Q<Button>("graphics.toon_objects-off"));
+            Assert.True(settings.Preferences.Get<bool>("graphics.toon_ground"));
+            Submit(root.Q<Button>("graphics.toon_ground-off"));
+            Assert.False(settings.Preferences.Get<bool>("graphics.toon_objects"));
+            Assert.False(settings.Preferences.Get<bool>("graphics.toon_ground"));
+            Assert.True(settings.Preferences.Get<bool>("graphics.cel_shading"));
+            Submit(root.Q<Button>("graphics.cel_shading-off"));
+            Assert.False(settings.Preferences.Get<bool>("graphics.cel_shading"));
             root.style.width = 1264; root.style.height = 681;
             yield return null; yield return null;
         }
 
-        static void AssertControlsGeometry(VisualElement page, bool movement = false)
+        IEnumerator CheckMovementLayouts(VisualElement root, VisualElement admin, string locale)
         {
-            static void Centered(VisualElement row, VisualElement control)
-            {
-                Assert.That(control, Is.Not.Null);
-                Assert.That(control.worldBound.height, Is.GreaterThan(0));
-                Assert.That(control.worldBound.center.y, Is.EqualTo(row.worldBound.center.y).Within(1f),
-                    $"Vertical alignment of {control.name} {string.Join(" ", control.GetClasses())}");
-            }
+            WritePreview($"settings-{locale}-movement.png");
+            AssertMovementGeometry(admin);
+            root.style.width = 960; root.style.height = 600;
+            yield return null; yield return null;
+            WritePreview($"settings-{locale}-movement-small.png");
+            AssertMovementGeometry(admin);
+            root.style.width = 1264; root.style.height = 681;
+            yield return null; yield return null;
+        }
 
+        static void Centered(VisualElement row, VisualElement control)
+        {
+            Assert.That(control, Is.Not.Null);
+            Assert.That(control.worldBound.height, Is.GreaterThan(0));
+            Assert.That(control.worldBound.center.y, Is.EqualTo(row.worldBound.center.y).Within(1f),
+                $"Vertical alignment of {control.name} {string.Join(" ", control.GetClasses())}");
+        }
+
+        static void AssertHeaders(VisualElement page, int count)
+        {
             var headers = page.Query(className: "option-controls-header").ToList()
                 .Where(header => header.worldBound.height > 0).ToList();
-            Assert.That(headers.Count, Is.EqualTo(movement ? 3 : 2));
-            var firstReset = page.Q<Button>(className: "option-role-default-input");
+            Assert.That(headers.Count, Is.EqualTo(count));
+            var firstReset = headers[0].Query<Button>(className: "option-button").ToList().Last();
             foreach (var header in headers)
             {
                 Assert.That(header.ClassListContains("option-sky"), Is.True);
@@ -360,6 +716,11 @@ namespace FFOne.Tests
                 Assert.That(buttons.Last().worldBound.xMax, Is.EqualTo(firstReset.worldBound.xMax).Within(1f));
                 Assert.That(buttons.Last().worldBound.xMax, Is.LessThan(header.worldBound.xMax));
             }
+        }
+
+        static void AssertCameraGeometry(VisualElement page)
+        {
+            AssertHeaders(page.Q(className: "option-camera-view"), 2);
             var panel = page.Q(className: "option-input-panel");
             Assert.That(panel, Is.Not.Null);
             Assert.That(panel.ClassListContains("option-flat"), Is.True);
@@ -381,12 +742,16 @@ namespace FFOne.Tests
                 }
                 Centered(row, row.Q<Slider>(className: "option-slider"));
             }
-            if (!movement) return;
+        }
+
+        static void AssertMovementGeometry(VisualElement page)
+        {
+            AssertHeaders(page, 2);
             var speeds = page.Q(className: "option-speed");
             Assert.That(speeds.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             var rows = speeds.Query(className: "option-camera-row").ToList()
                 .Where(row => row.Q<Slider>(className: "option-speed-slider") != null).ToArray();
-            Assert.That(rows.Length, Is.EqualTo(3));
+            Assert.That(rows.Length, Is.EqualTo(2));
             foreach (var row in rows)
             {
                 var label = row.Q<Label>(className: "option-speed-label");
@@ -409,8 +774,10 @@ namespace FFOne.Tests
                         0, VisualElement.MeasureMode.Undefined).x, Is.LessThanOrEqualTo(label.layout.width + 1), label.text);
                     Assert.That(label.worldBound.xMax, Is.LessThan(page.Q(className: "option-scaling").worldBound.xMin));
                 }
-            foreach (var row in page.Query(className: "option-movement").ToList())
+            var display = page.Q(className: "option-display-background");
+            foreach (var row in page.Query(className: "option-display-row").ToList())
             {
+                Assert.That(row.worldBound.yMax, Is.LessThanOrEqualTo(display.worldBound.yMax));
                 var caption = row.Q<Label>(className: "option-label");
                 Assert.That(caption.MeasureTextSize(caption.text, 0, VisualElement.MeasureMode.Undefined,
                     0, VisualElement.MeasureMode.Undefined).x, Is.LessThanOrEqualTo(caption.layout.width + 1));
@@ -422,7 +789,7 @@ namespace FFOne.Tests
             var measured = title.MeasureTextSize(title.text, 0, VisualElement.MeasureMode.Undefined,
                 0, VisualElement.MeasureMode.Undefined);
             Assert.That(measured.x, Is.LessThanOrEqualTo(title.layout.width + 1));
-            Assert.That(title.layout.xMax, Is.LessThanOrEqualTo(tab.layout.xMax - tab.resolvedStyle.unitySliceRight),
+            Assert.That(title.worldBound.xMax, Is.LessThanOrEqualTo(tab.worldBound.xMax - tab.resolvedStyle.unitySliceRight),
                 "The display header must end before the angled part of the tab.");
             var slider = page.Q<Slider>(className: "option-scale-factor");
             var track = slider.Q(className: "unity-base-slider__tracker");
@@ -472,10 +839,10 @@ namespace FFOne.Tests
             yield return null;
         }
         void ApplyBindings() => GameplayInput.Apply(settings.Preferences.Committed);
-        void WritePreview(string name, Rect? viewport = null)
+        void WritePreview(string name)
         {
             var previous = RenderTexture.active;
-            var bounds = viewport ?? new Rect(0, 0, target.width, target.height);
+            var bounds = root.worldBound;
             var image = new Texture2D(Mathf.RoundToInt(bounds.width), Mathf.RoundToInt(bounds.height), TextureFormat.RGBA32, false);
             try
             {

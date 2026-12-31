@@ -57,8 +57,8 @@ namespace FFOne.UI
         void ConfirmRaceCancellation()
         {
             if (!CanCancelRace) return;
-            ShowPrompt(T("CANCEL RACE", "ОТМЕНА ГОНКИ"),
-                T("Cancel the race and return to the nearest respawn point?", "Прервать гонку и вернуться к ближайшей точке возрождения?"),
+            ShowPrompt(T("ui.race.cancel_race"),
+                T("ui.race.cancel_the_race_and_return_to_the"),
                 null, _ =>
                 {
                     if (!raceRunning || racePending != 0 || !TravelAvailable || warpBuddyUid != 0) return Task.CompletedTask;
@@ -70,11 +70,11 @@ namespace FFOne.UI
 
         void ConfirmRaceExit(string detail, Func<Task> exit)
         {
-            string question = T("Quit the race and leave?", "Прервать гонку и выйти?");
+            string question = T("ui.race.quit_the_race_and_leave");
             if (!string.IsNullOrEmpty(detail)) question += "\n" + detail;
             // The warp itself retires the race. A separate cancellation would move the player
             // away from the portal and lose the run even if the warp failed.
-            ShowPrompt(T("LEAVE INSTANCE", "ВЫХОД ИЗ ИНСТАНСА"), question, null,
+            ShowPrompt(T("ui.race.leave_instance"), question, null,
                 _ => raceRunning && racePending == 0 && !RaceExitPending ? exit() : Task.CompletedTask,
                 null, confirmOnSubmit: true);
             racePrompt = prompt;
@@ -130,7 +130,7 @@ namespace FFOne.UI
             if(racePending==0 || type!=racePending && type!=racePending+1) return;
             if ((type & 1) != 0)
             {
-                RejectRaceRequest(T("The race request was declined.", "Сервер отклонил запрос гонки."));
+                RejectRaceRequest(T("ui.race.the_race_request_was_declined"));
                 return;
             }
             racePending = 0;
@@ -169,7 +169,7 @@ namespace FFOne.UI
         void TickRace()
         {
             if (racePending != 0 && Time.unscaledTime >= raceDeadline)
-                RejectRaceRequest(T("No race acknowledgement.", "Сервер не подтвердил действие гонки."));
+                RejectRaceRequest(T("ui.race.no_race_acknowledgement"));
             if (!raceRunning) return;
             var state = session.Snapshot;
             if (!state.IsActive || state.MapNumber != raceMap)
@@ -264,9 +264,9 @@ namespace FFOne.UI
                 SetLabel(stats, "ff-race-pods", Copy("pods"));
                 SetLabel(stats, "ff-race-score", Copy("score"));
                 string elapsed = $"{time / 3600}:{time / 60 % 60:00}:{time % 60:00}";
-                SetLabel(stats, "ff-race-elapsed", Copy("time_value").Replace("{time}", elapsed));
-                SetLabel(stats, "ff-race-collected", Copy("pods_value").Replace("{pods}", pods.ToString(CultureInfo.InvariantCulture)));
-                SetLabel(stats, "ff-race-points", Copy("score_value").Replace("{score}", points.ToString("N", CultureInfo.InvariantCulture)));
+                SetLabel(stats, "ff-race-elapsed", Copy("time_value").Substitute("{time}", elapsed));
+                SetLabel(stats, "ff-race-collected", Copy("pods_value").Substitute("{pods}", pods.ToString(CultureInfo.InvariantCulture)));
+                SetLabel(stats, "ff-race-points", Copy("score_value").Substitute("{score}", points.ToString("N", CultureInfo.InvariantCulture)));
             }
             Score("ff-race-current", Read(4), Read(8), Read(12));
             Score("ff-race-personal", Read(32), Read(36), Read(24));
@@ -287,11 +287,11 @@ namespace FFOne.UI
                 if (entry != null)
                 {
                     SetIcon(itemBar, entry.IconAddress);
-                    SetLabel(itemBar, "ff-race-item-name", Copy("reward_item_name").Replace("{name}", entry.Name));
+                    SetLabel(itemBar, "ff-race-item-name", Copy("reward_item_name").Substitute("{name}", entry.Name));
                     if (item.ItemType < 7)
                     {
                         itemBar.AddToClassList("ff-race-item--level");
-                        SetLabel(itemBar, "ff-race-item-level", Copy("reward_item_level").Replace("{level}", entry.RequiredLevel.ToString()));
+                        SetLabel(itemBar, "ff-race-item-level", Copy("reward_item_level").Substitute("{level}", entry.RequiredLevel.ToString()));
                     }
                 }
                 if (raceInventoryFull)
@@ -304,7 +304,7 @@ namespace FFOne.UI
             var matter = FFView.RequireClass<VisualElement>(view, "ff-race-matter");
             SetIcon(matter, "ui/en/race/result/fusion_matter");
             SetLabel(matter, "ff-race-amount", Copy("fusion_matter_reward")
-                .Replace("{amount}", Read(20).ToString("N", CultureInfo.InvariantCulture)));
+                .Substitute("{amount}", Read(20).ToString("N", CultureInfo.InvariantCulture)));
 
             var accept = FFView.RequireClass<Button>(view, "ff-race-accept");
             accept.text = FFStyle.Caption(Copy("accept"));

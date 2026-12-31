@@ -11,6 +11,7 @@ from threading import Thread
 from urllib.parse import parse_qs
 from xml.sax.saxutils import escape
 import json
+import math
 import argparse
 import os
 import hashlib
@@ -109,6 +110,7 @@ def main():
     parser.add_argument('--nano-reward', action='store_true', help='Resume first tuning, check power selection, slot assignment and relog.')
     parser.add_argument('--corruption', action='store_true', help='Capture a level 2 Fusion Spawn charging and draining the active Nano.')
     parser.add_argument('--mission-markers', action='store_true', help='Switch tracked missions near two warp agents and the Crocpot attendant.')
+    parser.add_argument('--radar', action='store_true', help='Mark one live mob, kill it, wait for the next marker and recall the Nano.')
     parser.add_argument('--holosuit', action='store_true', help='Visit Holosuit Hannah and sell and buy back a weapon at her empty shop.')
     parser.add_argument('--escort', action='store_true', help='Enter the lair, rescue Eduardo, escort him to Jack and check the party HUD and dialogue.')
     barber = parser.add_mutually_exclusive_group()
@@ -128,6 +130,8 @@ def main():
         parser.error('--server requires an existing hybrid executable.')
     other_scenario = args.platforming or args.zipline or args.personal_vehicles or args.automatic_revival or args.player_interaction_input
     barber_locale = args.barber or args.barber_faces
+    if args.radar and (not args.player or other_scenario or args.escort or args.holosuit or args.mission_markers or args.nano_reward or args.corruption or args.instances or barber_locale):
+        parser.error('--radar requires --player and runs separately.')
     if barber_locale and (not args.player or other_scenario or args.escort or args.holosuit or args.mission_markers or args.nano_reward or args.corruption or args.instances):
         parser.error('A barber scenario requires --player and runs separately.')
     if args.escort and (not args.player or other_scenario or args.holosuit or args.mission_markers or args.nano_reward or args.corruption or args.instances):
@@ -165,6 +169,19 @@ def main():
         spawn.update(m_iCorruptionTypeProb=2_000_000, m_iIdleRange=0)
         (tables / 'xdt.json').write_text(json.dumps(xdt, ensure_ascii=False), encoding='utf-8')
     mobs = json.loads((tables / 'mobs.json').read_text('utf-8'))
+    if args.radar:
+        # Isolate a ring of twelve killable targets. Keep the published reward amounts.
+        xdt = json.loads((tables / 'xdt.json').read_bytes())
+        spawn = next(n for n in xdt['m_pNpcTable']['m_pNpcData'] if n['m_iNpcNumber'] == 249)
+        spawn.update(m_iHP=1, m_iIdleRange=0, m_iSightRange=0)
+        (tables / 'xdt.json').write_text(json.dumps(xdt, ensure_ascii=False), encoding='utf-8')
+        mobs['mobs'] = {i: p for i, p in mobs['mobs'].items() if p.get('iMapNum', 0) != 0 or
+                        (p['iX'] - 687700)**2 + (p['iY'] - 125700)**2 > 16000**2}
+        first = max(map(int, mobs['mobs'])) + 1
+        for i in range(12):
+            angle = math.tau * i / 12
+            mobs['mobs'][str(first + i)] = dict(iNPCType=249, iX=687700 + round(4200 * math.cos(angle)),
+                iY=125700 + round(4200 * math.sin(angle)), iZ=-5263, iAngle=0, iMapNum=0)
     if args.player_interaction_input:
         # A separate, stationary target for Bobby's finishing shot. Only this
         # disposable shard guarantees all three pickup lanes in the same frame.
@@ -280,7 +297,7 @@ def main():
                     db.execute('INSERT INTO Nanos(PlayerID,ID,Skill,Stamina) VALUES(?,9,25,150) ON CONFLICT(PlayerID,ID) DO UPDATE SET Skill=25,Stamina=150', (uid,))
                     for slot,item in ((40,67),(41,68),(42,67),(43,67)):
                         db.execute('INSERT INTO Inventory(PlayerID,Slot,ID,Type,Opt,TimeLimit) VALUES(?,?,?,?,1,0)',(uid,9+slot,item,1))
-            if args.nano_reward or args.corruption or args.mission_markers or args.holosuit or args.escort or barber_locale:
+            if args.radar or args.nano_reward or args.corruption or args.mission_markers or args.holosuit or args.escort or barber_locale:
                 result['create'] = json.loads((folder / 'create.json').read_text('utf-8'))
                 result['passed'] = result['create']['passed']
             else:
@@ -306,7 +323,7 @@ def main():
                 with sqlite3.connect(database) as db:
                     uid = db.execute("SELECT PlayerID FROM Players WHERE FirstName='Alice'").fetchone()[0]
                     # Other focused tests start after first tuning, outside its modal camera.
-                    db.execute('INSERT OR REPLACE INTO Nanos(PlayerID,ID,Skill,Stamina) VALUES(?,2,?,150)', (uid, 4 if other_scenario or args.corruption or args.mission_markers or args.holosuit or args.escort or barber_locale else 0))
+                    db.execute('INSERT OR REPLACE INTO Nanos(PlayerID,ID,Skill,Stamina) VALUES(?,2,?,150)', (uid, 4 if other_scenario or args.radar or args.corruption or args.mission_markers or args.holosuit or args.escort or barber_locale else 0))
                     if args.barber:
                         # Exactly one haircut is affordable. A second paid change must lock the button.
                         db.execute('UPDATE Players SET Taros=100 WHERE PlayerID=?', (uid,))
@@ -315,6 +332,9 @@ def main():
                                       'FROM Players JOIN Appearances USING(PlayerID) WHERE PlayerID=?')
                         barber_before = db.execute(appearance, (uid,)).fetchone()
                     db.execute('UPDATE Players SET FusionMatter=2000 WHERE PlayerID=?', (uid,))
+                    if args.radar:
+                        db.execute('UPDATE Players SET Level=4,Nano3=4,FusionMatter=0,XCoordinate=687700,YCoordinate=125700,ZCoordinate=-5263 WHERE PlayerID=?', (uid,))
+                        db.execute('INSERT OR REPLACE INTO Nanos(PlayerID,ID,Skill,Stamina) VALUES(?,4,11,150)', (uid,))
                     if args.escort:
                         # Start at the outer door. Both portals and all subsequent tasks run through the normal server.
                         db.execute('UPDATE Players SET Level=3,HP=1150,Nano2=2,Nano3=3,XCoordinate=745366,YCoordinate=127455,ZCoordinate=-5158,CurrentMissionID=516 WHERE PlayerID=?', (uid,))
@@ -372,6 +392,8 @@ def main():
                         command.extend(['--live-corruption', '--ui-locale', 'ru'])
                     if args.mission_markers:
                         command.extend(['--live-mission-markers', '--ui-locale', 'ru'])
+                    if args.radar:
+                        command.extend(['--live-radar', '--ui-locale', 'ru'])
                     if args.holosuit:
                         command.extend(['--live-holosuit', '--ui-locale', 'ru'])
                     if args.escort:
@@ -383,6 +405,11 @@ def main():
                     run(command, cwd=ROOT, env=env, startupinfo=startup, timeout=600)
                 result['player'] = json.loads((profile / 'result.json').read_text('utf-8'))
                 result['passed'] = result['passed'] and result['player']['passed']
+                if args.radar:
+                    captures = [profile / f'radar-{phase}.png' for phase in ('before', 'marked', 'waiting', 'next', 'off')]
+                    if not all(path.is_file() and path.stat().st_size for path in captures):
+                        raise AssertionError('Incomplete Radar captures')
+                    result['radar'] = [str(path) for path in captures]
                 if barber_locale:
                     with sqlite3.connect(database) as db:
                         saved = db.execute(appearance, (uid,)).fetchone()
@@ -480,6 +507,8 @@ def main():
             sources += [SERVER / 'src/server/shard/nano.rs', SERVER / 'src/server/shard/combat.rs', SERVER / 'src/entity/player.rs', SERVER / 'src/skills.rs']
             if args.corruption:
                 sources.append(SERVER / 'src/corruption.rs')
+            if args.radar:
+                sources += [SERVER / 'src' / name for name in ('entity/npc.rs', 'entity/player/radar.rs', 'helpers.rs', 'tabledata.rs', 'net/packet.rs')]
             result['networkAndAiSourceHashes'] = {str(p.relative_to(ROOT.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
         except Exception as error:
             result['passed'] = False

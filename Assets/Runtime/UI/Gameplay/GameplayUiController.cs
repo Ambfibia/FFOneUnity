@@ -39,26 +39,31 @@ namespace FFOne.UI
         string trackedProgress;
         int? trackedSeconds;
         GameplayQuestState trackedQuest;
+        internal FFOne.World.WorldMissionDefinition TrackedTask => trackedQuest == null
+            ? null : FFOne.World.WorldMissionCatalog.Load().Find(trackedQuest.TaskId);
         GameplayMissionPresentation trackedObjective;
         float cameraHeading;
         readonly EventCallback<GeometryChangedEvent> geometry;
         readonly StyleSheet gameplayStyle;
         string language;
+        string T(string key) => LocalizationCatalog.Lookup(key, language);
         bool disposed, interactionSuspended;
         GameplayUiState boundState = GameplayUiState.Empty;
         int lastWindowChangeFrame = -1;
         internal bool WindowChangedThisFrame => lastWindowChangeFrame == Time.frameCount;
-        Button menuLeave, menuVehicle, menuWarp, menuMap, menuCancelRace, menuTimeLab;
+        Button menuLeave, menuVehicle, menuWarp, menuMap, menuCancelRace, menuTimeLab, menuCamera;
         Label menuVehicleCaption, menuWarpCaption;
         public GameplayHudController Hud { get; }
         public GameplayNanoHudController NanoHud { get; }
         public GameplayWindowHost Windows { get; }
         public event Action InputGateChanged;
         public event Action<Image> InventoryAvatarChanged;
-        internal bool AllowsMenuAutoRun => Windows.Current == GameplayWindow.NanoCom && prompt == null &&
+        internal bool AllowsMenuAutoRun => !EditingTranslation && !selectingTranslation &&
+            Windows.Current is GameplayWindow.NanoCom or GameplayWindow.Admin && prompt == null &&
             gameGuide == null && !mentorDeparture && !expandedInvitation;
-        public bool InputBlocked => Windows.IsOpen || OverlayBlocksInput;
-        bool OverlayBlocksInput => rewardPreview || prompt != null || gameGuide != null || mentorDeparture ||
+        public bool InputBlocked => selectingTranslation || WorldHudBlocked;
+        internal bool WorldHudBlocked => Windows.IsOpen || OverlayBlocksInput;
+        bool OverlayBlocksInput => EditingTranslation || rewardPreview || prompt != null || gameGuide != null || mentorDeparture ||
             AwaitingTransport || expandedInvitation;
         internal bool UsesComputer => IsComputerWindow(Windows.Current);
         internal bool UsesInventoryLoop => Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos
@@ -194,7 +199,7 @@ namespace FFOne.UI
                 if (tip > 0) CheckFirstUse(tip);
             }
             nanoComSlide?.Cancel();
-            if (previousWindow == GameplayWindow.NanoCom && !Windows.IsOpen)
+            if (previousWindow == GameplayWindow.NanoCom && !Windows.IsOpen && !DetachedCameraActive)
                 nanoComSlide?.Close(minimap.View, () => nanoComSlide = null);
             else
                 nanoComSlide = null;
@@ -207,6 +212,7 @@ namespace FFOne.UI
             CancelItemDrag();
             RefreshMissionNotificationVisibility();
             foreach (var slot in itemSlots.Keys.Where(slot => Windows.View == null || !Windows.View.Contains(slot)).ToArray()) itemSlots.Remove(slot);
+            if (Windows.Current is not (GameplayWindow.NanoCom or GameplayWindow.Admin)) menuCamera = null;
             if (Windows.Current == GameplayWindow.NanoCom)
             {
                 GameplayNanoComView.AttachMinimap(Windows.View, minimap.View);
@@ -241,6 +247,13 @@ namespace FFOne.UI
         public void SetLanguage(string value)
         {
             if (language == value) return;
+            CloseTranslation();
+            if (translations != null) translations.Language = value;
+            if (translationDialog != null)
+            {
+                translationView = FFView.InstantiateClass("ui/views/Retrobution/AdminMenu", "ff-l10n-dialog");
+                translationDialog = null;
+            }
             language = value;
             Hud.SetLanguage(language);
             rewardCounters.SetLanguage(language);
@@ -258,6 +271,7 @@ namespace FFOne.UI
 
         internal void ApplyDisplayPreferences(JObject preferences)
         {
+            ApplyConversationCamera();
             minimap.SetClockEnabled((bool?)preferences?["display"]?["nanocom_clock"] ?? true);
             ApplyChatPreferences(preferences);
             showNpcMessagesInChat = (bool?)preferences?["display"]?["npc_messages_in_chat"] ?? true;
@@ -267,6 +281,10 @@ namespace FFOne.UI
 
         public void Tick(float delta, JObject preferences, bool externalModal)
         {
+            if (translations != null && !CanEditTranslations) DisposeTranslations();
+            if (DetachedCameraActive && (externalModal || InputBlocked)) cameraWorld.ExitDetachedCamera();
+            if (editTranslations && !DetachedCameraActive) UpdateTranslationSelection();
+            if (TranslationConsumesInput) return;
             SetInteractionSuspended(externalModal);
             TickNanoReward();
             var keyboard = UnityEngine.InputSystem.Keyboard.current;
@@ -296,7 +314,7 @@ namespace FFOne.UI
             TickRace();
             TickVehicle();
             // The motor owns aiming and cancellation. Keep timers running without opening a window.
-            if (launcherHud != null || CrocInProgress || AwaitingTransport) return;
+            if (DetachedCameraActive || launcherHud != null || CrocInProgress || AwaitingTransport) return;
             if (Windows.Current == GameplayWindow.Race && raceScreen == RaceScreen.Result) return;
             if (Windows.Current == GameplayWindow.Barber || rewardPreview || expandedInvitation || gameGuide != null || buddyEntry != null || Windows.Current == GameplayWindow.Mentor || externalModal || disposed || Time.frameCount == lastWindowChangeFrame || !session.Snapshot.IsActive || prompt != null || TradeWindowActive || ServiceActive) return;
             if (UnityEngine.InputSystem.Gamepad.current?.startButton.wasPressedThisFrame == true && GameplayInput.Pressed(GameplayAction.Menu))
@@ -348,6 +366,7 @@ namespace FFOne.UI
 
         public bool CloseWindow()
         {
+            if (EditingTranslation) { translationDialog.Cancel(); return true; }
             if (CrocInProgress) return true;
             if (Windows.Current == GameplayWindow.Barber && barberPending == FFOne.Network.ProtocolBarber.Result) return true;
             if (rewardPreview)
@@ -407,8 +426,7 @@ namespace FFOne.UI
             if (!ReferenceEquals(boundState.Inventory, state.Inventory) || boundState.Taros != state.Taros) RefreshCrocInventory(boundState, state);
             if (!ReferenceEquals(boundState.Bank, state.Bank) || boundState.Taros != state.Taros || boundState.WeaponBattery != state.WeaponBattery || boundState.NanoBattery != state.NanoBattery) RefreshService();
             bool missionsChanged = state.MissionDataChanged(boundState);
-            if (missionsChanged) missionIconsDirty = true;
-            if (missionsChanged || boundState.HasBuff(MiniMapEnemyBuff) != state.HasBuff(MiniMapEnemyBuff)) mapContentsDirty = true;
+            if (missionsChanged) missionIconsDirty = mapContentsDirty = true;
             if (Windows.Current == GameplayWindow.Map && !Windows.Supports(GameplayWindow.Map)) Windows.Close();
             RefreshMap();
             bool journalChanged = showCompletedMissions
@@ -529,6 +547,14 @@ namespace FFOne.UI
             }
         }
 
+        internal void ShowArrivalCaption()
+        {
+            var state = session.Snapshot;
+            if (!state.IsActive || state.IsTutorial || state.MapNumber != 0) return;
+            var location = CharacterLocations.ResolveWorld(state.WorldPosition);
+            if (location != null) ShowLocationCaption(location);
+        }
+
         void ShowLocationCaption(CharacterLocations.Location location)
         {
             if (locationCaption == null)
@@ -631,7 +657,7 @@ namespace FFOne.UI
                 trackedQuest = objectiveMissionId > 0
                     ? state.RunningQuests.FirstOrDefault(q => FFOne.World.WorldMissionCatalog.Load().Find(q.TaskId)?.MissionId == objectiveMissionId)
                     : null;
-                var rule = trackedQuest == null ? null : FFOne.World.WorldMissionCatalog.Load().Find(trackedQuest.TaskId);
+                var rule = TrackedTask;
                 CollectObjectiveEnemies(objectiveEnemies, rule, trackedQuest, state.QuestInventory);
                 liveEnemyGoal = null;
                 objectiveWaypoint = rule?.HasMapMarker == true && rule.WaypointNpc > 0;
@@ -663,6 +689,7 @@ namespace FFOne.UI
 
         void RefreshShortcuts()
         {
+            RefreshCameraButton();
             if (Windows.Current != GameplayWindow.NanoCom || menuLeave == null) return;
             menuLeave.SetEnabled(SocialAvailable && !socialSending && social.Members.Count > 0);
             menuWarp.SetEnabled(CanWarpAway);
@@ -670,7 +697,57 @@ namespace FFOne.UI
             menuTimeLab.SetEnabled(CanVisitTimeLab);
             menuCancelRace.parent.EnableInClassList("nanocom-shortcuts--racing", raceRunning);
             menuCancelRace.SetEnabled(CanCancelRace);
-            menuWarpCaption.text = warpCountdown != null ? T("CANCEL", "ОТМЕНА") : T("WARP AWAY", "ТЕЛЕПОРТАЦИЯ");
+            string warp = warpCountdown != null ? T("ui.ui_controller.cancel") : T("ui.nanocom.action.warp-away");
+            if (menuWarpCaption.text != warp) menuWarpCaption.SetCopy(warp);
+        }
+
+        internal bool NanoComDrawerReady => menuMap?.parent?.enabledInHierarchy == true;
+
+        FFOne.World.NetworkWorldController cameraWorld;
+        Label cameraHint;
+        bool DetachedCameraActive => cameraWorld && cameraWorld.DetachedCameraActive;
+
+        void RefreshCameraButton()
+        {
+            bool photo = Windows.Current == GameplayWindow.NanoCom;
+            menuCamera?.SetEnabled(cameraWorld && (photo || AdminAvailable) && cameraWorld.CanEnterDetachedCamera(photo));
+        }
+
+        void EnterDetachedCamera(bool photo)
+        {
+            if (disposed || interactionSuspended || OverlayBlocksInput || selectingTranslation || !cameraWorld ||
+                !session.Snapshot.IsActive || session.Snapshot.IsTutorial || DetachedCameraActive ||
+                Windows.Current != (photo ? GameplayWindow.NanoCom : GameplayWindow.Admin)) return;
+            var hint = (Label)FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-camera-hint");
+            hint.text = T(photo ? "ui.camera.photo_warning" : "ui.admin.free_camera") + "\n" + T("ui.camera.controls");
+            if (!cameraWorld.TryEnterDetachedCamera(photo)) return;
+            cameraWorld.DetachedCameraExited += OnDetachedCameraExited;
+            cameraHint = hint;
+            Windows.Close();
+            SetCameraOverlay(true);
+            layers.Add(hint, UiLayer.Hint);
+            // UI Toolkit's timer keeps running when the photo pauses the simulation.
+            hint.schedule.Execute(hint.RemoveFromHierarchy).StartingIn(4500);
+        }
+
+        void OnDetachedCameraExited()
+        {
+            cameraWorld.DetachedCameraExited -= OnDetachedCameraExited;
+            cameraHint.RemoveFromHierarchy();
+            cameraHint = null;
+            SetCameraOverlay(false);
+            lastWindowChangeFrame = Time.frameCount;
+            InputGateChanged?.Invoke();
+        }
+
+        void SetCameraOverlay(bool hidden)
+        {
+            // A separate class preserves the player's /hideui choice.
+            layers.Host(UiLayer.Hud).EnableInClassList("ff-camera-hidden", hidden);
+            layers.Host(UiLayer.Notification).EnableInClassList("ff-camera-hidden", hidden);
+            layers.Host(UiLayer.CombatFrame).EnableInClassList("ff-camera-hidden", hidden);
+            if (worldWaypoint) worldWaypoint.SetActive(!hidden);
+            RefreshMissionNotificationVisibility();
         }
 
         void BindNanoCom(VisualElement root)
@@ -686,9 +763,18 @@ namespace FFOne.UI
             menuWarp = Bind("warp-away", ToggleWarpAway);
             menuTimeLab = Bind("time-lab", VisitTimeLab);
             var timeLabCaption = FFView.RequireClass<Label>(menuTimeLab, "nanocom-label-time-lab");
-            timeLabCaption.text = LocalizationCatalog.Lookup("ui.nanocom.time_lab.action", language);
+            timeLabCaption.SetCopy(T("ui.nanocom.time_lab.action"));
             FFWidgets.AutoFit(timeLabCaption, buttonLabel: true);
             menuVehicle = Bind("vehicle", () => { Windows.Close(); _ = ToggleVehicle(); });
+            menuCamera = null;
+            if (cameraWorld && !session.Snapshot.IsTutorial)
+            {
+                menuCamera = Bind("photo", () => EnterDetachedCamera(true));
+                menuCamera.parent.AddToClassList("nanocom-shortcuts--photo");
+                var caption = FFView.RequireClass<Label>(menuCamera, "nanocom-label-photo");
+                caption.SetCopy(T("ui.nanocom.action.photo"));
+                FFWidgets.AutoFit(caption, buttonLabel: true);
+            }
             menuCancelRace = Bind("race-cancel", ConfirmRaceCancellation);
             var cancelCaption = FFView.RequireClass<Label>(menuCancelRace, "nanocom-label-race-cancel");
             cancelCaption.text = FFStyle.Caption(ServiceText("race_cancel")).Trim();
@@ -699,7 +785,7 @@ namespace FFOne.UI
             if (AdminAvailable)
             {
                 var admin = Navigate("admin", GameplayWindow.Admin);
-                FFView.RequireClass<Label>(admin, "nanocom-label-admin").text = T("ADMIN MENU", "АДМИН-МЕНЮ");
+                FFView.RequireClass<Label>(admin, "nanocom-label-admin").SetCopy(T("ui.ui_controller.admin_menu"));
                 admin.parent.AddToClassList("nanocom-shortcuts--admin");
             }
             Navigate("inventory", GameplayWindow.Inventory);
@@ -744,8 +830,10 @@ namespace FFOne.UI
         public void Dispose()
         {
             if (disposed) return;
+            if (DetachedCameraActive) cameraWorld.ExitDetachedCamera();
             if (hideHud) layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--hidden");
             disposed = true;
+            DisposeTranslations();
             FinishChatResize();
             CloseGuide(false);
             DisposeTrade();

@@ -121,6 +121,7 @@ namespace FFOne.UI
                     : audio.PlayNpcVoice(definition, cue, VoiceLanguage, gain, operation.Token, speaker);
             };
 
+            gameplayUi.PresetServer = profiles?.Current.Key;
             gameplayUi.NanoRewardWorld = networkWorld;
             gameplayUi.MissionSpeaker = FindMissionSpeaker;
             gameplayUi.MissionVoiceRequested = PlayNpcVoice;
@@ -159,8 +160,10 @@ namespace FFOne.UI
 
             networkWorld.CanInteractWithMissionMarker = type => gameplayState != null &&
                 GameplayUiController.CanInteractWithMissionMarker(type, WorldMissionCatalog.Load(), gameplayState.Snapshot);
+            networkWorld.TrackedTalkNpc = () => gameplayUi?.TrackedTask?.TalkNpc ?? 0;
 
             gameplayUi.ConfigureAppearancePreview(character, preview, () => {
+                SaveCharacterVoice(character.Uid, character.Voice);
 
                 preview?.RefreshGameplayAppearance(character);
 
@@ -205,6 +208,8 @@ namespace FFOne.UI
             gameplayUi.SetChatSender(text => activeSession.SendFreeChatAsync(text, operation.Token));
 
             gameplayUi.ConfigureChatCommands(entry.UserLevel, networkWorld);
+            try { gameplayUi.LoadTranslations(); }
+            catch (Exception error) { Debug.LogWarning("ToSer: " + error.Message); }
 
             gameplayUi.RequestMenuChat = (text, emote) => activeSession.SendMenuChatAsync(text, emote, operation.Token);
 
@@ -308,7 +313,7 @@ namespace FFOne.UI
             UpdateNanoCooldowns();
             gameplayUi.Tick(Time.deltaTime, preferences.Committed, worldMenu != null || settings?.Visible == true || busy || gameplayState.Snapshot.Hp == 0);
 
-            if (networkWorld && !worldTransition && !busy && !gameplayCommandSending && Application.isFocused &&
+            if (networkWorld && !networkWorld.DetachedCameraActive && !worldTransition && !busy && !gameplayCommandSending && Application.isFocused &&
 
                 !gameplayUi.InputBlocked && !gameplayUi.VehicleBusy &&
 
@@ -363,7 +368,7 @@ namespace FFOne.UI
         }
 
         bool WorldActionsBlocked() =>
-            !networkWorld || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || networkWorld.UsingLauncher ||
+            !networkWorld || networkWorld.DetachedCameraActive || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || networkWorld.UsingLauncher ||
             gameplayUi.InputBlocked || gameplayUi.WindowChangedThisFrame || revivePrompt != null || worldMenu != null || settings?.Visible == true ||
             busy || !Application.isFocused || gameplayState.Snapshot.Hp <= 0;
 
@@ -402,15 +407,15 @@ namespace FFOne.UI
             gameplayUi.PresentMap(networkWorld && networkWorld.View ? networkWorld.View.transform.eulerAngles.y : 0);
             gameplayUi.ShowLauncher(networkWorld && networkWorld.AimingLauncher, networkWorld ? networkWorld.LauncherGauge : 0);
 
-            bool worldBlocked = !networkWorld || !networkWorld.IsReady || networkWorld.Riding || networkWorld.Ziplining ||
+            bool worldBlocked = !networkWorld || networkWorld.DetachedCameraActive || !networkWorld.IsReady || networkWorld.Riding || networkWorld.Ziplining ||
                 networkWorld.Sliding || networkWorld.UsingLauncher || worldTransition || worldMenu != null || settings?.Visible == true || busy;
-            bool targetBlocked = worldBlocked || gameplayUi.InputBlocked || !Application.isFocused;
+            bool targetBlocked = worldBlocked || gameplayUi.WorldHudBlocked || !Application.isFocused;
 
             Vector3? contact = null;
             WeaponSelection selection = default;
             var aimTarget = targetBlocked ? null : networkWorld.Target(out contact, out selection);
             var nanoTarget = aimTarget && TryGetReadyNanoSkill(out _, out _, out var power) &&
-                CanTargetEnemy(power, aimTarget, networkWorld.Player.position, networkWorld.Player.forward) ? aimTarget : null;
+                CanTargetEnemy(power, aimTarget, networkWorld.Player.position, networkWorld.NanoDirection(aimTarget)) ? aimTarget : null;
 
             gameplayUi.UpdateTarget(aimTarget, networkWorld?.Player, networkWorld?.View, targetBlocked,
                 !targetBlocked && (networkWorld.HasZiplineTarget || networkWorld.HasLauncherTarget), nanoTarget, selection);
@@ -430,7 +435,9 @@ namespace FFOne.UI
             else if (GameplayInput.Pressed(GameplayAction.CameraFocus))
                 networkWorld.ToggleCameraFocus(aimTarget);
 
-            if (GameplayInput.Pressed(GameplayAction.VehicleToggle) && !gameplayCommandSending)
+            bool mounted = gameplayState.Snapshot.VehicleMounted;
+            if ((mounted ? GameplayInput.VehicleActionPressed(GameplayAction.VehicleToggle) :
+                GameplayInput.Pressed(GameplayAction.VehicleToggle)) && !gameplayCommandSending)
 
             {
 
@@ -450,19 +457,19 @@ namespace FFOne.UI
             if (playerInteraction)
             {
                 CancelProjectileInput();
-                if (GameplayInput.Pressed(GameplayAction.Fire1))
+                if (mounted ? GameplayInput.VehicleActionPressed(GameplayAction.Fire1) : GameplayInput.Pressed(GameplayAction.Fire1))
                 {
                     if (InInteractionRange(aimTarget.Entity)) gameplayUi.OpenPlayer(aimTarget.Entity);
-                    else gameplayUi.ShowSystemChat(language == "ru" ? "Подойдите ближе к игроку." : "Move closer to the player.");
+                    else gameplayUi.ShowSystemChat(ChatLine.Localized("ui.hud.chat.player_distance"));
                     return;
                 }
                 projectileBlocked = true;
             }
 
-            if (gameplayState.Snapshot.VehicleMounted)
+            if (mounted)
             {
                 CancelProjectileInput();
-                if (!gameplayCommandSending && GameplayInput.Pressed(GameplayAction.Fire1))
+                if (!gameplayCommandSending && GameplayInput.VehicleActionPressed(GameplayAction.Fire1))
                     _ = gameplayUi.ToggleVehicle();
                 return;
             }
@@ -592,6 +599,7 @@ namespace FFOne.UI
             if (!CanTalkToNpc(target)) return false;
             var npc = target.Entity;
 
+            if (target.Definition.Category == 17) return gameplayUi.OpenNpcTravel(npc, target.Definition);
             bool technicalOnly = gameplayUi.ActivateTechnicalMissions(npc);
             if (gameplayUi.OpenNpcTravel(npc, target.Definition) || technicalOnly) return true;
 
@@ -709,7 +717,7 @@ namespace FFOne.UI
             if (!centeredOnCaster)
             {
                 var aim = networkWorld.Target();
-                if (CanTargetEnemy(skill, aim, origin, networkWorld.Player.forward)) primary = aim;
+                if (CanTargetEnemy(skill, aim, origin, networkWorld.NanoDirection(aim))) primary = aim;
             }
 
             focus = 0;
@@ -734,7 +742,7 @@ namespace FFOne.UI
 
             var center = skill.TargetingType == TargetArea ? primary.transform.position : origin;
 
-            var facing = networkWorld.Player.forward;
+            var facing = networkWorld.NanoDirection(primary);
             var enemies = networkWorld.Replicas.Actors
                 .Where(actor => ValidEnemy(actor) && actor != primary)
                 .Select(actor => (actor, distance: NanoTargetDistanceSquared(skill, actor, center, facing)))
@@ -772,10 +780,7 @@ namespace FFOne.UI
             bool cone = skill.TargetingType == 3;
             if (cone)
             {
-                // From the player's midpoint to the nearest height on the mob.
-                delta.y -= .8f;
-                delta.y = Mathf.Clamp(0, delta.y, delta.y + height);
-                facing.y = 0;
+                delta = WeaponTargetCone.NearestOffset(center, actor.transform.position, height);
                 if (facing != Vector3.zero && Vector3.Angle(facing, delta) * Mathf.Deg2Rad > skill.Angle * (3.14f / 180f))
                     return float.PositiveInfinity;
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.World;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -47,13 +48,17 @@ namespace FFOne.UI
             go = Find<Button>("go");
             places = Find<ListView>("places");
             var search = Find<TextField>("search");
-            Find<Label>("title").text = ru ? "Куда переместиться" : "Destination";
-            go.text = ru ? "Телепорт" : "Teleport";
-            search.textEdition.placeholder = ru ? "Найти локацию" : "Find a location";
+            Find<Label>("title").text = LocalizationCatalog.Lookup("ui.admin_map.destination", ru ? "ru" : "en");
+            go.text = LocalizationCatalog.Lookup("ui.admin_map.teleport", ru ? "ru" : "en");
+            search.textEdition.placeholder = LocalizationCatalog.Lookup("ui.admin_map.find_a_location", ru ? "ru" : "en");
 
             const string art = "ui/en/world-map/maps/";
             map.image = FFWidgets.Texture(art + "payzone_004");
             future.image = FFWidgets.Texture(art + "freezone_002");
+            var detail = FFWidgets.Texture(WorldMapArt.Detail);
+            map.generateVisualContent += context => WorldMapArt.WorldMap(context, map, detail, Overview);
+            future.generateVisualContent += context => WorldMapArt.WorldMap(context, future, detail, RetrobutionMapLayout.Future);
+            dark.generateVisualContent += context => WorldMapArt.WorldMap(context, dark, detail, RetrobutionMapLayout.Dark);
             dark.image = FFWidgets.Texture(art + "darkland_002");
             map.RegisterCallback<WheelEvent>(Zoom);
             map.RegisterCallback<PointerDownEvent>(BeginPan);
@@ -62,7 +67,7 @@ namespace FFOne.UI
 
             destinations = LoadPlaces(language);
             places.makeItem = () => Row("");
-            places.makeNoneElement = () => Row(ru ? "Ничего не найдено" : "No results");
+            places.makeNoneElement = () => Row(LocalizationCatalog.Lookup("ui.admin_map.no_results", ru ? "ru" : "en"));
             places.bindItem = (element, index) =>
             {
                 var name = ((Place)places.itemsSource[index]).Name;
@@ -113,7 +118,7 @@ namespace FFOne.UI
             {
                 if (string.IsNullOrWhiteSpace(name) || !HasDestination(x, y)) return;
                 bool inFuture = RetrobutionMapLayout.Zone(0, WorldCoordinates.FromServer(x, y, z)) == RetrobutionMapLayout.Future;
-                string title = name.Trim() + (inFuture ? (ru ? " · Будущее" : " · Future") : "");
+                string title = name.Trim() + (inFuture ? (LocalizationCatalog.Lookup("ui.admin_map.future", ru ? "ru" : "en")) : "");
                 result.TryAdd(title, new Place
                 {
                     Name = title, Search = title + " " + original, Coordinates = new Vector3Int(x, y, z)
@@ -138,14 +143,13 @@ namespace FFOne.UI
             places.ClearSelection();
             places.itemsSource = query.Length == 0 ? destinations :
                 destinations.FindAll(p => p.Search.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
-            Select(null, ru ? "Выберите точку или локацию\nКолесо меняет масштаб" :
-                "Pick a point or a location\nScroll to zoom");
+            Select(null, LocalizationCatalog.Lookup("ui.admin_map.pick_a_point_or_a_location_scroll", ru ? "ru" : "en"));
         }
 
         internal static bool HasDestination(int x, int y)
         {
             var location = WorldCoordinates.FromServer(x, y, 0);
-            if (RetrobutionMapLayout.Zone(0, location) == RetrobutionMapLayout.Tutorial) return false;
+            if (location.x < 1536 && location.z < 1536) return false;
             var grid = WorldTileReference.Grid(location);
             return WorldTileReference.HasCollision(grid.x, grid.y);
         }
@@ -166,12 +170,12 @@ namespace FFOne.UI
             int y = Mathf.RoundToInt(normalized.y * WorldSize * 100);
             if (!HasDestination(x, y))
             {
-                Select(null, ru ? "Участок недоступен" : "Area unavailable");
+                Select(null, LocalizationCatalog.Lookup("ui.admin_map.area_unavailable", ru ? "ru" : "en"));
                 return;
             }
             int z = position.HasValue ? ArrivalHeight(x, y) : 10000;
             string name = CharacterLocations.District(CharacterLocations.Resolve(x, y), ru ? "ru" : "en");
-            Select(new Vector3Int(x, y, z), name.Length > 0 ? name : (ru ? "Точка на карте" : "Map point"));
+            Select(new Vector3Int(x, y, z), name.Length > 0 ? name : (LocalizationCatalog.Lookup("ui.admin_map.map_point", ru ? "ru" : "en")));
         }
 
         static int ArrivalHeight(int x, int y)

@@ -168,6 +168,7 @@ namespace FFOne.World
 
         void UpdateLauncherCamera()
         {
+            IsometricCamera.SetProjection(View, false);
             float heading = launcher.InitialRotation.y + launcherAim.y + 180;
             View.transform.SetPositionAndRotation(launcher.CameraPosition, Quaternion.Euler(launcherAim.x, heading, 0));
         }

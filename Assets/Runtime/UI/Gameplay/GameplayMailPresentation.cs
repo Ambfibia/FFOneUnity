@@ -45,7 +45,7 @@ namespace FFOne.UI
             void Text(string role, string caption) => MailRole<Label>(layout, role).text = caption;
             void Button(string role, string caption, Action action) => BindMailButton(layout, role, caption, action);
 
-            Button("mail-compose", mailCompose ? T("INBOX", "ВХОДЯЩИЕ") : T("SEND MAIL", "НАПИСАТЬ"), () =>
+            Button("mail-compose", mailCompose ? T("ui.mail_presentation.inbox") : T("ui.mail_presentation.send_mail"), () =>
             {
                 if (MailBusy) return;
                 mailCompose = !mailCompose;
@@ -53,7 +53,7 @@ namespace FFOne.UI
                 RebuildMail();
             });
             Button("mail-refresh", "↻", () => _ = LoadMailPage(mailPage));
-            MailRole<Button>(layout, "mail-refresh").tooltip = T("Refresh inbox", "Обновить входящие");
+            MailRole<Button>(layout, "mail-refresh").tooltip = T("ui.mail_presentation.refresh_inbox");
             void FolderTab(string role, string caption, bool guide)
             {
                 var tab = MailRole<Button>(layout, role);
@@ -67,18 +67,18 @@ namespace FFOne.UI
                 }
                 tab.clicked += () => SelectMailFolder(guide);
             }
-            FolderTab("mail-guide-tab", T("GUIDE EMAIL", "ПИСЬМА ГИДА"), true);
-            FolderTab("mail-player-tab", T("PLAYER EMAIL", "ПИСЬМА ИГРОКОВ"), false);
-            Text("mail-heading-from", T("FROM", "ОТ"));
-            Text("mail-heading-subject", T("SUBJECT", "ТЕМА"));
-            Text("mail-heading-day", T("DAY", "ДЕНЬ"));
-            Text("mail-empty-folder", T("There are no messages in this folder.", "В этой папке нет писем."));
-            Button("mail-previous", T("PREVIOUS 5", "НАЗАД"), () => ChangeMailPage(-1));
-            Button("mail-next", T("NEXT 5", "ДАЛЕЕ"), () => ChangeMailPage(1));
-            Text("mail-no-selection", T("There is no message selected.", "Письмо не выбрано."));
-            Text("mail-from-caption", T("FROM:", "ОТ:"));
-            Text("mail-subject-caption", T("SUBJECT:", "ТЕМА:"));
-            Text("mail-guide-note", T("Note: Guide emails are automatically deleted after the related mission is complete.", "Письма гида удаляются после завершения связанного задания."));
+            FolderTab("mail-guide-tab", T("ui.mail_presentation.guide_email"), true);
+            FolderTab("mail-player-tab", T("ui.mail_presentation.player_email"), false);
+            Text("mail-heading-from", T("ui.mail_presentation.from"));
+            Text("mail-heading-subject", T("ui.mail_presentation.subject"));
+            Text("mail-heading-day", T("ui.mail_presentation.day"));
+            Text("mail-empty-folder", T("ui.mail_presentation.there_are_no_messages_in_this_folder"));
+            Button("mail-previous", T("ui.mail_presentation.previous_5"), () => ChangeMailPage(-1));
+            Button("mail-next", T("ui.mail_presentation.next_5"), () => ChangeMailPage(1));
+            Text("mail-no-selection", T("ui.mail_presentation.there_is_no_message_selected"));
+            Text("mail-from-caption", T("ui.mail_presentation.from_2"));
+            Text("mail-subject-caption", T("ui.mail_presentation.subject_2"));
+            Text("mail-guide-note", T("ui.mail_presentation.note_guide_emails_are_automatically_deleted_after"));
             Text("mail-status", mailStatus);
 
             var attachments = MailRole<VisualElement>(layout, "mail-attachments");
@@ -91,14 +91,14 @@ namespace FFOne.UI
                 attachments.Add(attachment);
                 FFWidgets.AutoFit(attachment);
             }
-            Button("mail-take-all", T("TAKE ALL ITEMS", "ЗАБРАТЬ ПРЕДМЕТЫ"),
+            Button("mail-take-all", T("ui.mail_presentation.take_all_items"),
                 () => _ = BeginMail(ProtocolMail.AllOk, () => socialClient.TakeAllMailItemsAsync(mailSelected, socialToken)));
             Button("mail-take-taros", "",
                 () => _ = BeginMail(ProtocolMail.TarosOk, () => socialClient.TakeMailTarosAsync(mailSelected, socialToken)));
 
             var trash = (Button)FFView.InstantiateClass(MailViewAddress, "mail-delete");
-            trash.clicked += () => ShowPrompt(T("DELETE MAIL", "УДАЛИТЬ ПИСЬМО"),
-                T("Delete this message and any remaining attachments?", "Удалить письмо вместе с оставшимися вложениями?"), null,
+            trash.clicked += () => ShowPrompt(T("ui.mail_presentation.delete_mail"),
+                T("ui.mail_presentation.delete_this_message_and_any_remaining_attachments"), null,
                 _ => BeginMail(ProtocolMail.DeleteOk, () => socialClient.DeleteMailAsync(mailSelected, socialToken)), null);
             cabinet.Add(trash);
             if (mailCompose) BindMailComposer(layout);
@@ -125,10 +125,10 @@ namespace FFOne.UI
         {
             var composer = MailRole<VisualElement>(layout, "mail-form-template");
             var recipient = MailRole<TextField>(composer, "mail-recipient");
-            recipient.label = T("To UID", "UID получателя");
-            MailRole<TextField>(composer, "mail-subject").label = T("Subject", "Тема");
+            recipient.label = T("ui.mail_presentation.to_uid");
+            MailRole<TextField>(composer, "mail-subject").label = T("ui.mail_presentation.subject_3");
             var taros = MailRole<TextField>(composer, "mail-taros");
-            taros.label = T("Taros", "Таро");
+            taros.label = T("ui.mail_presentation.taros");
             taros.RegisterValueChangedCallback(_ => RefreshMailCost());
 
             var picker = MailRole<DropdownField>(composer, "mail-friend");
@@ -136,7 +136,7 @@ namespace FFOne.UI
             SetMailVisibility(picker, recipients.Length > 0);
             if (recipients.Length > 0)
             {
-                picker.label = T("Friend", "Друг");
+                picker.label = T("ui.mail_presentation.friend");
                 picker.choices = recipients.Select(friend => friend.Name).ToList();
                 picker.index = 0;
                 recipient.SetValueWithoutNotify(recipients[0].Uid.ToString(CultureInfo.InvariantCulture));
@@ -145,8 +145,8 @@ namespace FFOne.UI
                     if (picker.index >= 0) recipient.value = recipients[picker.index].Uid.ToString(CultureInfo.InvariantCulture);
                 });
             }
-            BindMailButton(composer, "mail-send", T("SEND", "ОТПРАВИТЬ"), PromptSendMail);
-            BindMailButton(composer, "mail-clear-items", T("CLEAR ITEMS", "УБРАТЬ ВЛОЖЕНИЯ"), () =>
+            BindMailButton(composer, "mail-send", T("ui.mail_presentation.send"), PromptSendMail);
+            BindMailButton(composer, "mail-clear-items", T("ui.mail_presentation.clear_items"), () =>
             {
                 mailAttachments.Clear();
                 RefreshMail();
@@ -164,8 +164,8 @@ namespace FFOne.UI
             int last = summaries.Length == 0 ? 0 : first + summaries.Length - 1;
             string range = first == last ? first.ToString(CultureInfo.InvariantCulture) : first + "–" + last;
             MailRole<Label>(root, "mail-page").text = mailGuideFolder
-                ? range + T(" of ", " из ") + guideMails.Count
-                : T("Page ", "Страница ") + mailPage + (first > 0 ? " · " + range : "");
+                ? T("ui.mail.pages").Substitute("{range}", range).Substitute("{total}", guideMails.Count.ToString())
+                : T("ui.mail.page_number").Substitute("{number}", mailPage.ToString()).Substitute("{range}", first > 0 ? " · " + range : "");
             MailRole<Button>(root, "mail-previous").SetEnabled(ready && (mailGuideFolder ? guideMailPage > 0 : mailPage > 1));
             MailRole<Button>(root, "mail-next").SetEnabled(ready && (mailGuideFolder ? (guideMailPage + 1) * 5 < guideMails.Count : mailPage < 127 && mailSummaries.Count == 5));
             SetMailVisibility(MailRole<VisualElement>(root, "mail-empty-folder"), !mailCompose && summaries.Length == 0);

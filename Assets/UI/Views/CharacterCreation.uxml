@@ -2,7 +2,7 @@
   <Style src="/Assets/UI/Styles/FFTheme.uss" />
   <Style src="/Assets/UI/Styles/CharacterCreation.uss" />
   <Style src="../Styles/ColorPalette.uss" />
-  <ui:Template name="ColorPalette" src="ColorPalette.uxml" />
+  <ui:Template name="ColorPalette" src="RgbPalette.uxml" />
   <ui:Template name="NameWheel" src="NameWheel.uxml" />
   <ui:Template name="CreationSwatch" src="CreationSwatch.uxml" />
   <ui:VisualElement name="character-creation" class="character-creation creator-bind-character-creation" picking-mode="Position" style="position:absolute; left:0; top:0; width:100%; height:100%; background-color:black;" focusable="true" tabindex="-1">
@@ -154,6 +154,7 @@
     <ui:Button name="rotate-right" class="creation-rect ff-button creation-slice-standard creator-bind-rotate-right creation-rotate-right" enable-rich-text="false" style="left:319px; top:431px; width:60px; height:100px;" />
     <ui:Button name="zoom-in" class="creation-rect ff-button creation-slice-standard creator-bind-zoom-in creation-zoom-in" enable-rich-text="false" style="left:195px; top:498px; width:38px; height:38px;" />
     <ui:Button name="zoom-out" class="creation-rect ff-button creation-slice-standard creator-bind-zoom-out creation-zoom-out" enable-rich-text="false" style="left:232px; top:498px; width:38px; height:38px;" />
+    <ui:DropdownField class="creation-rect ff-character-choice ff-character-voice creator-bind-voice" />
     <ui:Button name="random-appearance" class="creation-rect ff-button creation-slice-standard creator-bind-random-appearance creation-blue-action creation-small-action" enable-rich-text="false" style="left:287px; top:49px; width:90px; height:20px;" />
     <ui:Button name="save-character" class="creation-rect ff-button creation-slice-standard creator-bind-save-character creation-blue-action" enable-rich-text="false" style="left:84px; top:550px; width:295px; height:40px;" />
     <ui:Button name="appearance-exit" class="creation-rect ff-button creation-slice-standard creator-bind-appearance-exit creation-red-action creation-exit" enable-rich-text="false" style="left:22px; top:600px; width:68px; height:28px;" />

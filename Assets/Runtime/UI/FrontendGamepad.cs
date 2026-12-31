@@ -54,11 +54,12 @@ namespace FFOne.UI
                 gameplayUi.HoverPadMapMarker(hit, point);
             if (hit != null && scope.Contains(hit))
                 ScrollWithGamepad(hit as ScrollView ?? hit.GetFirstAncestorOfType<ScrollView>(), scrollAxis);
-            var button = hit as Button ?? hit?.GetFirstAncestorOfType<Button>();
+            VisualElement button = hit as Button ?? hit?.GetFirstAncestorOfType<Button>();
+            button ??= hit as DropdownField ?? hit?.GetFirstAncestorOfType<DropdownField>();
             if (button != null && scope.Contains(button) && VisiblePadElement(button))
             {
                 if (button != padControl || padFocusFrame?.parent == null) SelectPadControl(button);
-                if (quickUse) gameplayUi.QuickUsePadItem(button);
+                if (quickUse) QuickUsePadControl(button);
                 else if (submit) SubmitPadControl(button);
             }
             else { HidePadFocus(); padControl = null; }
@@ -117,7 +118,7 @@ namespace FFOne.UI
         {
             gameplayUi?.HidePadMapCursor();
             HideMenuCursor();
-            if (padOwnsFocus && padControl is Button && padControl.focusController?.focusedElement == padControl)
+            if (padOwnsFocus && padControl is Button or DropdownField && padControl.focusController?.focusedElement == padControl)
                 padControl.parent?.Focus();
             padOwnsFocus = false;
             padDirection = Vector2.zero;
@@ -200,6 +201,13 @@ namespace FFOne.UI
             return element;
         }
 
+        void QuickUsePadControl(VisualElement element)
+        {
+            if (gameplayUi.Windows.Current == GameplayWindow.Service && element?.ClassListContains("vendor-row") == true)
+                SubmitPadControl(element);
+            else gameplayUi.QuickUsePadItem(element);
+        }
+
         void SubmitPadControl(VisualElement element)
         {
             if (element == null || !element.enabledInHierarchy) return;
@@ -208,6 +216,12 @@ namespace FFOne.UI
             // before the motor reads the same South press as Jump.
             if (networkWorld) networkWorld.ConsumeHudInput();
             if (tutorial) tutorial.ConsumeHudInput();
+            if (element is DropdownField dropdown && dropdown.choices.Count > 0)
+            {
+                // Native popup navigation is disabled while our gamepad owns menu focus.
+                dropdown.index = (dropdown.index + 1) % dropdown.choices.Count;
+                return;
+            }
             sendingPadEvent = true;
             try { using var evt = NavigationSubmitEvent.GetPooled(); evt.target = element; element.SendEvent(evt); }
             finally { sendingPadEvent = false; }
@@ -246,6 +260,11 @@ namespace FFOne.UI
 
         VisualElement InitialPadControl(VisualElement scope, bool newScope)
         {
+            if (gameplayUi?.Windows.Current == GameplayWindow.NanoCom && scope == gameplayUi.Windows.View.parent)
+            {
+                var action = NanoComPadAction(padChoices, false);
+                if (action != null) return action;
+            }
             if (!newScope && !string.IsNullOrEmpty(padControlName))
             {
                 var previous = padChoices.FirstOrDefault(b => b.name == padControlName);
@@ -267,6 +286,18 @@ namespace FFOne.UI
                 ?? padChoices.FirstOrDefault(b => b.ClassListContains("npc-service-action") || b.ClassListContains("tutorial-npc-mission-button") ||
                     b.ClassListContains("mentor-card-toggle") || b.ClassListContains("inventory-item-button") || b.ClassListContains("inventory-nano-card"))
                 ?? padChoices.FirstOrDefault(b => !PadClose(b)) ?? padChoices[0];
+        }
+
+        internal static VisualElement NanoComPadAction(IEnumerable<VisualElement> choices, bool left, VisualElement current = null)
+        {
+            var buttons = choices.Where(element => element.parent?.ClassListContains("nanocom-actions") == true &&
+                element.parent.ClassListContains("nanocom-shortcuts") == left);
+            if (current != null && buttons.Contains(current)) return current;
+            // The nearest button to the left shortcuts is often Quit.
+            // Re-enter the main column at its normal default instead.
+            if (left && current != null) return buttons.OrderBy(button =>
+                Mathf.Abs(button.worldBound.center.y - current.worldBound.center.y)).FirstOrDefault();
+            return buttons.FirstOrDefault(button => button.ClassListContains("nanocom-action-map")) ?? buttons.FirstOrDefault();
         }
 
         void TickGamepadNavigation()
@@ -311,10 +342,12 @@ namespace FFOne.UI
                 Mathf.Abs(raw.x) > Mathf.Abs(raw.y) ? new Vector2(Mathf.Sign(raw.x), 0) : new Vector2(0, -Mathf.Sign(raw.y));
             bool south = gamepad.buttonSouth.wasPressedThisFrame && (!networkWorld || !networkWorld.HudConsumedInput);
             bool quickUse = gamepad.leftTrigger.wasPressedThisFrame &&
-                gameplayUi?.Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos;
+                gameplayUi?.Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos or GameplayWindow.Service;
             bool back = gamepad.buttonEast.wasPressedThisFrame;
             bool shoulders = gamepad.leftShoulder.wasPressedThisFrame || gamepad.rightShoulder.wasPressedThisFrame;
-            bool input = raw != Vector2.zero || look != Vector2.zero || south || quickUse || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
+            bool openedMenu = gameplayUi?.Windows.Current == GameplayWindow.NanoCom && gamepad.startButton.wasPressedThisFrame;
+            if (openedMenu) { padScope = null; padOwnsFocus = true; }
+            bool input = openedMenu || raw != Vector2.zero || look != Vector2.zero || south || quickUse || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
             if (Mouse.current?.delta.ReadValue().sqrMagnitude > 4 && !input)
                 ReleasePadFocus();
             if (!padOwnsFocus && !input) { padDirection = Vector2.zero; return; }
@@ -337,11 +370,18 @@ namespace FFOne.UI
                 else gameplayUi?.CloseWindow();
                 return;
             }
+            bool nanoMenu = gameplayUi?.Windows.Current == GameplayWindow.NanoCom && scope == gameplayUi.Windows.View.parent;
+            // The drawer disables its buttons during the opening slide. Do not select a chat control meanwhile.
+            if (nanoMenu && !gameplayUi.NanoComDrawerReady) return;
+            bool vendorMenu = gameplayUi?.Windows.Current == GameplayWindow.Service && scope == gameplayUi.Windows.View &&
+                scope.ClassListContains("vendor-screen");
+            bool switchPanel = shoulders && (nanoMenu || vendorMenu);
+            if (switchPanel) HideMenuCursor();
             if (ControlPadPreview(scope, look)) look = Vector2.zero;
             var returning = gameplayUi?.TakeDetailFocus(scope);
             if (returning != null) HideMenuCursor();
             if (NavigateMenuCursor(gamepad, scope, look.y, south, quickUse)) return;
-            if (scope == gameplayUi?.Windows.View && gameplayUi.NavigateMap(gamepad, Time.unscaledDeltaTime))
+            if (scope == gameplayUi?.Windows.View && gameplayUi.NavigateMap(gamepad, Time.unscaledDeltaTime, SubmitPadControl))
             {
                 HidePadFocus();
                 padOwnsFocus = true; padScope = scope; padControl = null; return;
@@ -352,6 +392,7 @@ namespace FFOne.UI
             {
                 padChoices.Clear();
                 scope.Query<Button>().ForEach(b => { if (VisiblePadElement(b) && b.focusable) padChoices.Add(b); });
+                scope.Query<DropdownField>().ForEach(field => { if (VisiblePadElement(field) && field.focusable) padChoices.Add(field); });
                 scope.Query<TextField>(className: "ff-pad-quantity").ForEach(field => { if (VisiblePadElement(field)) padChoices.Add(field); });
                 if (padChoices.Count == 0) return;
             }
@@ -359,6 +400,14 @@ namespace FFOne.UI
             if (needsFocus)
             {
                 SelectPadControl(returning ?? InitialPadControl(scope, newScope));
+            }
+            if (switchPanel)
+            {
+                bool left = gamepad.leftShoulder.wasPressedThisFrame;
+                var action = vendorMenu ? gameplayUi.VendorPadAction(padChoices, left, padControl)
+                    : NanoComPadAction(padChoices, left, padControl);
+                if (action != null) SelectPadControl(action);
+                return;
             }
             if (move)
             {
@@ -394,7 +443,7 @@ namespace FFOne.UI
                 ScrollWithGamepad(scroll, scrollY);
             }
             bool repeat = padControl != null && padControl.ClassListContains("ff-pad-repeat");
-            if (quickUse) gameplayUi.QuickUsePadItem(padControl);
+            if (quickUse) QuickUsePadControl(padControl);
             else if (south || repeat && gamepad.buttonSouth.isPressed && Time.unscaledTime >= padNextSubmit)
             {
                 padNextSubmit = Time.unscaledTime + (south ? .35f : .12f);

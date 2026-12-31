@@ -99,8 +99,8 @@ namespace FFOne.UI
             if (disposed) return;
             if (state.Phase == GameplayTradePhase.OutgoingOffer)
             {
-                ShowPrompt(T("TRADE", "ОБМЕН"), T("Waiting for a response from ", "Ожидаем ответа от игрока ") +
-                    TradePlayerName(state.PeerId), null, null, async () =>
+                ShowPrompt(T("ui.trade_controller.trade"), T("ui.trade_controller.waiting_for_a_response_from").WithSuffix(
+                    TradePlayerName(state.PeerId)), null, null, async () =>
                     {
                         await tradeActions.CancelOffer(state.FromId, state.ToId);
                         if (trade?.Snapshot == state) trade.MarkCancellationSent();
@@ -111,8 +111,8 @@ namespace FFOne.UI
             }
             if (state.Phase == GameplayTradePhase.IncomingOffer)
             {
-                ShowPrompt(language == "ru" ? "ОБМЕН" : "TRADE",
-                    (language == "ru" ? "Игрок предлагает обмен: " : "Trade request from ") + TradePlayerName(state.PeerId), null,
+                ShowPrompt(LocalizationCatalog.Lookup("ui.trade_controller.trade", language),
+                    T("ui.trade_controller.trade_request_from").WithSuffix(TradePlayerName(state.PeerId)), null,
                     _ => tradeActions.Accept(state.FromId, state.ToId),
                     async () =>
                     {
@@ -136,8 +136,8 @@ namespace FFOne.UI
                 Windows.Close();
             }
             if (state.Phase == GameplayTradePhase.Refused)
-                ShowSystemChat(T("Trade request declined.", "Предложение обмена отклонено."));
-            if (state.LastFailure.HasValue) Error?.Invoke((language == "ru" ? "Ошибка обмена: " : "Trade error: ") + state.LastErrorCode);
+                ShowSystemChat(ChatLine.Localized("ui.hud.chat.trade.declined"));
+            if (state.LastFailure.HasValue) Error?.Invoke(T("ui.trade_controller.trade_error") + state.LastErrorCode);
         }
 
         void TradeCompleted(GameplayTradeState state)
@@ -221,14 +221,14 @@ namespace FFOne.UI
                 var state = trade?.Snapshot;
                 if (state?.Phase != GameplayTradePhase.Active) return;
                 playSound?.Invoke("button");
-                ShowPrompt(T("TAROS", "ТАРО"), T("Amount to offer", "Сумма для обмена"), state.OwnTaros.ToString(), async text => {
+                ShowPrompt(T("ui.trade_controller.taros"), T("ui.trade_controller.amount_to_offer"), state.OwnTaros.ToString(), async text => {
                     if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount < 0 || amount > session.Snapshot.Taros)
-                        throw new ArgumentException(T("Invalid amount or insufficient Taros.", "Недостаточно таро или неверная сумма."));
+                        throw new ArgumentException(T("ui.trade_controller.invalid_amount_or_insufficient_taros"));
                     await tradeActions.Cash(state.FromId, state.ToId, amount);
                 }, () => Task.CompletedTask);
             };
             BindTradeChat(root);
-            FFView.Require<Label>(root, "trade-add-taros-label").text = T("ADD TAROS", "ДОБАВИТЬ ТАРО");
+            FFView.Require<Label>(root, "trade-add-taros-label").SetCopy(T("ui.trade_controller.add_taros"));
             root.Query<TextElement>().ForEach(text => FFWidgets.Font(text, false, 12));
             root.Insert(0, bag);
         }
@@ -242,9 +242,9 @@ namespace FFOne.UI
             FFView.Require<Label>(root, "trade-other-name-label").text = TradePlayerName(state.PeerId);
             FFView.Require<Label>(root, "trade-own-taros-label").text = state.OwnTaros.ToString();
             FFView.Require<Label>(root, "trade-other-taros-label").text = state.OtherTaros.ToString();
-            FFView.Require<Label>(root, "trade-status-name-label").text = state.OtherConfirmed ? (language == "ru" ? "ПАРТНЁР ПОДТВЕРДИЛ" : "PARTNER CONFIRMED") : "";
-            FFView.Require<Label>(root, "trade-status-detail-label").text = state.OwnConfirmed ? (language == "ru" ? "ОЖИДАНИЕ ОБМЕНА" : "WAITING FOR TRADE") : "";
-            FFView.Require<Label>(root, "trade-submit-label").text = state.OtherConfirmed ? (language == "ru" ? "ПРИНЯТЬ" : "ACCEPT") : (language == "ru" ? "ПОДТВЕРДИТЬ" : "SUBMIT");
+            FFView.Require<Label>(root, "trade-status-name-label").text = state.OtherConfirmed ? T("ui.trade_controller.partner_confirmed") : "";
+            FFView.Require<Label>(root, "trade-status-detail-label").text = state.OwnConfirmed ? T("ui.trade_controller.waiting_for_trade") : "";
+            FFView.Require<Label>(root, "trade-submit-label").SetCopy(state.OtherConfirmed ? T("ui.trade_controller.accept") : T("ui.trade_controller.submit"));
             bool active = state.Phase == GameplayTradePhase.Active && !tradeSending;
             FFView.Require<Button>(root, "trade-submit").SetEnabled(active && !state.OwnConfirmed && tradeActions?.Confirm != null);
             FFView.Require<Button>(root, "trade-add-taros").SetEnabled(active && tradeActions?.Cash != null);
@@ -269,10 +269,9 @@ namespace FFOne.UI
         {
             if (item.AppearanceId == 0) return false;
             int id = mail ? 177 : 176;
-            var lines = LocalizationCatalog.Lookup($"content.tabledata.message.message.{id}.sz_string", language)
-                .Split(new[] { '\n' }, 2);
+            string message = T($"content.tabledata.message.message.{id}.sz_string");
             var content = GameplayUiCatalog.Load().Item(item, language);
-            ShowPrompt(lines[0], lines.Length == 2 ? lines[1] : content?.Name ?? "", null, _ => Task.CompletedTask,
+            ShowPrompt(message.MessagePart(0), message.MessagePart(1, content?.Name ?? ""), null, _ => Task.CompletedTask,
                 null, content?.IconAddress, acknowledgementOnly: true);
             return true;
         }

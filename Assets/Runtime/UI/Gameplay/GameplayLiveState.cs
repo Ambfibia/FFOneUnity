@@ -42,7 +42,10 @@ namespace FFOne.UI
 
         internal GameplayUiState WithServerLocation(int map, int x, int y, int z)
         {
-            var next = WithPosition(new Vector3(x, z, y) / 100f); next.MapNumber = map; return next;
+            var next = WithPosition(new Vector3(x, z, y) / 100f);
+            if (MapNumber != map) next.RadarTarget = null;
+            next.MapNumber = map;
+            return next;
         }
         internal GameplayUiState WithNanos(IEnumerable<GameplayNanoState> changes, int[] slots = null, int? active = null, int? battery = null)
         {

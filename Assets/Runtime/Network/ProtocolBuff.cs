@@ -46,7 +46,18 @@ namespace FFOne.Network
     public static class ProtocolBuff
     {
         public const uint Update = 0x310000df, Timeout = 0x31000060, Tick = 0x3100007f;
+        internal const uint RadarTarget = 0x31000153;
         internal const int Infection = 17, Heal = 24;
+
+        internal static (int Id, int X, int Y, int Z) ReadRadarTarget(byte[] payload)
+        {
+            Protocol0104.RequireSize(payload, 16);
+            int id = ProtocolGameplay.I(payload, 0), x = ProtocolGameplay.I(payload, 4);
+            int y = ProtocolGameplay.I(payload, 8), z = ProtocolGameplay.I(payload, 12);
+            if (id < 0 || id == 0 && (x != 0 || y != 0 || z != 0))
+                throw new ProtocolException("Invalid radar target or reset.");
+            return (id, x, y, z);
+        }
 
         // Called after TryEffects validates the tick and matches its header to the target.
         internal static bool IsInfectionTick(ProtocolFrame frame, int playerId) =>

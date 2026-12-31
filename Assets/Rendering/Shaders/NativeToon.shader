@@ -4,11 +4,15 @@ Shader "FFOne/NativeToon"
     {
         [HideInInspector] _IrisWhite("White iris variant", 2D) = "white" {}
         [HideInInspector] _IrisTint("Custom iris color", Vector) = (0,0,0,0)
+        [HideInInspector] _BlinkEyes("Closed eyelids", 2D) = "black" {}
+        [HideInInspector] _BlinkBrow("Brow boundary in decal pixels", Vector) = (0,0,0,0)
+        [HideInInspector] _BlinkBand("Lid top, eye bottom, left, right", Vector) = (0,0,0,0)
         _MainTex("Texture", 2D) = "white" {}
         [HideInInspector] _MainTexRotation("Texture rotation degrees", Float) = 0
         [HideInInspector] _MainTexPivot("Texture rotation pivot", Vector) = (0,0,0,0)
         _MainTexMotion("UV speed XY, frame rate, loop frames", Vector) = (0,0,0,0)
         _MainTexRowKeys("Four-row UV animation frames", Vector) = (0,0,0,0)
+        _MainTexFlipbook("Atlas columns, rows, frames per second, transition", Vector) = (0,0,0,0)
         [HideInInspector] _VertexColorAD("Source ColorMaterial AmbientAndDiffuse", Float) = 0
         _ShaderMap("Original toon ramp", 2D) = "white" {}
         _Color("Encoded palette tint", Vector) = (0.5,0.5,0.5,1)
@@ -21,6 +25,7 @@ Shader "FFOne/NativeToon"
         [HideInInspector] _ParticleCard("Unlit texture card", Float) = 0
         [HideInInspector] _ParticleTint("Texture card tint", Vector) = (.5,.5,.5,.5)
         [PerRendererData] _AvatarVisibility("Avatar visibility", Range(0,1)) = 1
+        [PerRendererData] _FusionBoss("Fusion boss", Float) = 0
         _FusionEffect("Animated Fusion surface", Float) = 0
         _Speed("Fusion scroll speed", Float) = 0
         _BumpMap("Fusion bubbles", 2D) = "black" {}
@@ -53,7 +58,9 @@ Shader "FFOne/NativeToon"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "FusionMasks.hlsl"
         #include "WorldShadows.hlsl"
+        #include "WorldLighting.hlsl"
         TEXTURE2D(_IrisWhite);
+        TEXTURE2D(_BlinkEyes);
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
         TEXTURE2D(_ShaderMap); SAMPLER(sampler_ShaderMap);
@@ -61,14 +68,14 @@ Shader "FFOne/NativeToon"
         CBUFFER_START(UnityPerMaterial)
         float4 _MainTex_ST;
         float4 _MainTexPivot;
-        float4 _MainTexMotion, _MainTexRowKeys;
+        float4 _MainTexMotion, _MainTexRowKeys, _MainTexFlipbook;
         float _MainTexRotation, _VertexColorAD, _AmbientEnabled;
         half4 _Color, _Emission, _AmbColor, _OutlineColor;
         half4 _RimColor, _FusionTint, _BubblesTint, _ElectricityTint;
         float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
-        float4 _ParticleTint, _IrisTint;
+        float4 _ParticleTint, _IrisTint, _BlinkBrow, _BlinkBand;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode, _DstBlend, _FFLateGlow;
-        float _ZWrite;
+        float _ZWrite, _FusionBoss;
         CBUFFER_END
         float4 _FFWorldFog;
         struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; };
@@ -142,11 +149,29 @@ Shader "FFOne/NativeToon"
                 clip(_AvatarVisibility - max(threshold, .00001));
             }
         }
+        float2 FrameUV(float2 uv, float frame)
+        {
+            float2 grid = max(_MainTexFlipbook.xy, 1);
+            float row = floor(frame / grid.x);
+            return (uv + float2(frame - row * grid.x, fmod(row, grid.y))) / grid;
+        }
+        half4 SurfaceTexture(float2 uv)
+        {
+            if (_MainTexFlipbook.z <= 0)
+                return SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv);
+
+            // The atlas starts at the lower left. Fade only during the end of each frame.
+            float time = _Time.y * _MainTexFlipbook.z;
+            float blend = saturate(1 - (1 - frac(time)) / max(_MainTexFlipbook.w, .0001));
+            half4 current = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, FrameUV(uv, floor(time)));
+            half4 next = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, FrameUV(uv, floor(time) + 1));
+            return lerp(current, next, .5 - .5 * cos(PI * blend));
+        }
         half4 ShadeSurface(Varyings input)
         {
             ApplyAvatarVisibility(input.positionCS.xy);
             float scroll = _Time.x * _Speed * _FusionEffect;
-            half4 baseColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(0, scroll));
+            half4 baseColor = SurfaceTexture(input.uv + float2(0, scroll));
             Light light = GetMainLight();
             float3 normal = normalize(input.normalWS);
             float ndotl = dot(normal, normalize(light.direction));
@@ -159,6 +184,19 @@ Shader "FFOne/NativeToon"
             {
                 float3 white = LinearToSRGB(SAMPLE_TEXTURE2D(_IrisWhite, sampler_MainTex, input.uv).rgb);
                 encoded = lerp(encoded, white, _IrisTint.rgb);
+            }
+            if (_BlinkBrow.x > 0)
+            {
+                // Face decals use top-left artwork coordinates. Clear the open
+                // lashes up to the original brow, excluding the donor's brows.
+                float2 pixel = float2(frac(input.uv.x), 1 - frac(input.uv.y)) * 256;
+                float edge = max(_BlinkBrow.y, _BlinkBrow.z - _BlinkBrow.w * abs(pixel.x - _BlinkBrow.x));
+                half4 lids = SAMPLE_TEXTURE2D(_BlinkEyes, sampler_MainTex, input.uv);
+                if (pixel.y >= edge && pixel.y < _BlinkBand.y && pixel.x >= _BlinkBand.z && pixel.x < _BlinkBand.w)
+                {
+                    baseColor.a = lids.a * step(_BlinkBand.x, pixel.y);
+                    encoded = LinearToSRGB(lids.rgb);
+                }
             }
             float3 color;
             if (_ParticleCard > .5)
@@ -211,23 +249,22 @@ Shader "FFOne/NativeToon"
             else color = encoded * input.primary.rgb * 2;
             if (_ZWrite > .5 && _DstBlend != 1 && _ParticleCard < .5 && _FFLateGlow < .5)
                 color *= WorldShadowTint(input.positionWS);
-            #if defined(_ADDITIONAL_LIGHTS)
-            // A short impact light lifts the existing cel colours without moving
-            // the main light's shade bands, brightening ink or relighting cards.
-            if (_ParticleCard < .5 && _DstBlend == 0)
+            // Shade face decals together with the body in caves. Keep additive FX luminous.
+            if (_ParticleCard < .5 && _DstBlend != 1 && _FFWorldDarkness.x > .5)
             {
-                InputData inputData = (InputData)0;
-                inputData.positionWS = input.positionWS;
-                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
-                half3 reflected = 0;
-                uint lightCount = GetAdditionalLightsCount();
-                LIGHT_LOOP_BEGIN(lightCount)
-                    Light localLight = GetAdditionalLight(lightIndex, input.positionWS);
-                    reflected += localLight.color * localLight.distanceAttenuation * saturate(dot(normal, localLight.direction));
-                LIGHT_LOOP_END
-                color += color * saturate(reflected) * .35;
+                // Character palettes already contain highlights. Keep their detail
+                // when the room uses extra exposure for dark scenery.
+                half3 tint = CaveTint(input.positionWS, input.positionCS, normal, 1);
+                if (_FusionBoss > .5)
+                {
+                    half rim = 1 - saturate(dot(normal, GetWorldSpaceNormalizeViewDir(input.positionWS)));
+                    half3 lime = half3(.66h, 1, .16h);
+                    color = color * max(tint, lime * .87h) + lime * (.10h + .54h * rim * rim);
+                }
+                else color *= tint;
             }
-            #endif
+            else if (_ParticleCard < .5 && _DstBlend == 0)
+                color += color * saturate(WorldLocalLight(input.positionWS, input.positionCS, normal, 0)) * .35;
             float alpha = _Toon > .5 ? saturate(baseColor.a * _Color.a * ramp.a * 2) : baseColor.a;
             alpha = saturate(alpha * _AnimatedAlpha * (_ParticleCard > .5 ? 2 : 1));
             if (alpha <= _Cutoff) discard;
@@ -271,6 +308,7 @@ Shader "FFOne/NativeToon"
         {
             Name "Surface"
             Tags { "LightMode"="UniversalForwardOnly" }
+            Stencil { Ref 0 WriteMask 3 Comp Always Pass Replace }
             Blend [_SrcBlend] [_DstBlend]
             ZWrite [_ZWrite]
             Cull [_Cull]
@@ -281,6 +319,7 @@ Shader "FFOne/NativeToon"
             #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _CLUSTER_LIGHT_LOOP
             ENDHLSL
         }

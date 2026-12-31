@@ -11,20 +11,20 @@ namespace FFOne.UI
         Action BindAdminStats(VisualElement panel, Func<string, int, Task> execute)
         {
             Action refresh = null;
-            Bind("level", T("Level", "Уровень"), T("1–36, no Nano rewards", "1–36, без выдачи Нано"), 1);
-            Bind("speed", T("Run speed", "Скорость бега"), T("cm/s  ·  Default 800", "см/с  ·  Обычно 800"), 100);
-            Bind("jump", T("Jump height", "Высота прыжка"), "", 50);
-            Bind("fly", T("Flight", "Полёт"), T("Space up, Shift down", "Пробел вверх, Shift вниз"), 1);
+            Bind("level", T("ui.admin_stats.level"), T("ui.admin_stats.1_36_no_nano_rewards"), 1);
+            Bind("speed", T("ui.admin_stats.run_speed"), T("ui.admin_stats.cm_s_default_800"), 100);
+            Bind("jump", T("ui.admin_stats.jump_height"), "", 50);
+            Bind("fly", T("ui.admin_stats.flight"), T("ui.admin_stats.space_up_shift_down"), 1);
             bool allowInvisibility = ChatCommandCatalog.Find("/invisible", language).Available('/', chatUserLevel);
             panel.EnableInClassList("ff-admin-stats--gm", allowInvisibility);
             if (allowInvisibility)
-                Bind("invisible", T("Invisible to mobs", "Невидимость для Мобов"),
-                    T("Other players can see you", "Другие игроки вас видят"), 1);
+                Bind("invisible", T("ui.admin_stats.invisible_to_mobs"),
+                    T("ui.admin_stats.other_players_can_see_you"), 1);
             else FFView.RequireClass<VisualElement>(panel, "ff-admin-stat-invisible").AddToClassList("ff-admin-hidden");
-            Bind("taro", T("Taros", "Таро"), T("Add to balance", "Добавить к балансу"), 100, 1000);
-            Bind("fm", T("Fusion Matter", "Материя слияния"), T("Add to balance", "Добавить к балансу"), 100, 500);
-            Bind("batteryW", T("Weapon boosts", "Бусты оружия"), T("Up to 9999", "До 9999"), 100, 100);
-            Bind("batteryN", T("Nano potions", "Зелья Нано"), T("Up to 9999", "До 9999"), 100, 100);
+            Bind("taro", T("ui.admin_stats.taros"), T("ui.admin_stats.add_to_balance"), 100, 1000);
+            Bind("fm", T("ui.admin_stats.fusion_matter"), T("ui.admin_stats.add_to_balance"), 100, 500);
+            Bind("batteryW", T("ui.admin_stats.weapon_boosts"), T("ui.admin_stats.up_to_9999"), 100, 100);
+            Bind("batteryN", T("ui.admin_stats.nano_potions"), T("ui.admin_stats.up_to_9999"), 100, 100);
             panel.RegisterCallback<AttachToPanelEvent>(_ => session.ContentChanged += OnChange);
             panel.RegisterCallback<DetachFromPanelEvent>(_ => session.ContentChanged -= OnChange);
             return refresh;
@@ -57,7 +57,7 @@ namespace FFOne.UI
                     _ => NetworkWorldController.MaxChatMovementValue
                 };
                 help.text = hint;
-                apply.text = grant > 0 ? T("GIVE", "ВЫДАТЬ") : T("SET", "ЗАДАТЬ");
+                apply.text = grant > 0 ? T("ui.admin_stats.give") : T("ui.admin_stats.set");
                 less.clicked += () => Step(-step);
                 more.clicked += () => Step(step);
                 field.RegisterValueChangedCallback(_ => Validate());
@@ -96,8 +96,8 @@ namespace FFOne.UI
                     if (toggle)
                     {
                         bool on = value != 0;
-                        current.text = on ? T("ON", "ВКЛ") : T("OFF", "ВЫКЛ");
-                        apply.text = on ? T("DISABLE", "ВЫКЛЮЧИТЬ") : T("ENABLE", "ВКЛЮЧИТЬ");
+                        current.text = on ? T("ui.admin_stats.on") : T("ui.admin_stats.off");
+                        apply.text = on ? T("ui.admin_stats.disable") : T("ui.admin_stats.enable");
                         apply.EnableInClassList("ff-admin-current", on);
                         return;
                     }
@@ -115,12 +115,12 @@ namespace FFOne.UI
                     more.SetEnabled(amount < max && max >= minimum);
                     less.SetEnabled(amount > minimum && max >= minimum);
                     if (!valid)
-                        help.text = max < minimum ? T("Balance limit reached", "Достигнут предел") :
-                            T($"Enter {minimum}–{max}", $"Введите {minimum}–{max}");
+                        help.text = max < minimum ? T("ui.admin_stats.balance_limit_reached") :
+                            T("ui.admin_stats.enter_minimum_max").Substitute("{minimum}", minimum.ToString()).Substitute("{max}", max.ToString());
                     else if (key == "jump")
                     {
                         float height = AdminJumpHeight(amount);
-                        help.text = T($"cm/s  ·  about {height:0.00} m", $"см/с  ·  около {height:0.00} м");
+                        help.text = T("ui.admin_stats.cm_s_about_height_m").Substitute("{height}", height.ToString("0.00"));
                     }
                     else help.text = hint;
                     help.EnableInClassList("ff-admin-invalid", !valid);

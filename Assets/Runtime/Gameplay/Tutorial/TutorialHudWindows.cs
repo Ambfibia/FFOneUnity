@@ -44,7 +44,7 @@ namespace FFOne.Tutorial
             tutorialWindow?.RemoveFromHierarchy(); tutorialWindow = tutorialWindowPanel = null;
             if (interacting != 0)
             {
-                if (!actors.TryGetValue(interacting, out var actor) || !actor) { interacting = 0; return; }
+                if (!actors.TryGetValue(interacting, out var actor) || !actor) { EndTutorialConversation(); return; }
                 if (TutorialServiceOpen) BuildTutorialService(Localized("content.npc." + actor.NpcType + ".name"));
                 else if (TutorialMissionSelect) BuildTutorialNpcMission(actor.NpcType);
                 else BuildTutorialJournal(true);
@@ -93,6 +93,7 @@ namespace FFOne.Tutorial
         void BuildTutorialNpcMission(int npcType)
         {
             tutorialWindow = GameplayNpcMissionView.Instantiate();
+            tutorialWindow.EnableInClassList("npc-dialogue-fullscreen", cameraInput.Dialogue != DialogueCameraMode.Normal);
             tutorialWindowPanel = FFView.RequireClass<VisualElement>(tutorialWindow, "npc-mission-panel");
             var rule = WorldMissionCatalog.Load().Find(TutorialMissionTask);
             var empty = Array.Empty<WorldMissionDefinition>();
@@ -114,6 +115,7 @@ namespace FFOne.Tutorial
         {
             const string view = "ui/views/Retrobution/MissionJournal";
             tutorialWindow = FFView.InstantiateClass(view, "npc-service-root");
+            tutorialWindow.EnableInClassList("npc-dialogue-fullscreen", cameraInput.Dialogue != DialogueCameraMode.Normal);
             tutorialWindow.EnableInClassList("npc-service-root--russian", Russian);
             tutorialWindowPanel = FFView.RequireClass<VisualElement>(tutorialWindow, "npc-service-window");
             tutorialWindowPanel.AddToClassList("npc-service-window--compact");
@@ -123,10 +125,10 @@ namespace FFOne.Tutorial
             var rows = FFView.RequireClass<VisualElement>(tutorialWindowPanel, "npc-service-rows");
             if (TutorialWarpOpen)
             {
-                var warp = AddAction(Russian ? "ПЕРЕМЕСТИТЬСЯ" : "WARP", "npcicon_warp", RequestWarp, pendingWarp < 0);
+                var warp = AddAction(Localized("ui.mission.npc.warp"), "npcicon_warp", RequestWarp, pendingWarp < 0);
                 if (warp.enabledSelf) tutorialWindowHintTarget = warp;
             }
-            var close = AddAction(Russian ? "ЗАКРЫТЬ" : "CLOSE", "npcicon_exit", CloseTutorialService, TutorialServiceCanClose);
+            var close = AddAction(Localized("ui.mission.common.close"), "npcicon_exit", CloseTutorialService, TutorialServiceCanClose);
             if (TutorialBriefingOpen && TutorialServiceCanClose)
             {
                 tutorialWindowHintTarget = close;
@@ -158,7 +160,7 @@ namespace FFOne.Tutorial
                 instruction = "";
                 voiceSubtitles.Clear();
             }
-            interacting = 0;
+            EndTutorialConversation();
         }
 
         void BuildTutorialJournal(bool npc)
@@ -182,7 +184,7 @@ namespace FFOne.Tutorial
             if (offering)
             {
                 var decline = FFView.RequireClass<Button>(tutorialWindow, "ff-tutorial-mission-decline");
-                decline.text = Russian ? "ОТКЛОНИТЬ" : "DECLINE";
+                decline.text = Localized("ui.mission.journal.decline");
                 decline.SetEnabled(TutorialMissionAccept);
                 decline.clicked += () => TutorialUiAction(DeclineTutorialOffer);
             }
@@ -202,7 +204,7 @@ namespace FFOne.Tutorial
                 if (npc && (TutorialMissionAccept || TutorialMissionReward)) CloseTutorialMission();
                 else if (TutorialWindowCanClose)
                 {
-                    if (npc) interacting = 0;
+                    if (npc) EndTutorialConversation();
                     else journal = false;
                 }
             });
@@ -213,7 +215,7 @@ namespace FFOne.Tutorial
             {
                 Action select = npc ? null : () => TutorialUiAction(() => ShowDetails(listed, listedContent, false, false, archived), rebuild: false);
                 row = GameplayJournalView.AddRow(tutorialWindow, listedContent?.Title ?? "",
-                    archived ? listedContent?.CompletedSummary ?? "" : listedContent?.Objective ?? "",
+                    (archived ? listedContent?.MissionSummary : null) ?? listedContent?.Objective ?? "",
                     select, tracked: !archived, rule: listed, destination: list.Rows(listed), language: Language);
                 GameplayJournalView.SelectRow(tutorialWindow, row);
             }
@@ -241,7 +243,7 @@ namespace FFOne.Tutorial
                 if (offering || TutorialMissionReward)
                 {
                     string caption = TutorialMissionReward ? GameplayJournalView.CompletionCaption(Language)
-                        : (Russian ? "ПРИНЯТЬ" : "ACCEPT");
+                        : Localized("ui.tutorial.mission.accept");
                     var accept = GameplayJournalView.PrimaryAction(tutorialWindow, caption, () => TutorialUiAction(() =>
                     {
                         if (TutorialMissionAccept) accepted = true;
@@ -287,7 +289,7 @@ namespace FFOne.Tutorial
                 (4, 109) => 9,
                 _ => 1
             };
-            interacting = 0;
+            EndTutorialConversation();
             SetStage(Stage.Chapter, talkStep);
         }
 

@@ -101,16 +101,16 @@ namespace FFOne.UI
             var fields = new[]
             {
                 new[] { "title" },
-                new[] { "task_description", "mission_complete_summary" },
-                new[] { "offer_description", "completion_description" },
+                new[] { "task_description", "mission_complete_summary", "offer_description", "completion_description" },
+                Array.Empty<string>(),
                 new[] { "objective" },
                 new[] { "waypoint" }
             };
             var dialogueIds = new Dictionary<string, int>();
             var tabs = new[] { "title", "journal", "dialog", "objective", "target" }
                 .Select(role => Find<Button>("quest-" + role)).ToArray();
-            var labels = new[] { T("Title", "Название"), T("Journal", "Журнал"), T("Dialogue", "Диалог"),
-                T("Tasks", "Задачи"), T("Targets", "Цели") };
+            var labels = new[] { T("ui.admin_quests.title"), T("ui.admin_quests.journal"), T("ui.admin_quests.dialogue"),
+                T("ui.admin_quests.tasks"), T("ui.admin_quests.targets") };
             int tab = Mathf.Clamp(PlayerPrefs.GetInt(prefs + "Tab", 0), 0, tabs.Length - 1);
             int part = Mathf.Clamp(PlayerPrefs.GetInt(prefs + "Part", 0), 0, 7);
             bool current = PlayerPrefs.GetInt(prefs + "Current", 0) != 0;
@@ -132,7 +132,7 @@ namespace FFOne.UI
                 };
             }
             ConfigureEditorList<AdminQuest>(list, row => $"#{row.Id}   {row.Name}", Select);
-            search.textEdition.placeholder = T("Name or ID", "Название или ID");
+            search.textEdition.placeholder = T("ui.admin_quests.name_or_id");
             search.SetValueWithoutNotify(PlayerPrefs.GetString(prefs + "Search", ""));
             search.RegisterValueChangedCallback(e =>
             {
@@ -152,27 +152,26 @@ namespace FFOne.UI
                 part = (part + 1) % fields[tab].Length;
                 Show();
             };
-            Find<Label>("waypoint-label").text = T("Waypoint NPC type · 0 uses the hand-in NPC",
-                "ID типа NPC цели · 0 для получателя задания");
-            useCurrent.text = T("Current", "Текущая");
-            useEnd.text = T("Hand-in NPC", "Получатель");
+            Find<Label>("waypoint-label").text = T("ui.admin_quests.waypoint_npc_type_0_uses_the_hand");
+            useCurrent.text = T("ui.admin_quests.current");
+            useEnd.text = T("ui.admin_quests.hand_in_npc");
             useCurrent.clicked += () => target.value = Stage().WaypointNpc.ToString();
             useEnd.clicked += () => target.value = Stage().EndNpc.ToString();
             target.RegisterValueChangedCallback(_ => ShowTarget());
-            editPlacement.text = T("Edit waypoint coordinates", "Изменить координаты цели");
+            editPlacement.text = T("ui.admin_quests.edit_waypoint_coordinates");
             editPlacement.clicked += () =>
             {
                 if (Target() > 0) editWaypoint(Target());
             };
-            save.text = T("Save", "Сохранить");
+            save.text = T("ui.admin_quests.save");
             save.clicked += () => _ = execute(Save);
-            start.text = T("Start quest", "Начать квест");
+            start.text = T("ui.admin_quests.start_quest");
             start.clicked += () => _ = execute(async () =>
             {
                 var reply = await EditWorld(new AdminRequest { action = "start", mission = selected.Id });
                 if (reply.warped) return null;
                 if (!disposed && panel.panel != null) Filter();
-                return T("Quest active. No giver found in the overworld.", "Квест активен. В открытом мире нет квестодателя.");
+                return T("ui.admin_quests.quest_active_no_giver_found_in_the");
             });
 
             return () =>
@@ -199,7 +198,7 @@ namespace FFOne.UI
             void Filter()
             {
                 if (all == null) return;
-                scope.text = current ? T("Current", "Нынешние") : T("All", "Все");
+                scope.text = current ? T("ui.admin_quests.current_2") : T("ui.admin_quests.all");
                 string query = search.value?.Trim().TrimStart('#') ?? "";
                 var active = session.Snapshot.RunningQuests.Select(q => q.TaskId).ToHashSet();
                 var rows = all.Where(q => (!current || q.Tasks.Any(t => active.Contains(t.TaskId))) &&
@@ -215,7 +214,7 @@ namespace FFOne.UI
                 editor.EnableInClassList("ff-admin-hidden", quest == null);
                 if (quest == null)
                 {
-                    status(T("No results", "Ничего не найдено"), false);
+                    status(T("ui.admin_quests.no_results"), false);
                     return;
                 }
                 PlayerPrefs.SetInt(prefs + "Mission", quest.Id);
@@ -240,31 +239,40 @@ namespace FFOne.UI
                 foreach (var edge in new[] { GameplayMissionEdge.Start, GameplayMissionEdge.Success, GameplayMissionEdge.Failure })
                     foreach (bool bubble in new[] { false, true })
                     {
+                        var line = GameplayMissionProgression.Dialogue(task, edge);
+                        if (line == null || (bubble ? line.BubbleNpc <= 0 : (line.MessageType & 2) == 0)) continue;
                         var (name, id) = GameplayUiCatalog.DialogueField(task, edge, bubble);
                         if (id > 0) dialogueIds.Add(name, id);
                     }
-                fields[2] = new[] { "offer_description", "completion_description" }.Concat(dialogueIds.Keys).ToArray();
+                fields[2] = dialogueIds.Keys.ToArray();
+                tabs[2].SetEnabled(fields[2].Length > 0);
+                if (tab == 2 && fields[2].Length == 0)
+                {
+                    tab = 1;
+                    part = 0;
+                }
                 part = Mathf.Clamp(part, 0, fields[tab].Length - 1);
                 PlayerPrefs.SetInt(prefs + "Task", task.TaskId);
                 PlayerPrefs.SetInt(prefs + "Tab", tab);
                 PlayerPrefs.SetInt(prefs + "Part", part);
-                step.text = $"{T("Stage", "Этап")} {stage + 1}/{selected.Tasks.Length}   ·   #{task.TaskId}";
+                step.text = T("ui.admin_quests.stage_info").Substitute("{number}", (stage + 1).ToString())
+                    .Substitute("{count}", selected.Tasks.Length.ToString()).Substitute("{id}", task.TaskId.ToString());
                 prev.SetEnabled(selected.Tasks.Length > 1);
                 next.SetEnabled(selected.Tasks.Length > 1);
                 for (int i = 0; i < tabs.Length; ++i)
                     tabs[i].EnableInClassList("ff-admin-current", i == tab);
                 field.text = Field() switch
                 {
-                    "start_bubble" => T("Start · Speech   ›", "Начало · Реплика   ›"),
-                    "success_bubble" => T("Success · Speech   ›", "Успех · Реплика   ›"),
-                    "failure_bubble" => T("Failure · Speech   ›", "Провал · Реплика   ›"),
-                    "start_message" => T("Start · Message   ›", "Начало · Сообщение   ›"),
-                    "success_message" => T("Success · Message   ›", "Успех · Сообщение   ›"),
-                    "failure_message" => T("Failure · Message   ›", "Провал · Сообщение   ›"),
-                    "offer_description" => T("Offer   ›", "Предложение   ›"),
-                    "completion_description" => T("Completion   ›", "Завершение   ›"),
-                    "task_description" => T("Active stage   ›", "Текущий этап   ›"),
-                    "mission_complete_summary" => T("Summary   ›", "Итоги   ›"),
+                    "start_bubble" => T("ui.admin_quests.start_speech"),
+                    "success_bubble" => T("ui.admin_quests.success_speech"),
+                    "failure_bubble" => T("ui.admin_quests.failure_speech"),
+                    "start_message" => T("ui.admin_quests.start_message"),
+                    "success_message" => T("ui.admin_quests.success_message"),
+                    "failure_message" => T("ui.admin_quests.failure_message"),
+                    "offer_description" => T("ui.admin_quests.offer"),
+                    "completion_description" => T("ui.admin_quests.completion"),
+                    "task_description" => T("ui.admin_quests.active_stage"),
+                    "mission_complete_summary" => T("ui.admin_quests.summary"),
                     _ => labels[tab]
                 };
                 field.SetEnabled(fields[tab].Length > 1);
@@ -281,8 +289,7 @@ namespace FFOne.UI
                     english.SetValueWithoutNotify(Copy("en"));
                     russian.SetValueWithoutNotify(Copy("ru"));
                 }
-                status(T("Save updates this stage for all players. Start also takes you to the giver.",
-                    "Изменения этапа видны всем игрокам. «Начать квест» переносит к квестодателю."), false);
+                status(T("ui.admin_quests.save_updates_this_stage_for_all_players"), false);
             }
 
             string Copy(string locale)
@@ -318,7 +325,7 @@ namespace FFOne.UI
                 if (edit.field == "waypoint")
                 {
                     if (!int.TryParse(target.value, out edit.waypoint) || edit.waypoint < 0)
-                        throw new ArgumentException(T("Invalid NPC type.", "Неверный тип NPC."));
+                        throw new ArgumentException(T("ui.admin_quests.invalid_npc_type"));
                 }
                 else
                 {
@@ -331,7 +338,7 @@ namespace FFOne.UI
                     Rename(selected);
                     list.RefreshItems();
                 }
-                return T("Quest updated.", "Изменения квеста сохранены.");
+                return T("ui.admin_quests.quest_updated");
             }
         }
     }

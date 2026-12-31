@@ -1,9 +1,22 @@
 using FFOne.Network;
+using FFOne.World;
+using UnityEngine;
+
 namespace FFOne.UI
 {
     public sealed partial class GameplayUiState
     {
         public int ConditionFlags { get; private set; }
+        internal (int Id, Vector3 Position)? RadarTarget { get; private set; }
+
+        internal GameplayUiState WithRadarTarget((int Id, int X, int Y, int Z) target)
+        {
+            var next = (GameplayUiState)MemberwiseClone();
+            next.RadarTarget = target.Id == 0 ? null :
+                (target.Id, WorldCoordinates.FromServer(target.X, target.Y, target.Z));
+            return next;
+        }
+
         public bool HasBuff(int id) => id >= 1 && id <= 25 && (ConditionFlags & (1 << (id - 1))) != 0;
         internal GameplayUiState WithUsedItem(ItemUseUpdate update)
         {
@@ -35,6 +48,13 @@ namespace FFOne.UI
     {
         bool ApplyBuffFrame(ProtocolFrame frame)
         {
+            if (frame.PacketType == ProtocolBuff.RadarTarget)
+            {
+                // Like player movement, marker movement doesn't invalidate inventory and mission views.
+                Snapshot = Snapshot.WithRadarTarget(ProtocolBuff.ReadRadarTarget(frame.Payload));
+                Changed?.Invoke(Snapshot);
+                return true;
+            }
             if (ProtocolItemUse.TryDecode(frame, out var item))
             {
                 if (item.Failed) return true;

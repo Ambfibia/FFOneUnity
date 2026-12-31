@@ -39,7 +39,7 @@ namespace FFOne.UI
             question.text = Copy("question");
             AutoFit(question);
             format = Copy("countdown");
-            timeout = language == "ru" ? "Сервер не подтвердил возрождение." : "The server did not confirm revival.";
+            timeout = LocalizationCatalog.Lookup("ui.resurrection.the_server_did_not_confirm_revival", language);
             countdown = FFView.RequireClass<Label>(panel, "ff-resurrection-countdown");
             AutoFit(countdown);
             BindChoice(panel, "ff-resurrection-go", Copy("go"), 1);
@@ -76,7 +76,7 @@ namespace FFOne.UI
             state = current;
             if (ready) elapsed = Mathf.Min(CountdownSeconds, elapsed + delta);
             int seconds = Mathf.CeilToInt(CountdownSeconds - elapsed);
-            if (seconds != displayedSeconds) { displayedSeconds = seconds; countdown.text = format.Replace("{seconds}", seconds.ToString()); }
+            if (seconds != displayedSeconds) { displayedSeconds = seconds; countdown.text = format.Substitute("{seconds}", seconds.ToString()); }
             phoenix.EnableInClassList("ff-resurrection-hidden", !state.HasBuff(5));
             item.EnableInClassList("ff-resurrection-hidden", itemSlot < 0);
             if (sent && Time.unscaledTime - requestTime > 10) { sent = false; error?.Invoke(timeout); }

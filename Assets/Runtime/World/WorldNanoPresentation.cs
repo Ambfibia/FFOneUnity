@@ -73,7 +73,7 @@ namespace FFOne.World
             activeAssetClip = assetClip;
             clipStarted = Time.time;
             cursor = 0; clipEnded = false;
-            events = presentation?.FindCues(assetClip);
+            events = presentation?.FindCues(clip) ?? presentation?.FindCues(assetClip);
         }
 
         void AdvanceEvents()

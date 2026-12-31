@@ -22,7 +22,7 @@ Shader "FFOne/WorldTerrainBillboard"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/Terrain/WavingGrassInput.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
-            float4 _FFWorldAmbienceLight, _FFWorldFog;
+            float4 _FFWorldAmbienceLight, _FFWorldFog, _FFGrassContact;
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -43,8 +43,15 @@ Shader "FFOne/WorldTerrainBillboard"
                 UNITY_SETUP_INSTANCE_ID(input);
                 Varyings output;
                 // Terrain stores billboard corner offsets in the tangent, unlike baked grass meshes.
-                TerrainBillboardGrass(input.positionOS, input.tangent.xy);
-                output.color = TerrainWaveGrass(input.positionOS, input.tangent.y, input.color);
+                // All four corners share the root. Compress only the height, leaving
+                // the base planted, and attenuate wind as the blade folds down.
+                float3 delta = TransformObjectToWorld(input.positionOS.xyz) - _FFGrassContact.xyz;
+                float pressure = _FFGrassContact.w * (1 - smoothstep(.08, .95, dot(delta.xz, delta.xz)))
+                    * (1 - smoothstep(.18, .65, abs(delta.y)));
+                float2 offset = input.tangent.xy;
+                offset.y *= 1 - .82 * pressure;
+                TerrainBillboardGrass(input.positionOS, offset);
+                output.color = TerrainWaveGrass(input.positionOS, offset.y, input.color);
                 float3 world = TransformObjectToWorld(input.positionOS.xyz);
                 output.positionCS = TransformWorldToHClip(world);
                 output.eyeDepth = max(-TransformWorldToView(world).z, 0);

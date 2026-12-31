@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -18,18 +19,18 @@ namespace FFOne.UI
         {
             if ((mapNumber != 0 && !episode) || !float.IsFinite(position.x) || !float.IsFinite(position.z)) return Unavailable;
             var point = new Vector2(position.x, position.z);
-            if (new Rect(5632, 512, 2048, 2048).Contains(point)) return Future;
+            if (new Rect(5632, 0, 2048, 2560).Contains(point)) return Future;
             if (new Rect(1024, 5120, 2560, 2048).Contains(point)) return Dark;
-            if (new Rect(0, 0, 1536, 1536).Contains(point)) return Tutorial;
             return Overworld;
         }
 
         public static Rect Bounds(int zone)
         {
             Rect world = zone switch {
-                Future => new Rect(5632, 512, 2048, 2048),
+                // Leave room for the ship and the western towers at both zoom levels.
+                Future => new Rect(5312, 0, 2368, 2560),
+                Tutorial => Rect.MinMaxRect(4608, WorldMapArt.District.yMin, 7680, 2560),
                 Dark => new Rect(1024, 5120, 2560, 2048),
-                Tutorial => new Rect(0, 0, 1536, 1536),
                 _ => new Rect(0, 0, 8192, 8192)
             };
             return new Rect(world.x / 8192, world.y / 8192, world.width / 8192, world.height / 8192);
@@ -134,6 +135,7 @@ namespace FFOne.UI
         int CurrentMapZone()
         {
             var state = session.Snapshot;
+            if (state.IsTutorial) return RetrobutionMapLayout.Tutorial;
             return RetrobutionMapLayout.Zone(state.MapNumber, state.WorldPosition, travelCatalog?.EpisodeMaps.Contains(state.MapNumber) == true);
         }
 
@@ -144,7 +146,7 @@ namespace FFOne.UI
             mapZone = zone;
             mapStep = RetrobutionMapLayout.InitialStep(zone);
             followMapPlayer = mapStep == RetrobutionMapLayout.MaxStep;
-            mapTarget = mapUv = RetrobutionMapLayout.Camera(zone, mapStep, MapPosition());
+            mapTarget = mapUv = RetrobutionMapLayout.Camera(zone, mapStep, MapFocus());
             mapContentsDirty = true;
         }
 
@@ -154,8 +156,19 @@ namespace FFOne.UI
             root.EnableInClassList("ff-world-map--russian", language == "ru");
             RetrobutionImage.BindAll(root);
             mapImage = MapElement<Image>(root, "image");
+            var detail = FFWidgets.Texture(WorldMapArt.Detail);
+            var overview = FFWidgets.Texture(WorldMapArt.Overview);
+            var district = FFWidgets.Texture(WorldMapArt.TutorialArt);
+            mapImage.generateVisualContent += context =>
+            {
+                bool regional = mapStep == RetrobutionMapLayout.MinStep(mapZone);
+                WorldMapArt.WorldMap(context, mapImage, regional ? overview : detail, mapZone, district, regional);
+            };
             mapPlayer = MapElement<Image>(root, "player");
             mapLocation = MapElement<Label>(root, "location");
+            var clock = MapElement<Label>(root, "clock");
+            int? displayedMinute = null;
+            RefreshClock();
             mapZoomBar = MapElement<VisualElement>(root, "zoom-bar");
             mapScan = MapElement<VisualElement>(root, "scan");
             var large = MapElement<VisualElement>(mapScan, "scan-large");
@@ -188,23 +201,24 @@ namespace FFOne.UI
                 BindMapButton("zoom-step-" + index, () => SetMapStep(step, mapTarget.center));
                 mapZoomHighlights[index] = MapElement<VisualElement>(root, $"zoom-step-{index}-selected");
             }
-            BindMapButton("my-view", () => SetMapStep(RetrobutionMapLayout.MaxStep, MapPosition(), follow: true));
-            BindMapButton("world-view", () => SetMapStep(RetrobutionMapLayout.MinStep(mapZone), MapPosition()));
+            BindMapButton("my-view", () => SetMapStep(RetrobutionMapLayout.MaxStep, MapFocus(), follow: true));
+            BindMapButton("world-view", () => SetMapStep(RetrobutionMapLayout.MinStep(mapZone), MapFocus()));
             BindMapPan(root, "pan-left", Vector2.left); BindMapPan(root, "pan-right", Vector2.right);
             BindMapPan(root, "pan-up", Vector2.up); BindMapPan(root, "pan-down", Vector2.down);
-            BindMapCaption("my-view-label", "МОЯ ПОЗИЦИЯ");
-            BindMapCaption("world-view-label", "ВЕСЬ МИР");
-            BindMapCaption("show-filters-label", "ФИЛЬТРЫ");
-            BindMapCaption("location-heading", "местоположение:");
+            BindMapCaption("my-view-label");
+            BindMapCaption("world-view-label");
+            BindMapCaption("show-filters-label");
+            BindMapCaption("location-heading");
             FFWidgets.AutoFit(mapLocation);
             // UI scheduling pauses with panel detachment, so closed views do not retain an update loop.
             root.schedule.Execute(() => {
                 if (disposed || mapRoot != root || Windows.Current != GameplayWindow.Map) return;
+                RefreshClock();
                 if (MapInputBlocked) { mapPan = Vector2.zero; HideMapTooltip(); HidePadMapCursor(); return; }
                 if (mapPan != Vector2.zero) PanMap(mapPan * (Time.unscaledDeltaTime / 8));
                 if (followMapPlayer)
                 {
-                    var target = RetrobutionMapLayout.Camera(mapZone, mapStep, MapPosition());
+                    var target = RetrobutionMapLayout.Camera(mapZone, mapStep, MapFocus());
                     if (target != mapTarget)
                     {
                         mapTarget = target;
@@ -243,10 +257,19 @@ namespace FFOne.UI
             });
             RefreshMap(true);
 
-            void BindMapCaption(string role, string russian)
+            void RefreshClock()
+            {
+                int? minute = session.Clock?.MinuteOfDay;
+                if (displayedMinute == minute) return;
+                displayedMinute = minute;
+                SetMapVisible(clock.parent, minute.HasValue);
+                if (minute.HasValue) clock.text = $"{minute.Value / 60:00}:{minute.Value % 60:00}";
+            }
+
+            void BindMapCaption(string role)
             {
                 var caption = MapElement<Label>(root, role);
-                if (language == "ru") caption.text = russian;
+                caption.SetCopy(LocalizationCatalog.Lookup("ui.world_map.caption." + role, language));
                 if (role == "location-heading") FFWidgets.AutoFit(caption);
             }
         }
@@ -326,6 +349,14 @@ namespace FFOne.UI
             mapButtons["my-view"].SetEnabled(true);
         }
 
+        Vector2 MapFocus()
+        {
+            if (mapZone != RetrobutionMapLayout.Tutorial) return MapPosition();
+            // The start is on the northeast edge. Frame the whole playable square
+            // while keeping marker projection tied to the real player position.
+            return WorldMapArt.SquareCenter / 8192;
+        }
+
         Vector2 MapPosition()
         {
             var position = session.Snapshot.WorldPosition;
@@ -376,7 +407,7 @@ namespace FFOne.UI
             HideMapTooltip();
         }
 
-        internal bool NavigateMap(UnityEngine.InputSystem.Gamepad pad, float dt)
+        internal bool NavigateMap(UnityEngine.InputSystem.Gamepad pad, float dt, Action<Button> submit)
         {
             if (Windows.Current != GameplayWindow.Map || mapRoot == null || MapInputBlocked) return false;
             if (mapZone < 0 || !mapImage.image)
@@ -387,18 +418,32 @@ namespace FFOne.UI
 
             Vector2 pan = pad.rightStick.ReadValue();
             if (pan.sqrMagnitude > 0 && mapStep > 0) PanMap(pan * (dt / 3));
-            if (pad.dpad.right.wasPressedThisFrame) SetMapStep(RetrobutionMapLayout.MaxStep, MapPosition(), follow: true);
-            else if (pad.dpad.left.wasPressedThisFrame) SetMapStep(RetrobutionMapLayout.MinStep(mapZone), MapPosition());
+            if (pad.dpad.right.wasPressedThisFrame) SetMapStep(RetrobutionMapLayout.MaxStep, MapFocus(), follow: true);
+            else if (pad.dpad.left.wasPressedThisFrame) SetMapStep(RetrobutionMapLayout.MinStep(mapZone), MapFocus());
             else if (pad.dpad.up.wasPressedThisFrame) ZoomMap(1, mapTarget.center);
             else if (pad.dpad.down.wasPressedThisFrame) ZoomMap(-1, mapTarget.center);
 
             var cursor = pad.leftStick.ReadValue();
             var next = padMapPosition + new Vector2(cursor.x, -cursor.y) * (360 * dt);
-            padMapPosition = RetrobutionMapLayout.ClampCursor(next, MapDrawRect);
+            // The filter strip and its toggle extend over the top of the overview, including both bars.
+            var viewport = RetrobutionMapLayout.Viewport;
+            padMapPosition = next.y <= RetrobutionMapLayout.ClickArea.yMin + 1
+                ? new Vector2(Mathf.Clamp(next.x, 1, viewport.width - 1), Mathf.Max(1, next.y))
+                : RetrobutionMapLayout.ClampCursor(next, MapDrawRect);
             if (!padMapCursor.visible) HideMapTooltip();
             padMapCursor.visible = true;
             padMapCursor.SetCenter(RetrobutionMapLayout.Viewport.position + padMapPosition);
-            if (pad.buttonSouth.wasPressedThisFrame) ChangeWaypoint(padMapPosition);
+            if (pad.buttonSouth.wasPressedThisFrame)
+            {
+                var point = mapMarkers.LocalToWorld(padMapPosition);
+                var hit = mapRoot.panel.Pick(point);
+                var button = hit as Button ?? hit?.GetFirstAncestorOfType<Button>();
+                if (button != null)
+                {
+                    if (button.enabledInHierarchy && mapRoot.Contains(button)) submit(button);
+                }
+                else if (hit != null && mapRoot.Contains(hit)) ChangeWaypoint(padMapPosition);
+            }
             return true;
         }
 
@@ -465,7 +510,9 @@ namespace FFOne.UI
             SetMapVisible(mapButtons["zoom-in"], available);
             SetMapVisible(mapButtons["zoom-out"], available);
             SetMapVisible(mapZoomBar, overworld);
-            mapLocation.text = available ? minimap.District : (language == "ru" ? "Карта недоступна" : "Map unavailable");
+            mapLocation.text = mapZone == RetrobutionMapLayout.Tutorial
+                ? LocalizationCatalog.Lookup("content.location.tech_square", language)
+                : available ? minimap.District : LocalizationCatalog.Lookup("ui.map.map_unavailable", language);
             DrawMap();
         }
 

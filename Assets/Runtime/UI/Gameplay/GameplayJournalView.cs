@@ -38,19 +38,20 @@ namespace FFOne.UI
             root.EnableInClassList("ff-journal-root--russian", language == "ru");
             root.Query<TextElement>().ForEach(text => text.enableRichText = false);
             root.Query<ScrollView>().ForEach(scroll => scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden);
-            FFView.RequireClass<Button>(root, "ff-journal-action-close").tooltip = language == "ru" ? "Закрыть" : "Close";
-            FFView.RequireClass<Button>(root, "ff-journal-action-help").tooltip = language == "ru" ? "Справка" : "Help";
+            FFView.RequireClass<Button>(root, "ff-journal-action-close").tooltip = LocalizationCatalog.Lookup("ui.journal_view.close", language);
+            FFView.RequireClass<Button>(root, "ff-journal-action-help").tooltip = LocalizationCatalog.Lookup("ui.journal_view.help", language);
             var active = FFView.RequireClass<Label>(root, "ff-tab-active-label");
             var completed = FFView.RequireClass<Label>(root, "ff-tab-completed-label");
             FFWidgets.AutoFit(active);
             FFWidgets.AutoFit(completed);
-            if (language != "ru") return;
 
-            FFView.RequireClass<Label>(root, "ff-journal-frame-label").text = "ЖУРНАЛ ЗАДАНИЙ";
-            FFView.RequireClass<Label>(root, "ff-journal-empty-label").text = "Задание не выбрано";
-            FFView.RequireClass<Label>(root, "ff-journal-active-background-label").text = "Текущие задания";
-            active.text = "Текущие";
-            completed.text = "Архив";
+            FFView.RequireClass<Label>(root, "ff-journal-frame-label").SetCopy(LocalizationCatalog.Lookup("ui.journal.caption.mission_journal", language));
+            FFView.RequireClass<Label>(root, "ff-journal-empty-label").SetCopy(LocalizationCatalog.Lookup("ui.journal.caption.no_mission_selected", language));
+            FFView.RequireClass<Label>(root, "ff-journal-active-background-label").SetCopy(LocalizationCatalog.Lookup("ui.journal.caption.active_mission_list", language));
+            active.SetCopy(LocalizationCatalog.Lookup("ui.journal.caption.active", language));
+            string completedCaption = LocalizationCatalog.Lookup("ui.journal.caption.completed", language);
+            completed.SetCopy(completedCaption);
+            FFView.RequireClass<Label>(root, "ff-journal-completed-background-label").SetCopy(completedCaption);
         }
 
         internal static void SetArchive(VisualElement root, bool archived)
@@ -91,11 +92,11 @@ namespace FFOne.UI
                 Add(WorldMissionDefinition.Guide, "guide");
                 Add(WorldMissionDefinition.World, "world");
                 if (tutorial) return;
-                Add(WorldMissionDefinition.WorldEvent, "event", ru ? "Мировые события" : "World Events");
-                Add(WorldMissionDefinition.Temporary, "temporary", ru ? "Временные миссии" : "Temporary Missions");
-                Add(WorldMissionDefinition.Secret, "secret", ru ? "Секретные миссии" : "Secret Missions");
+                Add(WorldMissionDefinition.WorldEvent, "event", LocalizationCatalog.Lookup("ui.journal_view.world_events", language));
+                Add(WorldMissionDefinition.Temporary, "temporary", LocalizationCatalog.Lookup("ui.journal_view.temporary_missions", language));
+                Add(WorldMissionDefinition.Secret, "secret", LocalizationCatalog.Lookup("ui.journal_view.secret_missions", language));
                 if (includeTechnical)
-                    Add(WorldMissionDefinition.Technical, "technical", ru ? "Технические миссии" : "Technical Missions");
+                    Add(WorldMissionDefinition.Technical, "technical", LocalizationCatalog.Lookup("ui.journal_view.technical_missions", language));
 
                 void Add(int type, string role, string title = null)
                 {
@@ -190,14 +191,12 @@ namespace FFOne.UI
             tracking.SetEnabled(track != null);
             tracking.style.display = track != null ? DisplayStyle.Flex : DisplayStyle.None;
             tracking.EnableInClassList("retro-on", tracked);
-            tracking.tooltip = language == "ru" ? "Отслеживать задание" : "Track mission";
+            tracking.tooltip = LocalizationCatalog.Lookup("ui.journal_view.track_mission", language);
             row.EnableInClassList("ff-mission-row--tracked", tracked && track == null);
             row.EnableInClassList("ff-mission-row--current", tracked);
-            if (language == "ru")
-            {
-                row.AddToClassList("ff-mission-row--russian");
-                FFView.RequireClass<Label>(row, "ff-mission-row-current-caption").text = "ТЕКУЩАЯ МИССИЯ";
-            }
+            row.EnableInClassList("ff-mission-row--russian", language == "ru");
+            FFView.RequireClass<Label>(row, "ff-mission-row-current-caption").SetCopy(
+                LocalizationCatalog.Lookup("ui.mission.journal.current", language));
             if (track != null)
             {
                 tracking.clicked += track;
@@ -235,14 +234,14 @@ namespace FFOne.UI
         internal static string LevelText(WorldMissionDefinition rule, string language)
         {
             if (rule == null) return "";
-            bool russian = language == "ru";
             string difficulty = rule.Difficulty switch
             {
-                0 => russian ? "ЛЁГКО" : "EASY",
-                2 => russian ? "СЛОЖНО" : "HARD",
-                _ => russian ? "ОБЫЧНО" : "NORMAL"
+                0 => LocalizationCatalog.Lookup("ui.journal_view.easy", language),
+                2 => LocalizationCatalog.Lookup("ui.journal_view.hard", language),
+                _ => LocalizationCatalog.Lookup("ui.journal_view.normal", language)
             };
-            return (russian ? "УРОВЕНЬ " : "LEVEL ") + rule.MinimumLevel + " " + difficulty;
+            return LocalizationCatalog.Lookup("ui.journal.caption.level", language)
+                .Substitute("{level}", rule.MinimumLevel.ToString()).Substitute("{difficulty}", difficulty);
         }
 
         internal static void ShowDetails(VisualElement root, WorldMissionDefinition rule, string title,
@@ -256,14 +255,15 @@ namespace FFOne.UI
             bool turnIn = completed && !archived;
             bool dialog = offered || turnIn;
             // Keep a trailing chapter number such as "(Part 1 of 5)" on one line.
-            int suffix = dialog && title?.EndsWith(")", StringComparison.Ordinal) == true
-                ? title.LastIndexOf(" (", StringComparison.Ordinal) : -1;
-            titleLabel.text = suffix < 0 ? title : title.Substring(0, suffix + 1) + title.Substring(suffix + 1).Replace(' ', '\u00a0');
+            titleLabel.text = !dialog || title == null ? title : LocalizedText.Transform(title, text =>
+            {
+                int suffix = text.EndsWith(")", StringComparison.Ordinal) ? text.LastIndexOf(" (", StringComparison.Ordinal) : -1;
+                return suffix < 0 ? text : text.Substring(0, suffix + 1) + text.Substring(suffix + 1).Replace(' ', '\u00a0');
+            });
             FFWidgets.AutoFit(titleLabel);
-            string heading = archived ? (language == "ru" ? "ЗАМЕТКИ" : "MISSION NOTES")
-                : language == "ru" ? (offered ? "ПРЕДЛОЖЕНИЕ ЗАДАНИЯ" : completed ? "ЗАВЕРШЕНИЕ ЗАДАНИЯ" : "ПОДРОБНОСТИ ЗАДАНИЯ")
-                : (offered ? "MISSION OFFER" : completed ? "MISSION COMPLETION" : "MISSION DETAILS");
-            FFView.RequireClass<Label>(details, "ff-mission-details-heading-label").text = heading;
+            string heading = LocalizationCatalog.Lookup("ui.journal.caption." + (archived ? "notes" :
+                offered ? "offer" : completed ? "completion" : "details"), language);
+            FFView.RequireClass<Label>(details, "ff-mission-details-heading-label").SetCopy(heading);
             var banner = SetBanner(details, rule);
             var icon = FFView.RequireClass<Image>(details, "ff-mission-detail-icon");
             icon.image = MissionIcon(rule);
@@ -288,9 +288,8 @@ namespace FFOne.UI
             details.EnableInClassList("ff-journal-details--dialog", dialog);
             details.EnableInClassList("ff-journal-details--complete", archived);
             if (dialog)
-                FFView.RequireClass<Label>(details, "ff-mission-dialog-caption").text = language == "ru"
-                    ? (turnIn ? "Завершение задания" : "Предложение задания")
-                    : (turnIn ? "Mission Completion" : "Mission Offer");
+                FFView.RequireClass<Label>(details, "ff-mission-dialog-caption").SetCopy(
+                    LocalizationCatalog.Lookup(turnIn ? "ui.journal.caption.completion_dialog" : "ui.journal.caption.offer_dialog", language));
         }
 
         static void BindRewards(VisualElement details, GameplayMissionRewards rewards, WorldMissionDefinition rule, string language, bool pageChanged)
@@ -303,13 +302,13 @@ namespace FFOne.UI
             itemCards.Clear();
             currencyCards.Clear();
             if (pageChanged) scroll.scrollOffset = Vector2.zero;
-            bool russian = language == "ru";
-            intro.text = russian ? "Вы получите следующие награды:" : "You will receive the following items:";
+            intro.text = LocalizationCatalog.Lookup("ui.journal_view.you_will_receive_the_following_items", language);
             intro.EnableInClassList("ff-mission-reward-intro--visible", rewards?.Items.Count > 0);
             var catalog = GameplayUiCatalog.Load();
             var nano = rule?.MissionType == 2 && rule.GrantedNanoId > 0 ? catalog.Nano(rule.GrantedNanoId, language) : null;
             var heading = FFView.RequireClass<Label>(panel, "ff-mission-reward-heading");
-            heading.text = nano != null && rewards?.HasAny != true ? (russian ? "НАНО:" : "NANO:") : (russian ? "НАГРАДА:" : "REWARD:");
+            heading.SetCopy(LocalizationCatalog.Lookup(nano != null && rewards?.HasAny != true
+                ? "ui.journal_view.nano" : "ui.journal_view.reward", language));
             var nanoPanel = FFView.RequireClass<VisualElement>(panel, "ff-mission-nano-reward");
             nanoPanel.EnableInClassList("ff-mission-nano-reward--visible", nano != null);
             panel.EnableInClassList("ff-mission-reward--nano", nano != null);
@@ -325,7 +324,7 @@ namespace FFOne.UI
                 var copy = catalog.JournalNanoCopy(nano.ItemId, nano.Name, language);
                 FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-name").text = copy.name;
                 FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-attribute").text = copy.attribute;
-                FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-requirement").text = copy.requirement.Replace(": ", ":\n");
+                FFView.RequireClass<Label>(nanoPanel, "ff-mission-nano-requirement").text = copy.requirement.Substitute(": ", ":\n");
                 foreach (var tune in catalog.Tunes(nano.ItemId))
                 {
                     var power = FFView.InstantiateClass("ui/views/Retrobution/MissionJournal", "ff-mission-nano-power");
@@ -340,10 +339,10 @@ namespace FFOne.UI
             if (rewards != null)
             {
                 foreach (var item in rewards.Items)
-                    AddCard(itemCards, item.Name, item.RequiredLevel > 0 ? (russian ? "Уровень " : "Level ") + item.RequiredLevel : "",
+                    AddCard(itemCards, item.Name, item.RequiredLevel > 0 ? LocalizationCatalog.Lookup("ui.journal_view.level", language).WithSuffix(item.RequiredLevel.ToString()) : "",
                         item.IconAddress);
-                AddCurrency(rewards.FusionMatter, russian ? "Псевдо Материя" : "Fusion Matter", "ui/en/gameplay/mission/journal/fmicon");
-                AddCurrency(rewards.Taros, russian ? "Таро" : "Taros", "ui/en/gameplay/journal/tarosicon");
+                AddCurrency(rewards.FusionMatter, LocalizationCatalog.Lookup("ui.journal_view.fusion_matter", language), "ui/en/gameplay/mission/journal/fmicon");
+                AddCurrency(rewards.Taros, LocalizationCatalog.Lookup("ui.journal_view.taros", language), "ui/en/gameplay/journal/tarosicon");
             }
             panel.style.display = nano != null || rewards?.HasAny == true ? DisplayStyle.Flex : DisplayStyle.None;
 
@@ -447,7 +446,7 @@ namespace FFOne.UI
         }
 
         internal static string CompletionCaption(string language) =>
-            language == "ru" ? "ЗАВЕРШИТЬ ЗАДАНИЕ" : "COMPLETE MISSION";
+            LocalizationCatalog.Lookup("ui.journal_view.complete_mission", language);
 
         internal static Button PrimaryAction(VisualElement root, string caption, Action action, bool completion = false)
         {

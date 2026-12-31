@@ -41,6 +41,10 @@ namespace FFOne.UI
         };
         readonly Label[] buffTimers = new Label[26];
         readonly VisualElement buffStrip;
+        VisualElement vehicleCell;
+        Image vehicleIcon;
+        Label vehicleTimer;
+        float vehicleFraction;
         int displayedBuffFlags;
         internal const float RocketLockDistance = 28.1f;
         const float MinBracketGap = 3, MaxBracketGap = 24;
@@ -163,6 +167,37 @@ namespace FFOne.UI
             expFrame.style.display = expFill.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        internal void StartVehicleCooldown(string address)
+        {
+            if (vehicleCell == null)
+            {
+                vehicleCell = FFView.InstantiateClass(BuffHudAddress, "gameplay-buff-cell");
+                vehicleCell.name = "vehicle-cooldown";
+                vehicleIcon = FFView.RequireClass<Image>(vehicleCell, "gameplay-buff-icon");
+                vehicleIcon.generateVisualContent = context => DrawBuff(context, vehicleIcon, vehicleFraction);
+                vehicleTimer = FFView.RequireClass<Label>(vehicleCell, "gameplay-buff-timer");
+            }
+            vehicleIcon.image = FFWidgets.Texture(address ?? GameplayUiCatalog.Load().BuffIcon(1));
+            UpdateVehicleCooldown(GameplayUiController.VehicleCooldown);
+        }
+
+        internal void UpdateVehicleCooldown(float remaining)
+        {
+            if (vehicleCell == null) return;
+            if (remaining <= 0)
+            {
+                vehicleCell.RemoveFromHierarchy();
+                vehicleCell = null;
+                vehicleIcon = null;
+                vehicleTimer = null;
+                return;
+            }
+            if (vehicleCell.parent == null) buffStrip.Add(vehicleCell);
+            vehicleFraction = remaining / GameplayUiController.VehicleCooldown;
+            vehicleTimer.text = Mathf.CeilToInt(remaining).ToString(CultureInfo.InvariantCulture);
+            vehicleIcon.MarkDirtyRepaint();
+        }
+
         internal void ShowConditions(int flags, BuffState buffs = null)
         {
             if (displayedBuffFlags != flags)
@@ -186,6 +221,7 @@ namespace FFOne.UI
                     buffTimers[id] = FFView.RequireClass<Label>(cell, "gameplay-buff-timer");
                     buffStrip.Add(cell);
                 }
+                if (vehicleCell != null) buffStrip.Add(vehicleCell);
             }
             if (flags == 0) return;
             for (int id = 1; id < buffTimers.Length; id++)

@@ -98,12 +98,17 @@ namespace FFOne.Tests
                 playback.Begin(scene.Scene);
                 Assert.That(playback.Director.playableAsset, Is.SameAs(scene.Timeline));
                 Assert.That(visible.enabled, Is.False);
-                Assert.That(player.transform.position, Is.EqualTo(scene.PlayerStart.position));
-                Assert.That(view.transform.position, Is.EqualTo(scene.Shot.transform.position));
+                Assert.That(player.transform.position, Is.EqualTo(TutorialController.ToWorld(scene.PlayerStart.position)));
+                Assert.That(view.transform.position, Is.EqualTo(TutorialController.ToWorld(scene.Shot.transform.position)));
+                Assert.That(Vector3.Dot(view.transform.forward, Vector3.forward), Is.GreaterThan(.999f));
                 Assert.That(music.TargetAddress, Is.EqualTo(content.Audio.Single(a => a.Cue == "TechWing_Sting").English.name));
                 var actor = owner.Actor(5000).GetComponent<TutorialActor>();
                 var model = actor.GetComponentInChildren<NativeNpcAnimator>();
                 Assert.That(model, Is.SameAs(playback.Stage.Cast.Single().Model.GetComponentInChildren<NativeNpcAnimator>()));
+                var gameplay = scene.Cast.Single().Model.GetComponentInChildren<NativeNpcAnimator>().Animator.runtimeAnimatorController;
+                Assert.That(gameplay, Is.Not.Null);
+                Assert.That(model.Animator.runtimeAnimatorController, Is.Null);
+                Assert.That(model.GetClip("skill0", false), Is.Not.Null, "The cast must retain its indexed cinematic motions.");
                 Assert.That(actor.ForceUpdate, Is.True);
                 // EditMode has no gameplay SFX bus or delayed object destruction.
                 model.Animator.fireEvents = false;
@@ -123,7 +128,7 @@ namespace FFOne.Tests
                     Assert.That(Field("bars").GetValue(owner), Is.EqualTo(1));
                 }
                 if (checkpoint >= 1)
-                    Assert.That(Vector3.Dot(player.transform.forward, Vector3.back), Is.GreaterThan(.99f));
+                    Assert.That(Vector3.Dot(player.transform.forward, Vector3.forward), Is.GreaterThan(.99f));
                 if (skip) playback.Skip();
                 playback.Skip();
                 Assert.That(playback.Finished, Is.True);
@@ -138,7 +143,10 @@ namespace FFOne.Tests
                 Assert.That(actor.NpcType, Is.EqualTo(2677));
                 Assert.That(actor.Invulnerable, Is.True);
                 Assert.That(actor.ForceUpdate, Is.False);
-                Assert.That(actor.transform.position.y, Is.EqualTo(skip ? 13 : 11.0895f).Within(.001f));
+                var landing = new Vector3(5700.3554f, skip ? 13 : 11.0895f, 196.9727f);
+                Assert.That(Vector3.Distance(actor.transform.position, landing), Is.LessThan(.001f));
+                Assert.That(Mathf.Abs(Mathf.DeltaAngle(actor.transform.eulerAngles.y, 183)), Is.LessThan(.1f));
+                Assert.That(model.Animator.runtimeAnimatorController, Is.SameAs(gameplay));
                 Assert.That(model.CurrentClip, Does.StartWith("stand"));
                 // Tech Wing has no dedicated stun motion. StunEnemy uses stand1.
                 Assert.That(actor.Animations.Single().PlayNpc("stand1",

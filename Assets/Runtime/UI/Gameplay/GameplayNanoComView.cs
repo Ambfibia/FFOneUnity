@@ -1,4 +1,5 @@
 using System;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -83,11 +84,9 @@ namespace FFOne.UI
             button.schedule.Execute(UpdateIcon).Every(250);
         }
 
-        static readonly (string Role, string Text)[] RussianCaptions =
+        static readonly string[] CaptionRoles =
         {
-            ("leave", "ПОКИНУТЬ ГРУППУ"), ("warp-away", "ТЕЛЕПОРТАЦИЯ"), ("vehicle", "НА ТРАНСПОРТ"),
-            ("inventory", "МОИ ВЕЩИ"), ("journal", "ЖУРНАЛ"), ("mail", "ПОЧТА"),
-            ("map", "КАРТА"), ("settings", "НАСТРОЙКИ"), ("guide", "РУКОВОДСТВО"), ("quit", "ВЫХОД")
+            "leave", "warp-away", "vehicle", "inventory", "journal", "mail", "map", "settings", "guide", "quit"
         };
 
         internal static VisualElement Instantiate() =>
@@ -99,10 +98,10 @@ namespace FFOne.UI
 
         internal static void Localize(VisualElement root, string language)
         {
-            foreach (var (role, text) in RussianCaptions)
+            foreach (string role in CaptionRoles)
             {
                 var caption = FFView.RequireClass<Label>(root, "nanocom-label-" + role);
-                if (language == "ru") caption.text = text;
+                caption.SetCopy(LocalizationCatalog.Lookup("ui.nanocom.action." + role, language));
                 FFWidgets.AutoFit(caption, buttonLabel: true);
             }
         }

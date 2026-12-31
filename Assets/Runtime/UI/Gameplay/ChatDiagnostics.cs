@@ -151,8 +151,8 @@ namespace FFOne.UI
             if (!ChatLocation.TryParse(args, out var query)) return false;
             bool enabled = chatLocations.Apply(query);
             RefreshLocationDebug();
-            string state = enabled ? T("on", "вкл.") : T("off", "выкл.");
-            AppendChat(ChatChannel.All, $"/viewloc {query.Subject}  —  {state}");
+            string key = enabled ? "ui.hud.chat.command.viewloc_on" : "ui.hud.chat.command.viewloc_off";
+            AppendChat(ChatChannel.All, ChatLine.Localized(key, text => text.Replace("{subject}", query.Subject)));
             RefreshChat(chatView);
             return true;
         }
@@ -190,17 +190,21 @@ namespace FFOne.UI
             {
                 if (args.Length != 1 || args[0] is not ("1" or "2")) return false;
                 string prefix = args[0] == "1" ? "ui.rule.vehicle." : "ui.rule.combining.";
-                string Rule(string part) => LocalizationCatalog.Lookup(prefix + part, language).Trim();
-                ShowSystemChat(string.Join("\n", Rule("title"), Rule("description"),
-                    Rule(args[0] == "1" ? "details" : "rules")));
+                // Each paragraph has its own source. Show one timestamp for the whole command.
+                ChatLine Rule(string part) => ChatLine.Localized(prefix + part, text => text.Trim());
+                ShowSystemChat(Rule("title"));
+                ShowSystemChat(Rule("description"), continuation: true);
+                ShowSystemChat(Rule(args[0] == "1" ? "details" : "rules"), continuation: true);
                 return true;
             }
             if (args.Length != 0 && (name != "viewnetinfo" || args.Length != 1 ||
                 !args[0].Equals("history", StringComparison.OrdinalIgnoreCase))) return false;
-            string Listing(IEnumerable<string> lines)
+            ChatLine Listing(IEnumerable<string> lines)
             {
                 string text = string.Join(", ", lines);
-                return "/" + name + "   " + (text.Length != 0 ? text : T("Empty", "Пусто"));
+                return text.Length == 0
+                    ? ChatLine.Localized("ui.hud.chat.command.empty", template => template.Replace("{command}", name))
+                    : new ChatLine("/" + name + "   " + text);
             }
             switch (name)
             {
@@ -246,12 +250,11 @@ namespace FFOne.UI
             float elapsed = Time.unscaledTime - trafficStart;
             if (elapsed >= 1)
             {
-                trafficRate = T($"{packetCount / elapsed:F0} packets/s   {payloadBytes / elapsed:F0} B/s",
-                    $"{packetCount / elapsed:F0} пакетов/с   {payloadBytes / elapsed:F0} Б/с");
+                trafficRate = T("ui.chat_diagnostics.packetcount_packets_s_payloadbytes_b_s").Substitute("{packetCount}", (packetCount / elapsed).ToString("F0")).Substitute("{payloadBytes}", (payloadBytes / elapsed).ToString("F0"));
                 trafficStart = Time.unscaledTime;
                 packetCount = payloadBytes = 0;
             }
-            string line = T("Incoming   ", "Входящие   ") + trafficRate;
+            string line = T("ui.chat_diagnostics.incoming") + trafficRate;
             if (showPacketHistory) line += "\n" + string.Join("   ", recentPackets.Select(p => $"{p:X8}"));
             return line;
         }
@@ -268,14 +271,14 @@ namespace FFOne.UI
             if (cameraLocation.HasValue && locationDebugWorld.View)
             {
                 var camera = locationDebugWorld.View.transform;
-                lines.Add(T("Camera", "Камера") + "   " + T("Map ", "Карта ") + locationDebugWorld.MapNumber +
+                lines.Add(T("ui.chat_diagnostics.camera") + "   " + T("ui.chat_diagnostics.map") + locationDebugWorld.MapNumber +
                     "   " + cameraLocation.Value.Position(camera.position, camera.eulerAngles.y));
             }
             if (showCollider && locationDebugWorld.View)
             {
                 var ray = locationDebugWorld.View.ViewportPointToRay(new Vector3(.5f, .5f));
                 lines.Add(Physics.Raycast(ray, out var hit, 1000, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                    ? $"{hit.collider.name}   {WorldCoordinates.ToServer(hit.point)}" : T("No collider", "Нет коллайдера"));
+                    ? $"{hit.collider.name}   {WorldCoordinates.ToServer(hit.point)}" : T("ui.chat_diagnostics.no_collider"));
             }
             if (showTraffic) lines.Add(TrafficLine());
             locationDebug.text = string.Join("\n", lines);

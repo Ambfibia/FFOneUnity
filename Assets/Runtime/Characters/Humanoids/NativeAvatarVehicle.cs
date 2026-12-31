@@ -19,8 +19,10 @@ namespace FFOne.Content
         Transform tiltedModel;
         Quaternion untiltedRotation;
         Quaternion boardSocketRotation, boardTilt;
+        BoardPose boardPose;
         public int PersonalVehicleId => vehicleId;
         public GameObject PersonalVehicleObject => personalVehicle;
+        internal bool HasTransportPose => PersonalVehicleId > 0 || ziplinePresentation || launcherPresentation || skywayModel != null;
         public string LocomotionClip(string clip) => vehicleId > 0 && clip is "stand1" or "run" or "runback" or "jumpstart" or "jump" or "jumpend" or "jumplandrun" or "inven"
             ? vehiclePrefix + clip : clip;
         public bool PlayLocomotion(string clip, bool restart = false)
@@ -74,12 +76,12 @@ namespace FFOne.Content
         void FinishBoardPose()
         {
             if (vehiclePrefix != "board_" || !personalVehicle) return;
-            // Apply the slope after the foot animation, around the attachment point.
-            // The rider and the collision capsule retain their upright heading.
             var board = personalVehicle.transform;
             var heading = transform.rotation;
             var tilt = heading * boardTilt * Quaternion.Inverse(heading);
-            board.rotation = tilt * board.parent.rotation * boardSocketRotation;
+            var rotation = tilt * board.parent.rotation * boardSocketRotation;
+            boardPose?.Fit(board.parent.position.y, tilt);
+            board.rotation = rotation;
         }
 
         public bool SetPersonalVehicle(int itemId)
@@ -109,6 +111,8 @@ namespace FFOne.Content
                 personalVehicle.transform.SetParent(socket, true);
                 boardSocketRotation = personalVehicle.transform.localRotation;
                 boardTilt = Quaternion.identity;
+                if (prefix == "board_" && leftFoot && rightFoot)
+                    boardPose = new BoardPose(leftFoot, rightFoot);
                 personalVehicle.layer = gameObject.layer;
                 if (!invisible) ConfigureVehicleVisual(row);
                 vehicleId = itemId;
@@ -140,7 +144,10 @@ namespace FFOne.Content
             foreach (var renderer in personalVehicle.GetComponentsInChildren<Renderer>(true))
                 renderer.sharedMaterials = renderer.sharedMaterials.Select(source => {
                     var material = new Material(source); vehicleMaterials.Add(material);
-                    material.SetTexture("_MainTex", texture); NativeAvatarMaterials.Configure(material, "vehicle"); return material;
+                    if (!source.name.Contains("override", StringComparison.OrdinalIgnoreCase))
+                        material.SetTexture("_MainTex", texture);
+                    NativeAvatarMaterials.Configure(material, "vehicle");
+                    return material;
                 }).ToArray();
             foreach (var node in personalVehicle.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
             personalVehicle.AddComponent<NativeVehicleExhaust>().Initialize((string)row["model"]);
@@ -151,8 +158,7 @@ namespace FFOne.Content
         {
             if (WeaponHolstered == hidden) return;
             WeaponHolstered = hidden;
-            SetWeaponVisible(!hidden && PersonalVehicleId == 0 && !ziplinePresentation &&
-                !launcherPresentation && skywayModel == null && !HasActiveEmote);
+            SetWeaponVisible(!hidden && !HasTransportPose && !HasActiveEmote);
         }
 
         void SetWeaponVisible(bool visible)
@@ -177,6 +183,8 @@ namespace FFOne.Content
         }
         void ClearVehicleVisual()
         {
+            boardPose?.Restore();
+            boardPose = null;
             if (tiltedModel) tiltedModel.localRotation = untiltedRotation;
             tiltedModel = null;
             vehicleTilt = default;

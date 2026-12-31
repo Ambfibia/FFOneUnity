@@ -135,8 +135,7 @@ namespace FFOne.UI
             {
                 if (directProjectile)
                 {
-                    FireProjectile(weapon, ProjectileDirection(weapon, start, true));
-                    networkWorld.FocusAttack(focus);
+                    FireProjectile(weapon, ProjectileDirection(weapon, start, focus));
                 }
                 return true;
             }
@@ -195,32 +194,32 @@ namespace FFOne.UI
             bool aiming = phase == ProjectileAttackPhase.Aiming;
             if (weapon.Mode == 6)
             {
-                if (aiming) PreviewGrenade(start, ProjectileDirection(weapon, start, true), weapon);
+                if (aiming) PreviewGrenade(start, ProjectileDirection(weapon, start, direct), weapon);
                 networkWorld.SetGrenadeAim(aiming ? grenadeAimPoints : null);
             }
-            else if (aiming)
+            else if (aiming && !networkWorld.SecretCamera)
                 gameplayUi.Hud.SetRocketAim(true, RocketTargetDistance(direct), !WeaponAttackReady);
             else gameplayUi.Hud.SetRocketAim(false);
 
-            if (phase == ProjectileAttackPhase.BlindRelease || phase == ProjectileAttackPhase.AimedRelease)
-                queuedProjectileDirection = ProjectileDirection(weapon, start, phase == ProjectileAttackPhase.AimedRelease);
+            if (phase == ProjectileAttackPhase.Fire)
+                queuedProjectileDirection = ProjectileDirection(weapon, start, direct);
             if (queuedProjectileDirection is Vector3 directionToFire && !gameplayCommandSending && WeaponAttackReady)
             {
                 queuedProjectileDirection = null;
                 FireProjectile(weapon, directionToFire);
-                networkWorld.FocusAttack(direct);
             }
             return true;
         }
 
-        Vector3 ProjectileDirection(WorldWeaponDefinition weapon, Vector3 start, bool aimed)
+        Vector3 ProjectileDirection(WorldWeaponDefinition weapon, Vector3 start, NetworkEntityView direct)
         {
-            var view = networkWorld.View;
-            if (!aimed)
+            if (networkWorld.SecretCamera)
             {
-                var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
-                return forward.sqrMagnitude > .0001f ? forward.normalized : networkWorld.Player.forward;
+                if (!ValidEnemy(direct) || weapon.Range <= 0) return networkWorld.Player.forward;
+                var target = direct.transform.position + Vector3.up * (.5f * direct.TargetHeight);
+                return NetworkProjectileMotor.AssistedDirection(target - start, weapon);
             }
+            var view = networkWorld.View;
             var ray = view.ViewportPointToRay(new Vector3(.5f, .5f));
             float distance = weapon.Range + Vector3.Distance(view.transform.position, start);
             var point = ray.GetPoint(distance);
@@ -310,27 +309,24 @@ namespace FFOne.UI
         }
     }
 
-    internal enum ProjectileAttackPhase { Idle, Aiming, BlindRelease, AimedRelease }
+    internal enum ProjectileAttackPhase { Idle, Aiming, Fire }
 
     internal sealed class ProjectileAttackInput
     {
-        const double AimHoldSeconds = 1;
-        double? pressedAt;
+        const double AimDelay = .15;
+        double? aimAt;
 
         internal ProjectileAttackPhase Tick(bool pressed, bool held, bool released, double now)
         {
-            if (pressed && !pressedAt.HasValue) pressedAt = now;
-            if (!pressedAt.HasValue) return ProjectileAttackPhase.Idle;
-            bool aimed = now - pressedAt.Value >= AimHoldSeconds;
-            if (released && !held)
-            {
-                Cancel();
-                return aimed ? ProjectileAttackPhase.AimedRelease : ProjectileAttackPhase.BlindRelease;
-            }
-            if (!held) Cancel();
-            return held && aimed ? ProjectileAttackPhase.Aiming : ProjectileAttackPhase.Idle;
+            // Only the preview waits for a hold. Even a press and release in
+            // the same frame can launch immediately.
+            if (pressed) aimAt = now + AimDelay;
+            if (!aimAt.HasValue) return ProjectileAttackPhase.Idle;
+            if (held) return now >= aimAt.Value ? ProjectileAttackPhase.Aiming : ProjectileAttackPhase.Idle;
+            Cancel();
+            return released ? ProjectileAttackPhase.Fire : ProjectileAttackPhase.Idle;
         }
 
-        internal void Cancel() => pressedAt = null;
+        internal void Cancel() => aimAt = null;
     }
 }

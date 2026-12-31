@@ -22,7 +22,7 @@ namespace FFOne.UI
             Label(panel, "cash-title", Copy("title"), 14, 10, 150, 20, false, 12);
             var list = Group(panel, "cash-list"); Rect(list, 11, 132, 486, 528);
             var skin = FFView.InstantiateClass(inventoryView, "ff-cashmall-list-skin");
-            FFView.RequireClass<Label>(skin, "ff-cashmall-status").text = T("The shop is currently unavailable.", "Магазин сейчас недоступен.");
+            FFView.RequireClass<Label>(skin, "ff-cashmall-status").text = T("ui.cash_mall.the_shop_is_currently_unavailable");
             list.Add(skin);
             Image(list, "cash-divider", art + "back-bar", 0, 20, 486, 13);
             string[] keys = { "new", "scroll", "potion", "equipment", "etc" };

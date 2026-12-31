@@ -6,6 +6,13 @@
                 <ui:Label name="registration-text" class="ff-copy ff-frontend-registration-text" picking-mode="Ignore" enable-rich-text="false" />
                 <ui:Button name="close-registration" class="ff-button ff-button--primary ff-frontend-registration-close" />
             </ui:VisualElement>
+            <ui:VisualElement class="ff-frontend-privileges" picking-mode="Ignore">
+                <ui:Label class="ff-label ff-privileges-title" picking-mode="Ignore" />
+                <ui:Label class="ff-copy ff-privileges-prompt" picking-mode="Ignore" enable-rich-text="false" />
+                <ui:Button name="create-as-player" class="ff-button ff-button--primary ff-create-as-player" />
+                <ui:Button name="create-as-admin" class="ff-button ff-button--primary ff-create-as-admin" />
+                <ui:Button name="cancel-privileges" class="ff-button ff-button--primary ff-cancel-privileges" />
+            </ui:VisualElement>
             <ui:VisualElement class="ff-frontend-delete" picking-mode="Ignore">
                 <ui:Label name="delete-title" class="ff-label ff-frontend-delete-title" picking-mode="Ignore" />
                 <ui:Label name="delete-prompt" class="ff-copy ff-frontend-delete-prompt" picking-mode="Ignore" />

@@ -6,11 +6,16 @@ namespace FFOne.World
     public sealed class PersonalVehicleMotion
     {
         public Vector3 Momentum { get; private set; }
+        internal float Heading { get; private set; }
+        internal Vector3 GroundNormal { get; private set; } = Vector3.up;
         float directionalSpeedCap;
         float lastMultiplier = 1;
-        bool rollingBack;
+        bool rollingBack, brakeHeld, oppositeStart;
+        float snapAngle;
+        float reflectionOffset;
+        Vector3 wallNormal;
 
-        static float Grade(Vector3 normal, Vector3 heading)
+        internal static float Grade(Vector3 normal, Vector3 heading)
         {
             // The component of the surface normal along travel points downhill.
             // A cross-slope has no effect; the cap is reached at 45 degrees.
@@ -18,48 +23,219 @@ namespace FFOne.World
                 ? Mathf.Atan2(Vector3.Dot(normal, heading), normal.y) * Mathf.Rad2Deg : 0;
             return Mathf.Clamp(grade / 45, -1, 1);
         }
-        public void Reset(Vector3 velocity = default)
+        public void Reset(Vector3 velocity = default, float heading = 0)
         {
             // VehicleToggle carries the rider's movement into vehicleMomentum.
             Momentum = new Vector3(velocity.x, 0, velocity.z);
+            Heading = Momentum.sqrMagnitude > .0001f ? Yaw(Momentum) : heading;
+            GroundNormal = Vector3.up;
             directionalSpeedCap = 0;
             lastMultiplier = 1;
-            rollingBack = false;
+            rollingBack = brakeHeld = oppositeStart = false;
+            snapAngle = 0;
+            reflectionOffset = 0;
+            wallNormal = default;
         }
+
+        internal void ConsiderWall(CharacterController motor, Collider obstacle, Vector3 point, Vector3 normal, bool canJump)
+        {
+            float minUp = Mathf.Cos(motor.slopeLimit * Mathf.Deg2Rad);
+            if (normal.y >= minUp || normal.y <= -minUp) return;
+            normal.y = 0;
+            normal.Normalize();
+            if (Vector3.Dot(Momentum, normal) >= Vector3.Dot(Momentum, wallNormal)) return;
+
+            // Test the local lip, not the bounds of an entire building or terrain tile.
+            // A jumpable ledge must still allow the rider to jump onto it.
+            float reach = canJump ? NativePlayerMotor.JumpSpeed * NativePlayerMotor.JumpSpeed /
+                (2 * NativePlayerMotor.Gravity) : motor.stepOffset;
+            float foot = motor.transform.TransformPoint(motor.center).y - motor.height * .5f;
+            var above = point - normal * motor.skinWidth;
+            above.y = foot + reach + motor.skinWidth;
+            if (obstacle.Raycast(new Ray(above, Vector3.down), out var top, reach + motor.skinWidth) &&
+                top.normal.y >= minUp && top.point.y >= point.y - motor.skinWidth) return;
+            wallNormal = normal;
+        }
+
+        internal bool ResolveImpact(MotionProfile profile)
+        {
+            if (wallNormal == Vector3.zero) return false;
+            var normal = wallNormal;
+            wallNormal = default;
+            rollingBack = false;
+            reflectionOffset = 0;
+            var reaction = profile.CollisionReaction;
+            if (reaction is VehicleCollisionReaction.Stop or VehicleCollisionReaction.Dismount)
+            {
+                Momentum = Vector3.zero;
+                return true;
+            }
+
+            var reflected = Vector3.Reflect(Momentum, normal);
+            float heading = Yaw(reflected);
+            if (reaction == VehicleCollisionReaction.ReflectAndTurn) Heading = Mathf.Repeat(heading, 360);
+            else reflectionOffset = Mathf.DeltaAngle(Heading, heading);
+            Momentum = reflected * ((100 - profile.Get(MotionField.CollisionPenalty, 0)) / 100);
+            return true;
+        }
+
+        static float Yaw(Vector3 direction) => Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+        static Vector3 Forward(float degrees)
+        {
+            float radians = degrees * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(radians), 0, Mathf.Cos(radians));
+        }
+
+        float SteeringAngle(float side, float pedal, float speed, float delta, bool instant)
+        {
+            if (!instant || side == 0)
+            {
+                snapAngle = 0;
+                // At full lateral speed the vehicle turns 135 degrees per second.
+                float lateralSpeed = Momentum.magnitude * side;
+                return speed > 0 ? 135 * delta * Mathf.Clamp(lateralSpeed / speed, -1, 1) : 0;
+            }
+
+            // A diagonal input turns 45 degrees, a purely lateral one 90.
+            // Track the peak deflection until release so a held stick never
+            // spins the rider or unwinds the turn on its way back to centre.
+            var input = Vector2.ClampMagnitude(new Vector2(side, pedal), 1);
+            float angle = Mathf.Asin(input.x) * Mathf.Rad2Deg;
+            if (angle * snapAngle < 0) snapAngle = 0;
+            if (Mathf.Abs(angle) <= Mathf.Abs(snapAngle)) return 0;
+            float turn = angle - snapAngle;
+            snapAngle = angle;
+            return turn;
+        }
+
+        internal Vector3 Drive(float side, float pedal, float cameraYaw, float speed, bool grounded, float delta,
+            Vector3 normal, bool jumping, bool egg, float uphillPenalty, float rollbackAcceleration,
+            MotionProfile profile, bool rough, float ratedSpeed = 0)
+        {
+            wallNormal = default;
+            bool supported = grounded && !jumping;
+            float angle = profile.Get(MotionField.SlopeAngle, 0);
+            GroundNormal = supported && Vector3.Angle(normal, Vector3.up) + .0001f >= angle ? normal : Vector3.up;
+            bool steer = supported || profile.Get(MotionField.AirSteering, 1) > 0;
+            bool stopped = Momentum.sqrMagnitude == 0;
+            // A fresh brake press from rest starts in the opposite direction.
+            // Keeping the pedal down after braking must never launch a new ride.
+            if (pedal >= 0) oppositeStart = false;
+            else if (!brakeHeld) oppositeStart = stopped && steer;
+            brakeHeld = pedal < 0;
+            bool braking = brakeHeld && !oppositeStart;
+            if (stopped && steer && pedal != 0 && !braking)
+            {
+                Heading = cameraYaw + (oppositeStart ? 180 : 0);
+                snapAngle = 0;
+            }
+
+            if (!steer || stopped && (pedal == 0 || braking)) side = 0;
+            if (ratedSpeed <= 0) ratedSpeed = speed;
+            float turn = SteeringAngle(side, pedal, ratedSpeed, delta, profile.Get(MotionField.InstantTurn, 0) > 0);
+            Heading = Mathf.Repeat(Heading + turn, 360);
+            float slip = profile.Get(MotionField.Drift, 0) / 100f;
+            // Until the next start the model and the reflected course turn by
+            // the same angle. Unwinding the offset here cancels one steering direction.
+            if (stopped) reflectionOffset = 0;
+            float course = Heading + reflectionOffset;
+            var direction = Forward(course);
+            if (!stopped)
+            {
+                float current = Yaw(Momentum);
+                float response = slip <= 0 ? 1 : 1 - Mathf.Exp(-8 * delta * (1 - slip) / slip);
+                if (!steer || rollingBack) response = 0;
+                if (response <= 0) direction = Momentum.normalized;
+                else if (response < 1) direction = Forward(Mathf.LerpAngle(current, course, response));
+                float loss = profile.Get(MotionField.TurnLoss, 0) * Mathf.Abs(turn) / 90;
+                if (braking) loss += profile.Get(MotionField.Brake, 1400) * delta * -pedal;
+                // Conversion from classes can leave a few ulps of velocity
+                // after a full brake step. End the ride at an exact zero.
+                float remaining = Momentum.magnitude - loss * .01f;
+                Momentum = remaining <= 0 || braking && remaining < .00001f
+                    ? Vector3.zero : direction * remaining;
+            }
+            // A climb remains a climb during rollback even though the actual
+            // velocity points downhill, until the driver turns away.
+            if (rollingBack && steer) direction = Forward(course);
+            float throttle = braking || !steer && stopped ? 0 : Mathf.Abs(pedal);
+            return Advance(direction, throttle, speed, grounded, delta, GroundNormal, jumping, egg,
+                profile.Get(MotionField.UphillPenalty, uphillPenalty * 100) * .01f,
+                rollbackAcceleration, profile, rough, braking, ratedSpeed: ratedSpeed);
+        }
+
         public Vector3 Step(float side, float forward, float yaw, float speed, bool grounded, float delta,
             Vector3 normal = default, bool jumping = false, bool egg = false,
             float uphillPenalty = NativePlayerMotor.DefaultUphillPenalty * .01f,
             float rollbackAcceleration = NativePlayerMotor.DefaultRollbackAcceleration * .01f)
         {
-            if (speed <= 0) { Reset(); return Momentum; }
             Vector3 direction = Quaternion.Euler(0, yaw, 0) * new Vector3(side, 0, forward).normalized;
+            return Advance(direction, forward, speed, grounded, delta, normal, jumping, egg, uphillPenalty,
+                rollbackAcceleration, null, false, false, side);
+        }
+
+        Vector3 Advance(Vector3 direction, float forward, float speed, bool grounded, float delta, Vector3 normal,
+            bool jumping, bool egg, float uphillPenalty, float rollbackAcceleration, MotionProfile profile,
+            bool rough, bool braking, float side = 0, float ratedSpeed = 0)
+        {
+            if (speed <= 0) { Reset(heading: Heading); return Momentum; }
             var downhill = new Vector3(normal.x, 0, normal.z).normalized;
             // Releasing W during rollback must not turn gravity into ordinary coasting.
             var heading = direction != Vector3.zero ? direction : rollingBack ? -downhill : Momentum.normalized;
+            if (profile != null && forward == 0 && !rollingBack && Momentum.sqrMagnitude < .000001f)
+                heading = Vector3.zero;
             float grade = grounded && !jumping ? Grade(normal, heading) : 0;
-            float scale = (1 + .2f * Mathf.Max(grade, 0)) * (jumping ? .9f : 1) * (egg ? 1.1f : 1);
+            float roughness = rough ? profile.Get(MotionField.Roughness, 0) / 100f : 0;
+            float Setting(MotionField field, float fallback) => profile?.Get(field, fallback) ?? fallback;
+            float bonusPercent = Setting(MotionField.DownhillBonus, MotionProfile.DefaultDownhillBonus) * (1 - roughness);
+            float bonus = bonusPercent * .01f;
+            // Subtract before scaling so a 100% penalty leaves exactly zero momentum on Mono.
+            float jump = jumping ? (100 - Setting(MotionField.JumpPenalty, MotionProfile.DefaultJumpPenalty)) / 100f : 1;
+            float run = egg ? 1 + Setting(MotionField.RunBonus, MotionProfile.DefaultRunBonus) * .01f : 1;
+            float scale = (1 + bonus * Mathf.Max(grade, 0)) * jump * run;
             // Change the current momentum once when the modifier changes, including
             // while coasting. Multiplying it every frame would stack the jump penalty.
             Momentum *= scale / lastMultiplier;
-            lastMultiplier = scale;
+            lastMultiplier = scale > 0 ? scale : 1;
             speed *= scale;
             // Subtract from the board's rated speed before the directional caps.
             // A steep grade must never make a negative cap or invert the jump multiplier.
-            float penalty = Mathf.Max(0, -grade) * uphillPenalty;
-            rollingBack = penalty > speed;
+            float penalty = Mathf.Max(0, -grade) * uphillPenalty * (1 + roughness);
+            float resistance = profile?.Get(MotionField.Resistance) ?? -1;
+            float downhillBonus = bonusPercent * Grade(normal, downhill);
+            bool roll = !braking && grounded && !jumping && forward == 0 && resistance >= 0 &&
+                (rollingBack || Momentum.sqrMagnitude < .000001f) && downhillBonus > 0 &&
+                (downhillBonus >= resistance || Mathf.Approximately(downhillBonus, resistance));
+            rollingBack = !braking && (penalty > speed || roll);
             if (rollingBack)
             {
-                directionalSpeedCap = speed * 1.2f;
+                directionalSpeedCap = speed * (1 + downhillBonus * .01f) / (1 + bonus * Mathf.Max(grade, 0));
                 float along = Vector3.Dot(Momentum, downhill);
                 Momentum = along < 0 ? Vector3.zero :
                     downhill * Mathf.Min(directionalSpeedCap, along + rollbackAcceleration * delta);
                 return Momentum;
             }
-            speed -= penalty;
+            speed = Mathf.Max(0, speed - penalty);
+            if (profile != null)
+            {
+                directionalSpeedCap = speed;
+                Momentum = Vector3.ClampMagnitude(Momentum, speed);
+                if (braking || speed == 0) return Momentum;
+                if (forward > 0)
+                {
+                    // Bonuses scale the configured curve. They must never activate
+                    // a saved band above the vehicle's unmodified class limit.
+                    float maximum = Mathf.Min(speed, ratedSpeed);
+                    float unitsPerClass = speed / maximum * .01f;
+                    float next = profile.Accelerate(Momentum.magnitude / unitsPerClass, maximum * 100, delta * forward);
+                    Momentum = direction * (next * unitsPerClass);
+                    return Momentum;
+                }
+            }
             if (Mathf.Abs(side) < .0001f && Mathf.Abs(forward) < .0001f)
             {
                 // Preserve the original 60 Hz coast even on high-refresh displays.
-                if (penalty > 0) Momentum = Vector3.ClampMagnitude(Momentum, speed * 1.35f);
+                if (profile == null && penalty > 0) Momentum = Vector3.ClampMagnitude(Momentum, speed * 1.35f);
                 Momentum = Momentum.magnitude > .1f ? Momentum * Mathf.Pow(grounded ? .98f : .997f, 60 * delta) : Vector3.zero;
                 return Momentum;
             }
@@ -84,6 +260,7 @@ namespace FFOne.World
             // UpdateVehicleAcceleration applies its directional cap after the obstacle
             // response too (IL_02ed–0384), so reversing or strafing cannot bounce at 7.5.
             Momentum = -Momentum.normalized * Mathf.Min(7.5f, directionalSpeedCap);
+            if (Momentum.sqrMagnitude > .0001f) Heading = Yaw(Momentum);
             return Momentum;
         }
     }

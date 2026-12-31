@@ -109,21 +109,24 @@ namespace FFOne.Tests
             Assert.True(WorldSkillCatalog.Load().Find(255).IsRecall, "Group Recall");
         }
 
-        [TestCase("M_KNDOp2_Armor", true, false, null)]
-        [TestCase("M_Dexbot1_Gear", true, false, null)]
-        [TestCase("M_Monkey2_Gear", true, false, null)]
-        [TestCase("fvehicle", true, false, null)]
-        [TestCase("MonkeyTransport1", false, true, null)]
-        [TestCase("NumTwo", true, false, "Greeting")]
-        [TestCase("Fatima", true, false, "Greeting")]
-        [TestCase("M_KNDOp2_Armor", false, false, "Greeting")]
-        public void ServiceGreetingsKeepCharacterAndQuestVoices(string bank, bool vendor, bool pilot, string expected)
+        [TestCase("M_KNDOp2_Armor")]
+        [TestCase("M_Dexbot1_Gear")]
+        [TestCase("M_Monkey2_Gear")]
+        [TestCase("fvehicle")]
+        [TestCase("F_KNDTransport1")]
+        [TestCase("M_KNDTransport1")]
+        [TestCase("M_KNDTransport2")]
+        [TestCase("Woosh")]
+        [TestCase("MonkeyTransport1")]
+        [TestCase("MonkeyTransport2")]
+        [TestCase("NumTwo")]
+        [TestCase("Fatima")]
+        public void ServiceGreetingsResolvePublishedCharacterAndQuestVoices(string bank)
         {
-            var speaker = new WorldNpcDefinition { IsVendor = vendor, VoiceOwner = bank };
-            Assert.That(GameplayUiController.GreetingCue(speaker, pilot, false), Is.EqualTo(expected));
-            Assert.That(GameplayUiController.GreetingCue(speaker, pilot, true), Is.EqualTo("QGreeting"));
-            speaker.VoiceOverrides = new() { ["Greeting"] = default };
-            Assert.That(GameplayUiController.GreetingCue(speaker, pilot, false), Is.EqualTo("Greeting"));
+            foreach (string cue in new[] { "Greeting", "QGreeting" })
+                foreach (string locale in new[] { "en", "ru" })
+                    Assert.That(RetrobutionAudioController.VoiceAddress(bank, cue, locale, false),
+                        Does.Contain("greeting"), bank + " " + cue + " " + locale);
         }
 
         [Test]

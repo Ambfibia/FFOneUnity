@@ -23,6 +23,8 @@ namespace FFOne.World
         // m_iHMissionType is shared with RustyFusion. Keep the three original XDT values.
         public const int Guide = 1, Nano = 2, World = 3, WorldEvent = 4, Temporary = 5, Secret = 6, Technical = 7;
         public bool IsTechnical => MissionType == Technical;
+        // A waypoint can remain on the same invisible marker through a fight or delivery.
+        internal int TalkNpc => Type == 1 ? EndNpc : 0;
         public bool HasMapMarker => MissionType is not (WorldEvent or Secret or Technical);
         public bool HasNpcIcon => MissionType is not (Secret or Technical);
         public static int? Capacity(int type) => type switch
@@ -125,7 +127,7 @@ namespace FFOne.World
         static int Child(NativeDataDocument.RowReader d, int p, string key) => d.Child(p, key);
         static int Number(NativeDataDocument.RowReader d, int p, string key)
         { int i = Child(d, p, key); return i >= 0 && int.TryParse(d.Nodes[i].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0; }
-        static int[] Array(NativeDataDocument.RowReader d, int p, string key, int count)
+        internal static int[] Array(NativeDataDocument.RowReader d, int p, string key, int count)
         {
             var values = new int[count]; int node = Child(d, p, key), at = 0;
             if (node >= 0) for (int i = node + 1; i <= d.Nodes[node].End; i = d.Nodes[i].End + 1)

@@ -85,7 +85,7 @@ namespace FFOne.UI
                     operation.Token.ThrowIfCancellationRequested();
                     if (!string.IsNullOrEmpty(tutorial.LastError)) throw new InvalidOperationException(tutorial.LastError);
                     if (Time.realtimeSinceStartup - started > 120)
-                        throw new TimeoutException(language == "ru" ? "Не удалось подготовить ресурсы обучения." : "Tutorial resources did not become ready.");
+                        throw new TimeoutException(T("ui.loading.tutorial_timeout", "Tutorial resources did not become ready."));
                     await Task.Yield();
                     if (!CurrentWorldOperation(operation)) return;
                 }
@@ -130,6 +130,7 @@ namespace FFOne.UI
             if (!CurrentWorldOperation(operation)) return;
             networkWorld = gameObject.AddComponent<NetworkWorldController>();
             networkWorld.Moved += QueueTutorialMovement;
+            networkWorld.VehicleDismountRequested += OnVehicleImpact;
             networkWorld.ReportPoisonContact = flag => Session.SetPoisonGroundAsync(flag, lifetime.Token);
             networkWorld.ZiplineMoved += QueueZiplineMovement;
             networkWorld.LauncherMoved += QueueLauncherMovement;
@@ -137,7 +138,7 @@ namespace FFOne.UI
             networkWorld.JumpPadLaunched += QueueJumpPadMovement;
             networkWorld.MenuRequested += ToggleWorldMenu;
             networkWorld.SettingsRequested += OpenSettings;
-            networkWorld.ConfigureCamera(preferences);
+            networkWorld.ConfigureCamera(preferences, entry.UserLevel);
             networkWorld.Begin(character, entry, worldStreamer);
             ApplyOptions();
             SetWorldPresentation(true);
@@ -374,19 +375,30 @@ namespace FFOne.UI
             float interval = Mathf.Max(.001f, now - lastMovementAt);
             if (!lastMovementWasMoving) interval = Mathf.Min(.1f, interval);
             Vector3 velocity = (position - lastMovementPosition) / interval;
-            lastMovementWasJumping = networkWorld && networkWorld.Jumping;
+            // A frozen jump still has a launch velocity. Finish the last movement
+            // with a single STOP instead of sending that impulse on every idle tick.
+            bool photo = networkWorld && networkWorld.PhotoMode;
+            lastMovementWasJumping = networkWorld && !photo && networkWorld.Jumping;
             bool stopped = !lastMovementWasJumping && velocity.sqrMagnitude < .0001f;
             lastMovementWasMoving = !stopped;
             nextMovementAt = now + .1f;
             lastMovementPosition = position; lastMovementAt = now;
             try
             {
-                var point = WorldCoordinates.ToServer(position);
+                // Keep tutorial movement in its own shard neighbourhood. The occupied
+                // coordinates in the shared Future belong to the flooded district.
+                var point = WorldCoordinates.ToServer(tutorial ? TutorialController.ToAuthored(position) : position);
                 var localVelocity = Quaternion.Euler(0, -movementHeading, 0) * velocity;
+                float heading = movementHeading;
+                if (tutorial)
+                {
+                    velocity = TutorialScenery.Rotation * velocity;
+                    heading -= TutorialScenery.Yaw;
+                }
                 // A vehicle can coast with no input or still be moving forward when the rider reverses.
                 byte direction = stopped ? (byte)0 : networkWorld && (networkWorld.PersonalVehicleMounted || networkWorld.MoveDirection != 0)
                     ? networkWorld.MoveDirection : WorldCoordinates.Direction(localVelocity.x, localVelocity.z);
-                if (networkWorld && networkWorld.Sliding)
+                if (networkWorld && !photo && networkWorld.Sliding)
                 {
                     var slope = networkWorld.CurrentSlope;
                     var payload = ProtocolSlope.Movement((point.x, point.y, point.z),
@@ -401,14 +413,14 @@ namespace FFOne.UI
                         WorldCoordinates.ToServerHeading(movementHeading), velocity.x, velocity.z, velocity.y,
                         (int)(new Vector2(velocity.x, velocity.z).magnitude * 100), direction, operation.Token);
                 }
-                else if (networkWorld && networkWorld.Jumping)
+                else if (lastMovementWasJumping)
                 {
                     var jumpVelocity = WorldCoordinates.ToServer(networkWorld.Velocity);
                     await session.SendJumpAsync(point.x, point.y, point.z, WorldCoordinates.ToServerHeading(movementHeading),
                         jumpVelocity.x, jumpVelocity.y, jumpVelocity.z, Mathf.RoundToInt(networkWorld.JumpLaunchVelocity * 100), networkWorld.MoveDirection,
                         networkWorld.JumpLaunchVelocity, networkWorld.JumpKey, operation.Token);
                 }
-                else await session.SendMovementAsync(point.x, point.y, point.z, WorldCoordinates.ToServerHeading(movementHeading),
+                else await session.SendMovementAsync(point.x, point.y, point.z, WorldCoordinates.ToServerHeading(heading),
                     velocity.x, velocity.z, velocity.y, (int)(new Vector2(velocity.x, velocity.z).magnitude * 100),
                     direction, stopped, operation.Token);
             }
@@ -522,6 +534,7 @@ namespace FFOne.UI
             if (networkWorld != null)
             {
                 networkWorld.Moved -= QueueTutorialMovement;
+                networkWorld.VehicleDismountRequested -= OnVehicleImpact;
                 networkWorld.ZiplineMoved -= QueueZiplineMovement;
                 networkWorld.LauncherMoved -= QueueLauncherMovement;
                 networkWorld.LauncherSound -= PlayUiSound;

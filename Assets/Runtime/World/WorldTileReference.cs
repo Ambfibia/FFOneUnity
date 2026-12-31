@@ -57,6 +57,9 @@ namespace FFOne.World
         public static bool Published(int x, int z) =>
             (uint)x < GridSize && (uint)z < GridSize && Matches(IdAt(x, z), null);
 
+        // The original square and its neighbours remain editable sources for the tutorial.
+        public static bool IsTutorialOnly(int x, int z) => (uint)x < 3 && (uint)z < 3;
+
         public static bool HasCollision(int x, int z) => Published(x, z) && !Matches(IdAt(x, z), NoCollisionLabel);
 
         // Unity can hold the asset loader lock while it reads the packed scene.

@@ -17,6 +17,7 @@ namespace FFOne.UI
         TravelTrip selectedTrip;
         bool turboTravel;
         Rect transportCamera, transportTarget;
+        int transportZone;
         readonly List<(VisualElement image,Vector3 location,float offset)> transportPins=new();
         string TransportText(string key) => LocalizationCatalog.Lookup("ui.transportation." + key, language);
 
@@ -55,6 +56,8 @@ namespace FFOne.UI
             var root = FFView.InstantiateClass(TransportViewAddress, "transport-root");
             var panel = TransportRole<VisualElement>(root, "transport-window");
             var map = TransportRole<Image>(panel, "transport-map");
+            var detail = FFWidgets.Texture(WorldMapArt.Detail);
+            map.generateVisualContent += context => WorldMapArt.WorldMap(context, map, detail, transportZone);
             var scan = TransportRole<VisualElement>(panel, "transport-scan");
             var large = TransportRole<VisualElement>(scan, "transport-scan-large");
             var small = TransportRole<VisualElement>(scan, "transport-scan-small");
@@ -94,7 +97,7 @@ namespace FFOne.UI
             {
                 SetLabel("transport-turbo-title", TransportText("turbo_travel"));
                 var hint = TransportRole<Label>(turbo, "transport-turbo-hint");
-                hint.text = T("2× speed, 2× fare", "Скорость и цена ×2");
+                hint.text = T("ui.transportation.2_speed_2_fare");
                 AutoFit(hint);
                 TransportRole<Button>(turbo, "transport-turbo").clicked += () =>
                 {
@@ -123,6 +126,7 @@ namespace FFOne.UI
             bool dark = zone == RetrobutionMapLayout.Dark;
             var map = TransportRole<Image>(panel, "transport-map");
             var texture = Texture(MapArtRoot + "maps/" + (future ? "freezone_002" : dark ? "darkland_002" : "payzone_004"));
+            transportZone = zone;
             transportTarget = TransportViewport(zone, hub.Type, focus);
             // Cross-zone trips switch atlases. Interpolating through the other atlas shows unrelated terrain.
             if (transportCamera.width == 0 || map.image != texture) transportCamera = transportTarget;

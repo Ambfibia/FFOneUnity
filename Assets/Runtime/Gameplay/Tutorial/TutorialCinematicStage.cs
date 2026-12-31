@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using FFOne.Content;
 using UnityEngine;
@@ -50,6 +51,7 @@ namespace FFOne.Tutorial
         public TimelineAsset Timeline => Director ? Director.playableAsset as TimelineAsset : null;
         TutorialController owner;
         NativePlayerAnimator player;
+        readonly List<(Animator Target, RuntimeAnimatorController Controller)> gameplayControllers = new();
         TimelineClip[] motions = Array.Empty<TimelineClip>();
         TimelineClip playing;
         Renderer[] hidden;
@@ -65,8 +67,6 @@ namespace FFOne.Tutorial
 
             owner = controller;
             originalFov = owner.ViewCamera.fieldOfView;
-            Director.timeUpdateMode = DirectorUpdateMode.Manual;
-            Director.extrapolationMode = DirectorWrapMode.Hold;
             owner.EnterCinematicStage();
             PrepareAudio(controller);
             PrepareEffects(controller);
@@ -86,9 +86,34 @@ namespace FFOne.Tutorial
                 foreach (var renderer in hidden) renderer.enabled = false;
             }
             foreach (var member in Cast) owner.PrepareCast(member);
+            PlayTimeline();
+            Present(0);
+        }
+
+        internal void PlayTimeline()
+        {
+            // PrepareCast indexes the original controllers and binds clip events first.
+            // A controller left on a manually evaluated track can write its idle pose
+            // in Unity's animation pass after Update, before the camera sees the shot.
+            foreach (var track in Timeline.GetOutputTracks().OfType<AnimationTrack>())
+            {
+                if (track.mutedInHierarchy || Director.GetGenericBinding(track) is not Animator target ||
+                    !target || target == PreviewPlayer || !target.runtimeAnimatorController) continue;
+                gameplayControllers.Add((target, target.runtimeAnimatorController));
+                target.runtimeAnimatorController = null;
+            }
+            Director.timeUpdateMode = DirectorUpdateMode.Manual;
+            Director.extrapolationMode = DirectorWrapMode.Hold;
             Director.Play();
             Director.playableGraph.Evaluate(0);
-            Present(0);
+        }
+
+        internal void StopTimeline()
+        {
+            Director.Stop();
+            foreach (var (target, controller) in gameplayControllers)
+                if (target) target.runtimeAnimatorController = controller;
+            gameplayControllers.Clear();
         }
 
         internal void Present(float delta)
@@ -165,7 +190,7 @@ namespace FFOne.Tutorial
                 var mark = skipped && member.SkipMark ? member.SkipMark : member.Mark;
                 member.ExitPose = new Pose(mark.position, mark.rotation);
             }
-            Director.Stop();
+            StopTimeline();
             ReleaseEffects(skipped);
             ReleaseAudio(skipped);
             owner.PanPlayer?.Release();

@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using FFOne.Network;
 using FFOne.World;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 namespace FFOne.UI
@@ -15,10 +16,16 @@ namespace FFOne.UI
 
         internal void QuickUsePadItem(VisualElement slot)
         {
-            if (!PersonalInventoryOpen || InventoryDeleteMode || !CanEditInventory || ActiveInventoryDetail != null || prompt != null ||
+            bool vendor = Windows.Current == GameplayWindow.Service && !serviceBank && vendorView?.Opening == false;
+            if ((!PersonalInventoryOpen && !vendor) || InventoryDeleteMode || !CanEditInventory || ActiveInventoryDetail != null || prompt != null ||
                 gameGuide != null || dragOwner != null || slot == null || !slot.enabledInHierarchy ||
                 !itemSlots.TryGetValue(slot, out var source) || !Windows.View.Contains(slot) ||
                 slot.panel?.GetCapturingElement(PointerId.mousePointerId) != null) return;
+            if (vendor)
+            {
+                if (source.container == ItemContainer.Inventory) ServiceInventoryClick(source.slot, quickSale: true);
+                return;
+            }
             var item = ItemAt(source.container, source.slot);
             if (item.IsEmpty || QuickEquip(source.container, source.slot, item)) return;
             if (item.ItemType == 9 && serviceClient != null)
@@ -98,7 +105,7 @@ namespace FFOne.UI
                 if (item.IsEmpty) return;
                 if (item.ItemType == 9 && !evt.shiftKey && PersonalInventoryOpen && serviceClient != null) return;
                 if (DeleteItem != null && item.MetadataComplete && Windows.Current != GameplayWindow.Trade && Windows.Current != GameplayWindow.Mail)
-                    evt.menu.AppendAction(T("Delete", "Удалить"), action =>
+                    evt.menu.AppendAction(T("ui.item_use.delete"), action =>
                         {
                             if (Windows.View?.Contains(slot) == true && item.Equals(ItemAt(container, index)))
                                 ConfirmInventoryDelete(index);
@@ -117,10 +124,10 @@ namespace FFOne.UI
                         int nanoSlot = i;
                         if (session.Snapshot.NanoSlots.Count <= i || session.Snapshot.NanoSlots[i] <= 0) continue;
                         string name = GameplayUiCatalog.Load().Nano(session.Snapshot.NanoSlots[i], language)?.Name ?? "Nano " + (i + 1);
-                        evt.menu.AppendAction((language == "ru" ? "Использовать/" : "Use/") + name, action => _ = UseInventoryItem(index, nanoSlot), status);
+                        evt.menu.AppendAction((LocalizationCatalog.Lookup("ui.item_use.use", language)) + name, action => _ = UseInventoryItem(index, nanoSlot), status);
                     }
                 }
-                else evt.menu.AppendAction(language == "ru" ? "Использовать" : "Use", action => _ = UseInventoryItem(index, 0), status);
+                else evt.menu.AppendAction(LocalizationCatalog.Lookup("ui.item_use.use_2", language), action => _ = UseInventoryItem(index, 0), status);
             }));
         }
         async Task UseInventoryItem(int slot, int nanoSlot)
@@ -133,7 +140,7 @@ namespace FFOne.UI
         public void TickItemUse()
         {
             if (!itemUsePending || Time.unscaledTime < itemUseDeadline) return;
-            itemUsePending = false; Error?.Invoke(language == "ru" ? "Сервер не подтвердил использование предмета." : "The server did not confirm item use.");
+            itemUsePending = false; Error?.Invoke(LocalizationCatalog.Lookup("ui.item_use.the_server_did_not_confirm_item_use", language));
         }
         int openingChest = -1;
         VisualElement chestDetail;
@@ -175,12 +182,12 @@ namespace FFOne.UI
                     if (sameDetail) CloseInventoryDetail(cancelled: false);
                     playSound?.Invoke("treasure_chest_open");
                 }
-                else Error?.Invoke(T("Unable to open this crate.", "Не удалось открыть ящик."));
+                else Error?.Invoke(T("ui.item_use.unable_to_open_this_crate"));
                 return;
             }
             if (!ProtocolItemUse.TryDecode(frame, out var value) || (!value.Own && !value.Failed)) return;
             itemUsePending = false;
-            if (value.Failed) Error?.Invoke(language == "ru" ? "Предмет сейчас нельзя использовать." : "This item cannot be used now.");
+            if (value.Failed) Error?.Invoke(LocalizationCatalog.Lookup("ui.item_use.this_item_cannot_be_used_now", language));
         }
     }
 }

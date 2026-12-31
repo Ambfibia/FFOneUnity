@@ -126,6 +126,7 @@
 .npc-service-band { position:absolute; left:0; right:0; height:15.673982%; background-color:black; }
 .npc-service-band--top { top:0; }
 .npc-service-band--bottom { bottom:0; }
+.npc-dialogue-fullscreen .npc-service-band { display:none; }
 .npc-service-window {
     position:absolute; left:75%; top:50%; translate:-50% -50%; width:242px;
     padding:56px 15px 10px;
@@ -230,7 +231,8 @@
     -unity-slice-left:20; -unity-slice-right:5; -unity-slice-top:20; -unity-slice-bottom:20;
 }
 .nanocom-shortcuts > Button { position:relative; width:155px; height:25px; margin-bottom:5px; }
-.nanocom-action-time-lab, .nanocom-action-race-cancel, .nanocom-action-admin { display:none; }
+.nanocom-action-photo, .nanocom-action-time-lab, .nanocom-action-race-cancel, .nanocom-action-admin { display:none; }
+.nanocom-shortcuts--photo > .nanocom-action-photo { display:flex; }
 .nanocom-shortcuts--future > .nanocom-action-time-lab { display:flex; }
 .nanocom-shortcuts--admin > .nanocom-action-admin { display:flex; }
 .nanocom-shortcuts--racing > .nanocom-action-race-cancel { display:flex; }
@@ -240,6 +242,11 @@
 .nanocom-action-fullscreen.nanocom-has-fullscreen { display:flex; }
 .nanocom-actions .retro-text { -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:11px; white-space:nowrap; }
 .nanocom-shortcuts .retro-text { font-size:9px; left:4px; right:4px; }
+.vendor-screen Button > .ff-pad-focus,
+.nanocom-actions > Button > .ff-pad-focus {
+    border-width:2px; border-radius:6px; border-color:rgb(255,235,65);
+    background-color:rgba(255,235,65,.1);
+}
 .nanocom-zoom-controls { position:absolute; left:130px; top:68px; width:18px; height:42px; }
 .nanocom-zoom {
     left:0; width:18px; height:18px; align-items:center; justify-content:center;
@@ -514,7 +521,7 @@
 .ff-location-debug--visible { display:flex; }
 /* Clear the 202px first-use portrait without changing the chat's measured width. */
 .ff-location-debug--beside-hint { translate:210px 0px; }
-.ff-hud--hidden { display:none; }
+.ff-hud--hidden, .ff-camera-hidden { display:none; }
 
 .ff-chat-flow {
     position:absolute; left:0; right:0; top:0; bottom:0; flex-direction:column; overflow:visible;
@@ -1031,3 +1038,4 @@
 }
 .ff-race-accept:hover, .ff-race-accept:focus { background-image:url('../Artwork/en/race/result/button_hover.png'); }
 .ff-button.ff-race-accept:active { background-image:url('../Artwork/en/race/result/button_normal.png'); }
+.ff-l10n-hover { background-color:rgba(27,217,245,.38); color:yellow; }

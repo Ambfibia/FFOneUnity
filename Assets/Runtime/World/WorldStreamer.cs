@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using FFOne.Tutorial;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.AddressableAssets;
@@ -20,7 +21,7 @@ namespace FFOne.World
     {
         sealed class Tile
         {
-            internal WorldTileReference Reference;
+            internal WorldTileReference Reference, Source;
             internal Scene Scene;
             internal GameObject[] Roots = Array.Empty<GameObject>();
             internal AsyncOperationHandle<SceneInstance> SceneLease;
@@ -101,7 +102,7 @@ namespace FFOne.World
                     {
                         if (tile.Scene == scene) return stream;
                     }
-                    else if (!tile.Retiring && tile.Reference.Id == id) pending = stream;
+                    else if (!tile.Retiring && tile.Source.Id == id) pending = stream;
                 }
             }
             return pending;
@@ -123,6 +124,8 @@ namespace FFOne.World
         [SerializeField] internal Material terrainMaterial;
         [SerializeField] internal Light sun;
         public Vector3 Anchor;
+        internal Transform DetachedView { get; set; }
+        internal Vector3 ViewAnchor => DetachedView ? DetachedView.position : Anchor;
         public bool Optimized = true;
         public bool NeighborhoodOnly;
         Vector2Int districtCenter;
@@ -138,16 +141,23 @@ namespace FFOne.World
         bool InDistrict(int x, int z) => !NeighborhoodOnly ||
             Math.Abs(x - districtCenter.x) <= 1 && Math.Abs(z - districtCenter.y) <= 1;
 
-        internal bool AllowsWater(int x, int z) => MapNumber == 0 &&
-            (uint)x < WorldTileReference.GridSize && (uint)z < WorldTileReference.GridSize &&
-            InDistrict(x, z) && (!Tutorial || x != 1 || z != 1);
+        internal bool AllowsWater(int x, int z)
+        {
+            if (MapNumber != 0 || (uint)x >= WorldTileReference.GridSize || (uint)z >= WorldTileReference.GridSize)
+                return false;
+            // During the lesson WorldNeighborWater reads the original eight neighbours
+            // and rotates them. The square always supplies its own water.
+            if (WorldTileReference.IsTutorialOnly(x, z)) return Tutorial && (x != 1 || z != 1);
+            return InDistrict(x, z) && (!Tutorial || !TutorialScenery.Replaces(x, z));
+        }
 
         internal bool Includes(int x, int z)
         {
             if (!InDistrict(x, z)) return false;
-            if (Tutorial) return z == 1 && (x == 1 || x == 2);
-            return MapNumber == 0 ||
-                WorldTravelCatalog.Load().Maps.TryGetValue(MapNumber, out var cell) && x == cell.X && z == cell.Z;
+            if (Tutorial) return Math.Abs(x - TutorialScenery.SquareX) <= 1 &&
+                Math.Abs(z - TutorialScenery.SquareZ) <= 1;
+            if (MapNumber == 0) return !WorldTileReference.IsTutorialOnly(x, z);
+            return WorldTravelCatalog.Load().Maps.TryGetValue(MapNumber, out var cell) && x == cell.X && z == cell.Z;
         }
 
         public bool Includes(WorldTileReference tile) => Includes(tile.X, tile.Z);
@@ -194,7 +204,7 @@ namespace FFOne.World
         {
             plan.Refresh(this, ViewRadius);
             bool covered = false;
-            foreach (var target in plan.Required)
+            foreach (var target in movement ? plan.MotorCells : plan.Required)
             {
                 if (!fullView && target.Distance >= LoadDistance * LoadDistance) break;
                 if (movement && target.Distance > WorldTilePlan.CollisionMarginSquared) break;
@@ -229,14 +239,39 @@ namespace FFOne.World
         public bool TilePresented(string id) => tiles.TryGetValue(id, out var tile) && tile.Ready && !tile.Retiring;
         readonly WorldCastBuffer floorHits = new();
 
-        internal Vector3 VehicleGroundNormal(Vector3 position)
+        internal static bool UnevenVehicleContact(RaycastHit center, RaycastHit sample)
+        {
+            // Equal normals can still describe separate steps. Test distance
+            // to the centre plane so a smooth incline never counts as a bump.
+            return Vector3.Dot(center.normal, sample.normal) < .9998f ||
+                Mathf.Abs(Vector3.Dot(center.normal, sample.point - center.point)) > .03f;
+        }
+
+        internal bool UnevenVehicleFloor(RaycastHit contact, Vector3 heading)
+        {
+            bool Uneven(Vector3 offset) => TryVehicleFloor(contact.point + offset, out var sample) &&
+                UnevenVehicleContact(contact, sample);
+            var forward = heading * .55f;
+            var right = Vector3.Cross(Vector3.up, heading) * .3f;
+            return Uneven(forward) || Uneven(-forward) || Uneven(right) || Uneven(-right);
+        }
+
+        internal Vector3 VehicleGroundNormal(Vector3 position) =>
+            TryVehicleFloor(position, out var contact) ? contact.normal : Vector3.up;
+
+        internal bool TryVehicleFloor(Vector3 position, out RaycastHit contact)
         {
             // The old layer mask excluded actors. Only the active world's authored
             // colliders should tilt the rider, never another player or a trigger.
             var ray = new Ray(position + Vector3.up * 2f, Vector3.down);
             foreach (var hit in floorHits.Ray(ray, 4f, QueryTriggerInteraction.Ignore, sorted: true))
-                if (hit.distance > 0 && Owns(hit.collider)) return hit.normal;
-            return Vector3.up;
+            {
+                if (hit.distance <= 0 || !Owns(hit.collider)) continue;
+                contact = hit;
+                return true;
+            }
+            contact = default;
+            return false;
         }
 
         internal float? NpcFloor(Vector3 position, float height)
@@ -253,12 +288,14 @@ namespace FFOne.World
             return floor;
         }
 
-        internal float? StandingNpcFloor(Vector3 position, float height)
+        internal float? StandingNpcFloor(Vector3 position, float height, bool vehicle = false)
         {
             // A speaker's spawn can be slightly underground. Prefer support
             // below the feet to a low canopy, and never climb an entire storey.
-            float reach = height * .5f;
-            float rise = Mathf.Min(reach, 1f);
+            float rise = Mathf.Min(height * .5f, 1f);
+            // Traffic waypoints can sit a full chassis height above the road.
+            // Extend only the downward probe, keeping the same overhead clearance.
+            float reach = vehicle ? height : height * .5f;
             var ray = new Ray(position + Vector3.up * rise, Vector3.down);
             float? above = null;
             foreach (var hit in floorHits.Ray(ray, rise + reach, QueryTriggerInteraction.Ignore, sorted: true))
@@ -330,10 +367,11 @@ namespace FFOne.World
             foreach (var tile in tiles.Values)
             {
                 if (tile.Retiring) { unloading = true; continue; }
-                float distance = tile.Reference.DistanceSquared(Anchor);
+                float distance = tile.Reference.DistanceSquared(ViewAnchor);
+                if (DetachedView && plan.Contains(tile.Reference)) continue;
                 if (!Includes(tile.Reference) || distance > retireDistance * retireDistance)
                     retiring.Add(tile);
-                else if (distance >= LoadDistance * LoadDistance && distance > farthest)
+                else if ((DetachedView || distance >= LoadDistance * LoadDistance) && (spare == null || distance > farthest))
                 {
                     spare = tile;
                     farthest = distance;
@@ -354,7 +392,9 @@ namespace FFOne.World
             // Keep the entry/teleport path parallel. At a traversable border, avoid
             // activating two additive scenes in the same frame.
             if (loading >= 2 || loading > 0 && CanMove) return;
-            var pending = new Tile { Reference = candidate };
+            // Distances, readiness and retirement use the occupied grid cell. Only
+            // the Addressables lease and scene identity depend on the chapter.
+            var pending = new Tile { Reference = candidate, Source = Tutorial ? TutorialScenery.Source(candidate) : candidate };
             tiles.Add(candidate.Id, pending);
             loading++;
             MaximumObservedRoots = Mathf.Max(MaximumObservedRoots, tiles.Count);
@@ -363,14 +403,14 @@ namespace FFOne.World
 
         async Task AdmitAsync(Tile tile)
         {
-            string id = tile.Reference.Id;
+            string id = tile.Source.Id;
             var cancellation = lifetime.Token;
             try
             {
                 TraceScene("request " + id);
                 if (CanMove)
                 {
-                    await tile.Reference.PrefetchSceneAsync(cancellation);
+                    await tile.Source.PrefetchSceneAsync(cancellation);
                     if (tile.Retiring || cancellation.IsCancellationRequested) return;
                 }
                 // Keep scene integration cheap during background loads at a traversable border.
@@ -380,7 +420,7 @@ namespace FFOne.World
                     Application.backgroundLoadingPriority = ThreadPriority.Low;
                 }
 
-                tile.SceneLease = Addressables.LoadSceneAsync(tile.Reference.SceneAddress, LoadSceneMode.Additive, true);
+                tile.SceneLease = Addressables.LoadSceneAsync(tile.Source.SceneAddress, LoadSceneMode.Additive, true);
                 tile.SceneRequested = true;
                 // The tile retains its handle until UnloadAllEmbeddedSceneObjects, even on cancellation.
                 var instance = await tile.SceneLease.Task;
@@ -402,6 +442,9 @@ namespace FFOne.World
                 if (!tile.Roots.Any(root => root.activeInHierarchy))
                     throw new InvalidOperationException($"Authored scene {id} has no active roots ({tile.Roots.Length} total).");
 
+                // The terrain is already visible while the scenery prepares. Use world
+                // fog from the first frame instead of showing the scene's default material.
+                PrepareTerrain(tile);
                 // Allow Unity to run Start before the player can enter this scene.
                 await Awaitable.NextFrameAsync(cancellation);
                 // Each environment prepares its own renderers. Keep the scene lease pending
@@ -447,7 +490,7 @@ namespace FFOne.World
             }
         }
 
-        void Present(Tile tile)
+        void PrepareTerrain(Tile tile)
         {
             tile.Terrain = tile.Scene.RequireTerrain(out var ground);
             if (terrainMaterial)
@@ -461,6 +504,10 @@ namespace FFOne.World
             if (!Application.isEditor && tile.Terrain.drawInstanced && material && !material.enableInstancing)
                 tile.Terrain.drawInstanced = false;
             tile.Surface = new SurfaceInfection(tile.Terrain, ground);
+        }
+
+        void Present(Tile tile)
+        {
             using var rendererPool = UnityEngine.Pool.ListPool<Renderer>.Get(out var renderers);
             using var colliderPool = UnityEngine.Pool.ListPool<Collider>.Get(out var colliders);
             foreach (var root in tile.Roots)
@@ -511,6 +558,7 @@ namespace FFOne.World
         }
         void OnDisable()
         {
+            DetachedView = null;
             active.Remove(this);
             // The same scene object is used again after leaving a character or
             // completing the tutorial. A pending activation still owns its handle.
@@ -560,12 +608,48 @@ namespace FFOne.World
         int map;
         bool initialized;
         internal float Radius { get; private set; }
+        WorldTilePlan motor;
+        internal List<(WorldTileReference Tile, float Distance)> MotorCells => motor?.Required ?? Required;
+
+        internal bool Contains(WorldTileReference tile)
+        {
+            foreach (var target in Required)
+                if (target.Tile.Id == tile.Id) return true;
+            return false;
+        }
 
         internal void Refresh(WorldStreamer stream, float radius)
         {
-            var position = stream.Anchor;
+            if (!stream.DetachedView)
+            {
+                if (motor != null) { motor = null; initialized = false; }
+                RefreshAt(stream, radius, stream.Anchor);
+                return;
+            }
+
+            // Reserve collision coverage around the real player even if the camera
+            // crosses the map. Only the remaining slots follow the view.
+            motor ??= new WorldTilePlan();
+            motor.RefreshAt(stream, 32, stream.Anchor);
+            RefreshAt(stream, radius, stream.ViewAnchor, rebuild: true);
+            for (int i = motor.Required.Count - 1; i >= 0; i--)
+            {
+                var cell = motor.Required[i];
+                for (int j = 0; j < Required.Count; j++)
+                    if (Required[j].Tile.Id == cell.Tile.Id) { Required.RemoveAt(j); break; }
+                Required.Insert(0, cell);
+            }
+            if (Required.Count > WorldStreamer.MaximumRoots)
+                Required.RemoveRange(WorldStreamer.MaximumRoots, Required.Count - WorldStreamer.MaximumRoots);
+        }
+
+        void RefreshAt(WorldStreamer stream, float radius, Vector3 position, bool rebuild = false)
+        {
             int mapNumber = stream.MapNumber;
-            var grid = WorldTileReference.Grid(position);
+            // The lair extends south of the regular grid. It still belongs
+            // to Tech Square, along with the entire route back to the bridge.
+            var grid = stream.Tutorial ? new Vector2Int(TutorialScenery.SquareX, TutorialScenery.SquareZ)
+                : WorldTileReference.Grid(position);
             if (!initialized || map != mapNumber || grid != center)
             {
                 // Both streaming radii fit inside one 512 m cell. Probe at most nine
@@ -574,12 +658,16 @@ namespace FFOne.World
                 for (int x = Math.Max(0, grid.x - 1); x <= Math.Min(WorldTileReference.GridSize - 1, grid.x + 1); x++)
                 for (int z = Math.Max(0, grid.y - 1); z <= Math.Min(WorldTileReference.GridSize - 1, grid.y + 1); z++)
                     if (stream.Includes(x, z) && WorldTileReference.Published(x, z))
-                        candidates.Add(WorldTileReference.At(x, z));
+                    {
+                        var cell = WorldTileReference.At(x, z);
+                        if (stream.Tutorial) TutorialScenery.FitBounds(cell);
+                        candidates.Add(cell);
+                    }
                 center = grid;
                 map = mapNumber;
                 initialized = true;
             }
-            else if (position.x == anchor.x && position.z == anchor.z && radius == Radius) return;
+            else if (!rebuild && position.x == anchor.x && position.z == anchor.z && radius == Radius) return;
 
             anchor = position;
             Select(candidates, position, radius);

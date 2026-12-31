@@ -103,6 +103,7 @@ namespace FFOne.UI
             }
             var state = session.Snapshot.WithBarber(barberDraft.Style.Gender, data);
             previewCharacter.Style = barberDraft.Style;
+            previewCharacter.Voice = barberDraft.Voice;
             GameplayEquipmentAppearance.Apply(previewCharacter, state);
             session.AcceptBarber(state);
             barberCommitted?.Invoke();
@@ -160,6 +161,8 @@ namespace FFOne.UI
             readonly VisualElement options, shape, mirror, totalRow;
             readonly Image avatar;
             readonly Button boy, girl, reset, close, pay;
+            readonly DropdownField voice;
+            bool VoiceChanged => owner.previewCharacter.Voice != owner.barberDraft.Voice;
             readonly Label height, body, hair, face, eyeHeading, eyeCharge, status, totalPrice;
             readonly Dictionary<string, (VisualElement row, Label price)> costs = new();
             readonly Palette skinColors, hairColors, eyeColors;
@@ -195,6 +198,14 @@ namespace FFOne.UI
                 FFWidgets.AutoFit(eyeHeading);
                 boy = GenderButton("boy", 1);
                 girl = GenderButton("girl", 2);
+                CharacterChoices.Hero(FFView.RequireClass<DropdownField>(root, "ff-character-personality"),
+                    Text("ui.character_select.personality", "Personality"), Text);
+                voice = CharacterChoices.Voice(options, owner.barberDraft.Voice, Text, selection =>
+                {
+                    owner.barberDraft.Voice = selection;
+                    if (owner.appearancePreview) _ = owner.appearancePreview.PreviewVoiceAsync(selection, Style.Gender);
+                    RefreshQuote();
+                });
 
                 height = Stepper("height", delta => Style.Height = (Style.Height + delta + 5) % 5, "height_down", "height_up");
                 body = Stepper("body", delta => Style.Body = (Style.Body + delta + 3) % 3, "girth_narrow", "girth_wide");
@@ -227,6 +238,7 @@ namespace FFOne.UI
                 reset.clicked += () =>
                 {
                     owner.ResetBarberDraft();
+                    voice.SetValueWithoutNotify(voice.choices[(int)owner.barberDraft.Voice]);
                     Present("button", true);
                 };
                 pay = FFView.RequireClass<Button>(root, "barber-continue");
@@ -345,7 +357,7 @@ namespace FFOne.UI
                     }
                 }
                 totalPrice.text = total.ToString();
-                reset.SetEnabled(editing && total > 0);
+                reset.SetEnabled(editing && (total > 0 || VoiceChanged));
                 CheckPayment();
             }
 
@@ -355,7 +367,8 @@ namespace FFOne.UI
                 totalRow.EnableInClassList("barber-insufficient", !affordable);
                 var preview = owner.appearancePreview;
                 bool ready = preview && preview.DraftReady;
-                bool enabled = total > 0 && affordable && ready && owner.barberPending == 0;
+                bool enabled = (total > 0 || VoiceChanged) && affordable && ready &&
+                    owner.barberPrices != null && owner.barberPending == 0;
                 if (pay.enabledSelf != enabled) pay.SetEnabled(enabled);
                 bool failed = !preview || !string.IsNullOrEmpty(preview.DraftError);
                 status.text = failed && owner.barberPending == 0 ? owner.BarberText("unavailable") : owner.barberStatus;
@@ -366,6 +379,14 @@ namespace FFOne.UI
                 CheckPayment();
                 if (!pay.enabledInHierarchy || owner.barberView != this) return;
                 owner.playSound?.Invoke("continue_01");
+                if (VoiceChanged && !owner.Charges().Any())
+                {
+                    // This local-only edit has no receipt. Combined edits wait for the real one.
+                    owner.previewCharacter.Voice = owner.barberDraft.Voice;
+                    owner.barberCommitted?.Invoke();
+                    owner.Windows.Close();
+                    return;
+                }
                 owner.barberStatus = owner.BarberText("waiting");
                 _ = owner.SendBarber(ProtocolBarber.Result, () => owner.travelClient.ConfirmBarberAsync(owner.barberDraft, owner.travelToken));
             }
@@ -389,10 +410,14 @@ namespace FFOne.UI
                     if (palette != "skin")
                     {
                         picker = FFView.RequireClass<Button>(view.options, "ff-picker-" + palette);
-                        picker.clicked += () => view.Colors.Open(picker, picker.text, selected(), value =>
+                        picker.clicked += () => view.Colors.Open(picker, view.owner.BarberText(field), selected(), value =>
                         {
                             select(value);
                             view.Present("select_color");
+                        }, colors, value =>
+                        {
+                            var preview = view.owner.appearancePreview;
+                            if (preview) preview.PreviewDraftColor(palette == "hair", value);
                         });
                     }
                     var root = FFView.RequireClass<VisualElement>(view.options, "barber-" + field);
@@ -433,7 +458,7 @@ namespace FFOne.UI
                     if (picker != null)
                     {
                         picker.SetEnabled(!numbered);
-                        var color = ColorPalette.IsCustom(current + 1) ? ColorPalette.Shade(current + 1 - ColorPalette.FirstCustom) : colors[current];
+                        var color = ColorPalette.Resolve(current + 1, colors);
                         ColorPalette.Preview(picker, view.Text("ui.common.palette", "PALETTE"), color);
                     }
                     if (revealSelection) page = Mathf.Clamp(current / cells.Count, 0, pages - 1);

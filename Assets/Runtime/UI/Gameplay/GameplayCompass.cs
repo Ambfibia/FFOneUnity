@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -68,16 +69,17 @@ namespace FFOne.UI
             yaw = heading;
             occupied.Clear();
             candidates.Clear();
-            var labels = locale == "ru" ? Russian : English;
             for (int i = 0; i < directions.Count; i++)
             {
-                directions[i].text = labels[i];
+                directions[i].text = LocalizationCatalog.Lookup(Cardinals[i], locale);
                 directions[i].style.translate = new Translate(Project(yaw, 90 * i), 0);
             }
         }
 
-        static readonly string[] Russian = { "С", "В", "Ю", "З" };
-        static readonly string[] English = { "N", "E", "S", "W" };
+        static readonly string[] Cardinals =
+        {
+            "ui.hud.compass.north", "ui.hud.compass.east", "ui.hud.compass.south", "ui.hud.compass.west"
+        };
 
         internal void Add(Vector3 delta, Texture2D icon, bool quest)
         {
@@ -86,34 +88,43 @@ namespace FFOne.UI
                 candidates.Add((Bearing(delta), square, icon, quest));
         }
 
-        internal void Finish(Vector3? goal, Texture2D target, Vector3? recall, Texture2D revive)
+        internal void Finish(Vector3? goal, Texture2D target, Vector3? recall, Texture2D revive,
+            Vector3? radar = null, Texture2D radarIcon = null)
         {
             if (!Visible) return;
             if (goal.HasValue) Place(Bearing(goal.Value), target);
-            if (recall.HasValue) Place(Bearing(recall.Value), revive, recallPoint: true);
+            if (recall.HasValue) Place(Bearing(recall.Value), revive, priority: true);
+            if (radar.HasValue) Place(Bearing(radar.Value), radarIcon, priority: true, pinToEdge: true);
             candidates.Sort((a, b) => a.quest == b.quest ? a.distance.CompareTo(b.distance) : b.quest.CompareTo(a.quest));
             foreach (var item in candidates) Place(item.angle, item.texture);
             for (int i = occupied.Count; i < markers.Count; i++) markers[i].style.display = DisplayStyle.None;
         }
 
-        void Place(float bearing, Texture2D texture, bool recallPoint = false)
+        void Place(float bearing, Texture2D texture, bool priority = false, bool pinToEdge = false)
         {
-            if (!texture || Mathf.Abs(Mathf.DeltaAngle(yaw, bearing)) > HalfAngle) return;
-            float x = Project(yaw, bearing);
+            if (!texture || !pinToEdge && Mathf.Abs(Mathf.DeltaAngle(yaw, bearing)) > HalfAngle) return;
+            float x = Mathf.Clamp(Project(yaw, bearing), Center - Radius, Center + Radius);
             int slot = occupied.Count;
             if (slot >= markers.Count) return;
-            foreach (float other in occupied)
+            // The objective, recall point and radar may all share one bearing.
+            float step = x < Center ? IconWidth : -IconWidth;
+            while (Overlaps(x))
             {
-                if (Mathf.Abs(other - x) >= IconWidth) continue;
-                if (!recallPoint) return;
-                // Keep the recall point beside a coincident objective, towards the strip centre.
-                x = other + (other < Center ? IconWidth : -IconWidth);
+                if (!priority) return;
+                x += step;
             }
             occupied.Add(x);
             var marker = markers[slot];
             marker.image = texture;
             marker.style.display = DisplayStyle.Flex;
             marker.style.translate = new Translate(x, 0);
+        }
+
+        bool Overlaps(float x)
+        {
+            foreach (float other in occupied)
+                if (Mathf.Abs(other - x) < IconWidth) return true;
+            return false;
         }
     }
 }

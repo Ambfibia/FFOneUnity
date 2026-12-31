@@ -38,7 +38,9 @@ namespace FFOne.Tutorial
                 throw new InvalidOperationException("Missing tutorial Timeline for " + scene);
             Scene = scene;
             duration = prefab.Timeline.duration;
-            stage = Object.Instantiate(prefab, owner.transform, false);
+            // Camera, cast, skip marks and particle tracks all use the stage's local space.
+            stage = Object.Instantiate(prefab, TutorialController.ToWorld(prefab.transform.position),
+                TutorialScenery.Rotation * prefab.transform.rotation, owner.transform);
             Finished = false;
             try
             {

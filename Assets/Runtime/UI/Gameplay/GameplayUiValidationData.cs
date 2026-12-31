@@ -31,7 +31,7 @@ namespace FFOne.UI
             Protocol0104.Write32(load, 2032, 2248);
             Protocol0104.Write32(load, 2500, 2248);
             return new WorldEntry { PlayerId = 90, CharacterUid = 9001, Level = 1, Hp = 700,
-                FusionMatter = 2500, MapNumber = 0, RawLoadData = load };
+                FusionMatter = 2500, MapNumber = 0, RawLoadData = load, Clock = new WorldClock(3_600_000) };
         }
 
         static void Item(byte[] bytes, int offset, short type, short id, int option)

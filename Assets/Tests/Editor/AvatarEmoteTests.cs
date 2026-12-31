@@ -66,16 +66,346 @@ namespace FFOne.Tests
             Assert.True(avatar.AcceptEmoteReply(6, out _));
         }
 
-        void ApplyAvatar(int gender)
+        void ApplyAvatar(int gender, int pants = 0, int weapon = 0, int eyeColor = 1, int faceStyle = 0,
+            int hairStyle = 0, AvatarVoice voice = AvatarVoice.Auto)
         {
             var catalog = new CreationCatalog();
             int Choice(string category) => (int)catalog.Choices(category, gender)[0]["value"];
-            avatar.Apply(CreationCatalog.Preview(new CharacterCreation
+            var character = CreationCatalog.Preview(new CharacterCreation
             {
-                Style = new CharacterStyle { Gender = gender, FaceStyle = Choice("face"), HairStyle = Choice("hair"), EyeColor = 1 },
-                UpperBodyId = Choice("shirt"), LowerBodyId = Choice("pants"), FootId = Choice("shoes")
-            }));
+                Style = new CharacterStyle { Gender = gender, FaceStyle = faceStyle == 0 ? Choice("face") : faceStyle,
+                    HairStyle = hairStyle == 0 ? Choice("hair") : hairStyle, EyeColor = eyeColor },
+                UpperBodyId = Choice("shirt"), LowerBodyId = pants > 0 ? pants : Choice("pants"), FootId = Choice("shoes")
+            });
+            character.Equipment[0] = new EquipmentItem { ItemType = 0, ItemId = weapon };
+            character.Voice = voice;
+            avatar.Apply(character);
             Assert.True(avatar.IsReady, avatar.LastError);
+        }
+
+        Material FaceDecal() => root.GetComponentsInChildren<SkinnedMeshRenderer>()
+            .SelectMany(renderer => renderer.sharedMaterials)
+            .Single(material => material.name.Contains("_face_") && material.renderQueue == 2901);
+
+        [TestCase(1, 1, "m_face_008_i")]
+        [TestCase(2, CharacterStyle.RgbTag | 0x3388cc, "f_face_008_i")]
+        public void BlinkBrieflyUsesSleepingEyesAndRestoresTheSelectedFace(int gender, int eyeColor, string sleeping)
+        {
+            ApplyAvatar(gender, eyeColor: eyeColor);
+            var face = FaceDecal();
+            var original = face.GetTexture("_MainTex");
+            var tint = face.GetVector("_IrisTint");
+            if (ColorPalette.IsCustom(eyeColor)) Assert.That(tint.w, Is.EqualTo(1));
+            avatar.TickBlink(14.99f);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            Assert.That(face.GetTexture("_MainTex"), Is.SameAs(original));
+            avatar.TickBlink(17.01f);
+            Assert.That(face.GetTexture("_BlinkEyes").name, Is.EqualTo(sleeping));
+            Assert.That(face.GetVector("_BlinkBrow").x, Is.Positive);
+            Assert.That(face.GetTexture("_MainTex"), Is.SameAs(original));
+            Assert.That(face.GetVector("_IrisTint"), Is.EqualTo(tint));
+            avatar.TickBlink(.05f);
+            Assert.That(face.GetVector("_BlinkBrow").x, Is.Positive);
+            avatar.TickBlink(.06f);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            Assert.That(face.GetTexture("_MainTex"), Is.SameAs(original));
+            Assert.That(face.GetVector("_IrisTint"), Is.EqualTo(tint));
+
+            avatar.TickBlink(32);
+            LifecycleTest.Invoke(avatar, "OnDisable");
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            Assert.That(face.GetTexture("_MainTex"), Is.SameAs(original));
+            Assert.That(face.GetVector("_IrisTint"), Is.EqualTo(tint));
+            avatar.TickBlink(32);
+            Assert.That(face.GetVector("_BlinkBrow").x, Is.Positive);
+            avatar.PlayEmote(4, "en", 0, null);
+            avatar.TickBlink(.01f);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            Assert.That(face.GetTexture("_MainTex"), Is.SameAs(original));
+            avatar.CancelEmote();
+            avatar.PlayerAnimation.Play("die");
+            avatar.TickBlink(32);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            Assert.That(face.GetTexture("_MainTex"), Is.SameAs(original));
+        }
+
+        [Test]
+        public void EachBlinkChoosesANewDelayBetweenFifteenAndThirtyTwoSeconds()
+        {
+            var state = UnityEngine.Random.state;
+            try
+            {
+                UnityEngine.Random.InitState(17);
+                ApplyAvatar(1);
+                var face = FaceDecal();
+                var delays = new int[8];
+                for (int i = 0; i < delays.Length; i++)
+                {
+                    for (int second = 1; second <= 32; second++)
+                    {
+                        avatar.TickBlink(1);
+                        if (face.GetVector("_BlinkBrow").x == 0) continue;
+                        delays[i] = second;
+                        break;
+                    }
+                    Assert.That(delays[i], Is.InRange(15, 32));
+                    avatar.TickBlink(.11f);
+                }
+                Assert.That(delays.Distinct().Count(), Is.GreaterThan(1));
+            }
+            finally { UnityEngine.Random.state = state; }
+        }
+
+        [TestCase(1, true)]
+        [TestCase(2, true)]
+        [TestCase(163, true)]
+        [TestCase(54, false)]
+        [TestCase(191, false)]
+        public void GeneratedNpcsBlinkOnlyOnCompatibleFaceDecals(int appearance, bool compatible)
+        {
+            avatar.ApplyHnpc(appearance);
+            Assert.That(avatar.IsReady, Is.True, avatar.LastError);
+            var face = FaceDecal();
+            var original = face.mainTexture;
+            avatar.TickBlink(14.99f);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            avatar.TickBlink(17.01f);
+            Assert.That(face.GetVector("_BlinkBrow").x > 0, Is.EqualTo(compatible));
+            Assert.That(face.mainTexture, Is.SameAs(original));
+            avatar.TickBlink(.11f);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+        }
+
+        [TestCase(1, 13, 8, "m_face_008_h")]
+        [TestCase(2, 14, 10, "f_face_008_j")]
+        public void ChangingToAClosedExpressionDuringABlinkKeepsIt(int gender, int faceStyle, int eyeColor, string expression)
+        {
+            ApplyAvatar(gender);
+            avatar.TickBlink(32);
+            ApplyAvatar(gender, eyeColor: eyeColor, faceStyle: faceStyle);
+            var face = FaceDecal();
+            avatar.TickBlink(32);
+            Assert.That(face.GetVector("_BlinkBrow"), Is.EqualTo(Vector4.zero));
+            Assert.That(face.GetTexture("_MainTex").name, Is.EqualTo(expression));
+            avatar.Clear();
+            avatar.TickBlink(32);
+        }
+
+        [Test]
+        public void VoiceChoiceSurvivesPreviewSnapshotsAndChangesBankIndependentlyOfBody()
+        {
+            var source = new FFOne.Network.CharacterInfo { Voice = AvatarVoice.Female };
+            var copy = NativeAvatarPreview.Snapshot(source);
+            Assert.That(copy.MaleVoice, Is.False);
+            source.Voice = AvatarVoice.Auto;
+            Assert.That(source.MaleVoice, Is.True);
+            Assert.That(copy.Voice, Is.EqualTo(AvatarVoice.Female));
+            string path = null;
+            avatar.VoicePlayed += (key, _) => path = key;
+            ApplyAvatar(1, voice: AvatarVoice.Female);
+            avatar.PlayDamageVoice(AvatarDamage.Hit, "en", 1);
+            Assert.That(path, Does.StartWith("audio/voice/en/f_avatar/avatar_hurt"));
+            ApplyAvatar(1, voice: AvatarVoice.Auto);
+            avatar.PlayDamageVoice(AvatarDamage.Hit, "en", 1);
+            Assert.That(path, Does.StartWith("audio/voice/en/m_avatar/avatar_hurt"));
+        }
+
+        [Test]
+        public void TwinTailsLagBehindTheHeadButResetAfterATeleport()
+        {
+            ApplyAvatar(2, hairStyle: 28);
+            var bones = avatar.PlayerAnimation.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(renderer => renderer.bones)
+                .Where(b => b.name.StartsWith("Twinhair") && b.name.EndsWith("00")).Distinct().ToArray();
+            Assert.That(bones.Length, Is.EqualTo(2));
+            avatar.TickHair(.016f);
+            var first = bones.Select(b => b.localRotation).ToArray();
+            root.transform.position += Vector3.forward * .08f;
+            avatar.TickHair(.016f);
+            for (int i = 0; i < bones.Length; i++)
+                Assert.That(Quaternion.Angle(first[i], bones[i].localRotation), Is.InRange(2f, 38f));
+            root.transform.position += Vector3.forward * 20;
+            avatar.TickHair(.016f);
+            for (int i = 0; i < bones.Length; i++)
+                Assert.That(Quaternion.Angle(first[i], bones[i].localRotation), Is.LessThan(.1f));
+        }
+
+        [TestCase(1, 18f)]
+        [TestCase(2, -18f)]
+        public void BoardSlopeKeepsBothToeContactsAndReleasesLegsWhenAirborne(int gender, float degrees)
+        {
+            ApplyAvatar(gender);
+            Assert.True(avatar.SetPersonalVehicle(1), avatar.LastError);
+            avatar.PlayerAnimation.Animator.Update(.25f);
+            avatar.FinishPose();
+            var board = avatar.PersonalVehicleObject.transform;
+            var toes = new[] { "leftFoot", "rightFoot" }.Select(name =>
+                (Transform)typeof(NativeAvatarPreview).GetField(name, PrivateInstance).GetValue(avatar)).ToArray();
+            var contact = toes.Select(t => board.InverseTransformPoint(t.position)).ToArray();
+            var rest = toes.Select(t => t.parent.rotation).ToArray();
+            var normal = Quaternion.Euler(degrees, 0, 0) * Vector3.up;
+            avatar.UpdateVehicleTilt(normal, Vector3.zero, false, .25f);
+            for (int frame = 0; frame < 2; frame++)
+            {
+                avatar.FinishPose();
+                for (int i = 0; i < toes.Length; i++)
+                {
+                    Assert.That(Vector3.Distance(contact[i], board.InverseTransformPoint(toes[i].position)), Is.LessThan(.005f));
+                    Assert.That(Quaternion.Angle(rest[i], toes[i].parent.rotation), Is.EqualTo(Mathf.Abs(degrees)).Within(.1f));
+                }
+            }
+            avatar.UpdateVehicleTilt(normal, Vector3.zero, true, .016f);
+            avatar.FinishPose();
+            for (int i = 0; i < toes.Length; i++)
+                Assert.That(Quaternion.Angle(rest[i], toes[i].parent.rotation), Is.LessThan(.1f));
+        }
+
+        [TestCase(300, 24, 53, 84, 30)]
+        [TestCase(20, 296, -46, -84, -30)]
+        [TestCase(300, 25, 30, 0, 0)]
+        [TestCase(20, 295, -30, 0, 0)]
+        [TestCase(0, 181, 20, 0, 0)]
+        [TestCase(350, 5, -12, 15, -12)]
+        public void HeadTrackingLimitsPitchAndReturnsForwardBeyondEitherShoulder(
+            float actorYaw, float yaw, float pitch, float expectedYaw, float expectedPitch)
+        {
+            var camera = Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
+            var angles = NativeAvatarPreview.HeadAngles(Quaternion.Euler(0, -actorYaw, 0) * camera);
+            Assert.That(angles.y, Is.EqualTo(expectedYaw).Within(.001f));
+            Assert.That(angles.x, Is.EqualTo(expectedPitch).Within(.001f));
+        }
+
+        [Test]
+        public void HeadTurnsRangeFromOriginalSpeedToInstantWithoutOvershooting()
+        {
+            var from = new Vector2(0, 84);
+            Assert.That(NativeAvatarPreview.TurnHead(from, default, .1f, 1).y, Is.EqualTo(57).Within(.001f));
+            Assert.That(NativeAvatarPreview.TurnHead(from, default, .1f, .5f).y, Is.EqualTo(30).Within(.001f));
+            var to = new Vector2(-30, -84);
+            Assert.That(NativeAvatarPreview.TurnHead(from, to, .016f, 0), Is.EqualTo(to));
+            Assert.That(NativeAvatarPreview.TurnHead(from, to, 1, 1), Is.EqualTo(to));
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void HeadTrackingUsesTheRigGazeAndReleasesTheClipPose(int gender)
+        {
+            ApplyAvatar(gender);
+            var head = (Transform)typeof(NativeAvatarPreview).GetField("head", PrivateInstance).GetValue(avatar);
+            var gaze = (Vector3)typeof(NativeAvatarPreview).GetField("headForward", PrivateInstance).GetValue(avatar);
+            var animated = head.localRotation;
+            var npc = new GameObject("Tall speaker").transform;
+            npc.SetParent(root.transform, false);
+            npc.localPosition = new Vector3(1, 0, 1);
+            avatar.SetLookTarget(npc, head.position.y + 4);
+            avatar.TickHeadTracking(1);
+            var expected = Quaternion.Euler(-30, 45, 0) * Vector3.forward;
+            Assert.That(Vector3.Angle(expected, head.TransformDirection(gaze)), Is.LessThan(.1f));
+            LifecycleTest.Invoke(avatar, "Update");
+            Assert.That(Quaternion.Angle(animated, head.localRotation), Is.LessThan(.1f));
+            avatar.SetLookTarget(null);
+            avatar.TickHeadTracking(1);
+            Assert.That(Quaternion.Angle(animated, head.localRotation), Is.LessThan(.1f));
+
+            npc.rotation = Quaternion.Euler(50, -60, 0);
+            avatar.SetLookTarget(npc);
+            avatar.TickHeadTracking(1);
+            expected = Quaternion.Euler(30, -60, 0) * Vector3.forward;
+            Assert.That(Vector3.Angle(expected, head.TransformDirection(gaze)), Is.LessThan(.1f));
+            LifecycleTest.Invoke(avatar, "OnDisable");
+            Assert.That(Quaternion.Angle(animated, head.localRotation), Is.LessThan(.1f));
+        }
+
+        [TestCase(160)]
+        [TestCase(180)]
+        [TestCase(265)]
+        [TestCase(660)]
+        public void SittingMovesSkirtPanelsWithTheThighsAndReleasesThemOnExit(int pants)
+        {
+            ApplyAvatar(2, pants);
+            var panel = avatar.PlayerAnimation.GetComponentsInChildren<Transform>()
+                .First(t => t.name == "Bip01 Skirt front");
+            var rest = panel.localRotation;
+            avatar.PlayEmote(22, "en", 0, null);
+            avatar.PlayerAnimation.Animator.Update(.25f);
+            avatar.FinishPose();
+            Assert.That(Quaternion.Angle(rest, panel.localRotation), Is.GreaterThan(60f));
+            Assert.That(panel.localPosition.magnitude, Is.LessThan(.25f));
+            avatar.CancelEmote();
+            Assert.That(Quaternion.Angle(rest, panel.localRotation), Is.LessThan(.1f));
+        }
+
+        [TestCase(1, 0, false)]
+        [TestCase(2, 1, false)]
+        [TestCase(1, 4, true)]
+        public void PlayerStunKeepsTheVehiclePoseAndPlaysOneContactSound(int gender, int vehicle, bool remote)
+        {
+            const int stun = 1 << 9;
+            ApplyAvatar(gender);
+            if (vehicle > 0) Assert.True(avatar.SetPersonalVehicle(vehicle), avatar.LastError);
+            NetworkEntityView replica = null;
+            if (remote)
+            {
+                replica = root.AddComponent<NetworkEntityView>();
+                replica.Avatar = avatar;
+                replica.Entity = new WorldEntity { Kind = WorldEntityKind.Player, Hp = 100, ConditionFlags = stun };
+            }
+            var presentation = root.AddComponent<NativeBuffPresentation>();
+            typeof(NativeBuffPresentation).GetMethod("Awake", PrivateInstance).Invoke(presentation, null);
+            var tick = typeof(NativeBuffPresentation).GetMethod("LateUpdate", PrivateInstance);
+            avatar.MotionVoiceSettings = () => ("en", 0, .6f);
+            int contacts = 0;
+            avatar.VoicePlayed += (key, source) =>
+            {
+                if (key.EndsWith("stun_root_generic", StringComparison.Ordinal)) ++contacts;
+            };
+            presentation.SetCondition(stun, null);
+            void Expect(string clip)
+            {
+                for (int i = 0; i < 10; ++i)
+                {
+                    if (replica) replica.PresentPlayerMovement();
+                    tick.Invoke(presentation, null);
+                    avatar.PlayerAnimation.Animator.Update(.05f);
+                }
+                var state = avatar.PlayerAnimation.Animator.GetCurrentAnimatorStateInfo(0);
+                Assert.True(state.IsName(clip), clip);
+                if (clip == "stun") Assert.That(state.normalizedTime, Is.GreaterThan(.1f));
+                Assert.AreEqual(1, contacts);
+                Assert.That(presentation.ActiveLoops[10].name, Is.EqualTo("Native combat ES366"));
+            }
+            Expect(vehicle == 0 ? "stun" : avatar.LocomotionClip("stand1"));
+            if (vehicle == 0) return;
+            var effect = presentation.ActiveLoops[10];
+            if (replica) replica.Entity.MoveDirection = 1;
+            else avatar.UpdateVehicleTravel(0, 1, true, false, .05f);
+            Expect(avatar.LocomotionClip("run"));
+            Assert.True(avatar.SetPersonalVehicle(0), avatar.LastError);
+            Expect("stun");
+            Assert.True(avatar.SetPersonalVehicle(vehicle), avatar.LastError);
+            if (replica) replica.Entity.MoveDirection = 0;
+            Expect(avatar.LocomotionClip("stand1"));
+            Assert.That(presentation.ActiveLoops[10], Is.SameAs(effect));
+        }
+
+        [Test]
+        public void AThrownGrenadeKeepsItsMeshAndPaintAfterEquipmentChanges()
+        {
+            ApplyAvatar(1, weapon: 23);
+            var item = avatar.WeaponModel;
+            Assert.IsNotNull(item);
+            var mesh = item.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var texture = item.GetComponentInChildren<Renderer>().sharedMaterial.mainTexture;
+            Assert.IsNotNull(texture);
+            var projectile = new GameObject("Thrown grenade");
+            projectile.transform.SetParent(root.transform, false);
+            var motor = projectile.AddComponent<NetworkProjectileMotor>();
+            var weapon = WorldWeaponCatalog.Load().Find(23);
+            motor.Initialize(Vector3.zero, Vector3.forward, 6, weapon, weapon.Bullet(false), null, null, null);
+            motor.SetThrownModel(item);
+            avatar.Clear();
+            var thrown = projectile.GetComponentsInChildren<MeshFilter>().Single(m => m.sharedMesh == mesh);
+            Assert.That(thrown.GetComponent<Renderer>().sharedMaterial.mainTexture, Is.SameAs(texture));
         }
 
         static readonly int[] DanceCodes = { 6, 17, 18, 19, 20, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42 };
@@ -289,6 +619,17 @@ namespace FFOne.Tests
             Expect("swimright", $"audio/voice/en/{bank}/avatar_swimturn");
             Expect("swimback", "audio/sfx/movement/avatar_swimback");
             Expect("swimidle", "audio/sfx/movement/avatar_swimidle");
+            void Step(bool grounded, bool jump, string sound)
+            {
+                address = null;
+                avatar.PlayerAnimation.UpdateLocomotion(0, 0, grounded, jump, "", false, .01f, inWater: true);
+                Assert.That(address, Is.EqualTo(sound));
+            }
+            Step(false, false, null);
+            Step(true, false, "audio/sfx/movement/sfx_landing_water");
+            Step(true, false, null);
+            Step(false, true, "audio/sfx/world_events/sfx_emergewater");
+            Step(false, false, null);
             effects = 0;
             Expect("swim", null);
             Expect("swimidle", null);

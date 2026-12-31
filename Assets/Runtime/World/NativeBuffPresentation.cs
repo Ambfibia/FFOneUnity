@@ -9,6 +9,14 @@ namespace FFOne.World
     /// <summary>Original Status buff slots and XDT effects, played through the accepted editable FX runtime.</summary>
     public sealed class NativeBuffPresentation : MonoBehaviour
     {
+        const int Stun = 1 << 9, Sleep = 1 << 10;
+        const int Immobilized = Stun | Sleep;
+
+        // A stun still blocks control and owns its sound and effects. The
+        // transport keeps the rider's pose and landing transitions.
+        internal static bool OverridesLocomotion(int condition, bool riding) =>
+            (condition & (riding ? Sleep : Immobilized)) != 0;
+
         readonly Dictionary<int, GameObject> loops = new();
         readonly HashSet<int> attemptedMissing = new();
         int desired, applied;
@@ -40,16 +48,29 @@ namespace FFOne.World
             if (actor && actor.Definition?.HiddenMarker != true && !(actor.Avatar && actor.Avatar.IsReady)
                 && !actor.GetComponentInChildren<Renderer>()) return;
             if (avatar && !avatar.IsReady) return;
-            int immobilized = (1 << 9) | (1 << 10);
             // NPC locomotion and conditions share one animation owner.
-            if ((!actor || !actor.IsNpc) && (desired & immobilized) != 0 && (!actor || actor.Entity.Hp > 0))
+            bool livingPlayer = !actor || !actor.IsNpc && actor.Entity.Hp > 0;
+            bool riding = avatar && avatar.HasTransportPose;
+            bool overridePose = OverridesLocomotion(desired, riding);
+            if (livingPlayer && (desired & Immobilized) != 0)
             {
-                if (avatar && (!avatar.PlayerAnimation || !avatar.PlayerAnimation.IsDying))
-                    avatar.PlayLocomotion((desired & (1 << 10)) != 0 ? "sleep" : "stun");
+                if (avatar && avatar.PlayerAnimation && !avatar.PlayerAnimation.IsDying)
+                {
+                    bool sleeping = (desired & Sleep) != 0;
+                    bool entering = (applied & Immobilized) == 0 || sleeping != ((applied & Sleep) != 0);
+                    if (entering && !sleeping) avatar.PlayContactSound("audio/sfx/nano_skills/stun/root/stun_root_generic");
+                    if (overridePose && entering)
+                    {
+                        avatar.PlayerAnimation.ResetLocomotion();
+                        avatar.PlayerAnimation.CancelUpperMotion();
+                    }
+                    if (overridePose && !avatar.PlayLocomotion(sleeping ? "sleep" : "stun", entering))
+                        avatar.PlayLocomotion("stand1");
+                }
                 else if (!avatar && actor) actor.Animate("stand1");
             }
-            else if (actor && !actor.IsNpc && actor.Entity.Hp > 0 && (applied & immobilized) != 0)
-            { actor.LastClip = null; actor.Animate(actor.Entity.Speed > 0 ? "run" : "stand1"); }
+            if (actor && livingPlayer && !overridePose && OverridesLocomotion(applied, riding))
+            { actor.LastClip = null; actor.PresentPlayerMovement(); }
             var catalog = desired != 0 ? GameplayUiCatalog.Load() : null;
             for (int id = 1; id <= 25; id++)
             {

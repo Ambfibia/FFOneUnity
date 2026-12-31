@@ -41,6 +41,13 @@ namespace FFOne.World
         Func<bool, float> audioGain;
         Func<Transform> listener;
         Camera view;
+        WorldCameraProjection projection;
+        Light companionLight;
+        Color lightColor;
+        bool remote;
+        int residentNanoId;
+        Vector3 prefabScale;
+        float summonedScale = 1;
         Animation animationPlayer;
         NativeAvatarPreview danceOwner;
         Vector3 position;
@@ -55,9 +62,18 @@ namespace FFOne.World
         internal void Initialize(NetworkWorldEntities entities, Camera worldCamera, bool leftSide)
         {
             var world = entities.GetComponentInParent<NetworkWorldController>();
+            // A point shadow needs six atlas faces. Reserve them for the local player.
+            remote = !world || world.LocalNano != this;
+            if (world) SetSummonedScale(SettingsPreferences.NanoScale(world.Preferences));
             Initialize(worldCamera, leftSide, entities.ContentFailure, () => world ? world.Player : null,
                 () => world ? (string)world.Preferences["voice_locale"] : "en",
                 voice => world ? FrontendController.AudioGain(world.Preferences, voice ? "voice" : "effects") : 0);
+        }
+
+        internal void InitializeResident(Camera worldCamera, int id, Action<string> failure)
+        {
+            residentNanoId = id;
+            Initialize(worldCamera, true, failure, null, null, null);
         }
 
         internal void Initialize(Camera worldCamera, bool leftSide, Action<string> failure, Func<Transform> audioListener,
@@ -68,10 +84,19 @@ namespace FFOne.World
             voiceLocale = locale;
             audioGain = gain;
             view = worldCamera;
+            projection = worldCamera ? worldCamera.GetComponent<WorldCameraProjection>() : null;
             side = leftSide ? -1 : 1;
         }
 
         internal bool RewardPreview { get; set; }
+
+        internal void SetSummonedScale(float scale)
+        {
+            summonedScale = scale;
+            if (Model && !RewardPreview && residentNanoId == 0)
+                Model.transform.localScale = prefabScale * scale;
+        }
+
         internal bool SkillPresentationFinished => Model && !calling && pendingAction == null &&
             activeClip is not ("skill1" or "skill2" or "skill3");
 
@@ -134,6 +159,7 @@ namespace FFOne.World
             maxStamina = content.NanoMaxStamina ?? 0;
             lowStamina = IsLowStamina(stamina, maxStamina);
             modelResource = content.NanoModelResource;
+            lightColor = NanoLightColor(content.NanoStyle);
             offsetYaw = transform.eulerAngles.y;
             // The acquisition anchor is already the world-space destination of
             // both creation trails. Its call effect must start there as well.
@@ -145,7 +171,8 @@ namespace FFOne.World
                 NewPattern();
             }
             request = NativeModelAssets.LoadAsync(content.NanoModelResource);
-            if (content.NanoStyle.HasValue) SpawnDetachedEffect(527 + content.NanoStyle.Value, position, rotation);
+            if (residentNanoId == 0 && content.NanoStyle.HasValue)
+                SpawnDetachedEffect(527 + content.NanoStyle.Value, position, rotation);
         }
 
         void PlayWithdrawal()
@@ -158,8 +185,46 @@ namespace FFOne.World
 
         void LateUpdate()
         {
+            // Timeline can reactivate an actor after switching costumes. Wait for
+            // its first evaluated pose and resume without replaying a summon.
+            if (residentNanoId > 0 && NanoId == 0) SetNano(residentNanoId);
             UpdateModel();
+            UpdateLight();
             UpdateSounds();
+        }
+
+        internal static Color NanoLightColor(int? style) => style switch
+        {
+            0 => new Color(.52f, .8f, 1f),   // Adaptium
+            1 => new Color(1f, .53f, .48f),   // Blastons
+            2 => new Color(1f, .93f, .25f),   // Cosmix
+            _ => Color.clear
+        };
+
+        void UpdateLight()
+        {
+            float strength = projection && !RewardPreview && NanoId > 0 ? projection.Darkness : 0;
+            if (!Model || strength <= 0 || lightColor.a == 0)
+            {
+                if (companionLight) companionLight.enabled = false;
+                return;
+            }
+            if (!companionLight)
+            {
+                // The light follows the visible Nano through its orbit and retires with its model.
+                var lamp = new GameObject("Nano light");
+                lamp.transform.SetParent(Model.transform, false);
+                companionLight = lamp.AddComponent<Light>();
+                companionLight.type = LightType.Point;
+                // Skip the Nano's own mesh around the point source.
+                companionLight.shadowNearPlane = .3f;
+                companionLight.range = 5.5f;
+                companionLight.color = lightColor;
+                companionLight.cullingMask = view.cullingMask;
+            }
+            companionLight.shadows = remote ? LightShadows.None : projection.ShadowMode;
+            companionLight.intensity = 3.2f * strength;
+            companionLight.enabled = true;
         }
 
         void UpdateModel()
@@ -173,12 +238,16 @@ namespace FFOne.World
                     request.Dispose(); request = null;
                     return;
                 }
-                Model = Instantiate(prefab, position, rotation, transform.parent);
+                // A cinematic actor can survive the destruction of its stage by
+                // reparenting. Keep its resident Nano in the same hierarchy.
+                Model = Instantiate(prefab, position, rotation, residentNanoId > 0 ? transform : transform.parent);
+                prefabScale = prefab.transform.localScale;
+                SetSummonedScale(summonedScale);
                 Model.name = $"World Nano {NanoId} ({gameObject.name})";
                 foreach (var collider in Model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                 animationPlayer = Model.GetComponentInChildren<Animation>(true);
                 IndexEffectAnchors();
-                calling = Play("call");
+                calling = residentNanoId == 0 && Play("call");
                 if (!calling && !PlayPendingAction()) PlayIdle();
             }
             AdvanceEvents();
@@ -209,6 +278,11 @@ namespace FFOne.World
                 position = transform.position;
                 rotation = transform.rotation;
             }
+            else if (residentNanoId > 0)
+            {
+                rotation = transform.rotation;
+                position = transform.position + rotation * new Vector3(side * 1.05f, 1.32f + .08f * Mathf.Sin(Time.time * 2), 0);
+            }
             else Follow(Time.deltaTime);
             Model.transform.SetPositionAndRotation(position, rotation);
         }
@@ -230,7 +304,12 @@ namespace FFOne.World
         bool Play(string clip, float fade = .1f)
         {
             string assetClip = NanoClipNames.Resolve(modelResource, clip);
-            if (!animationPlayer || !animationPlayer[assetClip]) return false;
+            if (!animationPlayer) return false;
+            // Some paired passive powers share the first motion. Keep each
+            // power's own sound events even when the second take is absent.
+            if (clip == "skill2" && !animationPlayer[assetClip] && presentation?.FindCues(clip) != null)
+                assetClip = NanoClipNames.Resolve(modelResource, "skill1");
+            if (!animationPlayer[assetClip]) return false;
             danceOwner = null;
             animationPlayer.cullingType = AnimationCullingType.AlwaysAnimate;
             animationPlayer[assetClip].wrapMode = WrapMode.Once;
@@ -296,6 +375,7 @@ namespace FFOne.World
             CancelPendingModelSounds();
             presentation = null; modelResource = activeClip = activeAssetClip = pendingAction = null; events = null;
             if (Model) { Model.SetActive(false); Destroy(Model); }
+            companionLight = null;
             Model = null; animationPlayer = null; danceOwner = null;
             request?.Dispose(); request = null;
             effectAnchors.Clear();

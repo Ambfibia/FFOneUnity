@@ -144,6 +144,20 @@ namespace FFOne.Tests
             Assert.That(samples[0].Destination, Is.EqualTo(new Rect(74, 0, 74, 74)));
         }
 
+        [Test]
+        public void RadarMarkerStaysVisibleAcrossZoomLevels()
+        {
+            var delta = Vector3.right * 100;
+            var close = GameplayMinimap.RadarOffset(delta, GameplayMinimap.MinRatio, null);
+            Assert.That(close, Is.EqualTo(Vector2.right * 65));
+            var far = GameplayMinimap.RadarOffset(delta, GameplayMinimap.MaxRatio, null);
+            Assert.That(far, Is.EqualTo(GameplayMinimap.Project(delta, GameplayMinimap.MaxRatio)));
+            var both = GameplayMinimap.RadarOffset(delta, GameplayMinimap.MinRatio, close);
+            Assert.That(both.magnitude, Is.LessThanOrEqualTo(65.001f));
+            Assert.That((both - close).magnitude, Is.GreaterThanOrEqualTo(17));
+            Assert.That(GameplayMinimap.RadarOffset(Vector3.zero, 8, null).magnitude, Is.GreaterThanOrEqualTo(17));
+        }
+
         [TestCase(0, 0, 19)]
         [TestCase(0, 2, 20)]
         [TestCase(25, 0, 19)]

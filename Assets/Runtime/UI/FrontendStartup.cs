@@ -32,6 +32,7 @@ namespace FFOne.UI
             cancellation.ThrowIfCancellationRequested();
             float foundation = Time.realtimeSinceStartup - started;
             audio = gameObject.AddComponent<RetrobutionAudioController>();
+            if (worldStreamer && worldStreamer.TryGetComponent<World.WorldCliffWind>(out var wind)) wind.Audio = audio;
             await PreloadFrontendAssetsAsync(cancellation);
             float preload = Time.realtimeSinceStartup - started - foundation;
 

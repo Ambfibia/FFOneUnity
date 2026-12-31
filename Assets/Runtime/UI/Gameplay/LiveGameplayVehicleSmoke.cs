@@ -139,6 +139,7 @@ namespace FFOne.UI
                     Capture(worldTexture, "hoverboard-before-mount");
                     peerFrames.Clear();
                 }
+                await Wait(() => frontend.LiveUi.VehicleRemaining == 0, "previous mount cooldown expires");
                 Submit(await OpenVehicleMenu());
                 await Wait(() => state.Snapshot.VehicleMounted && frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button waits for the production mount acknowledgement");
@@ -193,6 +194,7 @@ namespace FFOne.UI
             NativeAvatarPreview remoteVehicle = null;
             await Wait(() => (remoteVehicle = frontend.LiveWorld.Replicas.Actors.FirstOrDefault(a => a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peer.World.PlayerId)?.Avatar) &&
                 remoteVehicle.PersonalVehicleId == 1 && remoteVehicle.PersonalVehicleObject, "native interest renderer attaches a peer's confirmed vehicle");
+            double peerReady = Time.unscaledTimeAsDouble + GameplayUiController.VehicleCooldown;
             Check(remoteVehicle.LocomotionClip("run") == "board_run", "peer locomotion uses the mounted animation family");
             if (extended) await PeerComputer(remoteVehicle, 833, "board_");
             peerFrames.Clear(); await peer.SendItemMoveAsync(ItemContainer.Equipment, 8, ItemContainer.Inventory, 47);
@@ -204,6 +206,7 @@ namespace FFOne.UI
                 peerFrames.Clear();
                 await peer.SendItemMoveAsync(ItemContainer.Inventory, 48, ItemContainer.Equipment, 8);
                 await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolInventory.MoveSuccess), "peer equips scooter");
+                await Wait(() => Time.unscaledTimeAsDouble >= peerReady, "peer vehicle cooldown expires");
                 await peer.SetVehicleAsync(true);
                 await Wait(() => remoteVehicle.PersonalVehicleId == 4, "observer sees mounted scooter");
                 await PeerComputer(remoteVehicle, 834, "scooter_");

@@ -167,7 +167,7 @@ namespace FFOne.UI
             selectedAccountButton?.RemoveFromClassList("ff-profile-button--selected");
             selectedAccountButton = button;
             button.AddToClassList("ff-profile-button--selected");
-            autoLogin.text = T("ui.login.auto_login", "Auto-login · {username}").Replace("{username}", name);
+            autoLogin.text = T("ui.login.auto_login", "Auto-login · {username}").Substitute("{username}", name);
             FitTree(accountControls);
         }
 
@@ -297,7 +297,7 @@ namespace FFOne.UI
         void UpdateServerBrowserMessage()
         {
             browserError.text = browserMessage.Length == 0 ? "" :
-                FFStyle.Caption(T("ui.login.profile_error", "Account settings: {error}").Replace("{error}", browserMessage));
+                FFStyle.Caption(T("ui.login.profile_error", "Account settings: {error}").Substitute("{error}", browserMessage));
             browserError.EnableInClassList("ff-server-error--visible", browserMessage.Length != 0);
             Layout();
         }

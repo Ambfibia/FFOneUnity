@@ -301,15 +301,18 @@ namespace FFOne.UI
             Require(audio.CurrentMode == RetrobutionAudioController.Mode.Tutorial && !audio.Creator.isPlaying,
                 "The creator/loading soundtrack leaked into the first tutorial frame.");
             long uid = frontend.SelectedCharacter.Uid;
-            Require(tutorial.WorldStream.LoadedSceneTileIds.SequenceEqual(new[] { TutorialController.WorldTileId }), "Tutorial is not using the authored Tech Square scene.");
+            var tutorialScenes = tutorial.WorldStream.LoadedSceneTileIds;
+            Require(tutorialScenes.Contains(TutorialController.WorldTileId) && !tutorialScenes.Contains("map_11_00") &&
+                tutorial.WorldStream.TilePresented("map_11_00"),
+                "The playable Tech Square scene must occupy the flooded district's grid cell during the tutorial.");
             Require(tutorial.WorldStream.ColliderCount >= 441, "Tutorial scenery colliders are missing.");
             Require(tutorial.ViewCamera.clearFlags == CameraClearFlags.Skybox && tutorial.ViewCamera.GetComponent<Skybox>()?.material,
                 "Tutorial has no original skybox.");
             Require(frontend.Session.IsInWorld && frontend.Session.IsWorldLoaded, "Tutorial was presented before the server loading handshake.");
             Require(!frontend.Root.Q("world-loading").visible || frontend.Root.Q("world-loading").resolvedStyle.display == DisplayStyle.None, "Loading screen still covers tutorial.");
             Capture("tutorial-opening");
-            Require(Mathf.Abs(Mathf.DeltaAngle(tutorial.Player.eulerAngles.y, 90)) < .1f,
-                "The first tutorial frame lost the source server angle 270 / Unity yaw 90.");
+            Require(Mathf.Abs(Mathf.DeltaAngle(tutorial.Player.eulerAngles.y, 270)) < .1f,
+                "The first tutorial frame must face west toward the movement lesson.");
             if (Environment.GetCommandLineArgs().Contains("--tutorial-cinematic-smoke")) await ValidateCinematics(tutorial);
             bool HudShown() => frontend.Root.Q("tutorial-gameplay-ui")?.resolvedStyle.display == DisplayStyle.Flex;
             await Wait(() => tutorial.IsCinematic || HudShown(), "opening tutorial timeline or HUD");

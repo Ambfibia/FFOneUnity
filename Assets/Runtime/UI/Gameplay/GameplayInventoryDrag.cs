@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using FFOne.Network;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -298,17 +299,17 @@ namespace FFOne.UI
             if (openingChest >= 0)
             {
                 inventoryDeadline = float.PositiveInfinity;
-                Error?.Invoke(T("Crate opening is awaiting the server. Re-enter the world to synchronize.", "Открытие ящика ожидает сервера. Войдите в мир заново для синхронизации."));
+                Error?.Invoke(T("ui.inventory_drag.crate_opening_is_awaiting_the_server_re"));
                 return;
             }
             if (pendingDeletes.Count != 0)
             {
                 inventoryDeadline = float.PositiveInfinity;
-                Error?.Invoke(T("Item deletion is awaiting the server. Re-enter the world to synchronize.", "Удаление ожидает ответа сервера. Войдите в мир заново для синхронизации."));
+                Error?.Invoke(T("ui.inventory_drag.item_deletion_is_awaiting_the_server_re"));
                 return;
             }
             inventoryPending = false; pendingMove = null;
-            Error?.Invoke(language == "ru" ? "Сервер не подтвердил перемещение предмета." : "The server did not confirm the item move.");
+            Error?.Invoke(LocalizationCatalog.Lookup("ui.inventory_drag.the_server_did_not_confirm_the_item", language));
         }
 
         void UpdateItemDragPreview(Button slot, Image icon, Vector2 position)

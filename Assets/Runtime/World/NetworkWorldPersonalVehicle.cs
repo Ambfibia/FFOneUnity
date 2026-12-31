@@ -9,58 +9,92 @@ namespace FFOne.World
         public bool PersonalVehicleMounted => avatar && avatar.PersonalVehicleId > 0;
         public int PersonalVehicleId => avatar ? avatar.PersonalVehicleId : 0;
         public float PersonalVehicleSpeed { get; private set; }
+        internal event System.Action VehicleDismountRequested;
         readonly PersonalVehicleMotion vehicleMotion = new();
-        Vector3 vehicleFloor = Vector3.up;
+        MotionProfiles motionProfiles = new();
+        MotionProfile vehicleProfile, walkingProfile;
         AudioSource vehicleEngine;
         float engineGain;
-        bool fixedEnginePitch;
+        bool fixedEnginePitch, touchingVehicleWall;
+
+        internal void ApplyMotionProfiles(MotionProfiles profiles)
+        {
+            motionProfiles = profiles;
+            walkingProfile = motionProfiles.For(0);
+            SelectVehicleProfile(PersonalVehicleId);
+        }
+
+        void SelectVehicleProfile(int id)
+        {
+            vehicleProfile = motionProfiles.For(id);
+            int speed = id > 0 ? GameplayUiCatalog.Load().Item(10, id)?.VehicleSpeed ?? 0 : 0;
+            PersonalVehicleSpeed = vehicleProfile.Get(MotionField.TopSpeed, speed) / 100f;
+        }
+
         public void SetPersonalVehicle(int id)
         {
             if (!avatar) return;
             int previous = PersonalVehicleId;
             bool applied = avatar.SetPersonalVehicle(id);
             int mounted = PersonalVehicleId;
-            PersonalVehicleSpeed = mounted > 0 ? (GameplayUiCatalog.Load().Item(10, mounted)?.VehicleSpeed ?? 0) / 100f : 0;
+            SelectVehicleProfile(mounted);
             if (!applied || previous != mounted)
             {
+                wallRun = default;
+                touchingVehicleWall = false;
                 StopSlope();
                 cameraInput.StopFollowing();
-                vehicleMotion.Reset(mounted > 0 ? Velocity : default);
+                vehicleMotion.Reset(mounted > 0 ? Velocity : default, Player.eulerAngles.y);
                 ConfigureVehicleEngine(mounted);
                 if (applied && (previous == 0) != (mounted == 0))
                     PlayMotionCue(avatar, mounted > 0 ? "vehicles/vehicle_geton" : "vehicles/vehicle_getoff", 1);
             }
         }
-        float GroundSpeed(float forward, float runBlend = 1) =>
-            BuffGroundSpeed(NativePlayerMotor.GroundSpeed(forward, runBlend, NativePlayerMotor.ConfiguredWalkSpeed(Preferences)) *
-                runSpeed / NativePlayerMotor.RunSpeed);
+        internal float GroundSpeed(float forward, float runBlend = 1) =>
+            BuffGroundSpeed(NativePlayerMotor.GroundSpeed(forward, runBlend, WalkSpeed, runSpeed), runBlend);
 
         Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true, float runBlend = 1, bool faceMovement = false)
         {
             if (!PersonalVehicleMounted)
             {
-                return Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized *
-                    GroundSpeed(faceMovement ? 1 : forward, runBlend);
+                var heading = Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized;
+                float speed = GroundSpeed(faceMovement ? 1 : forward, runBlend);
+                if (grounded && !Jumping && !chatFlight && heading.sqrMagnitude > 0 && walkingProfile != null &&
+                    (walkingProfile.Has(MotionField.WalkUphill) || walkingProfile.Has(MotionField.WalkDownhill)) &&
+                    NativePlayerMotor.ProbeGround(motor, motor.stepOffset + motor.skinWidth, out var support))
+                    speed *= walkingProfile.OnFootScale(support.normal, heading);
+                return heading * speed;
             }
-            vehicleFloor = grounded && !Jumping ? Stream.VehicleGroundNormal(Player.position) : Vector3.up;
-            var movement = vehicleMotion.Step(side, forward, MovementYaw, BuffVehicleSpeed, grounded, delta,
-                vehicleFloor, Jumping, Buffs.FromEgg(1), NativePlayerMotor.ConfiguredUphillPenalty(Preferences),
-                NativePlayerMotor.ConfiguredRollbackAcceleration(Preferences));
-            if ((side != 0 || forward != 0) && movement.sqrMagnitude > .001f)
-                foreach (var hit in worldHits.Ray(new Ray(Player.position + Vector3.up, movement.normalized), .5f, QueryTriggerInteraction.Ignore))
-                {
-                    if (hit.collider.transform.IsChildOf(Player)) continue;
-                    movement = vehicleMotion.Bounce();
-                    // SoundUtil.PlaySoundAtPoint takes volume 1 and pitchOffset .15.
-                    PlayMotionCue(avatar, "vehicles/vehicle_jumplnd", Random.Range(.85f, 1.15f));
-                    break;
-                }
+            var floor = Vector3.up;
+            bool rough = false;
+            if (grounded && !Jumping && Stream.TryVehicleFloor(Player.position, out var contact))
+            {
+                floor = contact.normal;
+                rough = floor != Vector3.up && vehicleProfile.Get(MotionField.Roughness, 0) > 0 &&
+                    Stream.UnevenVehicleFloor(contact, Player.forward);
+            }
+            var movement = vehicleMotion.Drive(side, forward, SecretCamera ? MovementYaw : yaw, BuffVehicleSpeed, grounded, delta,
+                floor, Jumping, Buffs.FromEgg(1), NativePlayerMotor.ConfiguredUphillPenalty(Preferences),
+                NativePlayerMotor.ConfiguredRollbackAcceleration(Preferences), vehicleProfile, rough, PersonalVehicleSpeed);
             if (vehicleEngine)
             {
                 vehicleEngine.volume = VehicleEngineGain();
                 vehicleEngine.pitch = EnginePitch(movement.magnitude, PersonalVehicleSpeed, fixedEnginePitch);
             }
             return movement;
+        }
+
+        bool ResolveVehicleImpact(CollisionFlags flags)
+        {
+            bool hit = (flags & CollisionFlags.Sides) != 0 && vehicleMotion.ResolveImpact(vehicleProfile);
+            if (hit && !touchingVehicleWall)
+                PlayMotionCue(avatar, "vehicles/vehicle_jumplnd", Random.Range(.85f, 1.15f));
+            touchingVehicleWall = hit;
+            if (!hit) return false;
+            if (vehicleMotion.Momentum == Vector3.zero) autoRun = false;
+            if (vehicleProfile.CollisionReaction == VehicleCollisionReaction.Dismount)
+                VehicleDismountRequested?.Invoke();
+            return true;
         }
         internal static float EnginePitch(float speed, float baseSpeed, bool fixedPitch)
             => fixedPitch || baseSpeed <= 0 ? 1 : Mathf.Max(1, speed / (baseSpeed * 1.5f) * 2);
@@ -117,10 +151,14 @@ namespace FFOne.World
         {
             if (!PersonalVehicleMounted || !IsReady || delta <= 0 || delta > .1f) throw new System.InvalidOperationException("Vehicle motor acceptance is not ready.");
             var horizontal = HorizontalMovement(side, forward, delta, NativePlayerMotor.IsGrounded(motor, vertical)); var before = Player.position;
-            motor.Move((horizontal + Vector3.down * .1f) * delta);
-            Velocity = (Player.position - before) / delta; MoveDirection = WorldCoordinates.Direction(side, forward);
-            avatar.UpdateVehicleTravel(side, forward, true, false, delta);
-            Stream.Anchor = Player.position; Moved?.Invoke(Player.position, yaw); UpdateCamera();
+            var flags = NativePlayerMotor.Step(motor, horizontal, ref vertical, ref jumpAge, delta, false, false);
+            if (ResolveVehicleImpact(flags)) horizontal = vehicleMotion.Momentum;
+            Velocity = (Player.position - before) / delta;
+            if (PersonalVehicleMounted) Player.rotation = Quaternion.Euler(0, vehicleMotion.Heading, 0);
+            float travel = horizontal.sqrMagnitude > .0001f ? 1 : 0;
+            MoveDirection = WorldCoordinates.Direction(0, travel);
+            if (PersonalVehicleMounted) avatar.UpdateVehicleTravel(0, travel, true, false, delta);
+            Stream.Anchor = Player.position; Moved?.Invoke(Player.position, Player.eulerAngles.y); UpdateCamera();
             return horizontal;
         }
 #endif

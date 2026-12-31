@@ -321,7 +321,8 @@ namespace FFOne.Tests
             Expect("walk", 180, true);
             Expect("run", 30, false);
             Expect("walk", 30, true);
-            Expect("riflerun", 30, true, combat: true);
+            Expect("walk", 30, true, combat: true);
+            Expect("riflerun", 30, false, combat: true);
             Expect("walk", 30, true);
             Expect("jump", 120, true, jump: true);
         }
@@ -359,9 +360,16 @@ namespace FFOne.Tests
                     Assert.That(AssetDatabase.GetAssetPath(clip), Is.EqualTo(skeleton), name);
                 }
                 Move(1, 300, "walk");
+                Move(1, 380, "walk");
+                Move(1, 381, "run", true);
+                Move(1, 300, "walk", true);
                 Move(1, 800, "run", true);
                 Move(1, 300, "walk", true);
                 Move(5, 400, "runback");
+                actor.Entity.ConditionFlags = 1; // Run power stays active across gait changes.
+                Move(5, NativePlayerMotor.DefaultWalkSpeed, "walk");
+                Move(1, 1030, "run");
+                Move(1, NativePlayerMotor.DefaultWalkSpeed, "walk");
                 Move(0, 0, "stand1");
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
@@ -439,7 +447,13 @@ namespace FFOne.Tests
             CollectionAssert.AreEqual(new[] { clip, clip }, heard);
             rig.Motion.UpdateLocomotion(0, 0, true, false, "rifle", true, Frame);
             rig.Advance(rig.Motion.Duration(clip));
-            Assert.That(heard.Count, Is.EqualTo(2), "Swimming sounds must stop on dry land.");
+            CollectionAssert.AreEqual(new[] { clip, clip, "waterExit" }, heard);
+            rig.Motion.UpdateLocomotion(0, 0, true, false, "rifle", true, Frame);
+            rig.Advance(rig.Motion.Duration(clip));
+            CollectionAssert.AreEqual(new[] { clip, clip, "waterExit" }, heard,
+                "Swimming sounds must stop on dry land and the exit splash must play only once.");
+            rig.Motion.UpdateLocomotion(side, forward, true, false, "rifle", true, Frame, inWater: true);
+            CollectionAssert.AreEqual(new[] { clip, clip, "waterExit", "waterEnter" }, heard);
         }
 
         [TestCase("male", "stick", "rocket")]

@@ -119,6 +119,56 @@ namespace FFOne.Tests
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
+        [Test]
+        public void LandingOnAnNpcVehicleTracksItsAnimatedRoofWithoutReportingASlider()
+        {
+            var root = new GameObject("NPC vehicle landing");
+            try
+            {
+                root.transform.position = new Vector3(24, 0, 24);
+                var world = root.AddComponent<NetworkWorldController>();
+                var stream = root.AddComponent<WorldStreamer>();
+                var car = new GameObject("car").AddComponent<NetworkEntityView>();
+                car.transform.SetParent(root.transform, false);
+                car.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 7 };
+                var roof = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                roof.transform.SetParent(car.transform, false);
+                roof.transform.localScale = new Vector3(2, 1, 4);
+                UnityEngine.Object.DestroyImmediate(roof.GetComponent<BoxCollider>());
+                var deck = roof.AddComponent<MeshCollider>();
+                deck.sharedMesh = roof.GetComponent<MeshFilter>().sharedMesh;
+                var player = new GameObject("passenger");
+                player.transform.SetParent(root.transform, false);
+                player.transform.localPosition = new Vector3(.3f, 1.5f, .4f);
+                var motor = player.AddComponent<CharacterController>();
+                NativePlayerMotor.Configure(motor);
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var type = typeof(NetworkWorldController);
+                type.GetProperty(nameof(world.Player)).SetValue(world, player.transform);
+                type.GetProperty(nameof(world.Stream)).SetValue(world, stream);
+                type.GetField("motor", flags).SetValue(world, motor);
+                var carry = type.GetMethod("CarrySlider", flags);
+                Physics.SyncTransforms();
+                Assert.That(motor.Move(Vector3.down * 2) & CollisionFlags.Below, Is.EqualTo(CollisionFlags.Below));
+                Assert.IsTrue(NativePlayerMotor.ProbeGround(motor, motor.skinWidth + .08f, out var hit));
+                world.AttachSupport(hit.collider);
+                Assert.AreEqual(0, world.SliderId);
+                var local = roof.transform.InverseTransformPoint(player.transform.position);
+                car.transform.SetLocalPositionAndRotation(new Vector3(1, .2f, 3), Quaternion.Euler(0, 70, 0));
+                roof.transform.localPosition = Vector3.up * .05f;
+                Physics.SyncTransforms();
+                carry.Invoke(world, null);
+                Assert.That(Vector3.Distance(roof.transform.TransformPoint(local), player.transform.position), Is.LessThan(.002f));
+                var before = player.transform.position;
+                deck.enabled = false;
+                car.transform.position += Vector3.forward;
+                carry.Invoke(world, null);
+                Assert.AreEqual(before, player.transform.position);
+                Assert.That(type.GetField("support", flags).GetValue(world), Is.Null);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
         [Test] public void PassengerUsesExactPackedLocalAndAbsoluteCoordinates()
         {
             var p = ProtocolSlider.PassengerPayload(7, 11, 22, 33, 100, 200, 300, 45, 1, 2, 3, 1200, 1);

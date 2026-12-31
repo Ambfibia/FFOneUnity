@@ -79,8 +79,8 @@ namespace FFOne.UI
         {
             if (mission == null) return "";
             var rule = WorldMissionCatalog.Load().Find(mission.TaskId);
-            string text = mission.Objective;
-            if (rule == null) return text;
+            if (rule == null) return mission.Objective;
+            string text = "";
             if (rule.GrantTimer > 0 && remainingSeconds.HasValue)
             {
                 string label = LocalizationCatalog.Lookup("ui.hud.current_objective.remaining_time", language);
@@ -95,7 +95,7 @@ namespace FFOne.UI
                 string name = GameplayUiCatalog.Load().Item(8, id, language)?.Name;
                 text += $"\n{name}: {Mathf.Clamp(collected, 0, total)}/{total}";
             }
-            return text;
+            return mission.Objective.WithSuffix(text);
         }
 
         internal static string KillProgressText(WorldMissionDefinition rule, GameplayQuestState quest, string language)

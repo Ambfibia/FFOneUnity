@@ -15,6 +15,21 @@ namespace FFOne.Tests
         private static ulong ShardKey => Protocol0104.DeriveKey(ShardTime, 43, 988);
 
         [Test]
+        public void WorldTimePreservesPartialMinutesAndRejectsInvalidSnapshots()
+        {
+            var clock = Protocol0104.DecodeWorldTime(ProtocolTravel.Words(3_604_999));
+            Assert.AreEqual(720, clock.MinuteAfter(0));
+            Assert.AreEqual(721, clock.MinuteAfter(1));
+            Assert.AreEqual(1439, clock.MinuteAfter(3_595_000));
+            Assert.AreEqual(0, clock.MinuteAfter(3_595_001));
+            Assert.AreEqual(720, clock.MinuteAfter(7_200_000L * 3_000));
+            Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(new byte[3]));
+            Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(new byte[5]));
+            Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(ProtocolTravel.Words(-1)));
+            Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(ProtocolTravel.Words(7_200_000)));
+        }
+
+        [Test]
         public async Task ShardLifecyclePreservesBootstrapHeartbeatsMovementAndSaveAcknowledgement()
         {
             using (var loginListener = new LoginFixture())
@@ -46,6 +61,7 @@ namespace FFOne.Tests
                         // Heartbeats are serviced during scene loading, with the derived outbound key.
                         byte[] heartbeat = { 9, 8, 7, 6 };
                         byte[] bootstrapGoto = GotoPayload(-123, 456, 789);
+                        await WriteFrame(stream, 0x31000152, ProtocolTravel.Words(3_645_000), Protocol0104.FrontendKey);
                         await WriteFrame(stream, 0x31000031, bootstrapGoto, Protocol0104.FrontendKey);
                         await WriteFrame(stream, 0x310000d0, heartbeat, Protocol0104.FrontendKey);
                         var reply = Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 1);
@@ -59,6 +75,7 @@ namespace FFOne.Tests
                         Assert.AreEqual(4, request.Payload.Length);
                         await WriteFrame(stream, 0x310000f9, new byte[4], Protocol0104.FrontendKey);
                         Assert.AreSame(entry, await loading);
+                        Assert.AreEqual(729, entry.Clock.MinuteAfter(0));
                         Assert.IsTrue(client.IsWorldLoaded);
                         CollectionAssert.AreEqual(new uint[] { 0x31000134, 0x31000031 }, entry.BootstrapPackets.Select(p => p.PacketType).ToArray());
                         Assert.AreEqual(-123, entry.X);
@@ -120,6 +137,7 @@ namespace FFOne.Tests
                     {
                         var oldStream = oldShard.GetStream(); await AcceptShardEntry(oldStream, false);
                         var oldEntry = await entering;
+                        await WriteFrame(oldStream, 0x31000152, ProtocolTravel.Words(4_500_000), Protocol0104.FrontendKey);
                         var loaded = client.CompleteLoadingAsync();
                         var loading = Protocol0104.DecodeFrame(await ReadFrame(oldStream), ShardKey, 1);
                         Assert.AreEqual(0x1300008dU, loading.PacketType);
@@ -149,6 +167,8 @@ namespace FFOne.Tests
                             await AcceptShardEntry(newShard.GetStream(), true, 12345);
                             var newEntry = await finishing;
                             Assert.AreNotSame(oldEntry, newEntry);
+                            Assert.AreEqual(900, oldEntry.Clock.MinuteAfter(0));
+                            Assert.IsNull(newEntry.Clock);
                             Assert.AreEqual(12345, newEntry.X);
                             Assert.AreEqual(12345, client.Characters[0].X);
                             Assert.IsTrue(client.Characters[0].Style.TutorialComplete);

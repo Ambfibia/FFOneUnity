@@ -24,8 +24,8 @@ namespace FFOne.UI
             avatarGroup.EnableInClassList("selection-preview-pending", pending);
             if (!pending) return;
             avatarStatus.text = rosterPreview.SelectedPreviewFailed
-                ? (language == "ru" ? "Предпросмотр недоступен" : "Character preview unavailable")
-                : (language == "ru" ? "Загрузка персонажа..." : "Loading character preview...");
+                ? T("ui.character_selection.preview_failed", "Character preview unavailable")
+                : T("ui.character_selection.preview_loading", "Loading character preview...");
         }
 
         public async Task ShowSelectionAsync()

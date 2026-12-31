@@ -57,6 +57,7 @@ namespace FFOne.UI
         public string OfferDescription { get; internal set; }
         public string ActiveDescription { get; internal set; }
         public string CompletionDescription { get; internal set; }
+        public string MissionSummary { get; internal set; }
         public string CompletedSummary { get; internal set; }
         internal GameplayMissionRewards Rewards { get; set; }
     }
@@ -93,7 +94,7 @@ namespace FFOne.UI
         sealed class MissionRow
         {
             public int Id, Mission;
-            public int Title, Objective, Offer, Active, Completion, CompletedSummary, Reward;
+            public int Title, Objective, Offer, Active, Completion, MissionSummary, CompletedSummary, Reward;
         }
         sealed class MissionRewardRow { public int Taros, FusionMatter; public int[] Items, Types; }
         readonly Dictionary<(int, int), ItemRow> items = new Dictionary<(int, int), ItemRow>();
@@ -160,6 +161,7 @@ namespace FFOne.UI
         }
 
         public GameplayItemPresentation Nano(int id, string language = "en") => Item(19, id, language);
+        internal IEnumerable<int> VehicleIds => items.Keys.Where(key => key.Item1 == 10).Select(key => key.Item2);
         public IEnumerable<int> NanoIds => items.Keys.Where(key => key.Item1 == 19).Select(key => key.Item2).OrderBy(id => id);
         int[] collectionOrder;
         public IEnumerable<GameplayItemPresentation> Nanos(string language = "en") => collectionOrder.Select(id => Nano(id, language));
@@ -243,6 +245,7 @@ namespace FFOne.UI
                 OfferDescription = JournalText("offer_description", row.Offer),
                 ActiveDescription = JournalText("task_description", row.Active),
                 CompletionDescription = JournalText("completion_description", row.Completion),
+                MissionSummary = JournalText("mission_summary", row.MissionSummary),
                 CompletedSummary = JournalText("mission_complete_summary", row.CompletedSummary),
                 Rewards = MissionRewards(reward, language) };
 
@@ -400,6 +403,7 @@ namespace FFOne.UI
                 var value = new MissionRow { Id = id, Mission = Number(document, row, "m_iHMissionID"),
                     Offer = Number(document, journalRow, "m_iDetaileMissionDesc"), Active = Number(document, journalRow, "m_iDetailedTaskDesc"),
                     Completion = Number(document, journalRow, "m_iDetaileMissionCompleteSummary"),
+                    MissionSummary = Number(document, journalRow, "m_iMissionSummary"),
                     CompletedSummary = Number(document, journalRow, "m_iMissionCompleteSummary"),
                     Reward = Number(document, row, "m_iSUReward"),
                     Title = Number(document, row, "m_iHMissionName"), Objective = Number(document, row, "m_iHCurrentObjective") };

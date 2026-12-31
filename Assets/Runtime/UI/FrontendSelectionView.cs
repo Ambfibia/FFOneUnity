@@ -8,6 +8,8 @@ namespace FFOne.UI
     public sealed partial class FrontendController
     {
         Label selectionTitle;
+        VisualElement rosterTraits;
+        DropdownField rosterPersonality, rosterClass;
         readonly bool[] slotHovered = new bool[4];
         readonly bool[] slotFocused = new bool[4];
 
@@ -36,6 +38,9 @@ namespace FFOne.UI
             }
             chrome = Find<VisualElement>("selection-chrome");
             avatarGroup = Find<VisualElement>("avatar-group");
+            rosterTraits = Find<VisualElement>("traits");
+            rosterPersonality = FFView.RequireClass<DropdownField>(rosterTraits, "ff-character-personality");
+            rosterClass = FFView.RequireClass<DropdownField>(rosterTraits, "ff-character-class");
             PreviewImage = Find<Image>("selected-avatar-preview");
             avatarName = Find<Label>("selected-avatar-name");
             avatarStatus = Find<Label>("selected-avatar-status");
@@ -97,6 +102,8 @@ namespace FFOne.UI
         void RefreshSelectionControls(bool? isFullscreen = null)
         {
             selectionRoot.EnableInClassList("roster--ru", language == "ru");
+            CharacterChoices.Hero(rosterPersonality, T("ui.character_select.personality", "Personality"), T);
+            CharacterChoices.Hero(rosterClass, T("ui.character_select.class", "Class"), T);
             musicButton.EnableInClassList("roster-music--off", playMusic);
             musicButton.EnableInClassList("roster-music--on", !playMusic);
             fullscreen.EnableInClassList("roster-fullscreen--windowed", !(isFullscreen ?? Screen.fullScreen));

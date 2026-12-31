@@ -90,7 +90,7 @@ namespace FFOne.UI
                 DrawScores(right);
                 return;
             }
-            if(string.IsNullOrEmpty(rankUrl)) { rankStatus=T("Rankings unavailable.","Рейтинг недоступен."); DrawScores(right); return; }
+            if(string.IsNullOrEmpty(rankUrl)) { rankStatus=T("ui.race_rankings.rankings_unavailable"); DrawScores(right); return; }
             var request=rankRequest=new CancellationTokenSource();
             var token=request.Token;
             void OnDetach(DetachFromPanelEvent evt)
@@ -99,7 +99,7 @@ namespace FFOne.UI
                 if (evt.target == right && rankRequest == request) CancelRankRequest();
             }
             right.RegisterCallback<DetachFromPanelEvent>(OnDetach);
-            rankStatus=T("Loading…","Загрузка…"); DrawScores(right);
+            rankStatus=T("ui.race_rankings.loading"); DrawScores(right);
             try
             {
                 using var form=new FormUrlEncodedContent(new Dictionary<string,string>{
@@ -132,7 +132,7 @@ namespace FFOne.UI
                 }
                 rankScores=scores; rankStatus="";
             }
-            catch(Exception) { if(token.IsCancellationRequested)return; rankStatus=T("Rankings unavailable.","Рейтинг недоступен."); }
+            catch(Exception) { if(token.IsCancellationRequested)return; rankStatus=T("ui.race_rankings.rankings_unavailable"); }
             finally
             {
                 right.UnregisterCallback<DetachFromPanelEvent>(OnDetach);
@@ -163,8 +163,8 @@ namespace FFOne.UI
             var rows=Group(left,"rank-locations"); Rect(rows,7,172,486,432);
             var page=Label(left,"rank-page","",133,605,213,20,true,12);
             Button previous=null,next=null;
-            previous=Button(left,"rank-previous",T("Previous 5", "Назад 5"),1,603,130,25,RankArt+"controls/previous",RankArt+"controls/previous_hover",()=>ChangePage(-1), 10);
-            next=Button(left,"rank-next",T("Next 5", "Вперёд 5"),346,603,130,25,RankArt+"controls/next",RankArt+"controls/next_hover",()=>ChangePage(1), 10);
+            previous=Button(left,"rank-previous",T("ui.race_rankings.previous_5"),1,603,130,25,RankArt+"controls/previous",RankArt+"controls/previous_hover",()=>ChangePage(-1), 10);
+            next=Button(left,"rank-next",T("ui.race_rankings.next_5"),346,603,130,25,RankArt+"controls/next",RankArt+"controls/next_hover",()=>ChangePage(1), 10);
             previous.AddToClassList("ff-rank-previous");
             next.AddToClassList("ff-rank-next");
             Image(left,"arrow-left",RankArt+"controls/arrow_left",11,611,6,11);
@@ -196,7 +196,7 @@ namespace FFOne.UI
             {
                 rows.Clear();
                 previous.SetEnabled(rankPage>0); next.SetEnabled((rankPage+1)*5<rankLocations.Length);
-                page.text=RankText("page").Replace("{first}",(rankPage*5+1).ToString()).Replace("{last}",Math.Min(rankLocations.Length,rankPage*5+5).ToString()).Replace("{total}",rankLocations.Length.ToString());
+                page.text=RankText("page").Substitute("{first}",(rankPage*5+1).ToString()).Substitute("{last}",Math.Min(rankLocations.Length,rankPage*5+5).ToString()).Substitute("{total}",rankLocations.Length.ToString());
                 for(int i=rankPage*5;i<Math.Min(rankPage*5+5,rankLocations.Length);i++)
                 {
                     var loc=rankLocations[i];int index=i;

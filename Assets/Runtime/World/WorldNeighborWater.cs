@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.Content;
+using FFOne.Tutorial;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
@@ -28,7 +29,12 @@ namespace FFOne.World
         int previousVersion = -1, previousMap;
         bool pending, reveal;
 
-        internal static string WaterAddress(int x, int z) => $"map/tiles/{WorldTileReference.IdAt(x, z)}/water";
+        internal static string WaterAddress(int x, int z, bool tutorial = false)
+        {
+            // The original corner is empty. Continue the same open sea east of the spawn.
+            if (tutorial && x == 0 && z == 0) x = 1;
+            return $"map/tiles/{WorldTileReference.IdAt(x, z)}/water";
+        }
 
         void Awake()
         {
@@ -46,13 +52,15 @@ namespace FFOne.World
             }
             if (Error != null) return;
 
-            var cell = WorldTileReference.Grid(Stream.Anchor);
+            // The authored sea closes the gaps around the rotated shore, including
+            // the part south of the grid. The Grove supplies its own coastal water.
+            var cell = Stream.Tutorial ? Vector2Int.one : WorldTileReference.Grid(Stream.ViewAnchor);
             if (previousCell != cell || previousVersion != Stream.PresentedVersion || previousMap != Stream.MapNumber)
             {
                 previousCell = cell;
                 previousVersion = Stream.PresentedVersion;
                 previousMap = Stream.MapNumber;
-                reveal = Stream.TilePresented(WorldTileReference.IdAt(cell.x, cell.y));
+                reveal = Presented(cell);
                 Refresh(cell);
             }
             else if (!pending) return;
@@ -70,7 +78,7 @@ namespace FFOne.World
                 }
                 if (item.Lease.Status != AsyncOperationStatus.Succeeded || item.Lease.Result.Count == 0)
                 {
-                    Error = $"Failed to load {WaterAddress(pair.Key.x, pair.Key.y)}: {item.Lease.OperationException}";
+                    Error = $"Failed to load {WaterAddress(pair.Key.x, pair.Key.y, Stream.Tutorial)}: {item.Lease.OperationException}";
                     break;
                 }
                 if (item.Instances.Count == 0) Admit(pair.Key, item);
@@ -80,8 +88,13 @@ namespace FFOne.World
             if (Error != null) Clear();
         }
 
-        bool Needed(int x, int z) =>
-            Stream.AllowsWater(x, z) && !Stream.TilePresented(WorldTileReference.IdAt(x, z));
+        bool Presented(Vector2Int cell)
+        {
+            if (Stream.Tutorial) cell = TutorialScenery.WorldGrid(cell);
+            return Stream.TilePresented(WorldTileReference.IdAt(cell.x, cell.y));
+        }
+
+        bool Needed(int x, int z) => Stream.AllowsWater(x, z) && !Presented(new Vector2Int(x, z));
 
         void Refresh(Vector2Int cell)
         {
@@ -96,7 +109,7 @@ namespace FFOne.World
             {
                 var key = new Vector2Int(x, z);
                 if (resident.ContainsKey(key) || !Needed(x, z)) continue;
-                string label = WaterAddress(x, z);
+                string label = WaterAddress(x, z, Stream.Tutorial);
                 if (!ContentAssets.Known(label)) continue;
                 resident.Add(key, new Resident
                 {
@@ -116,6 +129,7 @@ namespace FFOne.World
                 instance.name = prefab.transform.childCount == 1 ? prefab.transform.GetChild(0).name : prefab.name;
                 WorldMaterialState.Prepare(instance, Stream);
                 WorldModelBasis.ApplySource(instance);
+                if (Stream.Tutorial) PlaceTutorialWater(instance.transform, cell.y);
                 if (!Stream.Optimized)
                     foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
                         foreach (var material in renderer.materials)
@@ -124,6 +138,28 @@ namespace FFOne.World
                             item.Owned.Add(material);
                         }
             }
+        }
+
+        internal static void PlaceTutorialWater(Transform water, int sourceRow)
+        {
+            var origin = TutorialScenery.TransformPoint(water.position);
+            if (sourceRow != 0)
+            {
+                water.SetPositionAndRotation(origin, TutorialScenery.Rotation * water.rotation);
+                return;
+            }
+
+            // After the half turn, local Z runs from the Grove back to the square.
+            // Fit only the temporary open-water meshes between the two shore levels.
+            // NativeWater samples world XZ, so shortening the mesh preserves wave scale.
+            const float size = WorldTileReference.Size;
+            const float squareLevel = -120, groveLevel = -100;
+            var square = origin + new Vector3(0, squareLevel, -size);
+            var grove = new Vector3(origin.x, groveLevel, (TutorialScenery.SquareZ + 1) * size);
+            var span = square - grove;
+            var rotation = Quaternion.LookRotation(span, Vector3.up);
+            water.localScale = new Vector3(1, 1, span.magnitude / size);
+            water.SetPositionAndRotation(grove - rotation * (Vector3.up * squareLevel), rotation);
         }
 
         static void Release(Resident item)

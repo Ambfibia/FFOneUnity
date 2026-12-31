@@ -40,6 +40,8 @@ namespace FFOne
         }
     }
 
+    internal enum DialogueCameraMode { Normal, Shoulder, Stationary }
+
     internal sealed class ConversationCamera
     {
         readonly List<Renderer> hidden = new();
@@ -48,6 +50,8 @@ namespace FFOne
         Quaternion facing;
         bool rewardCloseup;
         GameObject companion;
+        DialogueCameraMode mode;
+        Transform pose, stagedModel;
 
         internal float HeadTop => subject ? subject.position.y + subjectHeight : float.NegativeInfinity;
 
@@ -66,6 +70,13 @@ namespace FFOne
             foreach (var renderer in hidden)
                 if (renderer) renderer.forceRenderingOff = false;
             hidden.Clear();
+            if (pose)
+            {
+                if (stagedModel && stagedModel.parent == pose) stagedModel.SetParent(player, false);
+                if (Application.isPlaying) Object.Destroy(pose.gameObject);
+                else Object.DestroyImmediate(pose.gameObject);
+            }
+            pose = stagedModel = null;
             player = null;
             subject = null;
             companion = null;
@@ -97,7 +108,9 @@ namespace FFOne
                     if (!mesh.enabled || mesh.forceRenderingOff || !mesh.sharedMesh ||
                         mesh.GetComponentInParent<World.NativeCombatEffect>()) continue;
                     pose ??= new Mesh();
-                    mesh.BakeMesh(pose);
+                    // Keep vertices in mesh space. The world matrix already includes
+                    // the rig's unit conversion and the NPC's scale.
+                    mesh.BakeMesh(pose, useScale: true);
                     var matrix = mesh.localToWorldMatrix;
                     foreach (var vertex in pose.vertices)
                         top = Mathf.Max(top, matrix.MultiplyPoint3x4(vertex).y - speaker.position.y);
@@ -115,15 +128,27 @@ namespace FFOne
         }
 
         internal void Frame(Camera view, Transform avatar, Transform speaker, float height, float radius,
-            GameObject nano = null, bool turnSpeaker = true)
+            GameObject nano = null, bool turnSpeaker = true, DialogueCameraMode shot = DialogueCameraMode.Normal,
+            Transform model = null, Vector3 shoulder = default)
         {
-            if (player != avatar || companion != nano || subject != speaker)
+            if (player != avatar || companion != nano || subject != speaker || mode != shot ||
+                shot == DialogueCameraMode.Shoulder && stagedModel != model)
             {
                 Restore();
                 player = avatar;
                 companion = nano;
-                Hide(avatar);
-                if (nano) Hide(nano.transform);
+                mode = shot;
+                if (mode == DialogueCameraMode.Normal) Hide(avatar);
+                if (mode != DialogueCameraMode.Stationary && nano) Hide(nano.transform);
+                if (mode == DialogueCameraMode.Shoulder && model)
+                {
+                    // Offset the visual rig only. The collision capsule and the position
+                    // reported to the shard stay at the original interaction point.
+                    pose = new GameObject("Dialogue pose").transform;
+                    pose.SetParent(player, false);
+                    stagedModel = model;
+                    stagedModel.SetParent(pose, false);
+                }
 
                 subject = speaker;
                 subjectHeight = VisibleHeight(speaker, height);
@@ -132,6 +157,12 @@ namespace FFOne
                 Vector3 towardPlayer = Vector3.ProjectOnPlane(avatar.position - speaker.position, Vector3.up);
                 facing = towardPlayer.sqrMagnitude > .0001f ? Quaternion.LookRotation(towardPlayer) : speaker.rotation;
             }
+            if (mode == DialogueCameraMode.Stationary) return;
+            if (mode == DialogueCameraMode.Shoulder)
+            {
+                FrameShoulder(view, shoulder, turnSpeaker);
+                return;
+            }
             if (turnSpeaker) speaker.rotation = facing;
             // NpcIconMode.SetCameraAngle and cnPlayerCamera.SubTargetCamera cut
             // directly to a level shot using the unscaled NPC table dimensions.
@@ -139,6 +170,21 @@ namespace FFOne
             var offset = facing * Vector3.forward * (radius > 0 ? radius * 3 : 2);
             view.transform.SetPositionAndRotation(focus + NativePlayerCamera.ResolveOffset(view, avatar, focus, offset),
                 Quaternion.LookRotation(-offset));
+        }
+
+        void FrameShoulder(Camera view, Vector3 offset, bool turnSpeaker)
+        {
+            float height = subjectHeight > 0 ? subjectHeight : 1.8f;
+            var forward = facing * Vector3.back;
+            var right = Vector3.Cross(Vector3.up, forward);
+            var feet = subject.position - (forward + .14f * right).normalized * height;
+            if (pose) pose.SetPositionAndRotation(feet, Quaternion.LookRotation(subject.position - feet));
+            if (turnSpeaker) subject.rotation = Quaternion.LookRotation(feet - subject.position);
+            var eye = feet + Vector3.up * 1.35f;
+            var boom = right * offset.x + Vector3.up * offset.y - forward * offset.z;
+            var lens = eye + NativePlayerCamera.ResolveOffset(view, player, eye, boom);
+            var target = subject.position + Vector3.up * (.73f * height);
+            view.transform.SetPositionAndRotation(lens, Quaternion.LookRotation(target - lens));
         }
 
         internal void FrameWarp(Camera view, Transform avatar, float yaw)

@@ -33,6 +33,7 @@ namespace FFOne.Content
         readonly Dictionary<int, string> soundClips = new();
         int soundState;
         float soundSeconds = -1;
+        bool? swimmingLast;
         bool female;
         NativeAvatarPreview avatar;
         Transform bladeTip, bladeBase;
@@ -141,7 +142,10 @@ namespace FFOne.Content
             // A shallow edge only becomes a fall after the motor passes half gravity.
             bool airborne = launched || !grounded && (animator.GetBool(Airborne) || vertical < -NativePlayerMotor.Gravity * .5f);
             bool swimming = inWater && grounded && !launched;
-            if (walking && grounded && !launched && !swimming && !ready && Play("walk")) return;
+            if (swimmingLast.HasValue && swimmingLast.Value != swimming)
+                VoiceCue?.Invoke(swimming ? "waterEnter" : "waterExit");
+            swimmingLast = swimming;
+            if (walking && grounded && !launched && !swimming && Play("walk")) return;
             int stance = swimming ? Swimming : Math.Max(0, Array.IndexOf(Stances, prefix));
             var (x, z) = World.WorldCoordinates.PoseAxes(side, forward);
             bool enter = animator.GetInteger(Stance) != stance;
@@ -178,6 +182,7 @@ namespace FFOne.Content
 
         internal void ResetLocomotion()
         {
+            swimmingLast = null;
             if (animator.GetBool(Locomotion)) animator.ResetTrigger(PlayMotion);
             animator.SetBool(Locomotion, false);
             animator.SetBool(Airborne, false);

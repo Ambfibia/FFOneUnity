@@ -72,6 +72,9 @@ namespace FFOne.Tests
             Assert.That(cells, Has.Length.EqualTo(170));
             Assert.That(cells.Select(t => t.Id), Is.Unique);
             Assert.That(cells.Select(t => t.SceneAddress), Is.Unique);
+            for (int x = 0; x < 3; x++)
+            for (int z = 0; z < 3; z++)
+                Assert.That(cells.Select(t => t.SceneAddress), Does.Contain($"map/tiles/map_{x:00}_{z:00}/unity"));
             foreach (var tile in cells)
             {
                 string path = EnvironmentWorldWorkspace.ScenePath(tile.Id);
@@ -122,8 +125,8 @@ namespace FFOne.Tests
         const string NativeScene = "Assets/Scenes/Development/NativeWorld.unity";
 
         [TestCase(EnvironmentWorldWorkspace.DistrictScene, 9)]
-        [TestCase(EnvironmentWorldWorkspace.OverviewScene, 170)]
-        [TestCase(NativeScene, 170)]
+        [TestCase(EnvironmentWorldWorkspace.OverviewScene, 161)]
+        [TestCase(NativeScene, 161)]
         public void DevelopmentSceneOwnsItsWorldAndCamera(string path, int expected)
         {
             var scene = EditorSceneManager.OpenPreviewScene(path);
@@ -147,9 +150,11 @@ namespace FFOne.Tests
                 Assert.AreSame(stream, serialized.FindProperty("stream").objectReferenceValue);
                 Assert.That(stream.NeighborhoodOnly, Is.EqualTo(expected == 9));
                 LifecycleTest.Invoke(stream, "Awake");
-                Assert.That(stream.AvailableTiles(), Has.Length.EqualTo(expected));
+                var tiles = stream.AvailableTiles();
+                Assert.That(tiles, Has.Length.EqualTo(expected));
+                Assert.False(tiles.Any(tile => tile.X < 3 && tile.Z < 3));
                 if (stream.NeighborhoodOnly)
-                    Assert.That(stream.AvailableTiles().Select(tile => tile.Id), Is.EquivalentTo(EnvironmentWorldWorkspace.Neighbors("map_12_01")));
+                    Assert.That(tiles.Select(tile => tile.Id), Is.EquivalentTo(EnvironmentWorldWorkspace.Neighbors("map_12_01")));
                 Assert.That(WorldTileReference.All(), Has.Length.EqualTo(170));
             }
             finally { EditorSceneManager.ClosePreviewScene(scene); }

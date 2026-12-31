@@ -486,6 +486,7 @@ GameObject:
   - component: {fileID: 1691730001}
   - component: {fileID: 1691730002}
   - component: {fileID: 1691730003}
+  - component: {fileID: 1691730004}
   m_Layer: 0
   m_Name: World
   m_TagString: Untagged
@@ -540,6 +541,22 @@ MonoBehaviour:
   Optimized: 1
   NeighborhoodOnly: 0
   MapNumber: 0
+--- !u!114 &1691730004
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1691730000}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 67da880beb664e69ab285cb8d887d756, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldCliffWind
+  ribbon: {fileID: 2100000, guid: cdfbea8909154110af11ac2d85ed4791, type: 2}
+  wind: {fileID: 8300000, guid: 30539260cbba4c8aade503020bb325f9, type: 3}
+  volume: 0.18
+  cutoff: 1600
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

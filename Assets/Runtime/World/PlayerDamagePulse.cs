@@ -42,6 +42,11 @@ namespace FFOne.World
             if (volume.weight <= 0) enabled = false;
         }
 
+        void OnDisable()
+        {
+            if (volume) volume.weight = 0;
+        }
+
         void OnDestroy()
         {
             CoreUtils.Destroy(profile);

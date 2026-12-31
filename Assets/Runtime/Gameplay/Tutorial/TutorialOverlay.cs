@@ -125,7 +125,7 @@ namespace FFOne.Tutorial
                     conversationSpeaker = speaker;
                     conversationStart = Time.unscaledTime;
                 }
-                if (cinematic) conversationStart = float.NegativeInfinity;
+                if (cinematic || owner.StaticDialogue) conversationStart = float.NegativeInfinity;
                 float opacity = Mathf.Max(owner.fade, ConversationCamera.FadeOpacity(Time.unscaledTime - conversationStart));
                 Show(blackout, opacity > 0);
                 blackout.style.opacity = opacity;
@@ -133,7 +133,7 @@ namespace FFOne.Tutorial
                 if (cinematic)
                 {
                     float skipScale = FrontendLayout.CharacterScale(width, height);
-                    skip.text = owner.Russian ? "Нажмите ПРОБЕЛ, чтобы пропустить." : "Press SPACE BAR to skip.";
+                    skip.text = owner.Localized("ui.tutorial.skip");
                     skip.style.fontSize = Mathf.RoundToInt(12 * skipScale);
                     FFWidgets.Rect(skip, width / 2 - 250 * skipScale, 5 * skipScale, 500 * skipScale, 25 * skipScale);
                 }
@@ -176,9 +176,8 @@ namespace FFOne.Tutorial
                 }
                 string text = owner.instruction;
                 if (stage.Chapter == 3 && stage.Step == 1 && Gamepad.current != null)
-                    text = owner.Russian ? "Нажмите A или щёлкните по Номеру Два, чтобы поговорить."
-                        : "Press A or click Numbuh Two to talk.";
-                Caption(instruction, instructionShadow, text?.ToUpperInvariant(),
+                    text = owner.Localized("tutorial.instruction.target_numbuh_two_gamepad");
+                Caption(instruction, instructionShadow, FFStyle.Caption(text),
                     TutorialInstructionLayout.Text(width, height, owner.interacting != 0, scale), scale, InstructionFontSize);
             }
 
@@ -231,18 +230,16 @@ namespace FFOne.Tutorial
                     FFWidgets.Rect(auxiliaryPicture, TutorialAuxiliaryGeometry.Rect(owner.auxiliaryPictureAnchor, false,
                         PictureSize(auxiliaryPicture.image.name), (int)width, (int)height, Time.time, scale));
                 UpdatePointer(visible, width, height, scale);
-                Caption(secondary, secondaryShadow, visible ? owner.auxiliarySecondary?.ToUpperInvariant() : null,
+                Caption(secondary, secondaryShadow, visible ? FFStyle.Caption(owner.auxiliarySecondary) : null,
                     TutorialInstructionLayout.Text(width, height, true, scale), scale, InstructionFontSize);
             }
 
             void UpdatePointer(bool auxiliaryVisible, float width, float height, float scale)
             {
-                bool explainSymbol = owner.Stage.Chapter == 3 && owner.Stage.Step is 3 or 16 &&
-                    owner.auxiliaryPointer && owner.auxiliaryPointerAnchor == TutorialPointerAnchor.Talk;
-                // TalkNumTwo first points at the quest symbol, then switches to the
-                // animated mission cursor anchored to the NPC window.
+                // Once dialogue starts, guide the player to the mission row.
+                // The NPC's floating symbol is hidden for the conversation.
                 bool missionPointer = auxiliaryVisible && owner.auxiliaryPointer && owner.auxiliaryPointerAnchor == TutorialPointerAnchor.Mission;
-                var target = explainSymbol || missionPointer ? null : owner.tutorialWindowHintTarget ?? owner.TutorialTrackerHint;
+                var target = missionPointer ? null : owner.tutorialWindowHintTarget ?? owner.TutorialTrackerHint;
                 var direction = owner.tutorialWindowHintDirection;
                 bool health = owner.Stage.Chapter == 1 && owner.Stage.Step is 4 or 7;
                 if (health)
@@ -295,7 +292,7 @@ namespace FFOne.Tutorial
                             _ => "tut_right"
                         });
                     }
-                    else if ((explainSymbol || owner.Stage.Chapter == 3 && owner.Stage.Step is 1 or 14 && owner.interacting == 0) &&
+                    else if (owner.Stage.Chapter == 3 && owner.Stage.Step is 1 or 14 && owner.interacting == 0 &&
                         !owner.mainMenu && !owner.journal && owner.missionSymbol && owner.ViewCamera)
                     {
                         var point = owner.ViewCamera.WorldToViewportPoint(owner.MissionSymbolCenter);
@@ -311,7 +308,8 @@ namespace FFOne.Tutorial
                     }
                     else
                     {
-                        auxiliaryPointer.image = auxiliaryVisible ? owner.auxiliaryPointer : null;
+                        auxiliaryPointer.image = auxiliaryVisible && (owner.interacting == 0 ||
+                            owner.auxiliaryPointerAnchor != TutorialPointerAnchor.Talk) ? owner.auxiliaryPointer : null;
                         if (missionPointer)
                             scale = RetrobutionLayout.TutorialMenuScale(width, height, RetrobutionLayout.MissionPanelWidth);
                         bounds = auxiliaryPointer.image

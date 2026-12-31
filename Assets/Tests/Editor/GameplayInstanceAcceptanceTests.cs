@@ -36,9 +36,10 @@ namespace FFOne.Tests
             try
             {
                 var stream = owner.AddComponent<WorldStreamer>();
-                var tiles = stream.AvailableTiles();
+                var tiles = WorldTileReference.All();
                 Assert.AreSame(owner, stream.gameObject);
-                CollectionAssert.AreEquivalent(WorldTileReference.All().Select(t => t.Id), tiles.Select(t => t.Id));
+                CollectionAssert.AreEquivalent(tiles.Where(t => t.X >= 3 || t.Z >= 3).Select(t => t.Id),
+                    stream.AvailableTiles().Select(t => t.Id));
                 foreach (var map in WorldTravelCatalog.Load().Maps.Where(m => m.Key > 0))
                 {
                     stream.MapNumber = map.Key;
@@ -49,6 +50,27 @@ namespace FFOne.Tests
                 Assert.IsFalse(tiles.Any(stream.Includes), "An unknown instance never falls back to overworld geometry.");
             }
             finally { Object.DestroyImmediate(owner); }
+        }
+
+        [Test] public void TutorialWarpsRemainLocalWhileTheFloodedSquareHasOverworldCoverage()
+        {
+            var routes = WorldTravelCatalog.Load();
+            foreach (int id in new[] { 253, 254, 255 })
+            {
+                var warp = routes.Warps.Single(w => w.Id == id);
+                Assert.AreEqual(0, warp.Map);
+                Assert.IsFalse(NetworkWorldController.HasCoverage(0, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)),
+                    "Tutorial warp " + id + " must stay outside the overworld.");
+            }
+            Assert.IsTrue(NetworkWorldController.HasCoverage(0, new Vector3(5888, -100, 256)));
+            for (int x = 0; x < 3; x++)
+            for (int z = 0; z < 3; z++)
+            {
+                var tile = WorldTileReference.At(x, z);
+                Assert.IsFalse(NetworkWorldController.HasCoverage(0, (tile.Minimum + tile.Maximum) * .5f), tile.Id);
+            }
+            Assert.IsTrue(NetworkWorldController.HasCoverage(0, new Vector3(1536, -100, 768)));
+            Assert.IsTrue(NetworkWorldController.HasCoverage(0, new Vector3(768, -100, 1536)));
         }
 
         [Test] public void RepairedMapDeclarationsAdmitExactPortalPositionsWhileUnrelatedMismatchesStayBlocked()

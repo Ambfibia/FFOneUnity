@@ -15,11 +15,11 @@ namespace FFOne.UI
         internal void Bind(string title, string body, string frame, string icon, Action click)
         {
             var heading = this.Q<Label>(className: "nanocom-message-heading");
-            heading.text = FFStyle.Caption(title);
+            heading.SetCopy(FFStyle.Caption(title));
             heading.enableRichText = false;
             AutoFit(heading);
             Body = this.Q<Label>(className: "nanocom-message-body");
-            Body.text = body;
+            Body.SetCopy(body);
             Body.enableRichText = false;
             AutoFit(Body);
             this.Q<Image>(className: "nanocom-message-icon").image = Texture(icon);
@@ -50,6 +50,13 @@ namespace FFOne.UI
         internal readonly int Npc;
         internal readonly string Title, Message, Icon;
         internal readonly bool NanoMission;
+
+        internal MissionCall(string title, string message, string icon)
+        {
+            Title = title;
+            Message = message;
+            Icon = icon;
+        }
 
         internal MissionCall(int npc, string message, string language, int? nano = null)
         {

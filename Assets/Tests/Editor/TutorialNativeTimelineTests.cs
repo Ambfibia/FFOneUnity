@@ -3,7 +3,10 @@ using System.Linq;
 using FFOne.Content;
 using FFOne.Tutorial;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.Timeline;
 using Object = UnityEngine.Object;
 
@@ -13,6 +16,51 @@ namespace FFOne.Tests
     {
         static IEnumerable<TutorialScene> Scenes => TutorialStages.All
             .Select(step => step.Scene).Where(scene => scene != TutorialScene.None).Distinct();
+
+        [UnityTest]
+        public System.Collections.IEnumerator ManualShotKeepsTheSkillPoseThroughThePlayerLoop()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Cinematics/Tutorial/NanoPowerA2Stage.prefab");
+            var stage = Object.Instantiate(prefab).GetComponent<TutorialCinematicStage>();
+            try
+            {
+                var model = stage.Cast.Single().Model.GetComponentInChildren<NativeNpcAnimator>();
+                model.Animator.fireEvents = false;
+                var controller = model.Animator.runtimeAnimatorController;
+                Assert.That(controller, Is.Not.Null);
+                var bones = model.GetComponentInChildren<SkinnedMeshRenderer>().bones;
+                foreach (var track in stage.Timeline.GetOutputTracks().OfType<AudioTrack>())
+                    stage.Director.ClearGenericBinding(track);
+
+                stage.PlayTimeline();
+                var initial = bones.Select(bone => bone.localRotation).ToArray();
+                yield return null;
+                stage.Director.playableGraph.Evaluate(3.35f);
+                var skill = bones.Select(bone => bone.localRotation).ToArray();
+                Assert.That(skill.Where((rotation, i) => Quaternion.Angle(rotation, initial[i]) > 10).Any(), Is.True);
+
+                // Leave the manual clock fixed while Unity runs the regular animation pass.
+                yield return null;
+                yield return null;
+                for (int i = 0; i < bones.Length; i++)
+                    Assert.That(Quaternion.Angle(bones[i].localRotation, skill[i]), Is.LessThan(.1f), bones[i].name);
+                stage.StopTimeline();
+                Assert.That(model.Animator.runtimeAnimatorController, Is.SameAs(controller));
+                Assert.That(model.Play("stand1", true, 0), Is.True);
+                yield return null;
+                yield return null;
+                Assert.That(model.MotionTime, Is.Positive, "Gameplay did not resume after the cut.");
+            }
+            finally { Object.Destroy(stage.gameObject); }
+        }
+
+        [UnityTearDown]
+        public System.Collections.IEnumerator LeavePlayMode()
+        {
+            if (Application.isPlaying) yield return new ExitPlayMode();
+        }
 
         [TestCaseSource(nameof(Scenes))]
         public void DirectorHasBoundNativeTracksAndSupportsReverseScrubbing(TutorialScene scene)

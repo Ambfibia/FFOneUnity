@@ -57,8 +57,15 @@ namespace FFOne.World
         {
             var stream=GetComponent<WorldStreamer>();var view=GetComponent<WorldViewer>();if(view)view.enabled=false;
             float deadline=Time.realtimeSinceStartup+180;
-            var refs=stream.AvailableTiles();var visited=new HashSet<string>();var centers=new HashSet<string>();result.expectedCells=WholeWorld ? 170 : 9;
+            var refs=stream.AvailableTiles();var visited=new HashSet<string>();var centers=new HashSet<string>();result.expectedCells=WholeWorld ? 161 : 9;
             if(refs.Length!=result.expectedCells)throw new InvalidOperationException("Unexpected number of scenes: "+refs.Length);
+            if (WholeWorld)
+            {
+                var published = WorldTileReference.All();
+                if (published.Length != 170 || published.Count(tile => tile.X < 3 && tile.Z < 3) != 9 ||
+                    refs.Any(tile => tile.X < 3 && tile.Z < 3))
+                    throw new InvalidOperationException("The tutorial district must be published separately from overworld coverage.");
+            }
             capture=new RenderTexture(1280,720,24,RenderTextureFormat.ARGB32);capture.Create();stream.View.targetTexture=capture;
             var points=new List<Step>();
             if(WholeWorld)
@@ -136,7 +143,7 @@ namespace FFOne.World
                         var pixels=image.GetPixels32();int varied=pixels.Select(c=>(c.r>>3)*1024+(c.g>>3)*32+(c.b>>3)).Distinct().Count();
                         if((!WholeWorld && varied<32) || pixels.All(c=>c.r<2 && c.g<2 && c.b<2))throw new InvalidOperationException("World camera produced an empty/flat frame: "+varied+" colors");
                         string path=result.steps==1 ? Path.ChangeExtension(ReportPath(),"png") : Path.ChangeExtension(ReportPath(),null)+"-step"+result.steps+".png";
-                        if(!WholeWorld || centers.Count%15==1 || centers.Count==170)File.WriteAllBytes(path,image.EncodeToPNG());result.renderedFrames++;
+                        if(!WholeWorld || centers.Count%15==1 || centers.Count==result.expectedCells)File.WriteAllBytes(path,image.EncodeToPNG());result.renderedFrames++;
                     }
                     finally {RenderTexture.active=previous;Destroy(image);}
                 }

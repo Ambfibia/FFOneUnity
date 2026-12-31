@@ -22,6 +22,15 @@ and MeshCollider share one embedded mesh with triangle pre-baking.
 The materials in `Assets/Environment/Infrastructure/Roads/Sidewalks`
 reuse the diffuse textures of the surrounding Terrain layers.
 
+For a paved Terrain layer, assign the same linear height map as the
+sidewalk material. Set the blue mask remap minimum to 0.5 and the maximum
+to 0.5 plus the material's relief depth in metres. Other height-mapped
+layers start at zero. The game uses this offset to exclude paving on the
+exposed side of the kerb while preserving blends of the other surfaces.
+For render checks, use the world terrain material and `GroundControl.Bind`
+as in `WorldStreamer.PrepareTerrain`. Release the returned texture when
+the preview closes. The saved scene uses Unity's terrain painting material.
+
 Keep the road-facing step below the player capsule's 0.3 m step offset.
 When changing a road grade or moving an intersection, adjust the paving
 as well. Terrain brushes edit the ground underneath the static geometry.

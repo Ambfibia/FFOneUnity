@@ -49,10 +49,11 @@ namespace FFOne.Tests
             var scene = EditorSceneManager.OpenScene(
                 EnvironmentWorldWorkspace.ScenePath(TutorialController.WorldTileId),
                 OpenSceneMode.Additive);
-            var player = new GameObject("cinematic terrain probe");
+            GameObject player = null;
             try
             {
-                NativeWorldColliderTests.AssertTerrain(scene);
+                NativeAuthoredCollisionTests.PlaceTutorialGeometry(scene);
+                player = new GameObject("cinematic terrain probe");
                 var owner = player.AddComponent<TutorialController>();
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);
@@ -60,11 +61,11 @@ namespace FFOne.Tests
                 typeof(TutorialController).GetField("motor", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(owner, motor);
                 Physics.SyncTransforms();
                 foreach (var (position, floor) in new[] {
-                    (new Vector3(566, -100, 665), -101.508f),
-                    (new Vector3(588.4f, -133.5f, 983.8f), -133.243f),
-                    (new Vector3(907, 11, 713), 11.236f),
-                    (new Vector3(907, 11.119f, 687), 11.089f),
-                    (new Vector3(987.9f, 111.2f, 547.3f), 111.252f)
+                    (TutorialController.ToWorld(566, -100, 665), -101.508f),
+                    (TutorialController.ToWorld(588.4f, -133.5f, 983.8f), -133.243f),
+                    (TutorialController.ToWorld(907, 11, 713), 11.236f),
+                    (TutorialController.ToWorld(907, 11.119f, 687), 11.089f),
+                    (TutorialController.ToWorld(987.9f, 111.2f, 547.3f), 111.252f)
                 })
                 {
                     owner.WarpPlayer(position);
@@ -178,11 +179,12 @@ namespace FFOne.Tests
                 var owner = ownerRoot.AddComponent<TutorialController>();
                 var actor = skylineRoot.AddComponent<TutorialActor>();
                 actor.NpcType = 2968; actor.RuntimeId = 2; actor.Class = 25; actor.Hp = 1;
-                skylineRoot.transform.position = new Vector3(973, -76, 702);
+                var position = TutorialController.ToWorld(973, -76, 702);
+                skylineRoot.transform.position = position;
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
                 ((Dictionary<int, TutorialActor>)typeof(TutorialController).GetField("actors", flags).GetValue(owner)).Add(2, actor);
                 typeof(TutorialController).GetMethod("GroundActors", flags).Invoke(owner, new object[] { 1f });
-                Assert.That(skylineRoot.transform.position, Is.EqualTo(new Vector3(973, -76, 702)));
+                Assert.That(skylineRoot.transform.position, Is.EqualTo(position));
             }
             finally { Object.DestroyImmediate(ownerRoot); Object.DestroyImmediate(skylineRoot); }
         }
@@ -200,10 +202,12 @@ namespace FFOne.Tests
                 typeof(TutorialController).GetProperty("ViewCamera").SetValue(owner, view);
                 typeof(TutorialController).GetProperty("Stage").SetValue(owner, TutorialStages.Get(4, 16));
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-                typeof(TutorialController).GetField("warpTarget", flags).SetValue(owner, new Vector3(907.65f, 10.43f, 715.58f));
+                var bridge = TutorialController.ToWorld(907.65f, 10.43f, 715.58f);
+                typeof(TutorialController).GetField("warpTarget", flags).SetValue(owner, bridge);
                 typeof(TutorialController).GetField("pendingWarp", flags).SetValue(owner, 1.5f);
                 typeof(TutorialController).GetMethod("Evaluate", flags).Invoke(owner, null);
                 Assert.That((float)typeof(TutorialController).GetField("fade", flags).GetValue(owner), Is.EqualTo(1));
+                Assert.That(root.transform.position, Is.EqualTo(bridge));
                 Assert.That(Vector3.Distance(view.transform.position, root.transform.position), Is.LessThan(12));
                 Assert.That(owner.Stage.Chapter, Is.EqualTo(5));
                 Assert.That(owner.Stage.Step, Is.Zero);

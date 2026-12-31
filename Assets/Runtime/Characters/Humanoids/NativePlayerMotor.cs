@@ -15,7 +15,7 @@ namespace FFOne
         const float GroundProbeLift = .1f;
         const float ContactTolerance = .005f;
         // The settings and item tables use centimetres. Physics uses metres.
-        public const int MinWalkSpeed = 100, MaxWalkSpeed = 400, DefaultWalkSpeed = 200;
+        public const int MinWalkSpeed = 100, MaxWalkSpeed = 400, DefaultWalkSpeed = 170;
         public const int MinUphillPenalty = 0, MaxUphillPenalty = 2400, DefaultUphillPenalty = 720;
         public const int MinRollbackAcceleration = 10, MaxRollbackAcceleration = 2000, DefaultRollbackAcceleration = 500;
         internal const float WalkSpeed = DefaultWalkSpeed * .01f;
@@ -30,17 +30,22 @@ namespace FFOne
             Mathf.Clamp((int?)preferences?["movement"]?["rollback_acceleration"] ?? DefaultRollbackAcceleration,
                 MinRollbackAcceleration, MaxRollbackAcceleration) * .01f;
 
-        public static float GroundSpeed(float forward, float runBlend = 1, float walkSpeed = WalkSpeed) =>
-            Mathf.Lerp(walkSpeed, forward < 0 ? RunSpeed * .5f : RunSpeed, runBlend);
+        public static float GroundSpeed(float forward, float runBlend = 1, float walkSpeed = WalkSpeed, float runSpeed = RunSpeed) =>
+            Mathf.Lerp(walkSpeed, forward < 0 ? runSpeed * .5f : runSpeed, runBlend);
 
-        // Sample before FaceMovement normalizes the direction. The speed ramp
-        // straddles the point where the animator crossfades between the two gaits.
-        internal static (bool walking, float runBlend) Gait(float side, float forward, bool alt)
+        // Full walking speed from 50% to 70%. Start accelerating before the
+        // pose changes at 80% so the remaining travel can reach a full run.
+        const float AccelerationStart = .7f, RunThreshold = .8f;
+        internal static float WalkRunCrossover(float forward) =>
+            GroundSpeed(forward, Mathf.InverseLerp(AccelerationStart, 1, RunThreshold));
+
+        // Sample stick travel before FaceMovement normalizes the direction.
+        internal static (bool walking, float runBlend, float walkScale) Gait(float side, float forward, bool alt)
         {
             float strength = Mathf.Sqrt(side * side + forward * forward);
-            if (strength == 0) return (false, 1);
-            if (alt) return (true, 0);
-            return (strength < .6f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.42f, .78f, strength)));
+            if (strength == 0) return (false, 0, 0);
+            if (alt) return (true, 0, 1);
+            return (strength <= RunThreshold, Mathf.InverseLerp(AccelerationStart, 1, strength), Mathf.Clamp01(strength / .5f));
         }
 
         // Network direction and the animator use avatar-local axes. Once the
@@ -55,6 +60,46 @@ namespace FFOne
         }
         internal const float JumpCooldown = .5f;
         const float FallThreshold = -Gravity * .5f;
+
+        internal struct WallRun
+        {
+            double blockedSeconds;
+            Vector2 blockedView;
+            bool Stopped => blockedSeconds >= 1;
+
+            // A physical stick rarely reports exactly zero lateral deflection.
+            internal static bool ForwardOnly(float side, float forward) =>
+                forward > 0 && Mathf.Abs(side) <= forward * .1f;
+
+            // Releasing and pressing forward again isn't a change of direction.
+            // Check the raw axes before FaceMovement turns strafing into a run.
+            internal bool SuppressForward(float side, float forward, bool backPressed, Vector2 view)
+            {
+                if ((side != 0 || forward != 0) && !ForwardOnly(side, forward) || backPressed || Stopped &&
+                    (Mathf.Abs(Mathf.DeltaAngle(blockedView.x, view.x)) > .01f || Mathf.Abs(blockedView.y - view.y) > .01f))
+                    this = default;
+                return Stopped && forward > 0;
+            }
+
+            internal bool Check(bool runningForward, CollisionFlags flags, Vector3 requested, Vector3 travelled,
+                float delta, Vector2 view)
+            {
+                if (Stopped) return false;
+                travelled.y = 0;
+                // A side contact can be a glancing blow or a walkable step.
+                // Only count time spent pushing against a wall without advancing.
+                if (!runningForward || (flags & CollisionFlags.Sides) == 0 ||
+                    travelled.sqrMagnitude >= requested.sqrMagnitude * .01f)
+                {
+                    blockedSeconds = 0;
+                    return false;
+                }
+                blockedSeconds += delta;
+                if (!Stopped) return false;
+                blockedView = view;
+                return true;
+            }
+        }
 
         internal struct JumpInput
         {
@@ -121,8 +166,20 @@ namespace FFOne
             if (enabled) motor.Move(Vector3.zero);
         }
 
-        // Retro ForceUpdate applies the same gravity through the apex and caps the fall at -g.
-        public static float AdvanceJump(float velocity, float delta) => Mathf.Max(-Gravity, velocity - Gravity * delta);
+        // Keep launch gravity unchanged and apply the vehicle bonus only to
+        // the part of the step after the apex, including when a frame spans it.
+        public static float AdvanceJump(float velocity, float delta, float fallAcceleration = 0)
+        {
+            if (fallAcceleration == 0 || velocity >= Gravity * delta)
+                return Mathf.Max(-Gravity, velocity - Gravity * delta);
+            if (velocity > 0)
+            {
+                delta -= velocity / Gravity;
+                velocity = 0;
+            }
+            float gravity = Mathf.Max(.01f, Gravity + fallAcceleration);
+            return Mathf.Max(-gravity, velocity - gravity * delta);
+        }
 
         public static bool IsGrounded(CharacterController motor, float vertical)
         {
@@ -144,7 +201,8 @@ namespace FFOne
         }
 
         public static CollisionFlags Step(CharacterController motor, Vector3 horizontal, ref float vertical,
-            ref float jumpAge, float delta, bool jumpHeld, bool launched, bool jumpPadFlight = false)
+            ref float jumpAge, float delta, bool jumpHeld, bool launched, bool jumpPadFlight = false,
+            float fallAcceleration = 0)
         {
             var flags = CollisionFlags.None;
             int count = Mathf.Max(1, Mathf.CeilToInt(delta / (1f / 60)));
@@ -159,7 +217,7 @@ namespace FFOne
                     if (!launchSweep)
                         vertical = jumpPadFlight
                             ? World.WorldJumpPad.Advance(vertical, jumpAge, jumpHeld, dt)
-                            : AdvanceJump(vertical, dt);
+                            : AdvanceJump(vertical, dt, fallAcceleration);
                     jumpAge += dt;
                 }
                 flags = (flags & ~CollisionFlags.Below) | Move(motor, horizontal, ref vertical, dt, grounded);

@@ -20,6 +20,7 @@ namespace FFOne.Tutorial
     public sealed class TutorialActorDefinition
     {
         public int NpcType, MaxHp, Style, Class;
+        public int CompanionNanoId;
         internal bool Hostile => NpcType is >= 2674 and <= 2678;
         public string Name;
         public float Scale = 1, AttackRange, Height, Radius;
@@ -71,6 +72,7 @@ namespace FFOne.Tutorial
         public int RuntimeId, NpcType, Hp, MaxHp, Style, Class;
         public bool IsScenery => NpcType == 2968;
         public bool Hostile, Damaged, Invulnerable, ForceUpdate;
+        internal bool HiddenMarker;
         public string DisplayName;
         public float StunUntil;
         internal FFOne.World.NativeBuffPresentation Status;

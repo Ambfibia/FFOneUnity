@@ -28,7 +28,7 @@ namespace FFOne.Tests
                 .Select(root => root.GetComponent<TutorialEffectPlayback>())
                 .Where(effect => effect).ToArray();
             // Canonical effects, projectiles, combat results and vehicle effects.
-            Assert.AreEqual(319 + 33 + 20 + 3, effects.Length);
+            Assert.AreEqual(319 + 45 + 20 + 3, effects.Length);
             Assert.That(effects.Select(effect => effect.Address), Is.Unique);
             foreach (var name in new[] { "WorldCombatEffects", "WorldNanoEffectLibrary" })
             {

@@ -14,10 +14,10 @@ namespace FFOne.Tests
         [Test]
         public void MovementLessonKeepsTheCliffGapOutsideTheRouteUntilCombat()
         {
-            var gap = new Vector3(547.58f, -106.1829f, 664.207f);
-            var landing = new Vector3(566, -99, 665);
+            var gap = TutorialController.ToWorld(547.58f, -106.1829f, 664.207f);
+            var landing = TutorialController.ToWorld(566, -99, 665);
             var jump = TutorialStages.Get(0, 11);
-            var turn = TutorialController.StartPosition + Vector3.forward * 5.5f;
+            var turn = TutorialController.StartPosition + TutorialScenery.Rotation * Vector3.forward * 5.5f;
             Assert.That(TutorialController.LimitLessonPosition(TutorialStages.Get(0, 9), turn), Is.EqualTo(turn));
             var boundary = TutorialController.LimitLessonPosition(jump, gap);
             Assert.That(Vector3.Distance(gap, boundary), Is.GreaterThan(2));
@@ -28,36 +28,74 @@ namespace FFOne.Tests
             Assert.That(TutorialController.LimitLessonPosition(TutorialStages.Get(1, 0), gap), Is.EqualTo(gap));
         }
 
+        internal static TerrainCollider PlaceTutorialGeometry(UnityEngine.SceneManagement.Scene scene)
+        {
+            var terrain = NativeWorldColliderTests.AssertTerrain(scene);
+            var ground = terrain.GetComponent<TerrainCollider>();
+            var source = terrain.terrainData;
+            var origin = terrain.transform.position;
+            var start = TutorialController.ToAuthored(TutorialController.StartPosition) - origin;
+            int x = Mathf.RoundToInt(start.x / source.heightmapScale.x);
+            int z = Mathf.RoundToInt(start.z / source.heightmapScale.z);
+            int last = source.heightmapResolution - 1;
+            float startHeight = source.GetHeight(x, z);
+            float oppositeHeight = source.GetHeight(last - x, last - z);
+
+            foreach (var root in scene.GetRootGameObjects())
+                root.GetComponent<TutorialScenery>().Place();
+
+            var rotated = terrain.terrainData;
+            Assert.AreNotSame(source, rotated);
+            Assert.AreSame(rotated, ground.terrainData);
+            Assert.False(AssetDatabase.Contains(rotated));
+            Assert.True(AssetDatabase.Contains(source));
+            Assert.AreEqual(startHeight, source.GetHeight(x, z));
+            Assert.AreEqual(oppositeHeight, source.GetHeight(last - x, last - z));
+            Assert.That(rotated.GetHeight(last - x, last - z), Is.EqualTo(startHeight).Within(.02f));
+            Assert.That(rotated.GetHeight(x, z), Is.EqualTo(oppositeHeight).Within(.02f));
+            return ground;
+        }
+
         [Test]
         public void SavedNativeSceneSupportsTheOriginalJumpLessonAndBridge()
         {
             string path = EnvironmentWorldWorkspace.ScenePath(TutorialController.WorldTileId);
             var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
-            var player = new GameObject("native scene route probe");
+            GameObject player = null;
             try
             {
-                var ground = NativeWorldColliderTests.AssertTerrain(scene).GetComponent<TerrainCollider>();
+                var ground = PlaceTutorialGeometry(scene);
                 var colliders = scene.GetComponentsInChildren<Collider>(true);
                 Assert.That(colliders.Count(c => c is MeshCollider || c == ground), Is.GreaterThanOrEqualTo(442));
+                int apartments = 0;
                 foreach (var c in colliders.OfType<MeshCollider>())
                 {
                     Assert.That(c.sharedMesh, Is.Not.Null, c.name);
                     if (!string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c.sharedMesh)))
                     {
-                        WorldSourceBindingsTests.AssertTree(c, PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(c.gameObject));
+                        string prefab = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(c.gameObject);
+                        if (prefab.StartsWith("Assets/Environment/Buildings/Residential/", System.StringComparison.Ordinal))
+                        {
+                            Assert.True(c.enabled && !c.convex && !c.isTrigger && c.sharedMesh.HasPreBakeCollisionMesh(false), prefab);
+                            apartments++;
+                        }
+                        else WorldSourceBindingsTests.AssertTree(c, prefab);
                         continue;
                     }
                     Assert.That(c.sharedMesh.HasPreBakeCollisionMesh(c.convex), Is.True, c.name);
                 }
+                Assert.AreEqual(3, apartments, "Northern shoreline");
                 Physics.SyncTransforms();
-                foreach (var point in new[] { new Vector3(907, 14, 685), new Vector3(908, 14, 682) })
+                foreach (var point in new[] { TutorialController.ToWorld(907, 14, 685), TutorialController.ToWorld(908, 14, 682) })
                     Assert.That(Physics.RaycastAll(point, Vector3.down, 4, ~0, QueryTriggerInteraction.Ignore)
                         .Any(h => h.collider.gameObject.scene == scene && h.normal.y > .9f && h.point.y > 11), Is.True, "Bridge support at " + point);
-                player.transform.position = new Vector3(555.82f, -105, 654.2f);
+                player = new GameObject("native scene route probe");
+                var approach = TutorialController.ToWorld(555.82f, -105, 654.2f);
+                player.transform.position = approach;
                 var motor = player.AddComponent<CharacterController>(); NativePlayerMotor.Configure(motor);
                 VerifyBridgeApproach(motor, scene);
-                NativePlayerMotor.Teleport(motor, new Vector3(555.82f, -105, 654.2f));
-                var destination = new Vector3(566, -99, 665);
+                NativePlayerMotor.Teleport(motor, approach);
+                var destination = TutorialController.ToWorld(566, -99, 665);
                 var lesson = TutorialStages.Get(0, 11);
                 float velocity = 0, age = 0; int jumps = 0;
                 for (int tick = 0; tick < 800; tick++)
@@ -80,13 +118,14 @@ namespace FFOne.Tests
 
         static void VerifyBridgeApproach(CharacterController motor, UnityEngine.SceneManagement.Scene scene)
         {
-            var guide = new Vector3(907, 11.09f, 685);
-            NativePlayerMotor.Teleport(motor, new Vector3(907, 11.2f, 695));
+            var guide = TutorialController.ToWorld(907, 11.09f, 685);
+            NativePlayerMotor.Teleport(motor, TutorialController.ToWorld(907, 11.2f, 695));
             float velocity = 0, age = 0;
+            var direction = TutorialScenery.Rotation * Vector3.back;
             for (int tick = 0; tick < 90; tick++)
-                NativePlayerMotor.Step(motor, Vector3.back * 6, ref velocity, ref age, 1f / 60, false, false);
+                NativePlayerMotor.Step(motor, direction * 6, ref velocity, ref age, 1f / 60, false, false);
             Assert.That(Vector3.Distance(motor.transform.position, guide), Is.LessThan(1.3f), "Walk to Numbuh Two");
-            var camera = guide + new Vector3(0, 3, 9);
+            var camera = guide + TutorialScenery.Rotation * new Vector3(0, 3, 9);
             var sight = guide + Vector3.up - camera;
             Assert.False(Physics.RaycastAll(camera, sight.normalized, sight.magnitude, ~0, QueryTriggerInteraction.Ignore)
                 .Any(hit => hit.collider.gameObject.scene == scene), "The dock must not intercept clicks on Numbuh Two.");

@@ -24,6 +24,7 @@ namespace FFOne.Creation
         DexterShipCutscene cutscene;
         CreationCatalog catalog;
         CharacterCreation draft;
+        AvatarVoice draftVoice;
         VisualElement overlay, panelHost, body, background;
         VisualTreeAsset view;
         ColorPalette colorPalette;
@@ -66,7 +67,7 @@ namespace FFOne.Creation
             busy = false;
             Close();
         }
-        async void Open(int slot)
+        async void Open(int slot, bool playerOnly)
         {
             if (IsOpen || busy) return;
             busy = true;
@@ -76,7 +77,8 @@ namespace FFOne.Creation
             {
                 await frontend.ShowLoadingAsync(FrontendLoadingStage.CharacterCreation);
                 custom = false; customNameText = ""; appearanceOpen = false;
-                draft = new CharacterCreation { Slot = slot, Style = new CharacterStyle { Height = 2, Body = 1 } };
+                draft = new CharacterCreation { Slot = slot, PlayerOnly = playerOnly, Style = new CharacterStyle { Height = 2, Body = 1 } };
+                draftVoice = AvatarVoice.Auto;
                 foreach (var character in frontend.Session.Characters)
                     if (character.Slot == slot && !character.Style.AppearanceComplete)
                     {
@@ -504,6 +506,11 @@ namespace FFOne.Creation
 
             GenderButton("gender-boy", T("ui.character_create.boy", "BOY"), 1);
             GenderButton("gender-girl", T("ui.character_create.girl", "GIRL"), 2);
+            CharacterChoices.Voice(body, draftVoice, T, voice =>
+            {
+                draftVoice = voice;
+                _ = preview.PreviewVoiceAsync(voice, draft.Style.Gender);
+            });
             Stepper("height", SizeLabel(draft.Style.Height, true), delta => { PlaySound(delta < 0 ? "height_down" : "height_up"); draft.Style.Height = (draft.Style.Height + delta + 5) % 5; Appearance(); });
             Stepper("body", SizeLabel(draft.Style.Body, false), delta => { PlaySound(delta < 0 ? "girth_narrow" : "girth_wide"); draft.Style.Body = (draft.Style.Body + delta + 3) % 3; Appearance(); });
             Label("skin-label", T("ui.character_create.skin", "SKIN"));
@@ -603,15 +610,15 @@ namespace FFOne.Creation
                 var picker = FFView.RequireClass<Button>(body, "ff-picker-" + category);
                 int code = hair ? draft.Style.HairColor : draft.Style.EyeColor;
                 picker.SetEnabled(hair || !CreationCatalog.UsesEyeVariants(draft.Style.FaceStyle));
-                ColorPalette.Preview(picker, T("ui.common.palette", "PALETTE"),
-                    ColorPalette.IsCustom(code) ? ColorPalette.Shade(code - ColorPalette.FirstCustom) : colors[code - 1]);
-                picker.clicked += () => colorPalette.Open(picker, picker.text, code, value =>
+                ColorPalette.Preview(picker, T("ui.common.palette", "PALETTE"), ColorPalette.Resolve(code, colors));
+                string title = hair ? T("ui.barber.hair_color", "HAIR COLOR") : T("ui.character_create.eye_color", "EYE COLOR");
+                picker.clicked += () => colorPalette.Open(picker, title, code, value =>
                 {
                     if (hair) draft.Style.HairColor = value;
                     else draft.Style.EyeColor = value;
                     PlaySound("select_color");
                     Appearance();
-                });
+                }, colors, value => preview.PreviewDraftColor(hair, value));
             }
             int pages = (colors.Length + count - 1) / count;
             var left = Required<Button>(body, category + "-page-left");
@@ -727,9 +734,10 @@ namespace FFOne.Creation
             busy = true; body.SetEnabled(false);
             try
             {
-                await session.CreateCharacterAsync(draft, operation.Token);
+                var accepted = await session.CreateCharacterAsync(draft, operation.Token);
                 if (this == null || operation.IsCancellationRequested || operation != creationLifetime) return;
                 int createdSlot = draft.Slot;
+                frontend.SaveCharacterVoice(accepted.Uid, draftVoice);
                 busy = false; Close(false);
                 await frontend.EnterCreatedCharacterAsync(createdSlot);
             }

@@ -37,11 +37,8 @@ namespace FFOne.UI
             PaintQuickChat();
         }
 
-        string QuickChatText(QuickChatItem item)
+        string FormatQuickChat(string text)
         {
-            string key = emoteMenu ? $"ui.hud.chat.emote.{item.Id}" : $"ui.hud.chat.quick.{item.Parent}.{item.Id}";
-            string text = LocalizationCatalog.Lookup(key, language);
-            if (text == key) text = item.English;
             if (text.Contains("{location}")) text = text.Replace("{location}", minimap.District);
             if (text.Contains("{mission}"))
             {
@@ -68,11 +65,15 @@ namespace FFOne.UI
                 for (int i = 0; i < items.Length; i++)
                 {
                     var item = items[i];
-                    string caption = QuickChatText(item);
+                    string key = emoteMenu ? $"ui.hud.chat.emote.{item.Id}" : $"ui.hud.chat.quick.{item.Parent}.{item.Id}";
+                    string template = LocalizationCatalog.Lookup(key, language);
+                    var label = new Label { name = "quick-label", pickingMode = PickingMode.Ignore, enableRichText = false };
+                    label.text = FormatQuickChat(template == key ? item.English : template);
+                    if (template != key) LocalizationTarget.Bind(label, key, FormatQuickChat);
                     bool open = item.Submenu && selected == item.Id;
                     var button = new Button(() => {
                         if (item.Submenu) { PaintQuickChat(open ? -1 : item.Id); return; }
-                        _ = SubmitQuickChat(item, caption);
+                        _ = SubmitQuickChat(item, label.text);
                     }) { name = $"quick-item-{item.Parent}-{item.Id}" };
                     button.AddToClassList("ff-button");
                     button.AddToClassList("ff-quick-choice");
@@ -80,7 +81,6 @@ namespace FFOne.UI
                     button.EnableInClassList("ff-quick-choice--open", open);
                     button.EnableInClassList("ff-quick-choice--emote", emoteMenu && first);
                     column.Add(button);
-                    var label = new Label(caption) { name = "quick-label", pickingMode = PickingMode.Ignore, enableRichText = false };
                     label.AddToClassList("ff-label");
                     label.AddToClassList("ff-quick-choice-copy");
                     button.Add(label);

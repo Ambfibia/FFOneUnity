@@ -94,25 +94,44 @@ namespace FFOne.UI
             // The Past rewards can arrive while the destination camera is still loading.
             if (interactionSuspended || !NanoRewardWorld || !NanoRewardWorld.IsReady) rewardRecoveryChecked = false;
             else if (session.Snapshot.Nanos.Any(nano => nano.Id == id && nano.SkillId == 0)) StartNanoReward(id);
-            if (showNpcMessagesInChat) AppendNpcChat("", T("Nano acquired: ", "Получено нано: ") + item.Name);
+            if (showNpcMessagesInChat)
+            {
+                string name = item.Name;
+                AppendChat(ChatChannel.All, ChatLine.Localized("ui.hud.chat.reward.nano", text => text.Replace("{name}", name)));
+                RefreshChat(chatView);
+            }
         }
         readonly Queue<MissionCall> missionLines = new();
         VisualElement missionDialogue;
         WorldEntity conversationNpc;
         VisualElement conversationBlackout;
         IVisualElementScheduledItem conversationReveal;
+        DialogueCameraMode DialogueMode => NanoRewardWorld ? NanoRewardWorld.DialogueMode : DialogueCameraMode.Normal;
+
+        void ApplyConversationCamera()
+        {
+            Windows.View?.EnableInClassList("npc-dialogue-fullscreen", DialogueMode != DialogueCameraMode.Normal);
+            if (DialogueMode != DialogueCameraMode.Stationary) return;
+            conversationReveal?.Pause();
+            conversationBlackout?.RemoveFromHierarchy();
+        }
 
         // Only the letterboxed menus own the world view. Vendor, barber and
         // transport screens use their own portraits and preview cameras.
         internal int? ConversationNpcId => (Windows.Current is GameplayWindow.NpcMissions or GameplayWindow.Journal ||
             Windows.View?.ClassListContains("npc-service-root") == true) ? conversationNpc?.Id : null;
 
-        bool CanShowMissionMessage => Windows.Current is null or GameplayWindow.NanoCom &&
+        bool CanShowMissionMessage => !DetachedCameraActive && Windows.Current is null or GameplayWindow.NanoCom &&
             conversationNpc == null && currentInvitation == null && !interactionSuspended && prompt == null && rewardView == null;
 
         void ClearConversation()
         {
-            if (conversationNpc != null) worldAnnotations?.DismissGreeting(conversationNpc.Id, keepQuest: showBalloons);
+            if (conversationNpc != null)
+            {
+                worldAnnotations?.DismissGreeting(conversationNpc.Id, keepQuest: false);
+                var actor = ResolveServiceNpc?.Invoke(conversationNpc.Id);
+                if (actor) actor.InConversation = false;
+            }
             conversationNpc = null;
             missionMenuParent = null;
         }
@@ -120,6 +139,7 @@ namespace FFOne.UI
         void UpdateNpcConversation()
         {
             if (disposed) return;
+            ApplyConversationCamera();
             WorldEntity next = Windows.Current switch {
                 GameplayWindow.NpcServices => serviceMenuNpc,
                 GameplayWindow.NpcMissions => missionMenuNpc,
@@ -134,6 +154,11 @@ namespace FFOne.UI
             var previous = conversationNpc;
             ClearConversation();
             conversationNpc = next;
+            if (next != null)
+            {
+                var actor = ResolveServiceNpc?.Invoke(next.Id);
+                if (actor) actor.InConversation = true;
+            }
             if (ConversationNpcId.HasValue || previous != null &&
                 previousWindow is GameplayWindow.NpcServices or GameplayWindow.NpcMissions or GameplayWindow.Journal &&
                 ConversationCamera.FadeOnExit(WorldNpcCatalog.Load().Find(previous.NpcType)?.Category ?? 0))
@@ -178,27 +203,12 @@ namespace FFOne.UI
                 if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(next.NpcType), greeting);
             }
             else PublishNpcSpeech(next, greeting);
-            var cue = GreetingCue(speaker, transportHub?.Npc == next.NpcType, quest);
-            if (cue != null) ServiceVoice?.Invoke(next, cue);
-        }
-
-        internal static string GreetingCue(WorldNpcDefinition speaker, bool pilot, bool quest)
-        {
-            if (quest) return "QGreeting";
-            if (speaker?.VoiceOverrides?.ContainsKey("Greeting") == true) return "Greeting";
-            if (pilot) return null;
-            // Shared vendor banks also belong to robot and monkey models. Their
-            // generic pitch is independent of the speaker's own written directions.
-            if (speaker is { IsVendor: true, VoiceOwner: string bank } &&
-                (bank.StartsWith("M_", StringComparison.OrdinalIgnoreCase) ||
-                 bank.StartsWith("F_", StringComparison.OrdinalIgnoreCase) ||
-                 bank.Equals("mvehicle", StringComparison.OrdinalIgnoreCase) ||
-                 bank.Equals("fvehicle", StringComparison.OrdinalIgnoreCase))) return null;
-            return "Greeting";
+            ServiceVoice?.Invoke(next, quest ? "QGreeting" : "Greeting");
         }
 
         void RevealConversation()
         {
+            if (DialogueMode == DialogueCameraMode.Stationary) return;
             // The blackout covers the menu and survives closing or replacing it.
             if (conversationBlackout == null)
             {
@@ -419,12 +429,12 @@ namespace FFOne.UI
         void AppendNpcChat(string speaker, string message)
         {
             string line = string.IsNullOrEmpty(speaker) ? message : speaker + ": " + message;
-            AppendChat(ChatChannel.All, line);
+            AppendChat(ChatChannel.All, new ChatLine(line));
             RefreshChat(chatView);
         }
 
         // The hint covers NanoCom's left-hand shortcuts, including race cancellation.
-        bool CanShowWorldWelcome => !Windows.IsOpen && worldAnnotations?.ShowingDelivery != true;
+        bool CanShowWorldWelcome => !DetachedCameraActive && !Windows.IsOpen && worldAnnotations?.ShowingDelivery != true;
 
         void TickFirstUse(float delta)
         {
@@ -452,7 +462,7 @@ namespace FFOne.UI
                 worldWelcome = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-world-welcome");
                 FFView.RequireClass<Label>(worldWelcome, "ff-world-welcome-body").text = hint.message;
                 var dismiss = FFView.RequireClass<Button>(worldWelcome, "ff-world-welcome-dismiss");
-                dismiss.tooltip = T("Dismiss", "Закрыть");
+                dismiss.tooltip = T("ui.mission_dialogue.dismiss");
                 dismiss.clicked += DismissWorldWelcome;
                 layers.Add(worldWelcome, UiLayer.Hint);
                 if (showNpcMessagesInChat) AppendNpcChat(NpcSpeaker(730), hint.message);
@@ -534,7 +544,7 @@ namespace FFOne.UI
                 if (!presented && revealAge >= GameplayNanoComMessage.RevealSeconds)
                 {
                     presented = true;
-                    NanoComPresented?.Invoke(call.Npc, call.NanoMission);
+                    if (call.Npc > 0 || call.NanoMission) NanoComPresented?.Invoke(call.Npc, call.NanoMission);
                 }
             }).Every(16);
         }

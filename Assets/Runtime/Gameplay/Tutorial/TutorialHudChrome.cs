@@ -100,7 +100,11 @@ namespace FFOne.Tutorial
             if (!tutorialNpcMessagesInChat || tutorialChatHistory == null || string.IsNullOrWhiteSpace(text)) return false;
             var rows = tutorialChatHistory.contentContainer;
             if (rows.childCount >= 50) rows.RemoveAt(0);
-            GameplayChatPresentation.AddLine(tutorialChatHistory, GameplayChatPresentation.Timestamp(tutorialChatTimestamp) + text, tone);
+            // Spoken guidance and NPC dialogue are transcripts, even if a subtitle has a key.
+            var source = tone == "instruction" ? LocalizedText.Source(text) : null;
+            var line = source != null && source.Key.StartsWith("tutorial.instruction.", StringComparison.Ordinal)
+                ? ChatLine.Localized(source.Key) : new ChatLine(text);
+            GameplayChatPresentation.AddLine(tutorialChatHistory, line, Language, GameplayChatPresentation.Timestamp(tutorialChatTimestamp), tone);
             GameplayChatPresentation.ScrollToLatest(tutorialChatHistory);
             return true;
         }
@@ -154,8 +158,8 @@ namespace FFOne.Tutorial
 
         void ShowTutorialBubble(TutorialActor speaker, string line)
         {
+            DismissTutorialBubble();
             bubbleSpeaker = speaker;
-            missionBubble?.RemoveFromHierarchy();
             missionBubble = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-speech");
             missionBubble.AddToClassList("world-speech--quest");
             missionBubbleTail = FFView.RequireClass<VisualElement>(missionBubble, "world-speech-tail");
@@ -163,6 +167,14 @@ namespace FFOne.Tutorial
             GameplayWorldAnnotations.SetNpcSpeech(missionBubbleText, line);
             tutorialHudRoot.Add(missionBubble);
             bubbleStarted = Time.time;
+        }
+
+        void DismissTutorialBubble()
+        {
+            missionBubble?.RemoveFromHierarchy();
+            missionBubble = missionBubbleTail = null;
+            missionBubbleText = null;
+            bubbleSpeaker = null;
         }
 
         void QueueTutorialCall(MissionCall call, bool showCard = true)
@@ -178,10 +190,7 @@ namespace FFOne.Tutorial
                 if (!bubbleSpeaker || !tutorialBalloons ||
                     Time.time - bubbleStarted > GameplayWorldAnnotations.SpeechLifetime(missionBubbleText.resolvedStyle.height))
                 {
-                    missionBubble.RemoveFromHierarchy();
-                    missionBubble = missionBubbleTail = null;
-                    missionBubbleText = null;
-                    bubbleSpeaker = null;
+                    DismissTutorialBubble();
                 }
                 else
                 {
@@ -306,7 +315,7 @@ namespace FFOne.Tutorial
             bool inMissionLesson = worldVisible && Stage.Chapter is >= 2 and <= 4;
             TutorialActor npc = null;
             if (inMissionLesson) actors.TryGetValue(ObjectiveNpc, out npc);
-            int symbolEffect = npc && npc.Hp > 0
+            int symbolEffect = npc && npc.Hp > 0 && npc.RuntimeId != interacting
                 ? TutorialMissionSymbolEffect(npc.NpcType, currentTask) : 0;
             if (missionSymbolEffect != symbolEffect)
             {
@@ -338,6 +347,10 @@ namespace FFOne.Tutorial
             }
             bool returnToGuide = worldVisible && Stage.Chapter == 5 && Stage.Step == 7;
             if (returnToGuide && Actor(ObjectiveNpc)) goal = Actor(ObjectiveNpc).transform;
+            // Some goals use a separate invisible waypoint at the speaker's feet.
+            if (goal && interacting != 0 && actors.TryGetValue(interacting, out var speaker) && speaker &&
+                Vector3.ProjectOnPlane(goal.position - speaker.transform.position, Vector3.up).sqrMagnitude < .01f)
+                goal = null;
             BindTutorialMarker(TutorialMissionGoal, ref missionGoal, goal, GameplayMissionProgression.WaypointEffect,
                 returnToGuide ? 1 : GameplayMissionProgression.WaypointScale, returnToGuide ? -1 : 0);
         }
@@ -370,12 +383,12 @@ namespace FFOne.Tutorial
         void ReleaseTutorialChrome()
         {
             missionCalls.Clear();
-            missionBubble = missionBubbleTail = missionCall = null;
-            bubbleSpeaker = null;
+            DismissTutorialBubble();
+            missionCall = null;
             if (tutorialMovementMarker && effects) effects.DestroyNamed("Tutorial movement marker");
             if (effects) { effects.DestroyNamed(TutorialMissionSymbol); effects.DestroyNamed(TutorialMissionGoal); }
             missionSymbol = missionGoal = null; missionSymbolEffect = 0; missionSymbolMesh = null;
-            missionCallAge = 0; missionCallFrame = -1; openingCall = null; missionBubbleText = null;
+            missionCallAge = 0; missionCallFrame = -1; openingCall = null;
             tutorialMovementMarker = null; tutorialChat = null; tutorialHudStatus = null;
             tutorialChatHistory = null; lastComputressGuidance = lastTutorialInstruction = null;
             tutorialLastCombatResult = tutorialLastDamage = float.NegativeInfinity;

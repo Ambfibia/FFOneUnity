@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 
 namespace FFOne.Network
 {
+    // Voice is a local presentation preference. Protocol 0104 has no voice field.
+    internal enum AvatarVoice { Auto, Male, Female }
+
     // Protocol coordinates are centimetres, with Z up. Renderers convert to Unity metres (X,Z,Y).
     public sealed class CharacterInfo
     {
@@ -13,6 +17,10 @@ namespace FFOne.Network
         public string FirstName { get; internal set; } = "";
         public string LastName { get; internal set; } = "";
         public string DisplayName => (FirstName + " " + LastName).Trim();
+        internal AvatarVoice Voice { get; set; }
+        internal bool MaleVoice => UsesMaleVoice(Voice, Style.Gender);
+        internal static bool UsesMaleVoice(AvatarVoice voice, int gender) =>
+            voice == AvatarVoice.Male || voice == AvatarVoice.Auto && gender == 1;
         public CharacterStyle Style { get; internal set; } = new CharacterStyle();
         public EquipmentItem[] Equipment { get; internal set; } = new EquipmentItem[9];
         public int X { get; internal set; }
@@ -23,6 +31,11 @@ namespace FFOne.Network
 
     public sealed class CharacterStyle
     {
+        // Hair and eyes retain their original indices. Bit 24 tags a literal RGB value,
+        // including black and the dark blues which overlap palette indices.
+        internal const int RgbTag = 0x01000000;
+        internal static bool IsRgb(int color) => (color >> 24) == 1;
+
         public int NameCheck;
         public int Gender = 1;
         public int FaceStyle = 1;
@@ -49,6 +62,7 @@ namespace FFOne.Network
     public sealed class CharacterCreation
     {
         public int Slot = 1;
+        public bool PlayerOnly;
         public string FirstName = "";
         public string LastName = "";
         public int FirstNameCode;
@@ -68,6 +82,26 @@ namespace FFOne.Network
         public long ExistingUid;
     }
 
+    internal sealed class WorldClock
+    {
+        const int MillisecondsPerMinute = 5_000;
+        const int MinutesPerDay = 24 * 60;
+        readonly int phase;
+        readonly Stopwatch elapsed = Stopwatch.StartNew();
+
+        internal WorldClock(int millisecondsSinceMidnight)
+        {
+            if (millisecondsSinceMidnight < 0 || millisecondsSinceMidnight >= MinutesPerDay * MillisecondsPerMinute)
+                throw new ProtocolException("World time is outside the day.");
+            phase = millisecondsSinceMidnight;
+        }
+
+        // Anchor at network receipt so load screens and timeScale do not pause the clock.
+        internal int MinuteOfDay => MinuteAfter(elapsed.ElapsedMilliseconds);
+        internal int MinuteAfter(long elapsedMilliseconds) =>
+            (int)((phase + elapsedMilliseconds) / MillisecondsPerMinute % MinutesPerDay);
+    }
+
     public sealed class WorldEntry
     {
         public int PlayerId { get; internal set; }
@@ -82,6 +116,7 @@ namespace FFOne.Network
         public int FusionMatter { get; internal set; }
         public int MapNumber { get; internal set; }
         public ulong ServerTime { get; internal set; }
+        internal WorldClock Clock { get; set; }
         public byte[] RawLoadData { get; internal set; }
         internal bool FullUi;
         internal volatile bool FullUiPending;

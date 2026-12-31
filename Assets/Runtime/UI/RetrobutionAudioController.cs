@@ -22,6 +22,7 @@ namespace FFOne.UI
         public const string CreatorTheme = "audio/music/charactercreation_loop";
         public enum Mode { Lobby, Loading, Creation, Tutorial, World }
         public Mode CurrentMode { get; private set; }
+        internal float WorldAmbienceGain => CurrentMode == Mode.World ? ambientGain : 0;
         public RetrobutionAudioChannel Bgm { get; private set; }
         public RetrobutionAudioChannel Ambient { get; private set; }
         public AudioSource Creator { get; private set; }
@@ -188,7 +189,16 @@ namespace FFOne.UI
             foreach (var voice in npcVoices) voice.Stop();
         }
 
-        static string VoiceAddress(string owner, string cue, string locale, bool firstUse)
+        static bool VoiceAvailable(string address)
+        {
+#if UNITY_EDITOR
+            // Edit-mode previews can resolve the actual take without a player content build.
+            if (!Application.isPlaying) return ContentAssets.Load<AudioClip>(address);
+#endif
+            return ContentAssets.Known(address);
+        }
+
+        internal static string VoiceAddress(string owner, string cue, string locale, bool firstUse)
         {
             // XDT owners and the retained desktop voice folders can have different names.
             string folder = owner.Trim().ToLowerInvariant() switch
@@ -215,20 +225,20 @@ namespace FFOne.UI
                 if (firstUse)
                 {
                     string exact = prefix + key;
-                    return ContentAssets.Known(exact) ? exact : null;
+                    return VoiceAvailable(exact) ? exact : null;
                 }
                 for (int i = 0; i < count; i++)
                 {
                     int number = 1 + (firstTake + i) % count;
                     string take = cue == "QGreeting" ? key : key + "0" + number;
                     string prefixed = prefix + stem + "_" + take;
-                    if (ContentAssets.Known(prefixed)) return prefixed;
-                    if (ContentAssets.Known(prefix + take)) return prefix + take;
+                    if (VoiceAvailable(prefixed)) return prefixed;
+                    if (VoiceAvailable(prefix + take)) return prefix + take;
                     // Some CommOut takes are published with a single digit in both locales.
                     if (cue == "CommOut")
                     {
                         string unpadded = prefix + stem + "_" + key + number;
-                        if (ContentAssets.Known(unpadded)) return unpadded;
+                        if (VoiceAvailable(unpadded)) return unpadded;
                         // CharacterCreation's UI sound routes point to these existing clips.
                         // All three Gunter routes share the same AudioClip.
                         string alias = folder switch
@@ -237,12 +247,13 @@ namespace FFOne.UI
                             "gunter" => prefix + "call2",
                             _ => null
                         };
-                        if (alias != null && ContentAssets.Known(alias)) return alias;
+                        if (alias != null && VoiceAvailable(alias)) return alias;
                     }
                 }
                 return null;
             }
-            return Address(locale) ?? (locale == "en" ? null : Address("en"));
+            return Address(locale) ?? (locale == "en" ? null : Address("en")) ??
+                (cue == "QGreeting" ? VoiceAddress(owner, "Greeting", locale, false) : null);
         }
 
         internal Task PlayNpcVoice(WorldNpcDefinition npc, string cue, string locale, float gain, CancellationToken cancellation, Transform speaker) =>
@@ -256,7 +267,7 @@ namespace FFOne.UI
             if (string.IsNullOrEmpty(cue) || gain <= 0 || AudioListener.volume <= 0 ||
                 cancellation.IsCancellationRequested || CurrentMode is not (Mode.World or Mode.Tutorial)) return;
             bool firstUse = cue.StartsWith("FirstUse", StringComparison.OrdinalIgnoreCase);
-            if (address != null && !ContentAssets.Known(address)) address = null;
+            if (address != null && !VoiceAvailable(address)) address = null;
             if (address == null && !string.IsNullOrWhiteSpace(owner)) address = VoiceAddress(owner, cue, locale, firstUse);
             if (address == null) return;
             // AvatarUtil plays CommOut through SoundUtil, independent of the NPC's own voice.
@@ -414,7 +425,7 @@ namespace FFOne.UI
             }
             Bgm.Tick(Time.unscaledDeltaTime, CurrentMode != Mode.Tutorial && musicEnabled ? musicGain : 0);
             // CnGuiCharSelection.ResetMusicOff mutes ambience immediately.
-            Ambient.Tick(Time.unscaledDeltaTime, CurrentMode == Mode.World ? ambientGain : 0);
+            Ambient.Tick(Time.unscaledDeltaTime, WorldAmbienceGain);
         }
 
         void RefreshWorldAudio(float now)

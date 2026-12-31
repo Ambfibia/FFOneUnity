@@ -35,7 +35,7 @@ namespace FFOne.UI
                 trade?.Snapshot.Phase == GameplayTradePhase.OutgoingOffer || trade?.Snapshot.Phase == GameplayTradePhase.IncomingOffer || disposed || interactionSuspended || session.Snapshot.Hp <= 0) return;
             if (npc == null || definition == null || npc.Hidden || !npc.Interactable || (!definition.IsBank && !definition.IsVendor)) return;
             serviceNpc = npc; serviceDefinition = definition; serviceBank = definition.IsBank; serviceClosing = serviceBuyback = false;
-            vendorListings = Array.Empty<VendorListing>(); serviceMessage = language == "ru" ? "Ожидание сервера…" : "Waiting for server…";
+            vendorListings = Array.Empty<VendorListing>(); serviceMessage = LocalizationCatalog.Lookup("ui.services.waiting_for_server", language);
             Windows.Open(GameplayWindow.Service);
             _ = BeginService(serviceBank ? ProtocolServices.BankOpened : ProtocolServices.Started,
                 () => serviceBank ? serviceClient.OpenBankAsync(npc.Id, serviceToken) : serviceClient.StartVendorAsync(npc.Id, npc.NpcType, serviceToken));
@@ -58,7 +58,7 @@ namespace FFOne.UI
         void TickServices()
         {
             if (servicePending != 0 && Time.unscaledTime >= serviceDeadline)
-                FaultService(language == "ru" ? "Нет подтверждения операции. Для синхронизации войдите в мир заново." : "Operation not acknowledged. Re-enter the world to synchronize.");
+                FaultService(LocalizationCatalog.Lookup("ui.services.operation_not_acknowledged_re_enter_the_world", language));
             if (ServiceActive && session.Snapshot.Hp <= 0 && !serviceClosing) _ = CloseService();
             if (serviceClosing && servicePending == 0 && !inventoryPending) _ = CloseService();
         }
@@ -78,8 +78,8 @@ namespace FFOne.UI
             if (u.Failed)
             {
                 serviceMessage = expected == ProtocolServices.BankOpened && u.Error == 2
-                    ? language == "ru" ? "Для этого банка нужна карта доступа." : "A membership card is required for this bank."
-                    : language == "ru" ? "Сервер отклонил операцию." : "The server rejected the operation.";
+                    ? LocalizationCatalog.Lookup("ui.services.a_membership_card_is_required_for_this", language)
+                    : LocalizationCatalog.Lookup("ui.services.the_server_rejected_the_operation", language);
                 if (expected == ProtocolServices.BankClosed) serviceClosing = false;
             }
             else
@@ -185,8 +185,8 @@ namespace FFOne.UI
             var list = root.Q<ScrollView>(className: "ff-bank-viewport");
             var status = root.Q<Label>("service-status");
             status.text = serviceMessage.Length > 0 ? serviceMessage
-                : servicePending != 0 ? T("Waiting for server…", "Ожидание сервера…")
-                : T("Right-click an item to deposit it, or drag between slots.", "ПКМ кладёт предмет в банк. Можно перетаскивать.");
+                : servicePending != 0 ? T("ui.services.waiting_for_server")
+                : T("ui.services.right_click_an_item_to_deposit_it");
             // Remove previous bank button bindings as their visual lifetime ends on refresh.
             foreach (var old in itemSlots.Keys.Where(slot => list.Contains(slot)).ToArray()) itemSlots.Remove(old);
             list.Clear();
@@ -209,7 +209,7 @@ namespace FFOne.UI
                     PaintServiceItem(button, item); BindItemDrag(button, ItemContainer.Bank, slot); button.SetEnabled(ready); grid.Add(button);
                 }
                 if (ready && serviceMessage.Length == 0 && query.Length > 0 && grid.childCount == 0)
-                    status.text = T("No bank items match your search.", "В банке нет предметов по этому запросу.");
+                    status.text = T("ui.services.no_bank_items_match_your_search");
             }
         }
         void PaintServiceItem(Button button, GameplayItemState item)
@@ -228,7 +228,7 @@ namespace FFOne.UI
             if (!ServiceCanAct) return;
             if (content == null)
             {
-                serviceMessage = T("Item details are unavailable.", "Сведения о товаре недоступны.");
+                serviceMessage = T("ui.services.item_details_are_unavailable");
                 RefreshService();
                 return;
             }
@@ -246,7 +246,7 @@ namespace FFOne.UI
             }
             ShowVendorItem(content, VendorAction.Buy, row.Price, Math.Max(1, content.MaxStack), async quantity =>
             {
-                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("Inventory is full.", "Инвентарь заполнен."));
+                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("ui.services.inventory_is_full"));
                 var item = row.Item; item.Option = quantity; item.TimeLimit = 0; servicePendingItem = item; servicePendingSlot = slot;
                 await BeginService(ProtocolServices.Bought, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, row.SourceSlot, item, slot, token: serviceToken));
             });
@@ -284,7 +284,7 @@ namespace FFOne.UI
             int count = item.ItemType == 7 ? Math.Max(1, item.Option & 0xffff) : 1;
             ShowVendorItem(content, VendorAction.Buyback, content.SellPrice * count, 1, async _ =>
             {
-                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("Inventory is full.", "Инвентарь заполнен."));
+                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("ui.services.inventory_is_full"));
                 servicePendingItem = item; servicePendingSlot = slot;
                 await BeginService(ProtocolServices.Restored, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, index + 1, item, slot, true, serviceToken));
             });

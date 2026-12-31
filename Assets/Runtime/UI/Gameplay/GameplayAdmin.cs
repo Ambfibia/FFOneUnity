@@ -12,7 +12,9 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        bool AdminAvailable => chatUserLevel <= ChatCommandCatalog.Developer && SocialAvailable &&
+        internal string AdminOutputDirectory { get; set; } = System.IO.Path.GetDirectoryName(Application.dataPath);
+
+        bool AdminAvailable => ChatCommandCatalog.HasAdminAccess(chatUserLevel) && SocialAvailable &&
             session.Snapshot.IsActive && !session.Snapshot.IsTutorial && !rewardPreview && pendingChatReply == null;
 
         enum AdminPage { Items, Nanos, Npcs }
@@ -33,20 +35,22 @@ namespace FFOne.UI
             var switches = Find<VisualElement>("switches");
             var stats = Find<VisualElement>("stats");
             GameplayAdminMap map = null;
-            Find<Label>("title").text = T("ADMIN MENU", "МЕНЮ АДМИНИСТРАТОРА");
+            Find<Label>("title").text = T("ui.admin.admin_menu");
             Find<Button>("close").clicked += () => Windows.Close();
             var selectCatalog = BindAdminBrowser(catalog, Status,
                 (entry, amount) => _ = Execute(() => GiveAdminItem(entry, amount)),
                 (entry, amount) => _ = Execute(() => SummonAdminNpc(entry, amount)));
             var persist = Find<Button>("persist");
-            persist.text = T("Make last summon permanent", "Сделать последний призыв постоянным");
+            persist.text = T("ui.admin.make_last_summon_permanent");
             persist.clicked += () => _ = Execute(async () =>
             {
                 await EditWorld(new AdminRequest { action = "persist" });
-                return T("Last summon saved.", "Последний призыв сохранён.");
+                return T("ui.admin.last_summon_saved");
             });
             var refreshStats = BindAdminStats(stats, (key, value) => Execute(() => ApplyAdminValue(key, value)));
+            BindTranslationControls(root, Status);
             BindAdminSwitches(switches);
+            BindLocationReport(switches, Status);
 
             var items = Find<Button>("items");
             var nanos = Find<Button>("nanos");
@@ -58,8 +62,11 @@ namespace FFOne.UI
             var quests = Find<Button>("quests");
             var nearPanel = Find<VisualElement>("near-panel");
             var questPanel = Find<VisualElement>("quest-panel");
+            var motion = Find<Button>("motion");
+            var motionPanel = Find<VisualElement>("motion-panel");
+            Action showMotion = null;
             int waypointFilter = 0;
-            var pages = new[] { items, nanos, character, npcs, teleport, labels, nearby, quests };
+            var pages = new[] { items, nanos, character, npcs, teleport, labels, nearby, quests, motion };
             var refreshNearby = BindAdminNearby(nearPanel, Execute, Status, () => waypointFilter, () => waypointFilter = 0);
             Action refreshQuests = null;
             refreshQuests = BindAdminQuests(questPanel, Execute, Status, type =>
@@ -67,23 +74,24 @@ namespace FFOne.UI
                 waypointFilter = type;
                 Select(nearby);
             });
-            Tab(items, T("ITEMS", "ПРЕДМЕТЫ"));
-            Tab(nanos, T("NANOS", "НАНО"));
-            Tab(character, T("CHARACTER", "ПЕРСОНАЖ"));
-            if (CanSummonNpc) Tab(npcs, "NPC");
+            Tab(items, T("ui.admin.items"));
+            Tab(nanos, T("ui.admin.nanos"));
+            Tab(character, T("ui.admin.character"));
+            if (CanSummonNpc) Tab(npcs, T("ui.admin.npc"));
             else npcs.AddToClassList("ff-admin-hidden");
-            Tab(teleport, T("TELEPORT", "ТЕЛЕПОРТ"));
-            Tab(labels, T("LABELS", "МЕТКИ"));
-            if (CanSummonNpc) Tab(nearby, T("NEARBY", "РЯДОМ"));
+            Tab(teleport, T("ui.admin.teleport"));
+            Tab(labels, T("ui.admin.labels"));
+            if (CanSummonNpc) Tab(nearby, T("ui.admin.nearby"));
             else nearby.AddToClassList("ff-admin-hidden");
-            Tab(quests, T("QUEST", "КВЕСТ"));
+            Tab(quests, T("ui.admin.quest"));
+            Tab(motion, T("ui.motion.tab"));
             int lastTab = PlayerPrefs.GetInt("FFOne.Admin.Tab", 0);
             Select((uint)lastTab < pages.Length && !pages[lastTab].ClassListContains("ff-admin-hidden") ? pages[lastTab] : items);
             root.RegisterCallback<DetachFromPanelEvent>(_ => PlayerPrefs.Save());
 
             void Tab(Button button, string text)
             {
-                FFView.RequireClass<Label>(button, "ff-admin-tab-label").text = text;
+                FFView.RequireClass<Label>(button, "ff-admin-tab-label").SetCopy(text);
                 button.clicked += () =>
                 {
                     if (button.ClassListContains("ff-admin-current")) return;
@@ -98,6 +106,7 @@ namespace FFOne.UI
                 PlayerPrefs.SetInt("FFOne.Admin.Tab", Array.IndexOf(pages, active));
                 nearPanel.EnableInClassList("ff-admin-hidden", active != nearby);
                 questPanel.EnableInClassList("ff-admin-hidden", active != quests);
+                motionPanel.EnableInClassList("ff-admin-hidden", active != motion);
                 foreach (var button in tabs.Children())
                     button.EnableInClassList("ff-admin-current", button == active);
                 catalog.EnableInClassList("ff-admin-hidden", active != items && active != nanos && active != npcs);
@@ -105,7 +114,12 @@ namespace FFOne.UI
                 persist.EnableInClassList("ff-admin-hidden", active != npcs);
                 mapPanel.EnableInClassList("ff-admin-hidden", active != teleport);
                 switches.EnableInClassList("ff-admin-hidden", active != labels);
-                if (active == nearby)
+                if (active == motion)
+                {
+                    showMotion ??= BindAdminMotion(motionPanel, Status);
+                    showMotion();
+                }
+                else if (active == nearby)
                     Activate(() => _ = Execute(refreshNearby));
                 else if (active == quests)
                     refreshQuests();
@@ -120,7 +134,7 @@ namespace FFOne.UI
                         adminTemplatesLoaded = true;
                         adminNpcEntries = null;
                         selectCatalog(AdminPage.Npcs);
-                        return T("Choose an NPC, monster, group or egg.", "Выберите NPC, моба, группу или яйцо.");
+                        return T("ui.admin.choose_an_npc_monster_group_or_egg");
                     }));
                 }
                 else if (active == teleport)
@@ -129,18 +143,15 @@ namespace FFOne.UI
                     Vector3? position = state.MapNumber == 0 ? state.WorldPosition : null;
                     if (map == null) map = new GameplayAdminMap(mapPanel, language, position, command => _ = Execute(() => TeleportAdmin(command)));
                     else map.SetPlayer(position);
-                    Status(T("Click to mark a destination. Drag to pan and scroll to zoom.",
-                        "Выберите точку щелчком. Перетаскивайте карту мышью, меняйте масштаб колесом."), false);
+                    Status(T("ui.admin.click_to_mark_a_destination_drag_to"), false);
                 }
                 else if (active == character)
                 {
                     refreshStats();
-                    Status(T("Set your level and movement. Taros and Fusion Matter are added to your balance.",
-                        "Таро и материя слияния прибавляются к текущему балансу."), false);
+                    Status(T("ui.admin.set_your_level_and_movement_taros_and"), false);
                 }
                 else if (active == labels)
-                    Status(T("Changes apply immediately. Close the menu to see the labels.",
-                        "Настройки применяются сразу. Закройте меню, чтобы увидеть метки."), false);
+                    Status(T("ui.admin.changes_apply_immediately_close_the_menu_to"), false);
                 else selectCatalog(active == npcs ? AdminPage.Npcs : active == nanos ? AdminPage.Nanos : AdminPage.Items);
 
                 // The window factory binds the initial page before it attaches the root.
@@ -166,7 +177,7 @@ namespace FFOne.UI
                 chatPending = true;
                 panel.SetEnabled(false);
                 tabs.SetEnabled(false);
-                Status(T("Waiting for the server...", "Ожидаем ответ сервера..."), false);
+                Status(T("ui.admin.waiting_for_the_server"), false);
                 try
                 {
                     playSound?.Invoke("button");
@@ -204,9 +215,10 @@ namespace FFOne.UI
                 await AwaitChatReply(() => SendWorldChat(command), ProtocolGameplay.NanoCreate,
                     p => p.Length == 28 && Protocol0104.Read16(p, 20) == entry.ItemId, 0x31000054);
             else await SendWorldChat(command); // /item already awaits the matching inventory slot.
-            var result = T("Received — ", "Получено — ") + entry.Name + (amount > 1 ? " × " + amount : "");
+            var result = ChatLine.Localized("ui.hud.chat.reward.grant",
+                template => template.Replace("{item}", entry.Name + (amount > 1 ? " × " + amount : "")));
             if (!disposed) ShowSystemChat(result);
-            return result;
+            return result.Resolve(language);
         }
 
         async Task<string> TeleportAdmin(string command)
@@ -218,13 +230,13 @@ namespace FFOne.UI
         async Task<string> SummonAdminNpc(AdminNpcEntry entry, int amount)
         {
             if (!CanSummonNpc || !locationDebugWorld || !locationDebugWorld.Player)
-                throw new InvalidOperationException(T("Summoning unavailable.", "Призыв недоступен."));
+                throw new InvalidOperationException(T("ui.admin.summoning_unavailable"));
             await EditWorld(new AdminRequest
             {
                 action = "summon", count = amount,
                 row = new AdminPlacement { ty = entry.Type, kind = entry.Kind, group = entry.Group }
             });
-            return T("Summoned — ", "Призвано — ") + entry.Name + $" × {amount}";
+            return T("ui.admin.summoned") + entry.Name + $" × {amount}";
         }
 
         Action<AdminPage> BindAdminBrowser(VisualElement root, Action<string, bool> status,
@@ -251,9 +263,9 @@ namespace FFOne.UI
             int type = -1;
             AdminPage page = AdminPage.Items;
             object selected = null;
-            search.textEdition.placeholder = T("Name or ID", "Название или ID");
-            empty.text = T("No results", "Ничего не найдено");
-            Find<Label>("amount-label").text = T("Quantity", "Количество");
+            search.textEdition.placeholder = T("ui.admin.name_or_id");
+            empty.text = T("ui.admin.no_results");
+            Find<Label>("amount-label").text = T("ui.admin.quantity");
             string Pref(string name) => $"FFOne.Admin.{page}.{name}";
             int LastType() => page == AdminPage.Npcs ? 3 : AdminTypeKeys.Length - 1;
             Find<Button>("prev").clicked += () => Filter(type == -1 ? LastType() : type - 1);
@@ -299,9 +311,9 @@ namespace FFOne.UI
                 detail.EnableInClassList("ff-admin-npc-detail", page == AdminPage.Npcs);
                 give.text = page switch
                 {
-                    AdminPage.Npcs => T("SUMMON", "ПРИЗВАТЬ"),
-                    AdminPage.Nanos => T("GIVE NANO", "ВЫДАТЬ НАНО"),
-                    _ => T("GIVE ITEM", "ВЫДАТЬ СЕБЕ")
+                    AdminPage.Npcs => T("ui.admin.summon"),
+                    AdminPage.Nanos => T("ui.admin.give_nano"),
+                    _ => T("ui.admin.give_item")
                 };
                 Filter(page == AdminPage.Nanos ? -1 : Mathf.Clamp(PlayerPrefs.GetInt(Pref("Type"), -1), -1, LastType()));
             };
@@ -315,11 +327,11 @@ namespace FFOne.UI
             {
                 if (entry is AdminNpcEntry npc)
                 {
-                    string role = npc.Kind != 0 ? npc.Role : npc.Hostile ? T("Monster", "Моб") : string.IsNullOrEmpty(npc.Role) ? "NPC" : npc.Role;
+                    string role = npc.Kind != 0 ? npc.Role : npc.Hostile ? T("ui.admin.monster") : string.IsNullOrEmpty(npc.Role) ? "NPC" : npc.Role;
                     return $"{role}    #{npc.Type}";
                 }
                 var item = (GameplayItemPresentation)entry;
-                string level = item.RequiredLevel > 0 ? T("  ·  Lv. ", "  ·  Ур. ") + item.RequiredLevel : "";
+                string level = item.RequiredLevel > 0 ? T("ui.admin.lv") + item.RequiredLevel : "";
                 return $"{AdminTypeName(item.ItemType)}    #{item.ItemId}{level}";
             }
 
@@ -331,8 +343,8 @@ namespace FFOne.UI
                 bool npcs = page == AdminPage.Npcs;
                 typeLabel.text = !npcs ? AdminTypeName(type) : type switch
                 {
-                    0 => "NPC", 1 => T("Monsters", "Мобы"), 2 => T("Eggs", "Яйца"),
-                    3 => T("Mob groups", "Группы мобов"), _ => T("All", "Все")
+                    0 => "NPC", 1 => T("ui.admin.monsters"), 2 => T("ui.admin.eggs"),
+                    3 => T("ui.admin.mob_groups"), _ => T("ui.admin.all")
                 };
                 IList results = npcs ? AdminNpcCatalog(search.value, type) :
                     AdminCatalog(page == AdminPage.Nanos, search.value, type);
@@ -358,7 +370,7 @@ namespace FFOne.UI
                 name.text = Name(entry);
                 meta.text = Caption(entry);
                 copy.text = entry is AdminNpcEntry npc
-                    ? npc.Kind == 1 ? npc.Role : T($"Level {npc.Level}    HP {npc.MaxHp}", $"Уровень {npc.Level}    ОЗ {npc.MaxHp}")
+                    ? npc.Kind == 1 ? npc.Role : T("ui.admin.level_level_hp_maxhp").Substitute("{level}", npc.Level.ToString()).Substitute("{maxHp}", npc.MaxHp.ToString())
                     : ((GameplayItemPresentation)entry).Description;
                 description.scrollOffset = Vector2.zero;
                 amount.SetValueWithoutNotify("1");
@@ -379,17 +391,16 @@ namespace FFOne.UI
                 if (selected == null) return false;
                 int count = Count();
                 string error = selected is AdminNpcEntry
-                    ? count is >= 1 and <= 100 ? null : T("Enter a quantity from 1 to 100.", "Укажите количество от 1 до 100.")
+                    ? count is >= 1 and <= 100 ? null : T("ui.admin.enter_a_quantity_from_1_to_100")
                     : AdminGrantError((GameplayItemPresentation)selected, count);
                 give.SetEnabled(error == null);
                 less.SetEnabled(count > 1);
                 more.SetEnabled(count < Limit());
                 string message = page switch
                 {
-                    AdminPage.Npcs => T("Temporary NPCs appear at your position. Step away to see them.",
-                        "Временные NPC появятся на вашем месте. Отойдите на пару шагов, чтобы их увидеть."),
-                    AdminPage.Nanos => T("Choose a Nano to add to your collection.", "Выберите Нано для своей коллекции."),
-                    _ => T("The item goes into the first free inventory slot.", "Предмет попадёт в первую свободную ячейку инвентаря.")
+                    AdminPage.Npcs => T("ui.admin.temporary_npcs_appear_at_your_position_step"),
+                    AdminPage.Nanos => T("ui.admin.choose_a_nano_to_add_to_your"),
+                    _ => T("ui.admin.the_item_goes_into_the_first_free")
                 };
                 status(error ?? message, error != null);
                 return error == null;
@@ -398,20 +409,29 @@ namespace FFOne.UI
 
         void BindAdminSwitches(VisualElement root)
         {
-            FFView.RequireClass<Label>(root, "ff-admin-coordinates").text = T("COORDINATES", "КООРДИНАТЫ");
-            FFView.RequireClass<Label>(root, "ff-admin-debug").text = T("DIAGNOSTICS", "ДИАГНОСТИКА");
-            Bind("npc", T("NPCs", "NPC"));
-            Bind("mob", T("Monsters", "Мобы"));
-            Bind("self", T("My character", "Мой персонаж"));
-            Bind("pc", T("Other players", "Другие игроки"));
-            Bind("nano", T("My Nano", "Мой Нано"));
-            Bind("target", T("Target", "Цель"));
-            Bind("shiny", T("Collectibles", "Собираемые объекты"));
-            Bind("transport", T("Transport", "Транспорт"));
-            Bind("camera", T("Camera", "Камера"));
-            Bind("viewid", T("Entity IDs", "ID сущностей"), () => showDebugIds);
-            Bind("viewcol", T("Colliders", "Коллайдеры"), () => showCollider);
-            Bind("viewnetinfo", T("Network", "Сеть"), () => showTraffic);
+            FFView.RequireClass<Label>(root, "ff-admin-coordinates").text = T("ui.admin.coordinates");
+            FFView.RequireClass<Label>(root, "ff-admin-debug").text = T("ui.admin.diagnostics");
+            Bind("npc", T("ui.admin.npcs"));
+            Bind("mob", T("ui.admin.monsters"));
+            Bind("self", T("ui.admin.my_character"));
+            Bind("pc", T("ui.admin.other_players"));
+            Bind("nano", T("ui.admin.my_nano"));
+            Bind("target", T("ui.admin.target"));
+            Bind("shiny", T("ui.admin.collectibles"));
+            Bind("transport", T("ui.admin.transport"));
+            Bind("camera", T("ui.admin.camera"));
+            Bind("viewid", T("ui.admin.entity_ids"), () => showDebugIds);
+            Bind("viewcol", T("ui.admin.colliders"), () => showCollider);
+            Bind("viewnetinfo", T("ui.admin.network"), () => showTraffic);
+            menuCamera = FFView.RequireClass<Button>(root, "ff-admin-free-camera");
+            menuCamera.text = T("ui.admin.free_camera");
+            menuCamera.SetEnabled(cameraWorld && cameraWorld.CanEnterDetachedCamera(false));
+            menuCamera.clicked += () =>
+            {
+                if (!AdminAvailable || Windows.Current != GameplayWindow.Admin) return;
+                playSound?.Invoke("button");
+                EnterDetachedCamera(false);
+            };
 
             void Bind(string key, string caption, Func<bool> enabled = null)
             {
@@ -429,7 +449,7 @@ namespace FFOne.UI
                 {
                     bool active = enabled?.Invoke() ?? chatLocations.Includes(key);
                     button.EnableInClassList("ff-admin-current", active);
-                    button.text = caption + "   " + (active ? T("ON", "ВКЛ") : T("OFF", "ВЫКЛ"));
+                    button.text = caption.WithSuffix("   " + (active ? T("ui.admin.on") : T("ui.admin.off")));
                 }
             }
         }

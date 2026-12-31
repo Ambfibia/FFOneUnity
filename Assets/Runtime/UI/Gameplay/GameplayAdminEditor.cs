@@ -53,11 +53,11 @@ namespace FFOne.UI
         async Task<AdminReply> EditWorld(AdminRequest request)
         {
             if (disposed || SendEditorCommand == null || chatUserLevel > ChatCommandCatalog.Developer)
-                throw new InvalidOperationException(T("Editor unavailable.", "Редактор недоступен."));
+                throw new InvalidOperationException(T("ui.admin_editor.editor_unavailable"));
             request.id = ++adminRequestId;
             var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
             if (bytes.Length > 4092)
-                throw new ArgumentException(T("Text exceeds the message limit.", "Текст слишком длинный для сообщения."));
+                throw new ArgumentException(T("ui.admin_editor.text_exceeds_the_message_limit"));
             var records = new List<AdminPlacement>();
             AdminReply reply = null;
             await AwaitChatReply(() => SendEditorCommand(bytes), ProtocolAdministration.EditReply, payload =>
@@ -106,9 +106,9 @@ namespace FFOne.UI
 
         string AdminPlacementName(AdminPlacement row)
         {
-            if (row.kind == 1) return T("Egg", "Яйцо") + $" #{row.ty}";
+            if (row.kind == 1) return T("ui.admin_editor.egg") + $" #{row.ty}";
             var npc = WorldNpcCatalog.Load().Find(row.ty);
-            string role = row.kind == 2 ? T("Group", "Группа") : npc?.Hostile == true ? T("Mob", "Моб") : "NPC";
+            string role = row.kind == 2 ? T("ui.admin_editor.group") : npc?.Hostile == true ? T("ui.admin_editor.mob") : "NPC";
             string name = npc == null ? "" : GameplayWorldAnnotations.NpcName(row.ty, language, npc);
             return $"{role} #{row.ty}   {name}";
         }
@@ -118,10 +118,10 @@ namespace FFOne.UI
         {
             TElement Find<TElement>(string role) where TElement : VisualElement =>
                 FFView.RequireClass<TElement>(panel, "ff-admin-" + role);
-            Button ButtonFor(string role, string en, string ru, Action click)
+            Button ButtonFor(string role, string caption, Action click)
             {
                 var button = Find<Button>(role);
-                button.text = T(en, ru);
+                button.SetCopy(caption);
                 button.clicked += click;
                 return button;
             }
@@ -140,20 +140,20 @@ namespace FFOne.UI
             AdminPlacement[] entries = Array.Empty<AdminPlacement>();
             int category = 0;
             Button move = null, warp = null, remove = null;
-            move = ButtonFor("save", "Save position", "Сохранить", () => Run("move"));
-            warp = ButtonFor("goto", "Teleport", "Телепорт", () => Run("goto"));
-            remove = ButtonFor("remove", "Delete", "Удалить", () => Confirm(true));
-            ButtonFor("add", "Add", "Добавить", () => Run("add"));
-            ButtonFor("confirm-delete", "Confirm deletion", "Точно удалить", () => Run("delete"));
-            ButtonFor("cancel-delete", "Cancel", "Отмена", () => Confirm(false));
-            ButtonFor("refresh", "Refresh", "Обновить", () =>
+            move = ButtonFor("save", T("ui.admin_editor.save_position"), () => Run("move"));
+            warp = ButtonFor("goto", T("ui.admin_editor.teleport"), () => Run("goto"));
+            remove = ButtonFor("remove", T("ui.admin_editor.delete"), () => Confirm(true));
+            ButtonFor("add", T("ui.admin_editor.add"), () => Run("add"));
+            ButtonFor("confirm-delete", T("ui.admin_editor.confirm_deletion"), () => Run("delete"));
+            ButtonFor("cancel-delete", T("ui.admin_editor.cancel"), () => Confirm(false));
+            ButtonFor("refresh", T("ui.admin_editor.refresh"), () =>
             {
                 clearWaypoint();
                 _ = execute(Refresh);
             });
-            ButtonFor("at-player", "Use player coordinates and heading", "Вставить координаты и угол игрока", PlayerPosition);
+            ButtonFor("at-player", T("ui.admin_editor.use_player_coordinates_and_heading"), PlayerPosition);
             kind.clicked += () => SetKind((category + 1) % 3);
-            search.textEdition.placeholder = T("Name or ID", "Название или ID");
+            search.textEdition.placeholder = T("ui.admin_editor.name_or_id");
             search.SetValueWithoutNotify(PlayerPrefs.GetString("FFOne.Admin.Nearby.Search", ""));
             search.RegisterValueChangedCallback(e =>
             {
@@ -176,9 +176,8 @@ namespace FFOne.UI
                 search.SetValueWithoutNotify(waypoint > 0 ? "" : PlayerPrefs.GetString("FFOne.Admin.Nearby.Search", ""));
                 Filter();
                 return waypoint > 0
-                    ? T($"Waypoint #{waypoint} · {entries.Length} placements. Refresh to see nearby actors.",
-                        $"Цель #{waypoint} · точек {entries.Length}. Нажмите «Обновить», чтобы вернуться к своему квадрату.")
-                    : T($"{entries.Length} placements in this square. * Temporary.", $"Объектов в квадрате — {entries.Length}. * Временные.");
+                    ? T("ui.admin_editor.waypoint_waypoint_count_placements_refresh_to_see").Substitute("{waypoint}", waypoint.ToString()).Substitute("{count}", entries.Length.ToString())
+                    : T("ui.admin_editor.count_placements_in_this_square_temporary").Substitute("{count}", entries.Length.ToString());
             }
 
             void Filter()
@@ -197,7 +196,7 @@ namespace FFOne.UI
                 move.SetEnabled(row != null && !row.temporary);
                 remove.SetEnabled(row != null && waypointFilter() == 0);
                 warp.SetEnabled(row != null);
-                title.text = row == null ? T("New placement", "Новый объект") : AdminPlacementName(row) +
+                title.text = row == null ? T("ui.admin_editor.new_placement") : AdminPlacementName(row) +
                     (row.kind == 2 ? $"   ·   #{row.group}" : "");
                 SetKind(row?.kind ?? 0);
                 actor.value = row?.ty.ToString() ?? "";
@@ -210,7 +209,7 @@ namespace FFOne.UI
                 category = value;
                 kind.text = value switch
                 {
-                    1 => T("Egg", "Яйцо"), 2 => T("Mob group", "Группа мобов"), _ => T("NPC / mob", "NPC / моб")
+                    1 => T("ui.admin_editor.egg"), 2 => T("ui.admin_editor.mob_group"), _ => T("ui.admin_editor.npc_mob")
                 };
             }
 
@@ -235,7 +234,7 @@ namespace FFOne.UI
                 confirm.EnableInClassList("ff-admin-hidden", !request);
                 mutations.EnableInClassList("ff-admin-hidden", request);
                 if (request && selected != null)
-                    status(T("Delete permanently? ", "Удалить безвозвратно? ") + AdminPlacementName(selected) +
+                    status(T("ui.admin_editor.delete_permanently") + AdminPlacementName(selected) +
                         $"   ({selected.x}, {selected.y}, {selected.z})", true);
                 else status("", false);
             }
@@ -254,15 +253,15 @@ namespace FFOne.UI
                         if (!int.TryParse(x.value, out row.x) || !int.TryParse(y.value, out row.y) ||
                             !int.TryParse(z.value, out row.z) || !int.TryParse(angle.value, out row.angle) ||
                             row.angle is < -360 or > 360 || !int.TryParse(actor.value, out row.ty) || row.ty <= 0)
-                            throw new ArgumentException(T("Check ID, coordinates and heading.", "Проверьте ID, координаты и угол."));
+                            throw new ArgumentException(T("ui.admin_editor.check_id_coordinates_and_heading"));
                         row.kind = category;
                         if (action == "move" && (row.ty != original.ty || category != original.kind))
-                            throw new ArgumentException(T("Use Add to create another type.", "Для другого типа нажмите «Добавить»."));
+                            throw new ArgumentException(T("ui.admin_editor.use_add_to_create_another_type"));
                         if (action == "add" && category == 2)
                         {
                             var templates = adminTemplatesLoaded ? adminTemplates : (await EditWorld(new AdminRequest { action = "catalog" })).rows;
                             var group = templates.FirstOrDefault(e => e.kind == 2 && e.ty == row.ty);
-                            if (group == null) throw new ArgumentException(T("No group for that leader.", "У этого моба нет группы."));
+                            if (group == null) throw new ArgumentException(T("ui.admin_editor.no_group_for_that_leader"));
                             row.group = group.group;
                         }
                     }

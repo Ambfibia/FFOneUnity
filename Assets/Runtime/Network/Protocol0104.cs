@@ -111,6 +111,12 @@ namespace FFOne.Network
             };
         }
 
+        internal static WorldClock DecodeWorldTime(byte[] payload)
+        {
+            RequireSize(payload, 4);
+            return new WorldClock(Read32(payload, 0));
+        }
+
         public static PlayerPosition DecodePlayerPosition(byte[] payload)
         {
             RequireSize(payload, 12);
@@ -193,14 +199,45 @@ namespace FFOne.Network
             return style;
         }
 
+        const int HairRgb = 0x10, EyeRgb = 0x20;
+
+        internal static void WriteAppearance(byte[] p, CharacterStyle style)
+        {
+            if (style.Body is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(style.Body));
+            int body = style.Body, rgb = 0;
+            p[62] = checked((byte)style.Gender);
+            p[63] = checked((byte)style.FaceStyle);
+            p[64] = checked((byte)style.HairStyle);
+            p[65] = ColorByte(style.HairColor, HairRgb, 0);
+            p[66] = checked((byte)style.SkinColor);
+            p[67] = ColorByte(style.EyeColor, EyeRgb, 16);
+            p[68] = checked((byte)style.Height);
+            p[69] = (byte)body;
+            Write32(p, 72, body == style.Body ? style.Class : rgb);
+
+            // Each RGB color uses its old byte for red and half the unused iClass
+            // word for green and blue. No struct padding is transmitted as data.
+            byte ColorByte(int code, int flag, int shift)
+            {
+                if (code is >= 0 and <= sbyte.MaxValue) return (byte)code;
+                if (!CharacterStyle.IsRgb(code)) throw new ArgumentOutOfRangeException(nameof(code));
+                body |= flag;
+                rgb |= (code & 0xffff) << shift;
+                return (byte)((code >> 16) & 255);
+            }
+        }
+
         internal static CharacterStyle ReadAppearance(byte[] p, int offset)
         {
+            int body = (sbyte)p[offset + 69], packed = Read32(p, offset + 72);
+            int ColorCode(byte value, int flag, int shift) => (body & flag) == 0
+                ? (sbyte)value : CharacterStyle.RgbTag | (value << 16) | ((packed >> shift) & 0xffff);
             return new CharacterStyle
             {
                 NameCheck = (sbyte)p[offset + 8], Gender = (sbyte)p[offset + 62], FaceStyle = (sbyte)p[offset + 63],
-                HairStyle = (sbyte)p[offset + 64], HairColor = (sbyte)p[offset + 65], SkinColor = (sbyte)p[offset + 66],
-                EyeColor = (sbyte)p[offset + 67], Height = (sbyte)p[offset + 68], Body = (sbyte)p[offset + 69],
-                Class = Read32(p, offset + 72)
+                HairStyle = (sbyte)p[offset + 64], HairColor = ColorCode(p[offset + 65], HairRgb, 0), SkinColor = (sbyte)p[offset + 66],
+                EyeColor = ColorCode(p[offset + 67], EyeRgb, 16), Height = (sbyte)p[offset + 68],
+                Body = body & ~(HairRgb | EyeRgb), Class = (body & (HairRgb | EyeRgb)) == 0 ? packed : 0
             };
         }
 
@@ -260,6 +297,7 @@ namespace FFOne.Network
             JumpPad = 0x1300003d, ShardHeartbeatReply = 0x13000075, LoadingComplete = 0x1300008d,
             EnterFailure = 0x31000001, EnterSuccess = 0x31000002, ExitFailure = 0x31000004,
             ExitSuccess = 0x31000005, Announcement = 0x310000c8, ShardHeartbeat = 0x310000d0,
-            LoadingSuccess = 0x310000f9, NanoBookSubset = 0x31000134, GotoSuccess = 0x31000031;
+            LoadingSuccess = 0x310000f9, NanoBookSubset = 0x31000134, GotoSuccess = 0x31000031,
+            WorldTime = 0x31000152;
     }
 }

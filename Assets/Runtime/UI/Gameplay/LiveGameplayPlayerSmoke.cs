@@ -144,6 +144,17 @@ namespace FFOne.UI
                     Write(true, null); Debug.Log("LIVE HOLOSUIT VENDOR PASSED"); finished = true; Application.Quit(0);
                     return;
                 }
+                if (Environment.GetCommandLineArgs().Contains("--live-radar"))
+                {
+                    PrepareGameplayCapture();
+                    await RadarHunt();
+                    contentErrors.AddRange(frontend.LiveWorld.Replicas.ContentFailures);
+                    await frontend.LiveExit();
+                    Write(true, null);
+                    finished = true;
+                    Application.Quit(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--live-mission-markers"))
                 {
                     PrepareGameplayCapture();

@@ -28,8 +28,9 @@ namespace FFOne.UI
             BindTextEditing(username);
             BindTextEditing(password);
             submit = BindLoginButton("ff-login-submit", T("ui.login.submit", "LOG IN"), Login);
+            string languageName = language == "ru" ? T("ui.option.language.russian", "RUSSIAN") : T("ui.option.language.english", "ENGLISH");
             loginLanguage = BindLoginButton("ff-login-language", T("ui.login.language_value", "LANGUAGE: {language}")
-                .Replace("{language}", language == "ru" ? "РУССКИЙ" : "ENGLISH"), SwitchLanguage);
+                .Substitute("{language}", languageName), SwitchLanguage);
             BindLoginButton("ff-login-registration", T("ui.login.register", "HOW TO REGISTER?"), Registration);
             BindLoginProfileViews();
             BuildAccountControls();

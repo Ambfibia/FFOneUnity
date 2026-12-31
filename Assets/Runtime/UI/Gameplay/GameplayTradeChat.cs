@@ -22,7 +22,7 @@ namespace FFOne.UI
                 if (message.SenderId == state.LocalPlayerId)
                 {
                     playSound?.Invoke("action_failure01");
-                    Error?.Invoke((language == "ru" ? "Сообщение обмена отклонено: " : "Trade chat rejected: ") + message.ErrorCode);
+                    Error?.Invoke(T("ui.trade_chat.error").Substitute("{code}", message.ErrorCode.ToString()));
                 }
                 return true;
             }
@@ -38,7 +38,7 @@ namespace FFOne.UI
             var input = FFView.Require<TextField>(root, "trade-chat-input");
             var send = FFView.Require<Button>(root, "trade-chat-send");
             input.maxLength = ProtocolTradeChat.MaximumTextUnits;
-            FFView.Require<Label>(root, "trade-chat-send-label").text = language == "ru" ? "ПОСЛАТЬ" : "SEND";
+            FFView.Require<Label>(root, "trade-chat-send-label").SetCopy(T("ui.trade_chat.send"));
             void Enabled() => send.SetEnabled(tradeActions?.Chat != null && !tradeChatSending && !string.IsNullOrWhiteSpace(input.value));
             input.SetEnabled(tradeActions?.Chat != null);
             input.RegisterValueChangedCallback(_ => Enabled());

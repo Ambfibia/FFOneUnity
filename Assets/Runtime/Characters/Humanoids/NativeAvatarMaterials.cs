@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace FFOne.Content
@@ -6,7 +7,8 @@ namespace FFOne.Content
     public static class NativeAvatarMaterials
     {
         internal static void Bind(Material material, string category, Texture2D primary,
-            Texture2D secondary, Texture2D skin, Color skinTint, Color hairTint)
+            Texture2D secondary, Texture2D skin, Color skinTint, Color hairTint,
+            List<(Material material, Color emission)> hairMaterials = null)
         {
             bool bodyPart = category is "face" or "hair" or "shirt" or "pants" or "shoes";
             string name = material.name;
@@ -14,21 +16,26 @@ namespace FFOne.Content
             {
                 var texture = bodyPart ? skin : secondary;
                 if (texture) material.SetTexture("_MainTex", texture);
-                if (bodyPart) Tint(material, skinTint);
+                if (bodyPart) Tint(material, skinTint, material.GetColor("_Emission"));
             }
             else if (primary && !name.Contains("override", StringComparison.OrdinalIgnoreCase) &&
                 (bodyPart || name.Contains("main", StringComparison.OrdinalIgnoreCase)))
             {
                 material.SetTexture("_MainTex", primary);
             }
-            if (name.Contains("hair", StringComparison.OrdinalIgnoreCase)) Tint(material, hairTint);
+            if (name.Contains("hair", StringComparison.OrdinalIgnoreCase))
+            {
+                var emission = material.GetColor("_Emission");
+                hairMaterials?.Add((material, emission));
+                Tint(material, hairTint, emission);
+            }
             Configure(material, category);
         }
 
-        static void Tint(Material material, Color tint)
+        internal static void Tint(Material material, Color tint, Color emission)
         {
             material.SetColor("_Color", new Color(tint.r * .5f, tint.g * .5f, tint.b * .5f, 1));
-            material.SetColor("_Emission", material.GetColor("_Emission") * tint);
+            material.SetColor("_Emission", emission * tint);
         }
 
         public static void Configure(Material material, string category)

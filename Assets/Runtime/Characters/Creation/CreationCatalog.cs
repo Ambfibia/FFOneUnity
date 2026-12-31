@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FFOne.Content;
 using FFOne.Network;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -69,7 +70,8 @@ namespace FFOne.Creation
             string label = (string)choice["label"];
             string prefix = category.ToUpperInvariant() + " ";
             if (label != null && label.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(label.Substring(prefix.Length), out int number))
-                return translate("ui.character_create." + category + "_variant", prefix + "{index}").Replace("{index}", number.ToString());
+                return LocalizedText.Transform(translate("ui.character_create." + category + "_variant", prefix + "{index}"),
+                    text => text.Replace("{index}", number.ToString()));
             string group = gender == 1 ? "male" : "female";
             return translate($"content.appearance.{group}.{category}.{(int)choice["creationIndex"]}.name", label ?? prefix + (index + 1));
         }

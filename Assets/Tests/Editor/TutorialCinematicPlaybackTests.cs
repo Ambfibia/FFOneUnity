@@ -65,6 +65,46 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void FusionButtercupFallsInFrameBeforeTheNanoAppears()
+        {
+            var stage = OpenStage(TutorialScene.InfectionC);
+            var fusion = stage.Cast.Single(m => m.ActorId == 4000);
+            var nano = stage.Cast.Single(m => m.ActorId == -1);
+            var type = typeof(TutorialController);
+            type.GetField("content", Private).SetValue(owner, ContentAssets.Load<TutorialContent>("Tutorial/Content"));
+            actorRoot = new GameObject("Defeated opponent");
+            var opponent = actorRoot.AddComponent<TutorialActor>();
+            opponent.RuntimeId = fusion.ActorId;
+            opponent.NpcType = fusion.NpcType;
+            opponent.Hp = 0;
+            ((Dictionary<int, TutorialActor>)type.GetField("actors", Private).GetValue(owner)).Add(opponent.RuntimeId, opponent);
+            owner.PrepareCast(fusion);
+            var pelvis = fusion.Model.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Bip01 Pelvis");
+            Sample(stage, .05);
+            owner.UpdateCast(fusion);
+            Assert.That(owner.Actor(fusion.ActorId).GetComponent<TutorialActor>().Hp, Is.Zero);
+            float startHeight = pelvis.position.y;
+            Assert.That(fusion.Mark.gameObject.activeInHierarchy, Is.True);
+
+            Sample(stage, 1.55);
+            Assert.That(fusion.Mark.gameObject.activeInHierarchy, Is.True);
+            Assert.That(startHeight - pelvis.position.y, Is.GreaterThan(.75f), "The actual rig must fall before the cut.");
+            var landing = stage.Shot.WorldToViewportPoint(pelvis.position);
+            Assert.That(landing.z, Is.Positive);
+            Assert.That(landing.y, Is.InRange(DexterShipTimeline.BlackBarRatio + .05f, .75f),
+                "The fallen opponent must stay above the lower cinematic bar.");
+
+            Sample(stage, 1.8);
+            owner.UpdateCast(fusion);
+            Assert.That(owner.Actor(fusion.ActorId), Is.Null);
+            Assert.That(fusion.Mark.gameObject.activeSelf || nano.Mark.gameObject.activeSelf, Is.False);
+            Sample(stage, 2.9);
+            Assert.That(nano.Mark.gameObject.activeInHierarchy, Is.True);
+            Assert.That(fusion.Mark.gameObject.activeSelf, Is.False);
+            Assert.That(stage.Shot.WorldToViewportPoint(nano.Mark.position).y, Is.InRange(.35f, .65f));
+        }
+
+        [Test]
         public void InfectionFlyoverRetainsItsOpeningAimAndHighPoint()
         {
             var stage = OpenStage(TutorialScene.InfectionA);

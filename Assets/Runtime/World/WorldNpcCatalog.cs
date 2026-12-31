@@ -11,6 +11,7 @@ namespace FFOne.World
         public int Type, MaxHp, Team, Category, AiType, Effect, SightRange, Style;
         public int MapIcon, Sound, EruptionSkill;
         public bool Hostile => Team == 2;
+        internal bool IsFusionBoss;
         internal bool IsNanoStation => Category == 8;
         internal bool FixedConversationHeading;
         internal bool AmbientOnly;
@@ -134,10 +135,16 @@ namespace FFOne.World
             foreach (string key in new[] { "m_pTransportationWarpLocation", "m_pBroomstickLocation" })
                 foreach (int row in Children(d, Child(d, travel, key))) transports.Add(Number(d, row, "m_iNPCID"));
             contacts.UnionWith(transports);
+            var instanceTargets = new HashSet<int>();
             foreach (int row in Children(d, Child(d, Child(d, 0, "m_pMissionTable"), "m_pMissionData")))
             {
                 contacts.Add(Number(d, row, "m_iHNPCID"));
                 contacts.Add(Number(d, row, "m_iHTerminatorNPCID"));
+                if (Number(d, row, "m_iRequireInstanceID") <= 0) continue;
+                var types = WorldMissionCatalog.Array(d, row, "m_iCSUEnemyID", 3);
+                var counts = WorldMissionCatalog.Array(d, row, "m_iCSUNumToKill", 3);
+                for (int i = 0; i < types.Length; i++)
+                    if (counts[i] == 1) instanceTargets.Add(types[i]);
             }
             var routes = ModelRoutes(ModelRows(d));
             int npc = Child(d, 0, "m_pNpcTable");
@@ -170,13 +177,18 @@ namespace FFOne.World
                     if (int.TryParse(d.Nodes[child].Value, out int set)) AddSet(set);
                 int category = Number(d, row, "m_iNpcType");
                 bool human = Number(d, row, "m_iHNpc") != 0;
-                result.definitions[type] = new WorldNpcDefinition { Type = type, MaxHp = Number(d, row, "m_iHP"), Team = Number(d, row, "m_iTeam"),
+                int team = Number(d, row, "m_iTeam"), icon = Number(d, row, "m_iMapIcon");
+                result.definitions[type] = new WorldNpcDefinition { Type = type, MaxHp = Number(d, row, "m_iHP"), Team = team,
+                    // Later lairs use the normal mob icon for some bosses. Merely sharing
+                    // a Fusion rig (e.g. the Megawatt swarms) does not make a boss.
+                    IsFusionBoss = team == 2 && logical.StartsWith("fusion_", StringComparison.OrdinalIgnoreCase) &&
+                        (icon == 19 || instanceTargets.Contains(type)),
                     SkillMotions = new[] {
                         (Number(d, row, "m_iMegaType"), Number(d, row, "m_iMegaAni")),
                         (Number(d, row, "m_iActiveSkill1"), Number(d, row, "m_iActiveSkill1Ani")),
                         (Number(d, row, "m_iActiveSkill2"), Number(d, row, "m_iActiveSkill2Ani")),
                         (Number(d, row, "m_iSupportSkill"), Number(d, row, "m_iSupportSkillAni")) },
-                    MapIcon = Number(d, row, "m_iMapIcon"), Sound = Number(d, row, "m_iSound"),
+                    MapIcon = icon, Sound = Number(d, row, "m_iSound"),
                     Style = Child(d, row, "m_iNpcStyle") >= 0 ? Number(d, row, "m_iNpcStyle") : -1,
                     AiType = Number(d, row, "m_iAiType"), Category = category, SightRange = Number(d, row, "m_iSightRange"), Effect = Number(d, row, "m_iEffect"), EruptionSkill = Number(d, row, "m_iMegaType"),
                     IsVendor = vendors.Contains(type) || category == 2,

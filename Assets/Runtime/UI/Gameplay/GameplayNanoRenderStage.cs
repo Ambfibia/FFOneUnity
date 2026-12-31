@@ -29,6 +29,7 @@ namespace FFOne.UI
             public RenderTexture Texture;
             public Animation Animation;
             public float CameraOffset;
+            public Transform PortraitAnchor;
             public Vector3 CameraPosition;
             public string Idle;
             public float LastIdleTime;
@@ -126,7 +127,10 @@ namespace FFOne.UI
                         renderer.sharedMaterials = materials;
                     }
                     slot.Animation = slot.Model.GetComponentInChildren<Animation>();
-                    slot.CameraPosition = windowPreview ? FitPortrait(slot.Model, slot.Animation, renderers) : BeltCameraPosition;
+                    slot.PortraitAnchor = slot.Model.transform;
+                    slot.CameraPosition = windowPreview
+                        ? FitPortrait(slot.Model, slot.Animation, renderers, out slot.PortraitAnchor)
+                        : BeltCameraPosition;
                     if (slot.Animation)
                     {
                         foreach (AnimationState state in slot.Animation) state.wrapMode = WrapMode.Loop;
@@ -195,7 +199,7 @@ namespace FFOne.UI
                         ReleaseObject(previous);
                     }
                 }
-                slot.Camera.transform.position = slot.Model.transform.position + slot.CameraPosition + Vector3.up * slot.CameraOffset;
+                slot.Camera.transform.position = slot.PortraitAnchor.position + slot.CameraPosition + Vector3.up * slot.CameraOffset;
                 if (windowPreview && target.image != slot.Texture)
                 {
                     var request = new UniversalRenderPipeline.SingleCameraRequest { destination = slot.Texture };
@@ -217,8 +221,14 @@ namespace FFOne.UI
 
         // Fit the square inventory and journal cameras once, before the first
         // frame. Imported renderer bounds also include attacks and withdrawal.
-        internal static Vector3 FitPortrait(GameObject model, Animation animation, Renderer[] renderers)
+        internal static Vector3 FitPortrait(GameObject model, Animation animation, Renderer[] renderers, out Transform pivot)
         {
+            // A travelling idle needs a moving pivot. Keep a fixed camera offset
+            // there so that changes to prefab scale remain visible in the portrait.
+            var anchor = model.GetComponentInChildren<NanoPortraitAnchor>();
+            pivot = anchor ? anchor.transform : model.transform;
+            if (anchor) return anchor.CameraOffset;
+
             var focus = Vector3.up * .3f;
             if (!animation) return BeltCameraPosition;
             var local = Matrix4x4.TRS(model.transform.position + focus, PortraitTilt, Vector3.one).inverse;
@@ -296,7 +306,7 @@ namespace FFOne.UI
             foreach (var material in slot.Materials) ReleaseObject(material);
             slot.Materials.Clear(); slot.Idle = null;
             slot.Request?.Dispose(); slot.Request = null;
-            slot.Camera = null; slot.Model = null; slot.Texture = null; slot.Animation = null;
+            slot.Camera = null; slot.PortraitAnchor = null; slot.Model = null; slot.Texture = null; slot.Animation = null;
             slot.Resource = null; slot.Target = null;
         }
 

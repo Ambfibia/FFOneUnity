@@ -15,6 +15,10 @@ namespace FFOne.Tutorial
     public sealed partial class TutorialController
     {
         public const string WorldTileId = "map_01_01";
+        internal static Vector3 ToWorld(Vector3 authored) => TutorialScenery.TransformPoint(authored);
+        internal static Vector3 ToWorld(float x, float y, float z) => ToWorld(new Vector3(x, y, z));
+        internal static Vector3 ToAuthored(Vector3 world) => TutorialScenery.TransformPoint(world);
+
         public WorldStreamer WorldStream => worldStream;
         WorldStreamer worldStream;
         PlayerDamagePulse damagePulse;
@@ -64,7 +68,11 @@ namespace FFOne.Tutorial
                 NativeModelAssets.PreloadAsync("characters/player/items/weapon/rifle_electricgun/models/rifle_electricgun/model", cancellation),
                 ContentAssets.GetAsync<Texture2D>("characters/player/items/weapon/rifle_electricgun/textures/rifle_electricgun", cancellation));
             if (!contentRequest.Result) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
+            var companions = contentRequest.Result.Actors.Select(actor => actor.CompanionNanoId)
+                .Where(id => id > 0).Distinct()
+                .Select(id => NativeModelAssets.PreloadAsync(GameplayUiCatalog.Load().Nano(id).NanoModelResource, cancellation));
             await Task.WhenAll(PreloadTutorialHudAsync(contentRequest.Result, cancellation),
+                Task.WhenAll(companions),
                 PreloadTutorialWeaponPresentationAsync(contentRequest.Result, cancellation),
                 Task.WhenAll(Enumerable.Range(1, TutorialPanPlayer.FrameCount).Select(i =>
                     ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + i, cancellation))),
@@ -193,7 +201,7 @@ namespace FFOne.Tutorial
                 else ViewCamera.clearFlags = CameraClearFlags.SolidColor;
 
                 playerRoot = new GameObject("Tutorial player"); Player = playerRoot.transform;
-                yaw = WorldCoordinates.FromServerHeading(270); pitch = LegacyGameplayCameraInput.DefaultPitch;
+                yaw = StartYaw; pitch = LegacyGameplayCameraInput.DefaultPitch;
                 Player.SetPositionAndRotation(StartPosition, Quaternion.Euler(0, yaw, 0));
                 if (!stream || stream.gameObject.activeSelf)
                     throw new InvalidOperationException("Tutorial requires the inactive scene streamer.");
@@ -224,9 +232,11 @@ namespace FFOne.Tutorial
                 avatar = playerRoot.AddComponent<NativeAvatarPreview>(); avatar.Apply(character);
                 avatar.MotionVoiceSettings = () => (AvatarVoiceLocale, avatarVoiceGain, sound.volume);
                 if (!avatar.IsReady) throw new InvalidOperationException(avatar.LastError);
+                if (cameraInput.Secret) projection.SetSilhouette(avatar.PlayerAnimation.transform);
                 companion = playerRoot.AddComponent<WorldNanoCompanion>();
                 companion.Initialize(ViewCamera, false, message => Debug.LogError(message, this), () => Player,
                     () => AvatarVoiceLocale, isVoice => isVoice ? avatarVoiceGain : sound.volume);
+                companion.SetSummonedScale(summonedNanoScale);
                 nanoSkill = WorldSkillCatalog.Load().Find(1);
                 nanoMaxStamina = GameplayUiCatalog.Load().Nano(1)?.NanoMaxStamina ?? 150;
                 nanoStamina = nanoMaxStamina;
@@ -234,7 +244,6 @@ namespace FFOne.Tutorial
                 sound = GameAudio.AddSource(cameraRoot);
                 ambient = new RetrobutionAudioChannel(GameAudio.AddSource(cameraRoot, AudioBus.Ambience), true, token);
                 music = new RetrobutionAudioChannel(GameAudio.AddSource(cameraRoot, AudioBus.Music), false, token);
-                IndexInstructions();
                 SetAmbient(outdoorLoop);
                 RenderSettings.ambientLight = new Color(.65f, .65f, .7f);
                 PanPlayer = new TutorialPanPlayer(); cinematics = new TutorialCinematics(this);
@@ -244,7 +253,7 @@ namespace FFOne.Tutorial
                 await PrepareActorAnimationsAsync(content, token);
                 // InitStartChapter's persistent set piece precedes every
                 // finite scene. Its bounds and height must survive grounding.
-                SpawnActor(2, 2968, new Vector3(973, -76, 702), 268);
+                SpawnActor(2, 2968, ToWorld(973, -76, 702), 268);
                 // The first Timeline shot holds this camera while the player is lying down.
                 // Keep both the floor and the standing pose within the cinematic bars.
                 PositionCamera(.65f, new Vector3(0, .2f, -4.5f));
@@ -306,9 +315,11 @@ namespace FFOne.Tutorial
 
         internal static void SelectTutorialScenes(WorldStreamer stream)
         {
-            // The bridge flyover looks east into the sunken apartments.
-            if (!WorldTileReference.Published(1, 1) || !WorldTileReference.Published(2, 1))
-                throw new InvalidOperationException("Missing tutorial scenes map_01_01 or map_02_01.");
+            // The opening looks east past the spawn. The bridge looks west and north towards the Grove.
+            if (!WorldTileReference.Published(0, 1) || !WorldTileReference.Published(1, 1) ||
+                !WorldTileReference.Published(2, 1) ||
+                !WorldTileReference.Published(TutorialScenery.SquareX, TutorialScenery.SquareZ + 1))
+                throw new InvalidOperationException("Missing Tech Square, its neighbouring scenery or Genius Grove scene.");
             stream.Tutorial = true;
         }
 

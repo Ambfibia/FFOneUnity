@@ -207,6 +207,15 @@ namespace FFOne.Tests
                 Assert.That(tutorial.GamepadSpeaker(Vector3.zero), Is.Null);
                 Stage(3, 14);
                 Assert.That(tutorial.GamepadSpeaker(Vector3.forward * 9), Is.SameAs(speaker));
+                var preferences = new SettingsPreferences();
+                preferences.Set("camera.secret", true);
+                preferences.Apply();
+                tutorial.ConfigureCamera(preferences, ChatCommandCatalog.Developer);
+                Assert.That(tutorial.GamepadSpeaker(Vector3.back * 1.01f), Is.Null);
+                Assert.That(tutorial.GamepadSpeaker(Vector3.back), Is.SameAs(speaker));
+                Stage(3, 0);
+                Assert.That(tutorial.GamepadSpeaker(Vector3.right * 1.01f), Is.Null);
+                Assert.That(tutorial.GamepadSpeaker(Vector3.right), Is.SameAs(speaker));
                 speaker.Hostile = true;
                 Assert.That(tutorial.GamepadSpeaker(Vector3.forward), Is.Null);
                 speaker.Hostile = false;
@@ -299,9 +308,13 @@ namespace FFOne.Tests
         [TestCase(4, 5, 2498, 2870, false)]
         [TestCase(5, 5, 2798, 2826, true)]
         [TestCase(5, 5, 2802, 2826, false)]
-        [TestCase(7, 7, 3899, 3716, true)]
+        [TestCase(7, 7, 3900, 3699, true)]
+        [TestCase(7, 7, 3900, 3700, false)]
+        [TestCase(7, 7, 3899, 3710, true)]
+        [TestCase(7, 7, 3900, 3710, false)]
+        [TestCase(7, 7, 3899, 3716, false)]
         [TestCase(7, 7, 3900, 3716, false)]
-        [TestCase(7, 7, 3900, 3720, true)]
+        [TestCase(7, 7, 3900, 3720, false)]
         [TestCase(9, 6, 4866, 3250, false)]
         [TestCase(9, 6, 4870, 3250, true)]
         public void ImportedInfectionCellsUseTheCorrectTileAndAxis(int tileX, int tileZ, int x, int z, bool infected)
@@ -359,15 +372,28 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void TutorialMinimapSamplesTheCorrectOriginalTileAtStart()
+        public void TutorialMinimapTracksTheRotatedDistrictAcrossTheAtlasSeam()
         {
             var samples = new List<TutorialMinimapLayout.Sample>();
             TutorialMinimapLayout.Tiles(TutorialController.StartPosition, 8, samples);
-            Assert.That(samples.Count, Is.EqualTo(1));
-            Assert.That(samples[0].Tile, Is.EqualTo(13), "Original map rows run from the north, Unity Z increases northwards.");
-            Assert.That(samples[0].Destination, Is.EqualTo(new Rect(0, 0, 148, 148)));
-            Assert.That(samples[0].Uv.center.x, Is.EqualTo(547f / 2048).Within(.00001));
-            Assert.That(samples[0].Uv.center.y, Is.EqualTo(655f / 2048).Within(.00001));
+            Assert.That(samples.Select(s => s.Tile), Is.EqualTo(new[] { 15, 16 }));
+            Assert.That(samples[0].Destination.xMax, Is.EqualTo(samples[1].Destination.xMin).Within(.001));
+            var sample = samples[0];
+            var window = WorldMapArt.MinimapWindow(sample.Tile, sample.Uv);
+            var player = Rect.NormalizedToPoint(window, Rect.PointToNormalized(sample.Destination, new Vector2(74, 74)));
+            Assert.That(player.x, Is.EqualTo(6060.3554f).Within(.001f));
+            Assert.That(player.y, Is.EqualTo(251.9727f).Within(.001f));
+            var lab = TutorialController.ToWorld(895.1194f, -50.39328f, 714.4419f);
+            Assert.That(lab.x, Is.EqualTo(3152.236f + 2560).Within(.001f));
+            Assert.That(lab.z, Is.EqualTo(2752.5308f - 2560).Within(.001f));
+            foreach (var zone in new[] { RetrobutionMapLayout.Tutorial, RetrobutionMapLayout.Future })
+                Assert.True(RetrobutionMapLayout.Bounds(zone).Contains(new Vector2(lab.x, lab.z) / 8192));
+            var south = TutorialController.ToWorld(596.12f, -133, 985.67f);
+            TutorialMinimapLayout.Tiles(south, 8, samples, tutorial: true);
+            var center = samples.Single(s => s.Destination.Contains(new Vector2(74, 74)));
+            var crop = WorldMapArt.MinimapWindow(center.Tile, center.Uv);
+            var marker = Rect.NormalizedToPoint(crop, Rect.PointToNormalized(center.Destination, new Vector2(74, 74)));
+            Assert.That(marker.y, Is.EqualTo(south.z).Within(.001f));
         }
 
         [Test]

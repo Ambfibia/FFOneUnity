@@ -45,6 +45,17 @@ The historical generated wire mirror has 2552/2564-byte load/entry layouts. Acti
 
 Character flow is authenticated login -> roster -> name check/save -> appearance create -> character/shard selection -> shard handshake -> world snapshot -> loading completion. Creation requires the account-owned UID from successful name save. An unfinished appearance entry is distinct from a completed character. The retained login connection supports return-to-roster. Test actual reconnection and rehydration; socket fields existing in code are not recovery acceptance.
 
+For an administrator account (level 50 or lower), byte 3 of the 84-byte
+login success is 1, enabling the privilege choice before a new character's
+intro. A zero byte keeps ordinary creation unchanged. In the 68-byte
+SAVE_CHAR_NAME request, bit 6 of the slot byte requests player-only access.
+The server checks the account, validates the unflagged slot (1–4), returns
+the unflagged slot and stores the restriction with the reserved UID in
+Players.PlayerOnly. Invalid requests receive SAVE_CHAR_NAME_FAIL. Resuming
+appearance keeps the stored choice. Existing characters and unflagged
+requests inherit the current account level. A restricted character enters
+the shard at level 99. In-world permissions use the shard's iUserLevel.
+
 Server-side state determines inventory, currency, rewards, Nano ownership/stamina/tuning and mission progress. UI submits typed intent and applies accepted post-state. Preserve failure replies, transaction correlation, timeouts and disconnect behavior; never infer success from a packet send.
 
 ## Subsystem owners and integration gates
@@ -86,6 +97,44 @@ Useful existing encrypted character-select vectors for packet `0x12000005`, payl
 - Sequence 7: `0C000000730EE6605C792754663D2667`.
 
 Reuse these actual codec fixtures; do not substitute tests that only match source strings. Baseline pure unit success does not prove NPC interaction, quest completion, persistence, visual correctness or client/server interoperability. For avatar-related changes verify the actual client's first visible frame, occupied roster portraits, creation and world entry.
+
+## World map clock
+
+The shard starts at noon. One displayed minute lasts five real seconds,
+so a day lasts 7,200,000 real milliseconds. After successful world entry
+and the Nano book, the shard sends one `0x31000152` frame before loading
+completion. Its only field is a little-endian i32 containing real milliseconds
+since in-game midnight in the range 0 through 7,199,999. The 2700-byte
+entry and its existing server timestamp are unchanged.
+
+The client uses a monotonic timer from receipt, including time spent loading.
+It discards the sample on world exit and hides the map clock without a sample.
+The clock has no effect on simulation, gameplay timers or the NanoCom clock.
+
+## Radar
+
+The shard owns one target per player with the MiniMapEnemy buff (13). It
+sends only that player `0x31000153` when the target or its position changes.
+The 16-byte payload is four signed little-endian i32 values in order of NPC
+instance ID, X, Y, Z in server units. Four zeroes remove the marker. Unity
+uses the local actor when available and the transmitted position outside
+replica range. A target does not replace a tracked mission.
+
+At least 11 living, visible, attackable mobs must be within 10,000 units
+in the same instance. Each eligible spawn has equal selection probability.
+Mobs with no base currency still count toward the threshold but cannot be
+selected. A death starts a seven-second delay even when another player
+gets the kill. The next selection excludes the last spawn. A player with
+ordinary solo or party kill credit receives the bonus only for their own
+marked spawn.
+
+One of three equally likely bonuses applies before normal reward rates.
+Taros become 10 times the base amount, FM becomes 5 times the base amount,
+or one chest is guaranteed. There is no independent ordinary chest roll
+on the two currency branches. For a guaranteed chest the five standard weights
+change from 10/50/25/10/5 to 10/42/25/15/8. A single fixed chest stays
+fixed. With no free inventory slot, the two currencies split the roll
+equally. Quest rewards are independent.
 
 ## Vendor catalogue and buyback
 
@@ -228,11 +277,20 @@ indicator takes priority over an NPC's service artwork.
 
 ## Appearance colors
 
-Existing color numbers are unchanged. Creation and barber requests use
-positive codes 55–126 in the existing hair and eye fields. Subtract 55
-for the zero-based palette index. Each row has twelve columns. The
-first five rows vary hue, the last spans white to black. Faces 13 and 14
-use numbered artwork and retain their original eye variants.
+Existing color numbers are unchanged, including the 72 swatches at
+55–126. Faces 13 and 14 use numbered eye artwork (1–10) exclusively.
+Other faces support a literal RGB iris color. All hairstyles support RGB.
+SQLite, PostgreSQL and the in-memory style store literal colors as
+`0x01RRGGBB` in the existing integer fields, including `0x01000000` for black.
+
+The 76-byte 0104 style retains its size and offsets. Bits 4 and 5 of
+`iBody` (offset 69) respectively mark RGB hair and eyes. Mask off both
+bits to read the build (0–2). The corresponding color byte (65 or 67)
+holds red as an unsigned byte. The unused `iClass` word holds two
+little-endian `0xGGBB` halves, hair at 72 and eyes at 74. Unmarked
+colors retain their signed palette index. Creation, roster, world load,
+barber, observer and buddy styles use this same layout. Update client and
+server together before using literal colors.
 
 ## Live world edits
 

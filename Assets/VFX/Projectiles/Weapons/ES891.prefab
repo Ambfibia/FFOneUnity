@@ -1,0 +1,146 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7474928371617938582
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6395213174421498381}
+  - component: {fileID: 3588657534088331680}
+  m_Layer: 0
+  m_Name: ES891
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6395213174421498381
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7474928371617938582}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 364719704274482871}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3588657534088331680
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7474928371617938582}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40916c2e50c7430792c50095d40b47b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.Tutorial.TutorialEffectPlayback
+  Identity: map/shared/projectiles/effects/es891.closure
+  SourceHash: v2:f3ddcfc72a869da87e187676905c89b59c8d52e186bbc5048c46ef9971ac3af4
+  ModelPath: 
+  Id: 891
+  Model: {fileID: 6460657360720798768}
+  Accent: {fileID: 0}
+  WeaponTrail: {fileID: 0}
+  DisableUpdate: 0
+  MaximumTimer: -10
+  LongestLifetime: 1
+  ElementParticles: []
+  Emitters:
+  - Id: effect_sleigher_projectile_particle
+    System: {fileID: 8142728354884811782}
+    Billboard: {fileID: 0}
+    Keys:
+    - Time: 0
+      Translation: {x: 0, y: 0, z: 0.19962919}
+      Emit: 1
+    TutorialMaterial: {fileID: 0}
+  FloatCurves: []
+  MeshMaterials: []
+  WorldTrailMaterial: {fileID: 0}
+  TutorialTrailMaterial: {fileID: 0}
+  TrailLength: 0
+  TrailHeight: 0
+  TrailStep: 0
+--- !u!1001 &1888659932381471194
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 6395213174421498381}
+    m_Modifications:
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4872054289068639722, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+      propertyPath: m_Name
+      value: ES891
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+--- !u!4 &364719704274482871 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2250217138851796845, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+  m_PrefabInstance: {fileID: 1888659932381471194}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &6460657360720798768 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 4872054289068639722, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+  m_PrefabInstance: {fileID: 1888659932381471194}
+  m_PrefabAsset: {fileID: 0}
+--- !u!198 &8142728354884811782 stripped
+ParticleSystem:
+  m_CorrespondingSourceObject: {fileID: 7725105441624333788, guid: f926aa885feb99d4d9e1e886889c2367, type: 3}
+  m_PrefabInstance: {fileID: 1888659932381471194}
+  m_PrefabAsset: {fileID: 0}

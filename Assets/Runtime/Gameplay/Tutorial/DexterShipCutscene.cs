@@ -354,7 +354,7 @@ namespace FFOne.Tutorial
             else
             {
                 title.text = t >= DexterShipTimeline.TimeJumpErrorStart
-                    ? language == "ru" ? "ОШИБКА ПЕРЕМЕЩЕНИЯ ВО ВРЕМЕНИ" : "TIMEJUMP ERROR" : "";
+                    ? LocalizationCatalog.Lookup("ui.tutorial.cutscene.timejump_error", language) : "";
                 title.style.opacity = Mathf.Abs(Mathf.Sin(t * Mathf.PI * 2));
             }
         }
@@ -391,9 +391,9 @@ namespace FFOne.Tutorial
             dialogue = Role<Label>("dexter-ship-subtitle-dialogue");
             skipCanvas = Role<VisualElement>("dexter-ship-skip-canvas");
             skipLabel = Role<Label>("dexter-ship-skip-label");
-            skipLabel.text = language == "ru" ? "Нажмите ПРОБЕЛ, чтобы пропустить." : "Press SPACE BAR to skip.";
+            skipLabel.text = LocalizationCatalog.Lookup("ui.tutorial.skip", language);
             loading = Role<Label>("dexter-ship-loading");
-            loading.text = language == "ru" ? "ЗАГРУЗКА..." : "LOADING...";
+            loading.text = LocalizationCatalog.Lookup("ui.tutorial.cutscene.loading", language);
             if (creation)
             {
                 titleCanvas = Role<VisualElement>("dexter-ship-title-canvas");

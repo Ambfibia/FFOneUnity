@@ -20,7 +20,10 @@
     background-image:url("../Artwork/en/user-equip/nano-tab.png");
     -unity-slice-left:33; -unity-slice-right:33; -unity-background-scale-mode:stretch-to-fill;
 }
-.ff-admin-items, .ff-admin-character, .ff-admin-teleport { flex-grow:1.24; }
+.ff-admin-items, .ff-admin-teleport { flex-grow:1.24; }
+.ff-admin-character { flex-grow:1.34; }
+.ff-admin-motion { flex-grow:1.16; }
+.ff-admin-nanos, .ff-admin-npcs { flex-grow:.87; }
 .ff-admin-tab:hover, .ff-admin-tab:focus { color:yellow; height:59px; }
 .ff-admin-tab.ff-admin-current {
     height:60px; color:rgb(0,35,67);
@@ -114,10 +117,10 @@
 .ff-admin-switch.ff-admin-current { color:yellow; -unity-background-image-tint-color:cyan; }
 .ff-admin-switch:hover, .ff-admin-switch:focus { color:cyan; }
 .ff-admin-stats { height:372px; justify-content:space-between; }
-.ff-admin-parameter { height:44px; }
-.ff-admin-stats--gm .ff-admin-parameter, .ff-admin-stats--gm .ff-admin-stat { height:40px; }
+.ff-admin-parameter { height:41px; }
+.ff-admin-stats--gm .ff-admin-parameter, .ff-admin-stats--gm .ff-admin-stat { height:37px; }
 .ff-admin-stat {
-    height:44px; padding:0 10px; background-color:rgb(0,16,34);
+    height:41px; padding:0 10px; background-color:rgb(0,16,34);
     border-bottom-width:1px; border-bottom-color:rgb(9,74,112);
 }
 .ff-admin-stat:hover { background-color:rgb(3,47,78); }
@@ -169,4 +172,76 @@
 .ff-admin-language .ff-input { height:190px; }
 .ff-admin-language .unity-text-field__input { white-space:normal; -unity-text-align:upper-left; }
 .ff-admin-quest-field:disabled { opacity:1; }
+.ff-l10n-tools { height:39px; align-items:flex-end; }
+.ff-l10n-dialog { justify-content:center; align-items:center; background-color:rgba(0,12,24,.66); }
+.ff-l10n-window { height:448px; background-color:rgb(0,22,44); }
+.ff-l10n-window .ff-admin-actions { margin-top:7px; }
+.ff-l10n-body { flex-grow:1; height:auto; flex-basis:0; border-top-left-radius:7px; border-top-right-radius:7px; }
+.ff-l10n-edit, .ff-l10n-history { height:100%; }
+.ff-l10n-edit .ff-admin-texts, .ff-l10n-edit .ff-admin-language .ff-input, .ff-l10n-records {
+    height:auto; flex-basis:0; flex-grow:1; min-height:0;
+}
+.ff-l10n-edit .ff-input { font-size:16px; }
+.ff-l10n-edit .ff-input:focus, .ff-l10n-search:focus { -unity-background-image-tint-color:cyan; }
+.ff-l10n-key, .ff-l10n-tokens {
+    height:30px; color:yellow; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; -unity-text-align:middle-center;
+}
+.ff-l10n-tokens { height:36px; font-size:14px; color:rgb(118,210,239); }
+.ff-l10n-path { height:42px; white-space:normal; overflow:hidden; -unity-text-align:middle-center; color:cyan; font-size:14px; }
+.ff-l10n-records { margin-top:8px; }
+.ff-l10n-window .ff-admin-actions .ff-l10n-save { color:yellow; }
+.ff-l10n-window .ff-admin-actions .ff-l10n-save:hover, .ff-l10n-window .ff-admin-actions .ff-l10n-save:focus { color:rgb(0,36,65); }
+.ff-admin-motion .ff-admin-tab-icon { background-image:url("../Artwork/en/gameplay/nano/icons/skill/skillicon_12.png"); }
+.ff-admin-motion-panel { height:372px; justify-content:space-between; }
+.ff-motion-controls { width:284px; height:372px; justify-content:space-between; }
+.ff-motion-vehicle-options { height:288px; justify-content:space-between; }
+.ff-motion-graph {
+    height:96px; padding:6px; background-color:rgb(0,12,24);
+    border-color:rgb(41,128,166); border-width:1px; border-radius:4px;
+}
+.ff-motion-choice { margin:0; height:29px; font-size:14px; }
+.ff-motion-choice .unity-base-popup-field__input {
+    height:100%; margin:0; padding:0 6px; color:white; background-color:rgb(6,25,41);
+    border-width:1px; border-color:rgb(41,128,166);
+}
+.ff-motion-choice:hover .unity-base-popup-field__input,
+.ff-motion-choice:focus .unity-base-popup-field__input { border-color:cyan; }
+.ff-motion-choice .unity-base-popup-field__arrow { -unity-background-image-tint-color:cyan; }
+.ff-motion-title, .ff-motion-summary, .ff-motion-walk-hint { color:cyan; -unity-text-align:middle-center; }
+.ff-motion-summary { color:yellow; }
+.ff-motion-walk-hint { white-space:normal; }
+.ff-motion-controls .ff-admin-actions .ff-button--primary { font-size:11px; }
+.ff-motion-rows { height:372px; width:466px; }
+.ff-motion-row { height:37px; flex-shrink:0; padding:0 4px; }
+.ff-motion-label { flex-grow:1; flex-basis:0; font-size:14px; white-space:normal; }
+.ff-motion-check, .ff-motion-number { margin:0; width:83px; }
+.ff-motion-reaction { width:240px; font-size:13px; }
+.ff-motion-check .unity-base-field__input { justify-content:center; }
+.ff-motion-check .unity-toggle__checkmark {
+    width:22px; height:22px; border-width:0; background-color:transparent;
+    background-image:url("../Artwork/en/character/creation/body/checkbox/CCCheckboxNormal.png");
+    -unity-background-image-tint-color:white; -unity-background-scale-mode:scale-to-fit;
+}
+.ff-motion-check:hover .unity-toggle__checkmark, .ff-motion-check:focus .unity-toggle__checkmark {
+    background-image:url("../Artwork/en/character/creation/body/checkbox/CCCheckboxOver.png");
+}
+.ff-motion-check:checked .unity-toggle__checkmark {
+    background-image:url("../Artwork/en/character/creation/body/checkbox/CCCheckboxChecked.png");
+}
+.ff-motion-check:checked:hover .unity-toggle__checkmark, .ff-motion-check:checked:focus .unity-toggle__checkmark {
+    background-image:url("../Artwork/en/character/creation/body/checkbox/CCCheckboxCkeckedOver.png");
+}
+.ff-motion-number .unity-text-field__input { -unity-text-align:middle-center; }
+.ff-motion-invalid .ff-motion-label { color:rgb(255,154,119); }
+.ff-admin-window .ff-motion-reset { width:70px; padding:0; margin-left:6px; font-size:11px; height:27px; }
 .ff-admin-hidden, .ff-admin-map-hidden { display:none; }
+
+.ff-admin-grid.ff-admin-actions .ff-button--primary { margin:0 4px; }
+.ff-admin-switches.ff-report-active > * { display:none; }
+.ff-admin-switches.ff-report-active > .ff-report-panel { display:flex; }
+.ff-report-panel { width:610px; height:356px; justify-content:space-between; }
+.ff-report-title { color:cyan; font-size:17px; -unity-text-align:middle-center; }
+.ff-report-axis { width:108px; height:30px; margin:0 16px 0 6px; }
+.ff-report-here { flex-grow:1; }
+.ff-report-panel .ff-report-text { height:166px; }
+.ff-report-text .unity-text-field__input { white-space:normal; -unity-text-align:upper-left; }

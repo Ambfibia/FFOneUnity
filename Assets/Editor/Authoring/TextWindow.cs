@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
+using FFOne.Content;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine.UIElements;
@@ -13,6 +13,8 @@ namespace FFOne.Editor
     {
         JObject english, russian;
         readonly HashSet<string> edited = new();
+        readonly Dictionary<string, (string en, string ru)> imported = new();
+        LocalizationPatch preview;
         TextField newKey;
 
         [MenuItem("FFOne/Тексты EN-RU", false, 1)]
@@ -33,6 +35,8 @@ namespace FFOne.Editor
 
         protected override void LoadData()
         {
+            preview = null;
+            imported.Clear();
             edited.Clear();
             english = Store.Language("en");
             russian = Store.Language("ru");
@@ -40,6 +44,26 @@ namespace FFOne.Editor
 
         protected override void BuildToolbar(VisualElement toolbar)
         {
+            if (preview != null)
+            {
+                newKey = null;
+                toolbar.Add(ActionButton($"Принять правки ({preview.Keys.Count()})", () =>
+                {
+                    string selected = Selected?.Title ?? preview.Keys.First();
+                    foreach (string key in preview.Keys)
+                    {
+                        imported.TryAdd(key, ((string)english[key], (string)russian[key]));
+                        english[key] = preview.Lookup(key, "en");
+                        russian[key] = preview.Lookup(key, "ru");
+                        edited.Add(key);
+                    }
+                    Changed();
+                    ShowPreview(toolbar, null, selected);
+                    Status("Правки приняты в черновик. Для записи в проект нажмите «Сохранить».");
+                }));
+                toolbar.Add(ActionButton("Отмена", () => ShowPreview(toolbar, null)));
+                return;
+            }
             newKey = new TextField { textEdition = { placeholder = "Новый ключ локализации" } };
             newKey.AddToClassList("author-wide");
             newKey.AddToClassList("ff-input");
@@ -57,10 +81,39 @@ namespace FFOne.Editor
                 Search(key);
                 RefreshRows(english[key] ?? russian[key]);
             }));
+            toolbar.Add(ActionButton("Импорт правок…", () =>
+            {
+                string path = EditorUtility.OpenFilePanel("Правки переводов из игры", Path.GetFullPath("ToSer"), "json");
+                if (!string.IsNullOrEmpty(path)) PreviewFile(toolbar, path);
+            }));
+        }
+
+        internal void PreviewFile(VisualElement toolbar, string path)
+        {
+            var patch = new LocalizationPatch(path, (key, language) => (string)(language == "ru" ? russian : english)[key]);
+            if (!patch.Keys.Any()) { Status("Новых правок нет."); return; }
+            ShowPreview(toolbar, patch);
+            Status("Предпросмотр правок из игры. Проверьте изменения по каждому ключу.");
+        }
+
+        void ShowPreview(VisualElement toolbar, LocalizationPatch patch, string query = "")
+        {
+            preview = patch;
+            toolbar.Clear();
+            BuildToolbar(toolbar);
+            RefreshRows(query: query);
+            Status(hasUnsavedChanges ? "Есть несохранённые изменения." : "");
         }
 
         protected override IEnumerable<AuthoringRow> Rows()
         {
+            if (preview != null)
+            {
+                foreach (string key in preview.Keys)
+                    yield return new AuthoringRow(key, new JValue(key),
+                        $"{english[key]}\n{russian[key]}\n{preview.Lookup(key, "en")}\n{preview.Lookup(key, "ru")}");
+                yield break;
+            }
             foreach (string key in english.Properties().Select(p => p.Name).Union(russian.Properties().Select(p => p.Name)))
                 yield return new AuthoringRow(key, english[key] ?? russian[key], $"{english[key]}\n{russian[key]}");
         }
@@ -73,6 +126,16 @@ namespace FFOne.Editor
                 var heading = new Label(label);
                 heading.AddToClassList("author-section");
                 body.Add(heading);
+                if (preview != null)
+                {
+                    string original = (string)entries[key] ?? "—";
+                    string updated = preview.Lookup(key, entries == english ? "en" : "ru");
+                    var comparison = new Label(original == updated ? $"Без изменений\n{original}" :
+                        $"Было\n{original}\n\nСтанет\n{updated}") { enableRichText = false };
+                    comparison.AddToClassList("author-note");
+                    body.Add(comparison);
+                    return;
+                }
                 var input = new TextField { multiline = true, value = (string)entries[key] ?? "" };
                 input.AddToClassList("author-long");
                 input.AddToClassList("ff-input");
@@ -88,24 +151,23 @@ namespace FFOne.Editor
             AddTranslation("English", english);
             AddTranslation("Русский", russian);
             body.Add(ActionButton("Копировать ключ", () => EditorGUIUtility.systemCopyBuffer = key));
+            if (preview != null) return;
             var note = new Label("Поиск по ключу и обоим переводам. В обеих версиях сохраните одинаковые подстановки, например {0} и %s.");
             note.AddToClassList("author-note");
             body.Add(note);
         }
 
-        internal static void ValidatePair(string key, string en, string ru)
-        {
-            if (string.IsNullOrWhiteSpace(en) || string.IsNullOrWhiteSpace(ru))
-                throw new InvalidDataException($"Заполните EN и RU для {key}.");
-            IEnumerable<string> Tokens(string value) =>
-                Regex.Matches(value, @"\{[^{}]+\}|%[0-9]*[sdf]").Cast<Match>().Select(m => m.Value).OrderBy(x => x);
-            if (!Tokens(en).SequenceEqual(Tokens(ru)))
-                throw new InvalidDataException($"Подстановки EN и RU различаются в {key}.");
-        }
+        internal static void ValidatePair(string key, string en, string ru) => LocalizationPatch.ValidatePair(key, en, ru);
 
         protected override void ValidateData()
         {
-            foreach (string key in edited) ValidatePair(key, (string)english[key], (string)russian[key]);
+            foreach (string key in edited)
+            {
+                imported.TryGetValue(key, out var original);
+                LocalizationPatch.ValidatePair(key, (string)english[key], (string)russian[key], original.en, original.ru);
+            }
         }
+
+        protected override string SavedMessage => "Переводы сохранены в проекте. Для поставки обновите Addressables и сборку клиента.";
     }
 }

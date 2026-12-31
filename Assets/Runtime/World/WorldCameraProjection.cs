@@ -15,12 +15,42 @@ namespace FFOne.World
         static readonly int FogId = Shader.PropertyToID("_FFWorldFog");
         static readonly int ImmersionId = Shader.PropertyToID("_FFWorldImmersion");
         static readonly int LightId = Shader.PropertyToID("_FFWorldAmbienceLight");
+        static readonly int DarknessId = Shader.PropertyToID("_FFWorldDarkness");
+        static readonly int GrassContactId = Shader.PropertyToID("_FFGrassContact");
         static readonly int TintId = Shader.PropertyToID("_Tint");
-        readonly Dictionary<EntityId, (Vector4 fog, Vector4 light, float immersion)> cameraRestore = new();
+        readonly Dictionary<EntityId, (Vector4 fog, Vector4 light, float immersion, Vector4 darkness, Vector4 contact)> cameraRestore = new();
         readonly Dictionary<Vector2Int, (float density, Color fog, Color sky, Color light, Scene owner, Material material)> lighting = new();
         [SerializeField] WorldStreamer stream;
         Camera view;
         UniversalAdditionalCameraData pipeline;
+        Volume occlusionVolume;
+        readonly WorldUpscaling upscaling = new();
+        MotionBlur speedBlur;
+        bool restorePostProcessing;
+
+        internal void SetSpeedBlur(float intensity)
+        {
+            if (!speedBlur && intensity <= 0) return;
+            if (!speedBlur)
+            {
+                EnsureCameraVolume();
+                speedBlur = occlusionVolume.profile.Add<MotionBlur>(true);
+                speedBlur.mode.value = MotionBlurMode.CameraOnly;
+                speedBlur.quality.value = MotionBlurQuality.Medium;
+            }
+            speedBlur.intensity.value = intensity;
+            speedBlur.active = intensity > 0;
+        }
+
+        void EnsureCameraVolume()
+        {
+            if (occlusionVolume) return;
+            occlusionVolume = gameObject.AddComponent<Volume>();
+            occlusionVolume.isGlobal = true;
+            occlusionVolume.weight = 0;
+        }
+
+        ScreenSpaceAmbientOcclusionVolumeOverride occlusion;
         CameraOverrideOption previousDepth;
         Skybox skybox;
         Material previousSky, skySource, sky;
@@ -29,14 +59,39 @@ namespace FFOne.World
         WorldGlowPass glow;
         Color atmosphereTint = Color.white;
         WorldUnderwaterPass underwater;
+        PlayerSilhouettePass silhouette;
+        WorldOutlinePass outlines;
+        int outlineMask;
+        Transform silhouetteRig;
+
+        internal void SetSilhouette(Transform rig)
+        {
+            silhouetteRig = rig;
+            if (rig && isActiveAndEnabled) (silhouette ??= new PlayerSilhouettePass()).Bind(rig);
+            else
+            {
+                silhouette?.Dispose();
+                silhouette = null;
+            }
+        }
         float gameplayHorizon = WorldObjectRange.DefaultHorizon;
         float requestedHorizon = WorldObjectRange.DefaultHorizon;
         bool tutorial, hasAtmosphere, glowEnabled;
+        float caveExposure;
+        bool InCave => caveExposure > 0;
+        internal float Darkness { get; private set; }
         int shadowQuality = 2;
+        internal LightShadows ShadowMode => shadowQuality switch
+        {
+            0 => LightShadows.None,
+            1 => LightShadows.Hard,
+            _ => LightShadows.Soft
+        };
         UniversalRenderPipelineAsset shadowPipeline;
         (int resolution, int cascades, float distance) previousQuality;
         Light shadowLight;
         LightShadows previousShadows;
+        bool restoreCameraShadows;
         Vector4 fog, light, previousShaderFog, previousShaderLight;
         bool previousFog;
         FogMode previousMode;
@@ -72,11 +127,31 @@ namespace FFOne.World
         internal void ApplyGraphics(Newtonsoft.Json.Linq.JToken graphics)
         {
             if (graphics == null) return;
+            upscaling.Configure((int?)graphics["upscaler"] ?? 0);
             gameplayHorizon = GameplayHorizon((float?)graphics["visibility"] ?? 5);
             ApplyHorizon();
             glowEnabled = (bool?)graphics["glow"] ?? true;
+            outlineMask = WorldOutlinePass.Mask((bool?)graphics["outline_objects"] == true,
+                (bool?)graphics["outline_ground"] == true);
             shadowQuality = (int?)graphics["shadow"] ?? 2;
+            ConfigureOcclusion((bool?)graphics["ambient_occlusion"] ?? true);
             UpdateGlow();
+        }
+
+        void ConfigureOcclusion(bool enabled)
+        {
+            if (!occlusion)
+            {
+                if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset ||
+                    !asset.volumeProfile || !asset.volumeProfile.TryGet<ScreenSpaceAmbientOcclusionVolumeOverride>(out var defaults))
+                    return;
+                // Preserve the project's after-opaque pass for the unlit materials.
+                // Portrait and creation cameras keep their own volume settings.
+                EnsureCameraVolume();
+                occlusion = Instantiate(defaults);
+                occlusionVolume.profile.components.Add(occlusion);
+            }
+            occlusion.intensity = enabled ? 1f : 0f;
         }
 
         void UpdateGlow()
@@ -117,6 +192,7 @@ namespace FFOne.World
             pipeline = view.GetUniversalAdditionalCameraData();
             previousDepth = pipeline.requiresDepthOption;
             pipeline.requiresDepthOption = CameraOverrideOption.On;
+            if (silhouetteRig) SetSilhouette(silhouetteRig);
             UpdateGlow();
             SceneManager.sceneLoaded += SceneLoaded;
             SceneManager.sceneUnloaded += SceneUnloaded;
@@ -135,8 +211,18 @@ namespace FFOne.World
             Immersion immersion = default;
             if (camera == view)
             {
+                if (occlusionVolume) occlusionVolume.weight = 1;
+                if ((upscaling.Begin(view) || speedBlur && speedBlur.active) && !pipeline.renderPostProcessing)
+                {
+                    pipeline.renderPostProcessing = true;
+                    restorePostProcessing = true;
+                }
                 BeginWorldShadows();
                 if (!tutorial) Apply(view);
+                if (outlineMask != 0)
+                    (outlines ??= new WorldOutlinePass()).Enqueue(pipeline.scriptableRenderer, outlineMask);
+                if (view.orthographic && silhouette != null)
+                    pipeline.scriptableRenderer.EnqueuePass(silhouette);
                 // A corner of the near plane can touch the liquid before the lens does.
                 var eye = view.transform.position;
                 var corner = view.ViewportToWorldPoint(new Vector3(1, 1, view.nearClipPlane));
@@ -151,9 +237,21 @@ namespace FFOne.World
                 return;
             var oldFog = Shader.GetGlobalVector(FogId);
             var oldLight = Shader.GetGlobalVector(LightId);
+            var oldDarkness = Shader.GetGlobalVector(DarknessId);
+            var oldContact = Shader.GetGlobalVector(GrassContactId);
             float oldImmersion = Shader.GetGlobalFloat(ImmersionId);
-            if (camera != view && oldFog.w == 0 && oldLight == Vector4.one && oldImmersion == 0) return;
-            cameraRestore[camera.GetEntityId()] = (oldFog, oldLight, oldImmersion);
+            if (camera != view && oldFog.w == 0 && oldLight == Vector4.one && oldImmersion == 0 &&
+                oldDarkness == Vector4.zero && oldContact.w == 0) return;
+            cameraRestore[camera.GetEntityId()] = (oldFog, oldLight, oldImmersion, oldDarkness, oldContact);
+            // Both the tutorial and network world stream from the player's feet.
+            Vector4 contact = Vector4.zero;
+            if (camera == view && stream)
+            {
+                var feet = stream.Anchor;
+                contact = new Vector4(feet.x, feet.y, feet.z, 1);
+            }
+            Shader.SetGlobalVector(GrassContactId, contact);
+            Shader.SetGlobalVector(DarknessId, camera == view ? new Vector4(caveExposure, Darkness, 0, 0) : Vector4.zero);
             Shader.SetGlobalFloat(ImmersionId, immersion.Strength);
             Shader.SetGlobalVector(FogId, camera == view ? immersion.Fog(hasAtmosphere ? fog : oldFog) : Vector4.zero);
             Shader.SetGlobalVector(LightId, camera == view && hasAtmosphere ? light : Vector4.one);
@@ -163,16 +261,17 @@ namespace FFOne.World
         // Scope both to this render, including the early exit when the camera is disabled.
         void BeginWorldShadows()
         {
+            // Indoor point lights can cast shadows even with the sun disabled.
+            if (shadowQuality == 0 && pipeline.renderShadows)
+            {
+                pipeline.renderShadows = false;
+                restoreCameraShadows = true;
+            }
             if (!stream || !stream.sun || shadowLight) return;
             shadowLight = stream.sun;
             previousShadows = shadowLight.shadows;
-            shadowLight.shadows = shadowQuality switch
-            {
-                0 => LightShadows.None,
-                1 => LightShadows.Hard,
-                _ => LightShadows.Soft
-            };
-            if (shadowQuality == 0 || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset)
+            shadowLight.shadows = InCave ? LightShadows.None : ShadowMode;
+            if (InCave || shadowQuality == 0 || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset)
                 return;
             shadowPipeline = asset;
             previousQuality = (asset.mainLightShadowmapResolution, asset.shadowCascadeCount, asset.shadowDistance);
@@ -191,6 +290,12 @@ namespace FFOne.World
         {
             if (camera == view)
             {
+                upscaling.End(view);
+                if (occlusionVolume) occlusionVolume.weight = 0;
+                if (restorePostProcessing && pipeline) pipeline.renderPostProcessing = false;
+                restorePostProcessing = false;
+                if (restoreCameraShadows && pipeline) pipeline.renderShadows = true;
+                restoreCameraShadows = false;
                 if (shadowLight) shadowLight.shadows = previousShadows;
                 shadowLight = null;
                 if (shadowPipeline)
@@ -205,6 +310,8 @@ namespace FFOne.World
             Shader.SetGlobalFloat(ImmersionId, previous.immersion);
             Shader.SetGlobalVector(FogId, previous.fog);
             Shader.SetGlobalVector(LightId, previous.light);
+            Shader.SetGlobalVector(DarknessId, previous.darkness);
+            Shader.SetGlobalVector(GrassContactId, previous.contact);
         }
 
         void LateUpdate()
@@ -213,6 +320,7 @@ namespace FFOne.World
             if (!tutorial) Apply(view);
             if (!stream || lighting.Count == 0) return;
             if (!hasAtmosphere) CaptureAtmosphere();
+            caveExposure = CaveExposure(tutorial ? FFOne.Tutorial.TutorialController.ToAuthored(stream.Anchor) : stream.ViewAnchor);
             UpdateSky();
             SampleAtmosphere(view.transform.position);
         }
@@ -235,11 +343,18 @@ namespace FFOne.World
         {
             // The player selects the era. A cinematic camera may sample fog
             // across a border without changing the sky above the player.
-            lighting.TryGetValue(WorldTileReference.Grid(stream.Anchor), out var entry);
+            lighting.TryGetValue(WorldTileReference.Grid(stream.ViewAnchor), out var entry);
+            if (InCave)
+            {
+                ReleaseSky();
+                view.clearFlags = CameraClearFlags.SolidColor;
+                return;
+            }
             var source = tutorial ? previousSky : entry.material;
             if (!source)
             {
                 ReleaseSky();
+                view.clearFlags = previousClearFlags;
                 return;
             }
             skyOwner = tutorial ? default : entry.owner;
@@ -290,7 +405,9 @@ namespace FFOne.World
 
         internal void CacheLighting(Scene scene)
         {
-            if (WorldTileReference.TryParse(scene.name, out var grid)) lighting[grid] = ReadLighting(scene);
+            if (!WorldTileReference.TryParse(scene.name, out var grid)) return;
+            if (tutorial) grid = FFOne.Tutorial.TutorialScenery.WorldGrid(grid);
+            lighting[grid] = ReadLighting(scene);
         }
 
         // Unity exposes only the active scene's RenderSettings. Read each additive
@@ -342,7 +459,14 @@ namespace FFOne.World
             }
             else background = illumination = Color.white;
 
-            var districtTint = tutorial ? Color.white : AtmosphereTint(stream.MapNumber, total > 0 ? night / total : 0);
+            float nightWeight = total > 0 ? night / total : 0;
+            Darkness = InCave ? 1 : tutorial ? 0 : Mathf.Max(nightWeight, Mathf.InverseLerp(.45f, .1f, illumination.grayscale));
+            if (InCave)
+            {
+                color = background = new Color(.035f, .045f, .08f);
+                density = .014f;
+            }
+            var districtTint = tutorial || InCave ? Color.white : AtmosphereTint(stream.MapNumber, nightWeight);
             if (districtTint != atmosphereTint)
             {
                 atmosphereTint = districtTint;
@@ -367,6 +491,31 @@ namespace FFOne.World
                 tint.a = .85f;
                 sky.SetColor(TintId, tint);
             }
+        }
+
+        internal static bool IsCave(Vector3 position) => CaveExposure(position) > 0;
+
+        static float CaveExposure(Vector3 position)
+        {
+            // Indoor tiles reuse two floor plans. Select the room under the player,
+            // so turning a conversation camera cannot switch the lighting.
+            var cell = WorldTileReference.Grid(position);
+            // Buttercup's lair is below the north end of the tutorial tile.
+            if (cell.x == 1 && cell.y == 1) return position.z > 900 && position.y < -115 ? 1 : 0;
+            if (cell.x is < 12 or > 15 || cell.y is < 12 or > 15) return 0;
+            float x = position.x - cell.x * WorldTileReference.Size;
+            float z = position.z - cell.y * WorldTileReference.Size;
+            return (cell.x, cell.y) switch
+            {
+                // The lamp-lit time lab straddles the boundary between the
+                // northern caves and the southern rooms. Include its full height.
+                (12, 14) or (13, 14 or 15) or (14, 12 or 14) when
+                    x is >= 248 and <= 271 && z is >= 247 and <= 280 && position.y is >= -52 and <= -34 => 1.86f,
+                (12, 14) or (13, 14 or 15) or (14, 12 or 14) when position.y <= -40 && z > 256 => 1,
+                // A network of caves with a control centre in the north-west.
+                (_, 13) or (14, 15) or (15, _) when position.y <= -40 && (x > 144 || z < 336) => 1,
+                _ => 0
+            };
         }
 
         internal static Color AtmosphereTint(int map, float night)
@@ -398,6 +547,7 @@ namespace FFOne.World
         void OnDisable()
         {
             if (pipeline) pipeline.requiresDepthOption = previousDepth;
+            if (restorePostProcessing && pipeline) pipeline.renderPostProcessing = false;
             pipeline = null;
             SceneManager.sceneLoaded -= SceneLoaded;
             SceneManager.sceneUnloaded -= SceneUnloaded;
@@ -406,7 +556,11 @@ namespace FFOne.World
             if (view) AfterRender(default, view);
             cameraRestore.Clear();
             lighting.Clear();
+            outlines?.Dispose();
+            outlines = null;
             underwater?.Dispose();
+            silhouette?.Dispose();
+            silhouette = null;
             underwater = null;
             glow?.Dispose();
             glow = null;
@@ -420,6 +574,9 @@ namespace FFOne.World
         {
             if (!hasAtmosphere) return;
             ReleaseSky();
+            if (view) view.clearFlags = previousClearFlags;
+            caveExposure = 0;
+            Darkness = 0;
             previousSky = null;
             RenderSettings.fog = previousFog;
             RenderSettings.fogMode = previousMode;
@@ -435,6 +592,13 @@ namespace FFOne.World
 
         void OnDestroy()
         {
+            if (occlusionVolume)
+            {
+                CoreUtils.Destroy(occlusionVolume.profile);
+                CoreUtils.Destroy(occlusionVolume);
+            }
+            CoreUtils.Destroy(occlusion);
+            CoreUtils.Destroy(speedBlur);
             glow?.Dispose();
             ReleaseSky();
         }

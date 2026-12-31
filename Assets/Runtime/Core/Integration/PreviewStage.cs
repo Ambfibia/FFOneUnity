@@ -49,9 +49,12 @@ namespace FFOne.Integration
         readonly List<View> slots = new List<View>();
         View main;
         Image creatorTarget;
+        CharacterInfo draftPreview;
         Image gameplayPortrait;
         Image gameplayAvatar;
         int gameplaySlot;
+        AudioSource voiceSample;
+        int voiceRequest;
         readonly CancellationTokenSource lifetime = new();
         float zoom = 3;
         public RenderTexture Texture => main?.Texture;
@@ -130,14 +133,57 @@ namespace FFOne.Integration
             if (creatorTarget == null) { zoom = 3; RequestFrame(main, 2); }
             creatorTarget = image;
             SetTarget(main, image);
-            Apply(main, info);
+            draftPreview = NativeAvatarPreview.Snapshot(info);
+            Apply(main, draftPreview);
+        }
+
+        internal void PreviewDraftColor(bool hair, int code)
+        {
+            if (draftPreview == null) return;
+            if (hair) draftPreview.Style.HairColor = code;
+            else draftPreview.Style.EyeColor = code;
+            Apply(main, draftPreview);
         }
         public void EndDraft()
         {
+            StopVoiceSample();
             creatorTarget = null;
+            draftPreview = null;
             zoom = 3;
             RequestFrame(main, 2);
             Select(frontend.SelectedCharacter);
+        }
+
+        void StopVoiceSample()
+        {
+            voiceRequest++;
+            if (voiceSample) voiceSample.Stop();
+        }
+
+        void OnDisable() => StopVoiceSample();
+
+        internal async Task PreviewVoiceAsync(AvatarVoice voice, int gender)
+        {
+            StopVoiceSample();
+            if (creatorTarget == null || !isActiveAndEnabled || frontend.VoiceVolume <= 0) return;
+            int request = voiceRequest;
+            bool male = CharacterInfo.UsesMaleVoice(voice, gender);
+            try
+            {
+                string cue = "yes" + UnityEngine.Random.Range(1, 4).ToString("00");
+                string address = NativeAvatarPreview.VoiceAddress(cue, male, frontend.VoiceLanguage);
+                var clip = await ContentAssets.GetAsync<AudioClip>(address, lifetime.Token);
+                if (!this || request != voiceRequest || !clip || !isActiveAndEnabled) return;
+                if (!voiceSample) voiceSample = GameAudio.AddCenteredSource(gameObject, AudioBus.Voice);
+                voiceSample.volume = frontend.VoiceVolume;
+                voiceSample.clip = clip;
+                voiceSample.Play();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (this && request == voiceRequest) Debug.LogWarning("Voice sample: " + error.Message, this);
+            }
         }
         void Select(CharacterInfo info) { if (main != null) Apply(main, info, true); }
         public void RefreshGameplayAppearance(CharacterInfo character)
@@ -174,7 +220,10 @@ namespace FFOne.Integration
                 return;
             }
             var s = character.Style;
-            var key = $"{character.Uid}:{roster}:{s.AppearanceComplete}:{s.Gender}:{s.FaceStyle}:{s.HairStyle}:{s.SkinColor}:{s.HairColor}:{s.EyeColor}:{s.Height}:{s.Body}";
+            // While dragging, all custom shades share meshes and the same two iris textures.
+            bool draft = character == draftPreview;
+            int eyes = draft && ColorPalette.IsCustom(s.EyeColor) ? ColorPalette.FirstCustom : s.EyeColor;
+            var key = $"{character.Uid}:{roster}:{s.AppearanceComplete}:{s.Gender}:{s.FaceStyle}:{s.HairStyle}:{s.SkinColor}:{(draft ? 0 : s.HairColor)}:{eyes}:{s.Height}:{s.Body}";
             foreach (var item in character.Equipment) key += $":{item.ItemType}/{item.ItemId}/{(uint)item.Option >> 16}";
             if (key == view.AppearanceKey && view.Avatar.IsReady && view.Avatar.LastError == null)
             {
@@ -184,13 +233,18 @@ namespace FFOne.Integration
                     view.Revision++;
                     view.PendingKey = null;
                 }
+                if (draft)
+                {
+                    view.Avatar.ApplyDraftTints(s);
+                    view.PresentedKey = null;
+                }
                 return;
             }
             if (key == view.PendingKey) return;
             view.PendingKey = key; view.Error = null; view.PreloadProgress = 0;
-            _ = ApplyAsync(view, NativeAvatarPreview.Snapshot(character), key, ++view.Revision, roster);
+            _ = ApplyAsync(view, NativeAvatarPreview.Snapshot(character), key, ++view.Revision, roster, draft);
         }
-        async Task ApplyAsync(View view, CharacterInfo character, string key, int revision, bool roster)
+        async Task ApplyAsync(View view, CharacterInfo character, string key, int revision, bool roster, bool draft)
         {
             try
             {
@@ -199,6 +253,8 @@ namespace FFOne.Integration
                 await NativeAvatarPreview.PreloadAsync(character, lifetime.Token,
                     value => { if (revision == view.Revision) view.PreloadProgress = value; });
                 if (!this || revision != view.Revision || lifetime.IsCancellationRequested) return;
+                // The picker can move while the first custom iris pair is loading.
+                if (draft) character = draftPreview;
                 var previous = view.Avatar;
                 if (!view.Genders.TryGetValue(character.Style.Gender, out var next))
                 {
@@ -384,6 +440,7 @@ namespace FFOne.Integration
         void OnDestroy()
         {
             lifetime.Cancel(); lifetime.Dispose();
+            if (voiceSample) Release(voiceSample);
             RenderPipelineManager.endCameraRendering -= PresentedCamera;
 #if UNITY_EDITOR || DEBUG
             RenderPipelineManager.endCameraRendering -= DiagnoseRenderedCamera;

@@ -3,11 +3,14 @@ using System.Reflection;
 using FFOne.Content;
 using FFOne.Editor;
 using FFOne.Tutorial;
+using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 
 namespace FFOne.Tests
@@ -69,6 +72,7 @@ namespace FFOne.Tests
             type.GetField("Scene", flags).SetValue(tile, scene);
             type.GetField("Roots", flags).SetValue(tile, scene.GetRootGameObjects());
             tiles.Add(scene.name, tile);
+            typeof(WorldStreamer).GetMethod("PrepareTerrain", flags).Invoke(stream, new[] { tile });
             typeof(WorldStreamer).GetMethod("Present", flags).Invoke(stream, new[] { tile });
             Physics.SyncTransforms();
             Assert.AreEqual(scene, stream.PresentedScenes.Single());
@@ -190,6 +194,56 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(120)]
+        public void ForwardRunStopsOnlyAfterASecondAgainstAWallAndNeedsNewDirectionOrLook(int fps)
+        {
+            var root = new GameObject("Wall run");
+            try
+            {
+                root.transform.position = Vector3.up * 1000;
+                var floor = root.AddComponent<BoxCollider>();
+                floor.center = Vector3.down;
+                floor.size = new Vector3(8, 2, 8);
+                var wall = root.AddComponent<BoxCollider>();
+                wall.center = new Vector3(0, 2, 1);
+                wall.size = new Vector3(8, 4, 1);
+                var motor = new GameObject("runner").AddComponent<CharacterController>();
+                motor.transform.SetParent(root.transform, false);
+                NativePlayerMotor.Configure(motor);
+                Physics.SyncTransforms();
+                float vertical = 0, age = 0, dt = 1f / fps;
+                var velocity = Vector3.forward * NativePlayerMotor.RunSpeed;
+                var view = new Vector2(30, 10);
+                var run = new NativePlayerMotor.WallRun();
+                NativePlayerMotor.Step(motor, velocity, ref vertical, ref age, .1f, false, false);
+                bool Step()
+                {
+                    var before = motor.transform.position;
+                    var flags = NativePlayerMotor.Step(motor, velocity, ref vertical, ref age, dt, false, false);
+                    return run.Check(true, flags, velocity * dt, motor.transform.position - before, dt, view);
+                }
+                for (int i = 0; i < fps / 2; i++) Assert.False(Step());
+                Assert.False(run.Check(true, CollisionFlags.Sides, velocity * dt, Vector3.right * dt * 3, dt, view));
+                for (int i = 1; i < fps; i++) Assert.False(Step(), "Frame " + i);
+                Assert.True(Step());
+                Assert.False(run.SuppressForward(0, 0, false, view));
+                Assert.True(run.SuppressForward(0, 1, false, view));
+                var stopped = run;
+                Assert.False(run.SuppressForward(1, 1, false, view));
+                Assert.False(run.SuppressForward(0, 1, false, view));
+                run = stopped;
+                Assert.False(run.SuppressForward(0, 0, true, view), "Simultaneous forward and back");
+                Assert.False(run.SuppressForward(0, 1, false, view));
+                run = stopped;
+                Assert.False(run.SuppressForward(0, 1, false, view + Vector2.right));
+                run = stopped;
+                Assert.False(run.SuppressForward(0, 1, false, view + Vector2.up));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
         [TestCase(8f, 60)]
         [TestCase(12f, 30)]
         [TestCase(35f, 10)]
@@ -286,7 +340,8 @@ namespace FFOne.Tests
             Assert.That(NativePlayerMotor.Gait(0, 0, true).walking, Is.False);
             Assert.That(NativePlayerMotor.Gait(0, 1, true).walking, Is.True);
             Assert.That(NativePlayerMotor.Gait(.3f, .4f, false).walking, Is.True);
-            Assert.That(NativePlayerMotor.Gait(.5f, .5f, false).walking, Is.False);
+            Assert.That(NativePlayerMotor.Gait(.5f, .5f, false).walking, Is.True);
+            Assert.That(NativePlayerMotor.Gait(.6f, .6f, false).walking, Is.False);
             foreach (var axes in new[] { Vector2.left, Vector2.down, Vector2.right, new Vector2(.35f, -.75f) })
             {
                 float side = axes.x, forward = axes.y;
@@ -298,20 +353,63 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void StickGaitUsesPhysicalTravelWithTheRadialDeadZone()
+        {
+            var map = GameplayInput.Map;
+            bool enabled = map.enabled;
+            var pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                map.Enable();
+                void Move(Vector2 position)
+                {
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = position });
+                    InputSystem.Update();
+                }
+                Move(Vector2.zero);
+                Move(Vector2.up * .01f);
+                Assert.That(GameplayInput.Movement().forward, Is.Zero);
+                foreach (float amount in new[] { .5f, .7f, .8f, .81f, 1f })
+                {
+                    Move(Vector2.up * amount);
+                    var move = GameplayInput.Movement();
+                    Assert.True(move.stick);
+                    var gait = NativePlayerMotor.Gait(move.side, move.forward, false);
+                    Assert.That(gait.walking, Is.EqualTo(amount <= .8f));
+                    Assert.That(gait.walkScale, Is.EqualTo(1));
+                    if (amount <= .7f) Assert.Zero(gait.runBlend);
+                }
+            }
+            finally
+            {
+                if (!enabled) map.Disable();
+                InputSystem.RemoveDevice(pad);
+            }
+        }
+
+        [Test]
         public void StickRampsContinuouslyFromWalkToRunAndAltKeepsKeyboardAtWalkSpeed()
         {
-            float Speed(float side, float forward, bool alt = false) =>
-                NativePlayerMotor.GroundSpeed(forward, NativePlayerMotor.Gait(side, forward, alt).runBlend);
-            Assert.That(Speed(0, .3f), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            float Speed(float side, float forward, bool alt = false)
+            {
+                var gait = NativePlayerMotor.Gait(side, forward, alt);
+                return NativePlayerMotor.GroundSpeed(forward, gait.runBlend) * gait.walkScale;
+            }
+            Assert.That(Speed(0, .25f), Is.EqualTo(.85f).Within(.0001f));
+            Assert.True(NativePlayerMotor.Gait(0, .8f, false).walking);
+            Assert.False(NativePlayerMotor.Gait(0, .801f, false).walking);
+            Assert.That(Speed(0, .5f), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(Speed(0, .7f), Is.EqualTo(NativePlayerMotor.WalkSpeed));
+            Assert.That(Speed(0, .8f), Is.EqualTo(NativePlayerMotor.WalkRunCrossover(1)));
             Assert.That(Speed(.36f, .48f), Is.EqualTo(Speed(0, .6f)).Within(.0001f));
-            Assert.That(Speed(0, .6f), Is.EqualTo(5f).Within(.0001f));
-            Assert.That(Speed(0, -.6f), Is.EqualTo(3f).Within(.0001f));
+            Assert.That(Speed(0, .6f), Is.EqualTo(1.7f).Within(.0001f));
+            Assert.That(Speed(0, -.6f), Is.EqualTo(1.7f).Within(.0001f));
             Assert.That(Speed(0, -1), Is.EqualTo(4));
             Assert.That(Speed(0, 1), Is.EqualTo(NativePlayerMotor.RunSpeed));
             Assert.That(Speed(1, 1, true), Is.EqualTo(NativePlayerMotor.WalkSpeed));
             Assert.That(Speed(0, -1, true), Is.EqualTo(NativePlayerMotor.WalkSpeed));
-            float previous = Speed(0, .3f);
-            for (int i = 31; i <= 100; i++)
+            float previous = Speed(0, 0);
+            for (int i = 1; i <= 100; i++)
             {
                 float speed = Speed(0, i / 100f);
                 Assert.That(speed - previous, Is.InRange(0f, .25f));
@@ -323,7 +421,7 @@ namespace FFOne.Tests
         public void MotionSettingsConvertCentimetresToMetresAndClampImportedValues()
         {
             var options = new Newtonsoft.Json.Linq.JObject();
-            Assert.That(NativePlayerMotor.ConfiguredWalkSpeed(options), Is.EqualTo(2f));
+            Assert.That(NativePlayerMotor.ConfiguredWalkSpeed(options), Is.EqualTo(1.7f).Within(.0001f));
             Assert.That(NativePlayerMotor.ConfiguredUphillPenalty(options), Is.EqualTo(7.2f).Within(.0001f));
             Assert.That(NativePlayerMotor.ConfiguredRollbackAcceleration(options), Is.EqualTo(5f));
             options["movement"] = new Newtonsoft.Json.Linq.JObject
@@ -570,9 +668,15 @@ namespace FFOne.Tests
                 var tutorial = root.AddComponent<TutorialController>();
                 tutorial.ApplyPreferences(FFOne.UI.SettingsPreferences.Defaults());
                 typeof(TutorialController).GetProperty("Russian").SetValue(tutorial, true);
-                var localize = typeof(TutorialController).GetMethod("LocalizeLiteral", BindingFlags.NonPublic | BindingFlags.Instance);
-                foreach (var text in TutorialStages.All.Select(s => s.Instruction).Where(s => !string.IsNullOrEmpty(s)).Distinct())
-                    Assert.That((string)localize.Invoke(tutorial, new object[] { text }), Is.Not.EqualTo(text), text);
+                var localize = typeof(TutorialController).GetMethod("Localized", BindingFlags.NonPublic | BindingFlags.Instance);
+                foreach (var key in TutorialStages.All.Select(s => s.InstructionKey).Where(s => !string.IsNullOrEmpty(s)).Distinct())
+                {
+                    string english = LocalizationCatalog.Lookup(key, "en");
+                    string russian = (string)localize.Invoke(tutorial, new object[] { key });
+                    Assert.That(english, Is.Not.EqualTo(key), key);
+                    Assert.That(russian, Is.Not.EqualTo(english).And.Not.EqualTo(key), key);
+                    Assert.That(LocalizedText.Source(russian)?.Key, Is.EqualTo(key));
+                }
                 Assert.That(LocalizationCatalog.Lookup("tutorial.instruction.look_right", "ru"), Does.Contain("вправо"));
                 Assert.That(LocalizationCatalog.Lookup("tutorial.instruction.look_up", "ru"), Does.Contain("вверх"));
             }

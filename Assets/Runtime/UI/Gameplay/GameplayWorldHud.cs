@@ -93,7 +93,7 @@ namespace FFOne.UI
             }
             else if (useTrigger != null) useTrigger.style.display = DisplayStyle.None;
             var state = session.Snapshot;
-            if (blocked || InputBlocked || !player || !view || !state.IsActive || state.Hp <= 0)
+            if (blocked || WorldHudBlocked || !player || !view || !state.IsActive || state.Hp <= 0)
                 targetActor = null;
             else if (IsVisible(aim)) targetActor = aim;
             else if (!IsVisible(targetActor) || !targetActor.Hostile) targetActor = null;
@@ -121,10 +121,10 @@ namespace FFOne.UI
                         float? overhead = playerTarget ? actor.transform.position.y + actor.TargetHeight :
                             actor.IsNpc && !actor.Hostile && actor.Definition != null
                             ? Mathf.Max(actor.NpcHeadTop, actor.OverheadIconTop) : null;
-                        // A distant manual target can still be inspected or hit by a Nano.
-                        // Only the weapon marker depends on the active hand's reach.
-                        if (!actor.Hostile || InWeaponReticleRange(player.position, view.transform.forward,
-                            actor, WorldWeaponCatalog.Load().Find(state.Equipment[0].ItemId)))
+                        // Projectiles use their own trajectory or crosshair. Keep the target card and friendly interaction.
+                        var weapon = WorldWeaponCatalog.Load().Find(state.Equipment[0].ItemId);
+                        if (actor.Hostile && weapon?.Projectile == true) nanoTarget = null;
+                        if (!actor.Hostile || view.orthographic || InWeaponReticleRange(player.position, view.transform.forward, actor, weapon))
                         {
                             targetHud.AimAt(view, actor.transform.position, actor.TargetHeight,
                                 actor.Hostile, overheadTop: overhead);
@@ -142,11 +142,12 @@ namespace FFOne.UI
                 }
             }
             if (!targetActor) targetHud.Hide();
-            hudStatus.ShowCombat(!blocked && !InputBlocked && state.Hp > 0 && session.Combat.InDanger(Time.realtimeSinceStartup));
+            hudStatus.ShowCombat(!blocked && !WorldHudBlocked && state.Hp > 0 && session.Combat.InDanger(Time.realtimeSinceStartup));
         }
 
         internal static bool InWeaponReticleRange(Vector3 player, Vector3 forward, NetworkEntityView actor, WorldWeaponDefinition weapon)
         {
+            if (weapon?.Projectile == true) return false;
             var cone = new WeaponTargetCone(player, forward, weapon);
             return cone.InRange(actor.transform.position, actor.Definition.Height, actor.Definition.Radius);
         }

@@ -41,20 +41,20 @@ namespace FFOne.UI
         async Task BeginMail(uint expected, Func<Task> action)
         {
             if (MailBusy || TravelBusy || disposed || inventoryPending || TradeWindowActive || ServiceActive) return;
-            mailPending = expected; mailDeadline = Time.unscaledTime + 12; mailStatus = T("Waiting for server…", "Ожидание сервера…"); RefreshMail();
+            mailPending = expected; mailDeadline = Time.unscaledTime + 12; mailStatus = T("ui.mail.waiting_for_server"); RefreshMail();
             try { await action(); }
-            catch (OperationCanceledException) { if (!disposed) MailFault(T("Connection closed.", "Соединение закрыто.")); }
+            catch (OperationCanceledException) { if (!disposed) MailFault(T("ui.mail.connection_closed")); }
             catch (Exception error) { if (!disposed) MailFault(error.Message); }
         }
         void MailFault(string message)
         {
             mailFaulted = true; mailPending = 0;
-            mailStatus = message + T(" Re-enter the world to synchronize.", " Войдите в мир заново для синхронизации."); RefreshMail(); Error?.Invoke(mailStatus);
+            mailStatus = message + T("ui.mail.re_enter_the_world_to_synchronize"); RefreshMail(); Error?.Invoke(mailStatus);
         }
         void TickMail()
         {
             if (mailPending != 0 && Time.unscaledTime >= mailDeadline)
-                MailFault(T("Mail action was not acknowledged.", "Нет подтверждения почтовой операции."));
+                MailFault(T("ui.mail.mail_action_was_not_acknowledged"));
             // The two-second HUD alarm would otherwise expire behind a Nano
             // ceremony, warp, or NPC conversation before the player can see it.
             if (!guideMailPending || interactionSuspended || rewardView != null || conversationNpc != null || TravelBusy) return;
@@ -83,8 +83,8 @@ namespace FFOne.UI
             if (mailPending != 0 && !mailFaulted && (u.Type == mailPending || u.Type == mailPending + 1))
             {
                 uint expected = mailPending; mailPending = 0;
-                mailStatus = u.Failed ? u.Error == 9 ? T("Attachments cannot cross time periods.", "Нельзя отправлять вложения между эпохами.")
-                    : T("Server rejected the mail action: ", "Сервер отклонил операцию: ") + u.Error : "";
+                mailStatus = u.Failed ? u.Error == 9 ? T("ui.mail.attachments_cannot_cross_time_periods")
+                    : T("ui.mail.server_rejected_the_mail_action") + u.Error : "";
                 if (!u.Failed)
                 {
                     if (expected == ProtocolMail.SendOk)
@@ -108,8 +108,8 @@ namespace FFOne.UI
             var label = MailRole<Label>(root, "mail-cost");
             bool valid = int.TryParse(MailRole<TextField>(root, "mail-taros").value, out int amount) && amount >= 0 && amount <= int.MaxValue - 130;
             label.text = valid
-                ? T("Total incl. postage: ", "Всего с пересылкой: ") + ProtocolMail.Cost(amount, mailAttachments.Count) + T(" Taros", " таро")
-                : T("Invalid Taros amount", "Неверная сумма таро");
+                ? T("ui.mail.postage_value").Substitute("{cost}", ProtocolMail.Cost(amount, mailAttachments.Count).ToString())
+                : T("ui.mail.invalid_taros_amount");
         }
         void RefreshMail()
         {
@@ -175,7 +175,7 @@ namespace FFOne.UI
                 b.SetEnabled(ready && playerRead && item.ItemId > 0 && session.Snapshot.Inventory.Any(v => v.IsEmpty));
             }
             MailRole<Button>(root, "mail-take-all").SetEnabled(ready && playerRead && mailDetail.Items.Any(i => i.ItemId > 0) && session.Snapshot.Inventory.Count(i => i.IsEmpty) >= mailDetail.Items.Count(i => i.ItemId > 0));
-            MailRole<Button>(root, "mail-take-taros").text = T("TAKE ", "ЗАБРАТЬ ") + (playerRead ? mailDetail.Taros : 0) + T(" Taros", " ТАРО");
+            MailRole<Button>(root, "mail-take-taros").text = T("ui.mail.take_amount").Substitute("{amount}", (playerRead ? mailDetail.Taros : 0).ToString());
             MailRole<Button>(root, "mail-take-taros").SetEnabled(ready && playerRead && mailDetail.Taros > 0); MailRole<Button>(root, "mail-delete").SetEnabled(ready && playerRead);
         }
         void SelectMailAttachment(GameplayItemState item)
@@ -183,8 +183,8 @@ namespace FFOne.UI
             if (MailBusy) return; int existing = mailAttachments.FindIndex(a => a.InventorySlot == item.Slot);
             if (existing >= 0) { mailAttachments.RemoveAt(existing); RefreshMail(); return; }
             if (mailAttachments.Count >= 4 || RejectCombinedTransfer(item, true)) return;
-            ShowPrompt(T("ATTACH ITEM", "ПРИКРЕПИТЬ ПРЕДМЕТ"), T("Quantity (up to ", "Количество (до ") + item.Quantity + ")", "1", value => {
-                if (!int.TryParse(value, out int count) || count < 1 || count > item.Quantity) throw new ArgumentException(T("Invalid quantity.", "Неверное количество."));
+            ShowPrompt(T("ui.mail.attach_item"), T("ui.mail.stack_limit").Substitute("{max}", item.Quantity.ToString()), "1", value => {
+                if (!int.TryParse(value, out int count) || count < 1 || count > item.Quantity) throw new ArgumentException(T("ui.mail.invalid_quantity"));
                 mailAttachments.Add(new MailAttachment(item.Slot, new EquipmentItem { ItemId = item.ItemId, ItemType = item.ItemType, Option = (item.Option & unchecked((int)0xffff0000)) | count, TimeLimit = item.TimeLimit })); RefreshMail(); return Task.CompletedTask;
             }, null);
         }
@@ -198,17 +198,17 @@ namespace FFOne.UI
         {
             if (MailBusy) return; var root = Windows.View;
             if (!long.TryParse(MailRole<TextField>(root, "mail-recipient").value, out long uid) || uid <= 0 || uid == session.Snapshot.CharacterUid ||
-                !int.TryParse(MailRole<TextField>(root, "mail-taros").value, out int amount) || amount < 0 || amount > int.MaxValue - 130) { mailStatus = T("Invalid recipient or amount.", "Неверный получатель или сумма."); RefreshMail(); return; }
+                !int.TryParse(MailRole<TextField>(root, "mail-taros").value, out int amount) || amount < 0 || amount > int.MaxValue - 130) { mailStatus = T("ui.mail.invalid_recipient_or_amount"); RefreshMail(); return; }
             int cost = ProtocolMail.Cost(amount, mailAttachments.Count);
-            if (cost > session.Snapshot.Taros) { mailStatus = T("Not enough Taros for postage and attachments.", "Недостаточно таро для вложений и пересылки."); RefreshMail(); return; }
+            if (cost > session.Snapshot.Taros) { mailStatus = T("ui.mail.not_enough_taros_for_postage_and_attachments"); RefreshMail(); return; }
             var items = mailAttachments.ToArray();
             foreach (var a in items)
             {
                 var real = session.Snapshot.Inventory[a.InventorySlot];
-                if (real.ItemId != a.Item.ItemId || real.ItemType != a.Item.ItemType || real.Quantity < (a.Item.Option & 0xffff)) { mailAttachments.Clear(); mailStatus = T("Inventory changed. Select attachments again.", "Инвентарь изменился. Выберите вложения заново."); RefreshMail(); return; }
+                if (real.ItemId != a.Item.ItemId || real.ItemType != a.Item.ItemType || real.Quantity < (a.Item.Option & 0xffff)) { mailAttachments.Clear(); mailStatus = T("ui.mail.inventory_changed_select_attachments_again"); RefreshMail(); return; }
             }
             string subject = MailRole<TextField>(root, "mail-subject").value, body = MailRole<TextField>(root, "mail-body").value;
-            ShowPrompt(T("SEND MAIL", "ОТПРАВИТЬ ПИСЬМО"), cost + T(" Taros including postage?", " таро с учётом пересылки?"), null,
+            ShowPrompt(T("ui.mail.send_mail"), T("ui.mail.pay_postage").Substitute("{cost}", cost.ToString()), null,
                 _ => BeginMail(ProtocolMail.SendOk, () => socialClient.SendMailAsync(uid, subject, body, amount, items, socialToken)), null);
         }
     }

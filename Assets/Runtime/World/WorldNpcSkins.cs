@@ -25,6 +25,22 @@ namespace FFOne.World
 
         [SerializeField] Surface[] surfaces;
 
+        static readonly int FusionBoss = Shader.PropertyToID("_FusionBoss");
+
+        internal static void Apply(GameObject model, WorldNpcDefinition npc)
+        {
+            Apply(model, npc.Type);
+            if (!npc.IsFusionBoss) return;
+            var block = new MaterialPropertyBlock();
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer is not (SkinnedMeshRenderer or MeshRenderer)) continue;
+                renderer.GetPropertyBlock(block);
+                block.SetFloat(FusionBoss, 1);
+                renderer.SetPropertyBlock(block);
+            }
+        }
+
         public static void Apply(GameObject model, int npcType)
         {
             if (model.TryGetComponent<WorldNpcSkins>(out var skins)) skins.Apply(npcType);

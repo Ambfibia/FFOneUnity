@@ -28,11 +28,11 @@ namespace FFOne.Content
         internal sealed class HnpcAppearance
         {
             internal int Index;
-            internal string Gender, ActorRoot, SkeletonPath, SkinPath;
+            internal string Gender, ActorRoot, SkeletonPath, SkinPath, FaceTextureName, BlinkPath;
             internal int Height, Shape;
             internal Color SkinTint, HairTint;
             internal GameObject Skeleton;
-            internal Texture2D Skin;
+            internal Texture2D Skin, ClosedEyes;
             internal NativePlayerAnimationProfile Profile;
             internal HnpcPart[] Parts;
         }
@@ -66,12 +66,16 @@ namespace FFOne.Content
                 ?? throw new InvalidDataException("Missing accepted HNPC appearance " + index);
             string gender = (string)appearance["gender"];
             var rig = rigCatalog["genders"].Single(g => (string)g["gender"] == gender);
+            var parts = HnpcParts(appearance).ToArray();
+            var face = Array.Find(parts, p => (string)p.Definition["kind"] == "face");
+            // NPC catalogs use texture keys, wardrobe drafts use full player paths.
+            string faceTexture = Path.GetFileNameWithoutExtension(face?.TextureName);
             return new HnpcAppearance {
                 Index = index, Gender = gender, Height = (int)appearance["height"], Shape = (int)appearance["shape"],
                 ActorRoot = (string)rig["nodes"].Single(n => (int)n["actorBoneIndex"] == 0)["fullPath"],
                 SkeletonPath = (string)rig["skeletonGlb"], SkinPath = TexturePath(gender == "male" ? "m_skin" : "f_skin"),
                 SkinTint = HnpcColor("skin", (int)appearance["skinColor"]), HairTint = HnpcColor("hair", (int)appearance["hairColor"]),
-                Parts = HnpcParts(appearance).ToArray()
+                Parts = parts, FaceTextureName = faceTexture, BlinkPath = BlinkTexturePath(faceTexture)
             };
         }
 
@@ -116,12 +120,14 @@ namespace FFOne.Content
             var result = DescribeHnpc(index);
             var skeleton = NativeModelAssets.PreloadAsync(result.SkeletonPath, token);
             var skin = LoadTextureAsync(result.SkinPath, token);
+            var closedEyes = LoadHnpcTextureAsync(result.BlinkPath, token, true);
             var profile = ContentAssets.GetAsync<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(result.Gender), token);
-            var pending = new List<Task> { skeleton, skin, profile };
+            var pending = new List<Task> { skeleton, skin, closedEyes, profile };
             foreach (var part in result.Parts) pending.Add(LoadPart(part));
             await Task.WhenAll(pending);
             token.ThrowIfCancellationRequested();
             result.Skeleton = skeleton.Result; result.Skin = skin.Result; result.Profile = profile.Result;
+            result.ClosedEyes = closedEyes.Result;
             return result;
 
             async Task LoadPart(HnpcPart part)
@@ -148,6 +154,7 @@ namespace FFOne.Content
                 var appearance = DescribeHnpc(appearanceIndex, draft);
                 appearance.Skeleton = Load<GameObject>(appearance.SkeletonPath);
                 appearance.Skin = Load<Texture2D>(appearance.SkinPath);
+                if (appearance.BlinkPath != null) appearance.ClosedEyes = Load<Texture2D>(appearance.BlinkPath);
                 appearance.Profile = ContentAssets.Load<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(appearance.Gender));
                 foreach (var part in appearance.Parts)
                 {
@@ -172,12 +179,15 @@ namespace FFOne.Content
                 candidate = Instantiate(appearance.Skeleton, transform, false);
                 candidate.name = "HNPC appearance " + appearance.Index;
                 var bones = candidate.GetComponentsInChildren<Transform>(true).ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
+                GameObject hair = null;
+                FaceBlink nextBlink = null;
                 foreach (var loaded in appearance.Parts)
                 {
                     var definition = loaded.Definition;
                     string kind = (string)definition["kind"];
                     if (!loaded.Model) throw new FileNotFoundException("Missing HNPC part " + kind, loaded.ModelPath);
                     var part = Instantiate(loaded.Model, candidate.transform, false); parts.Add(part);
+                    if (kind == "hair") hair = part;
                     // HNPC catalog clothes indices identify ActorSkinCombiner parts.
                     // Rigid attachments can contain their own skin (back_plumber's
                     // Box/Bone hierarchy); keep those joints on the attached model.
@@ -194,17 +204,29 @@ namespace FFOne.Content
                             var material = new Material(source); materials.Add(material);
                             NativeAvatarMaterials.Bind(material, kind, loaded.Texture, loaded.SecondaryTexture,
                                 appearance.Skin, appearance.SkinTint, appearance.HairTint);
+                            if (kind == "face" && appearance.ClosedEyes && material.GetTexture("_MainTex") == loaded.Texture)
+                                nextBlink = new FaceBlink(material, appearance.FaceTextureName, appearance.ClosedEyes);
                             return material;
                         }).ToArray();
                     }
                 }
                 if (parts.Count == 0) throw new InvalidDataException("HNPC appearance has no parts: " + appearance.Index);
+                HairPose nextHair = null;
+                if (hair && bones.TryGetValue(actorRoot + Spine + "/Bip01 Head", out var hairAnchor))
+                {
+                    nextHair = new HairPose(hairAnchor, hairAnchor.InverseTransformDirection(transform.forward));
+                    nextHair.Bind(hair);
+                }
                 var legacy = candidate.GetComponent<Animation>(); if (legacy) { legacy.enabled = false; Release(legacy); }
                 var animator = candidate.AddComponent<NativePlayerAnimator>(); animator.Configure(appearance.Profile, appearance.Height, appearance.Shape);
                 string idle = WeaponIdle(appearance);
                 if (idle != null && !animator.Play(idle, true)) idle = null;
                 Clear(); actor = candidate; actorGender = appearance.Gender; actorBones = bones; playerAnimation = animator;
+                maleVoice = actorGender == "male";
+                hairPose = nextHair;
+                blink = nextBlink;
                 HnpcWeaponIdle = idle;
+                BindStance();
                 displayedParts.AddRange(parts); ownedMaterials.AddRange(materials);
                 FinishPose();
                 foreach (var node in actor.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
@@ -377,16 +399,14 @@ namespace FFOne.Content
             part.transform.localPosition = Vector3.zero; part.transform.localRotation = Quaternion.Euler(90, 0, 0); part.transform.localScale = Vector3.one;
         }
 
+        internal GameObject WeaponModel => displayedParts.FirstOrDefault(part => part && part.activeInHierarchy &&
+            part.transform.parent && part.transform.parent.name == "Bip01 Rweapon01");
+
         internal Transform FindWeaponLink(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
-            foreach (var part in displayedParts)
-                if (part && part.activeInHierarchy && part.transform.parent && part.transform.parent.name == "Bip01 Rweapon01")
-                {
-                    var link = FFOne.World.NativeCombatEffect.FindLink(part.transform, name);
-                    if (link) return link;
-                }
-            return null;
+            var weapon = WeaponModel;
+            return weapon ? FFOne.World.NativeCombatEffect.FindLink(weapon.transform, name) : null;
         }
 
         static void PlayAttachmentLoops(GameObject part)

@@ -140,10 +140,10 @@ namespace FFOne.UI
             // AssetLoader.FullScreen 06000084: initial groups, then Future/Past
             // assets and area are separate readiness checks, in that order.
             return stage switch {
-                FrontendLoadingStage.FutureAssets => language == "ru" ? "ЗАГРУЗКА РЕСУРСОВ БУДУЩЕГО" : "LOADING FUTURE ZONE ASSETS",
-                FrontendLoadingStage.FutureArea => language == "ru" ? "ЗАГРУЗКА ОБЛАСТИ БУДУЩЕГО" : "LOADING FUTURE ZONE AREA",
-                FrontendLoadingStage.PastAssets => language == "ru" ? "ЗАГРУЗКА РЕСУРСОВ ПРОШЛОГО" : "LOADING PAST ZONE ASSETS",
-                FrontendLoadingStage.PastArea => language == "ru" ? "ЗАГРУЗКА ОБЛАСТИ ПРОШЛОГО" : "LOADING PAST ZONE AREA",
+                FrontendLoadingStage.FutureAssets => LoadingText("ui.loading.future_assets"),
+                FrontendLoadingStage.FutureArea => LoadingText("ui.loading.future_area"),
+                FrontendLoadingStage.PastAssets => LoadingText("ui.loading.past_assets"),
+                FrontendLoadingStage.PastArea => LoadingText("ui.loading.past_area"),
                 _ => LoadingText("ui.loading." + LoadingSection(stage))
             };
         }

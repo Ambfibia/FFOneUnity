@@ -22,7 +22,7 @@ namespace FFOne.Tutorial
 
         void CreateTutorialMinimap()
         {
-            minimapDisk = new GameplayMinimap(tutorialHudRoot, "tutorial", Russian ? "Сквер технологий" : "Tech Square");
+            minimapDisk = new GameplayMinimap(tutorialHudRoot, "tutorial", Localized("content.location.tech_square"), tutorial: true);
             minimapDisk.SetClockEnabled(tutorialClock);
             tutorialMinimap = minimapDisk.View;
             waypointDot = FFWidgets.Texture(TutorialMinimapArt + "map_icon_02");
@@ -55,7 +55,7 @@ namespace FFOne.Tutorial
             {
                 tutorialObjectiveTask = currentTask;
                 tutorialObjectiveLanguage = Language;
-                minimapDisk.PlaceName.text = Russian ? "Сквер технологий" : "Tech Square";
+                minimapDisk.PlaceName.text = Localized("content.location.tech_square");
                 tutorialObjective = GameplayUiCatalog.Load().Mission(currentTask, Language);
                 tutorialProgress = GameplayMissionProgression.TrackerText(tutorialObjective, Language);
             }
@@ -187,13 +187,20 @@ namespace FFOne.Tutorial
             }
         }
 
-        public static void Tiles(Vector3 player, float ratio, List<Sample> result)
+        public static void Tiles(Vector3 player, float ratio, List<Sample> result, bool tutorial = false)
         {
             result.Clear();
             if (!float.IsFinite(player.x) || !float.IsFinite(player.z) || !float.IsFinite(ratio)) return;
             ratio = Mathf.Clamp(ratio, GameplayMinimap.MinRatio, GameplayMinimap.MaxRatio);
             float x = Mathf.Clamp01(player.x / 8192), z = Mathf.Clamp01(player.z / 8192), half = ratio / 512;
             float left = Mathf.Clamp01(x - half), right = Mathf.Clamp01(x + half), bottom = Mathf.Clamp01(z - half), top = Mathf.Clamp01(z + half);
+            // The rotated district extends beyond the southern atlas boundary.
+            if (tutorial)
+            {
+                z = player.z / 8192;
+                bottom = z - half;
+                top = Mathf.Min(1, z + half);
+            }
             // Clip the atlas at the world boundary without stretching it under the markers.
             float scale = 74 / half;
             int firstCol = Mathf.Clamp(Mathf.FloorToInt(left * 4), 0, 3), lastCol = Mathf.Clamp(Mathf.FloorToInt((right - 1e-7f) * 4), 0, 3);
@@ -202,7 +209,7 @@ namespace FFOne.Tutorial
                 for (int col = firstCol; col <= lastCol; col++)
                 {
                     float x0 = Mathf.Max(left, col / 4f), x1 = Mathf.Min(right, (col + 1) / 4f);
-                    float z0 = Mathf.Max(bottom, row / 4f), z1 = Mathf.Min(top, (row + 1) / 4f);
+                    float z0 = tutorial && row == 0 ? bottom : Mathf.Max(bottom, row / 4f), z1 = Mathf.Min(top, (row + 1) / 4f);
                     if (x1 <= x0 || z1 <= z0) continue;
                     result.Add(new Sample((3 - row) * 4 + col + 1,
                         new Rect(x0 * 4 - col, z0 * 4 - row, (x1 - x0) * 4, (z1 - z0) * 4),

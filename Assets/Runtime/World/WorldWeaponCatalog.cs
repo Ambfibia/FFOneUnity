@@ -45,14 +45,16 @@ namespace FFOne.World
         readonly Vector3 player, origin, forward;
         readonly float range, cosine;
 
-        internal WeaponTargetCone(Vector3 player, Vector3 aim, WorldWeaponDefinition weapon, float limit = float.PositiveInfinity)
+        internal WeaponTargetCone(Vector3 player, Vector3 aim, WorldWeaponDefinition weapon,
+            float limit = float.PositiveInfinity, bool assisted = false)
         {
             this.player = player;
             origin = player + Vector3.up * .8f;
-            forward = Vector3.ProjectOnPlane(aim, Vector3.up).normalized;
+            forward = (assisted ? aim : Vector3.ProjectOnPlane(aim, Vector3.up)).normalized;
             // AvatarElement defaults for an empty hand.
             range = Mathf.Min(weapon?.Range ?? 2f, limit);
             cosine = Mathf.Cos((weapon?.Angle ?? 90f) * Mathf.Deg2Rad);
+            if (assisted) cosine = Mathf.Min(.999999f, cosine);
         }
 
         internal bool InRange(Vector3 feet, float height, float radius)
@@ -72,13 +74,19 @@ namespace FFOne.World
         internal bool CanSee(Vector3 feet, float height, float radius) =>
             ClearSight(feet, height, radius, 0, out _);
 
-        bool ClearSight(Vector3 feet, float height, float radius, float minCosine, out float distance)
+        internal static Vector3 NearestOffset(Vector3 player, Vector3 feet, float height)
         {
             // Test the nearest point on the vertical axis, so a tall mob
             // doesn't require the player to pitch up to its centre.
-            var point = feet;
-            point.y = Mathf.Clamp(origin.y, feet.y, feet.y + height);
-            var offset = point - origin;
+            var offset = feet - player;
+            offset.y -= .8f;
+            offset.y = Mathf.Clamp(0, offset.y, offset.y + height);
+            return offset;
+        }
+
+        bool ClearSight(Vector3 feet, float height, float radius, float minCosine, out float distance)
+        {
+            var offset = NearestOffset(player, feet, height);
             distance = offset.magnitude;
             if (distance <= radius) return true;
             if (Vector3.Dot(forward, offset) < minCosine * distance) return false;

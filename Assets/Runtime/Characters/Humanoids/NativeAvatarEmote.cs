@@ -37,7 +37,8 @@ namespace FFOne.Content
         string emoteLocale, firstEmoteSound, secondEmoteSound;
         float emoteVolume;
         // Cancelling a dance stops its call, but must let jumps and hits finish.
-        AudioSource avatarVoice, reactionVoice, damageVoice, emoteVoice, danceMusic;
+        AudioSource avatarVoice, reactionVoice, damageVoice, emoteVoice, danceMusic, contactSound;
+        bool maleVoice;
 
         internal void SetEffectsGain(float gain)
         {
@@ -46,6 +47,7 @@ namespace FFOne.Content
             if (damageVoice) damageVoice.volume = gain;
             if (emoteVoice) emoteVoice.volume = gain;
             if (danceMusic) danceMusic.volume = gain;
+            if (contactSound) contactSound.volume = gain;
         }
 #if UNITY_EDITOR || DEBUG
         internal event Action<string, AudioSource> VoicePlayed;
@@ -168,6 +170,7 @@ namespace FFOne.Content
             var cue = Emote(code);
             if (cue.clip == null || !playerAnimation || PersonalVehicleId != 0) return;
             bool continuing = IsDance(code) && emoteCode == code;
+            if (!HasActiveEmote) skirtPose?.CapturePose();
             if (!continuing && !playerAnimation.Play(cue.clip, true)) return;
             CancelEmoteRepeats();
             continueEmote = continuation;
@@ -267,6 +270,22 @@ namespace FFOne.Content
 
         internal Func<(string locale, float voice, float effects)> MotionVoiceSettings;
 
+        internal void PlayContactSound(string address)
+        {
+            if (!IsReady || MotionVoiceSettings == null) return;
+            float gain = MotionVoiceSettings().effects;
+            if (gain <= 0) return;
+            if (!contactSound)
+            {
+                contactSound = GameAudio.AddSource(gameObject);
+                contactSound.spatialBlend = 1;
+                contactSound.rolloffMode = AudioRolloffMode.Linear;
+                contactSound.maxDistance = 40;
+                contactSound.dopplerLevel = 0;
+            }
+            PlayAvatarClip(address, ContentAssets.Load<AudioClip>(address), gain, ref contactSound);
+        }
+
         // The gender-specific splashes are stored in the English avatar bank
         // for both locales. Like jumps, all four sounds use the effects gain.
         static string SwimSoundAddress(string motion, bool male) => motion switch
@@ -280,6 +299,12 @@ namespace FFOne.Content
         void PlayMotionVoice(string motion)
         {
             if (!IsReady || MotionVoiceSettings == null) return;
+            if (motion is "waterEnter" or "waterExit")
+            {
+                PlayContactSound(motion == "waterEnter"
+                    ? "audio/sfx/movement/sfx_landing_water" : "audio/sfx/world_events/sfx_emergewater");
+                return;
+            }
             var (locale, voice, effects) = MotionVoiceSettings();
             if (motion is "slide" or "die" or "stun")
             {
@@ -294,7 +319,7 @@ namespace FFOne.Content
                 return;
             }
             if (effects <= 0) return;
-            string splash = SwimSoundAddress(motion, actorGender == "male");
+            string splash = SwimSoundAddress(motion, maleVoice);
             if (splash != null)
             {
                 // The idle recording is 28 dB below forward strokes. Leave it about 10 dB quieter.
@@ -303,7 +328,7 @@ namespace FFOne.Content
                 return;
             }
             bool jumping = motion.EndsWith("jumpstart", StringComparison.Ordinal);
-            string prefix = jumping ? "jumpstart" : actorGender == "female" ? "jmplnd" : "jumplnd";
+            string prefix = jumping ? "jumpstart" : maleVoice ? "jumplnd" : "jmplnd";
             // The source draw includes silent jump takes. Russian take 07 is voiced.
             int take = UnityEngine.Random.Range(1, jumping ? 10 : 4);
             PlayAvatarVoice(prefix + take.ToString("00"), locale, effects, ref reactionVoice);
@@ -322,10 +347,18 @@ namespace FFOne.Content
         static string AvatarVoiceRoute(string cue, bool male) =>
             (male ? "/m_avatar/" : "/f_avatar/") + "avatar_" + cue;
 
+        internal static string VoiceAddress(string cue, bool male, string locale)
+        {
+            string route = AvatarVoiceRoute(cue, male);
+            if (locale == "ru" && ContentAssets.Known("audio/voice/ru" + route))
+                return "audio/voice/ru" + route;
+            return "audio/voice/en" + route;
+        }
+
         void PlayAvatarVoice(string cue, string locale, float volume, ref AudioSource source, AudioBus bus = AudioBus.SFX)
         {
             if (volume <= 0) return;
-            string route = AvatarVoiceRoute(cue, actorGender == "male");
+            string route = AvatarVoiceRoute(cue, maleVoice);
             string address = "audio/voice/" + (locale == "ru" ? "ru" : "en") + route;
             var clip = ContentAssets.Load<AudioClip>(address);
             if (!clip && locale == "ru") { address = "audio/voice/en" + route; clip = ContentAssets.Load<AudioClip>(address); }
@@ -378,6 +411,7 @@ namespace FFOne.Content
             CancelEmoteRepeats();
             if (emoteCode == 0) return false;
             if (IsDance(emoteCode)) StopDanceLoop();
+            skirtPose?.Restore();
             danceShuffle = null;
             emoteCode = 0; firstEmoteSound = secondEmoteSound = null; continueEmote = null;
             SetWeaponVisible(PersonalVehicleId == 0);

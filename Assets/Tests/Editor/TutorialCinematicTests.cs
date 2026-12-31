@@ -80,7 +80,7 @@ namespace FFOne.Tests
                     if (scene == TutorialScene.NanoPowerB && at == 1)
                     {
                         // Tech Wing came from the preceding encounter, outside the stage cast.
-                        controller.SpawnActor(5000, 2677, Vector3.zero);
+                        controller.SpawnActor(5000, 2677, TutorialController.ToWorld(907, 11.0895f, 710));
                         playback.Tick(13.24f);
                         Assert.That(controller.Actor(5000), Is.Not.Null);
                         playback.Tick(.02f);
@@ -107,6 +107,12 @@ namespace FFOne.Tests
                         Assert.That(controller.Actor(actor.RuntimeId), Is.SameAs(actor.gameObject));
                         Assert.That(actor.ForceUpdate, Is.False);
                         Assert.That(actor.gameObject.activeInHierarchy, Is.True);
+                        if (at == 1) continue;
+                        var exit = prefab.Cast.Single(c => c.ActorId == actor.RuntimeId && c.NpcType == actor.NpcType).SkipMark;
+                        Assert.That(Vector3.Distance(actor.transform.position, TutorialController.ToWorld(exit.position)),
+                            Is.LessThan(.001f), "Skip landing for " + actor.RuntimeId);
+                        Assert.That(Quaternion.Angle(actor.transform.rotation, TutorialScenery.Rotation * exit.rotation),
+                            Is.LessThan(.1f), "Skip rotation for " + actor.RuntimeId);
                     }
                     if (scene == TutorialScene.BasicCombatB)
                     {
@@ -120,13 +126,19 @@ namespace FFOne.Tests
                             Assert.That(actor.NpcType, Is.EqualTo(2675));
                             Assert.That(monster.GetComponent<CapsuleCollider>().enabled, Is.True);
                             Assert.That(monster.GetComponentsInChildren<SkinnedMeshRenderer>().Any(r => r.enabled), Is.True);
-                            Assert.That(Vector3.Distance(monster.transform.position, mark.position), Is.LessThan(6), "Combat landing");
+                            Assert.That(Vector3.Distance(monster.transform.position, TutorialController.ToWorld(mark.position)),
+                                Is.LessThan(6), "Combat landing");
                         }
                         AssertOpponent();
                         // Model the cast being retired before the first playable frame.
                         controller.RemoveActor(1005);
                         type.GetMethod("EnsureCombatOpponent", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(controller, null);
                         AssertOpponent();
+                        var restored = controller.Actor(1005).transform;
+                        var delta = restored.position - TutorialController.ToWorld(mark.position);
+                        Assert.That(Vector3.ProjectOnPlane(delta, Vector3.up).magnitude, Is.LessThan(.001f));
+                        Assert.That(Mathf.Abs(Mathf.DeltaAngle(restored.eulerAngles.y, mark.eulerAngles.y + TutorialScenery.Yaw)),
+                            Is.LessThan(.1f));
                     }
                 }
             }

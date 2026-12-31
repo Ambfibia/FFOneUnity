@@ -151,7 +151,7 @@ namespace FFOne.Tests
                 go.transform.localPosition = WorldMotionPublication.NativeVector(value["translation"]);
                 go.transform.localRotation = WorldMotionPublication.NativeRotation(value["rotation"]);
                 go.transform.localScale = WorldMotionPublication.Vector(value["scale"]);
-                Assert.That(Vector3.Distance(go.transform.position, TutorialController.StartPosition), Is.LessThan(.0001));
+                Assert.That(Vector3.Distance(TutorialController.ToWorld(go.transform.position), TutorialController.StartPosition), Is.LessThan(.0001));
                 Assert.That(go.transform.localScale, Is.EqualTo(new Vector3(2, 3, 4)));
                 Assert.That(Vector3.Distance(go.transform.forward, Vector3.left), Is.LessThan(.0001));
             }
@@ -171,23 +171,48 @@ namespace FFOne.Tests
             {
                 TutorialController.SelectTutorialScenes(selected);
                 var cells = selected.AvailableTiles();
-                Assert.That(cells.Select(t => t.Id), Is.EqualTo(new[] { "map_01_01", "map_02_01" }));
+                Assert.That(cells.Select(t => t.Id), Is.EquivalentTo(new[]
+                    { "map_10_00", "map_10_01", "map_11_00", "map_11_01", "map_12_00", "map_12_01" }));
                 Assert.That(cells.All(t => WorldTileReference.Published(t.X, t.Z)), Is.True,
                     "Both the playable cell and the sunken skyline must come from editable scenes.");
-                Assert.That(cells[1].DistanceSquared(new Vector3(907, 11, 715)),
-                    Is.LessThan(WorldStreamer.LoadDistance * WorldStreamer.LoadDistance));
+                var plan = new WorldTilePlan();
+                selected.Anchor = TutorialController.StartPosition;
+                plan.Refresh(selected, WorldStreamer.LoadDistance);
+                Assert.AreEqual("map_11_00", plan.Required[0].Tile.Id);
+                Assert.AreEqual("map_01_01", TutorialScenery.Source(plan.Required[0].Tile).Id);
+                var east = plan.Required.Single(t => t.Tile.Id == "map_12_00").Tile;
+                Assert.AreEqual("map_00_01", TutorialScenery.Source(east).Id);
+                Assert.AreEqual(new Vector2Int(12, 0), TutorialScenery.WorldGrid(new Vector2Int(0, 1)));
+                Assert.AreEqual(plan.Required[0].Tile.Maximum.x, east.Minimum.x);
+                Assert.AreEqual(plan.Required[0].Tile.Minimum.z, east.Minimum.z);
+                Assert.True(plan.Required.Any(t => t.Tile.Id == "map_11_01"), "Genius Grove at the opening");
+                selected.Anchor = TutorialController.ToWorld(907, 11, 715);
+                plan.Refresh(selected, WorldStreamer.LoadDistance);
+                Assert.True(plan.Required.Any(t => TutorialScenery.Source(t.Tile).Id == "map_02_01"), "Bridge panorama");
+                selected.Anchor = TutorialController.ToWorld(596.12f, -133, 985.67f);
+                plan.Refresh(selected, WorldStreamer.LoadDistance);
+                Assert.AreEqual("map_11_00", plan.Required[0].Tile.Id);
+                Assert.Zero(plan.Required[0].Distance, "The lair must retain its floor south of the grid.");
                 Assert.That(WorldTileReference.All().Length, Is.EqualTo(170));
                 foreach (var tile in WorldTileReference.All())
-                    Assert.AreEqual(tile.Id != TutorialController.WorldTileId, selected.AllowsWater(tile.X, tile.Z), tile.Id);
+                    Assert.AreEqual(tile.Id is not ("map_01_01" or "map_10_00" or "map_11_00" or "map_12_00"),
+                        selected.AllowsWater(tile.X, tile.Z), tile.Id);
                 Assert.IsTrue(selected.AllowsWater(0, 1));
             }
             finally { UnityEngine.Object.DestroyImmediate(selected.gameObject); }
+            foreach (var id in new[] { "map_00_01", "map_01_01", "map_02_01" })
+                EnvironmentCellBinding.Read(id, scene =>
+                {
+                    foreach (var root in scene.GetRootGameObjects())
+                        Assert.True(root.GetComponent<TutorialScenery>(), root.name);
+                    return true;
+                });
             EnvironmentCellBinding.Read("map_01_01", scene =>
             {
-                // Includes the upper SCAMPER dock hull and the colliders on tree prefabs.
+                // Includes the shore apartments, upper SCAMPER dock hull and colliders on tree prefabs.
                 var colliders = scene.GetComponentsInChildren<MeshCollider>(true);
                 // The sixteen clean water cells have their own surface beside the Fusion Matter.
-                Assert.That(colliders, Has.Length.EqualTo(443));
+                Assert.That(colliders, Has.Length.EqualTo(446));
                 Assert.That(colliders.Count(c => c.gameObject.layer == SurfaceInfection.WaterLayer), Is.EqualTo(1));
                 Assert.That(colliders.Count(c => c.gameObject.layer == SurfaceInfection.FusionMatterLayer), Is.EqualTo(1));
                 Assert.True(colliders.All(c => c.sharedMesh));

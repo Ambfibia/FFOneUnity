@@ -141,7 +141,7 @@ namespace FFOne.UI
                     Submit(FFView.Require<Button>(root, "close-registration"));
                     frontend.OpenSettings();
                 })) yield break;
-                foreach (string page in new[] { "graphics", "game-ui", "social", "controls" })
+                foreach (string page in new[] { "graphics", "audio", "game-ui", "gameplay", "social", "controls" })
                 {
                     yield return null; yield return new WaitForEndOfFrame();
                     if (!Step(() => {
@@ -150,7 +150,13 @@ namespace FFOne.UI
                         Submit(FFView.Require<Button>(root, tab));
                     })) yield break;
                     yield return null; yield return new WaitForEndOfFrame();
-                    if (!Step(() => Capture("settings-" + page))) yield break;
+                    if (!Step(() => {
+                        if (FFView.Require<VisualElement>(root, "page-" + page).resolvedStyle.display != DisplayStyle.Flex)
+                            throw new InvalidOperationException("Settings page did not open: " + page);
+                        if (FFView.Require<Button>(root, "tab-admin").resolvedStyle.display != DisplayStyle.None)
+                            throw new InvalidOperationException("Admin settings are visible before login.");
+                        Capture("settings-" + page);
+                    })) yield break;
                     if (page == "game-ui")
                     {
                         if (!Step(() =>
@@ -163,19 +169,6 @@ namespace FFOne.UI
                             Submit(FFView.Require<Button>(root, "display.nanocom_clock-off"));
                             AssertHit("display.chat_timestamp-on");
                             Submit(FFView.Require<Button>(root, "display.chat_timestamp-on"));
-                            Submit(FFView.RequireClass<Button>(root, "option-role-palette-general"));
-                        })) yield break;
-                        yield return null; yield return new WaitForEndOfFrame();
-                        if (!Step(() =>
-                        {
-                            Capture("settings-chat-palette");
-                            var cyan = root.Query<Button>(className: "option-swatch").ToList()[12];
-                            var picked = root.panel.Pick(cyan.worldBound.center);
-                            if (picked != cyan && !cyan.Contains(picked))
-                                throw new InvalidOperationException("The general chat palette is occluded.");
-                            Submit(cyan);
-                            if (FFView.RequireClass<VisualElement>(FFView.RequireClass<Button>(root, "option-role-palette-general"), "ff-color-sample").style.backgroundColor.value != GameplayChatPresentation.PaletteColor(12))
-                                throw new InvalidOperationException("The general chat palette ignored selection.");
                         })) yield break;
                         yield return null; yield return new WaitForEndOfFrame();
                         if (!Step(() =>
@@ -208,16 +201,12 @@ namespace FFOne.UI
                         {
                             AssertHit("default-display");
                             Submit(FFView.Require<Button>(root, "default-display"));
-                            AssertHit("default-colors");
-                            Submit(FFView.Require<Button>(root, "default-colors"));
                             if (apply) Submit(FFView.Require<Button>(root, "settings-apply"));
                         })) yield break;
                         yield return null; yield return new WaitForEndOfFrame();
                         if (!Step(() =>
                         {
-                            var general = FFView.RequireClass<VisualElement>(root, "option-role-palette-general");
-                            if (FFView.RequireClass<VisualElement>(general, "ff-color-sample").style.backgroundColor.value != GameplayChatPresentation.PaletteColor(1) ||
-                                (apply && RetrobutionLayout.ScaleFactor != 1) ||
+                            if ((apply && RetrobutionLayout.ScaleFactor != 1) ||
                                 FFView.RequireClass<Slider>(root, "option-scale-factor").value != 1 ||
                                 !FFView.Require<Button>(root, "display.nanocom_clock-on").ClassListContains("selected") ||
                                 !FFView.Require<Button>(root, "display.chat_timestamp-off").ClassListContains("selected"))
@@ -225,7 +214,75 @@ namespace FFOne.UI
                             Capture("settings-display-reset");
                         })) yield break;
                     }
-                    string dropdown = page == "graphics" ? "resolution" : page == "social" ? "text-locale" : null;
+                    if (page == "gameplay")
+                    {
+                        foreach (var (action, selected, capture) in new[]
+                        {
+                            ("display.face_movement-off", "off", "settings-gameplay-off"),
+                            ("display.face_movement-on", "on", "settings-gameplay-on"),
+                            ("display.face_movement-off", "off", "settings-gameplay-before-reset"),
+                            ("default-gameplay", "on", "settings-gameplay-reset")
+                        })
+                        {
+                            if (!Step(() => {
+                                AssertHit(action);
+                                Submit(FFView.Require<Button>(root, action));
+                            })) yield break;
+                            yield return null; yield return new WaitForEndOfFrame();
+                            if (!Step(() => {
+                                if (!FFView.Require<Button>(root, "display.face_movement-" + selected).ClassListContains("selected"))
+                                    throw new InvalidOperationException("Unexpected facing preference after " + action);
+                                Capture(capture);
+                            })) yield break;
+                        }
+                    }
+                    if (page == "social")
+                    {
+                        if (!Step(() =>
+                        {
+                            var general = FFView.RequireClass<Button>(root, "option-role-palette-general");
+                            var picked = root.panel.Pick(general.worldBound.center);
+                            if (picked != general && !general.Contains(picked))
+                                throw new InvalidOperationException("The general chat color button is occluded.");
+                            Submit(general);
+                        })) yield break;
+                        yield return null; yield return new WaitForEndOfFrame();
+                        if (!Step(() =>
+                        {
+                            Capture("settings-chat-palette");
+                            var palette = FFView.RequireClass<VisualElement>(root, "ff-palette-open");
+                            var cyan = palette.Query<Button>(className: "option-swatch").ToList()[12];
+                            var picked = root.panel.Pick(cyan.worldBound.center);
+                            if (picked != cyan && !cyan.Contains(picked))
+                                throw new InvalidOperationException("The general chat palette is occluded.");
+                            Submit(cyan);
+                        })) yield break;
+                        yield return null; yield return new WaitForEndOfFrame();
+                        if (!Step(() =>
+                        {
+                            var general = FFView.RequireClass<Button>(root, "option-role-palette-general");
+                            if (FFView.RequireClass<VisualElement>(general, "ff-color-sample").style.backgroundColor.value != GameplayChatPresentation.PaletteColor(12))
+                                throw new InvalidOperationException("The general chat palette ignored selection.");
+                            Capture("settings-chat-color");
+                            AssertHit("default-colors");
+                            Submit(FFView.Require<Button>(root, "default-colors"));
+                        })) yield break;
+                        yield return null; yield return new WaitForEndOfFrame();
+                        if (!Step(() =>
+                        {
+                            var general = FFView.RequireClass<Button>(root, "option-role-palette-general");
+                            if (FFView.RequireClass<VisualElement>(general, "ff-color-sample").style.backgroundColor.value != GameplayChatPresentation.PaletteColor(1))
+                                throw new InvalidOperationException("Chat color reset did not restore the default.");
+                            Capture("settings-chat-color-reset");
+                        })) yield break;
+                    }
+                    string dropdown = page switch
+                    {
+                        "graphics" => "resolution",
+                        "audio" => "voice-locale",
+                        "game-ui" => "text-locale",
+                        _ => null
+                    };
                     if (dropdown == null) continue;
                     if (!Step(() => {
                         AssertHit(dropdown);
@@ -235,7 +292,9 @@ namespace FFOne.UI
                     if (!Step(() => {
                         Capture("settings-" + dropdown);
                         var options = root.Query<Button>(className: "option-choice").ToList();
-                        var option = options[dropdown == "text-locale" && UiSmokeLaunch.Locale == "ru" ? 1 : 0];
+                        // Voice and text can have different current languages. Preserve each selection.
+                        var current = FFView.Require<Button>(root, dropdown).text;
+                        var option = dropdown == "resolution" ? options[0] : options.Single(choice => choice.text == current);
                         var pick = root.panel.Pick(option.worldBound.center);
                         if (pick != option && !option.Contains(pick))
                             throw new InvalidOperationException("Settings dropdown is covered: " + dropdown);
@@ -365,10 +424,10 @@ namespace FFOne.UI
             if (!Step(() =>
             {
                 var palette = FFView.RequireClass<VisualElement>(root, "ff-palette-open");
-                var colors = palette.Query<Button>(className: "option-swatch").ToList();
-                if (colors.Count != ColorPalette.Count) throw new InvalidOperationException("Incomplete creation palette.");
+                var input = FFView.RequireClass<TextField>(palette, "ff-rgb-hex");
+                input.value = "#47BF2D";
                 Capture("appearance-palette");
-                Submit(colors[26]);
+                Submit(FFView.RequireClass<Button>(palette, "ff-rgb-apply"));
             })) yield break;
             deadline = Time.realtimeSinceStartup + 120;
             yield return null;
@@ -378,7 +437,7 @@ namespace FFOne.UI
             {
                 var picker = FFView.RequireClass<Button>(root, "ff-picker-hair");
                 var sample = FFView.RequireClass<VisualElement>(picker, "ff-color-sample");
-                if (sample.style.backgroundColor.value != ColorPalette.Shade(26))
+                if (ColorUtility.ToHtmlStringRGB(sample.style.backgroundColor.value) != "47BF2D")
                     throw new InvalidOperationException("Creation did not retain the chosen hair color.");
                 Capture("appearance-color");
                 foreach (string name in new[] { "save-character", "appearance-exit", "gender-boy", "gender-girl", "height-next", "hair-next" }) AssertHit(name);

@@ -20,7 +20,7 @@ namespace FFOne.UI
                     var item = Item(row.Type, row.Id, language);
                     // Some XDT rows use placeholder strings that are translated literally.
                     if (string.IsNullOrWhiteSpace(item.Name) || row.Name is "null" or "none")
-                        item.Name = (language == "ru" ? "Без названия #" : "Unnamed item #") + row.Id;
+                        item.Name = (LocalizationCatalog.Lookup("ui.admin_catalog.unnamed_item", language)) + row.Id;
                     if (row.Description is "null" or "none") item.Description = "";
                     return item;
                 }).ToArray();
@@ -63,10 +63,10 @@ namespace FFOne.UI
 
         string AdminTypeName(int itemType)
         {
-            if (itemType == 19) return T("Nanos", "Нано");
+            if (itemType == 19) return T("ui.admin_catalog.nanos");
             return (uint)itemType < AdminTypeKeys.Length
                 ? LocalizationCatalog.Lookup("ui.inventory.item_type." + AdminTypeKeys[itemType], language)
-                : T("All", "Все");
+                : T("ui.admin_catalog.all");
         }
 
         List<GameplayItemPresentation> AdminCatalog(bool nanos, string query, int itemType = -1)
@@ -102,13 +102,12 @@ namespace FFOne.UI
         internal static string CheckAdminGrant(GameplayItemPresentation entry, int amount, GameplayUiState state,
             int userLevel, string language)
         {
-            bool ru = language == "ru";
             if (userLevel > ChatCommandCatalog.Developer)
-                return ru ? "Недостаточно прав." : "Access denied.";
-            if (entry == null) return ru ? "Выберите запись." : "Select an entry.";
+                return LocalizationCatalog.Lookup("ui.admin_catalog.access_denied", language);
+            if (entry == null) return LocalizationCatalog.Lookup("ui.admin_catalog.select_an_entry", language);
             int limit = AdminMaxCount(entry);
             if (amount < 1 || amount > limit)
-                return ru ? $"Укажите количество от 1 до {limit}." : $"Enter a quantity from 1 to {limit}.";
+                return LocalizationCatalog.Lookup("ui.admin_catalog.enter_a_quantity_from_1_to_limit", language).Substitute("{limit}", limit.ToString());
             if (entry.ItemType == 19)
             {
                 if (state.Nanos.Any(nano => nano.Id == entry.ItemId))

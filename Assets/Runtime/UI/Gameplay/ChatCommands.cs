@@ -18,17 +18,17 @@ namespace FFOne.UI
             if (command == null || command.Kind == ChatCommandKind.Server) return sendChat(text);
             if (chatUserLevel > command.MaxUserLevel)
                 throw new InvalidOperationException(LocalizationCatalog.Lookup("ui.chat.command.gm.access", language)
-                    .Replace("{level}", command.MaxUserLevel.ToString()));
+                    .Substitute("{level}", command.MaxUserLevel.ToString()));
 
             ArgumentException Usage() => new ArgumentException(command.Usage('/') +
-                T("\nExample  /", "\nПример  /") + command.Example);
+                T("ui.chat_commands.example") + command.Example);
 
             var args = words[1..];
             switch (command.Kind)
             {
                 case ChatCommandKind.Admin:
                     if (args.Length != 0) throw Usage();
-                    if (!Windows.Open(GameplayWindow.Admin)) throw new InvalidOperationException(T("Admin menu unavailable.", "Меню администратора недоступно."));
+                    if (!Windows.Open(GameplayWindow.Admin)) throw new InvalidOperationException(T("ui.chat_commands.admin_menu_unavailable"));
                     return Task.CompletedTask;
                 case ChatCommandKind.Location:
                     if (!SetLocationDebug(args)) throw Usage();
@@ -39,9 +39,9 @@ namespace FFOne.UI
                 case ChatCommandKind.Flight:
                     string mode = args.FirstOrDefault()?.ToLowerInvariant();
                     if (args.Length > 1 || mode is not (null or "on" or "off")) throw Usage();
-                    if (!locationDebugWorld) throw new InvalidOperationException(T("World unavailable.", "Мир недоступен."));
+                    if (!locationDebugWorld) throw new InvalidOperationException(T("ui.chat_commands.world_unavailable"));
                     bool flying = locationDebugWorld.SetChatFlight(mode == null ? null : mode == "on");
-                    ShowSystemChat(flying ? T("Flight enabled.", "Полёт включён.") : T("Flight disabled.", "Полёт выключен."));
+                    ShowSystemChat(ChatLine.Localized(flying ? "ui.hud.chat.command.fly_on" : "ui.hud.chat.command.fly_off"));
                     return Task.CompletedTask;
                 case ChatCommandKind.Gameplay:
                     return SendChatGameplay(command, args);
@@ -56,7 +56,8 @@ namespace FFOne.UI
             switch (command.Kind)
             {
                 case ChatCommandKind.Warp when values.Length == 2:
-                    if (!WorldTileReference.Published(values[0], values[1])) throw Usage();
+                    if (WorldTileReference.IsTutorialOnly(values[0], values[1]) ||
+                        !WorldTileReference.Published(values[0], values[1])) throw Usage();
                     try { return socialClient.OperatorWarpAsync(values[0], values[1], socialToken); }
                     catch (OverflowException) { throw Usage(); }
                 case ChatCommandKind.GoTo when values.Length is 2 or 3:

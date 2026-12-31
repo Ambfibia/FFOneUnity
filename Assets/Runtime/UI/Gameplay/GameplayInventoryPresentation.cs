@@ -71,17 +71,17 @@ namespace FFOne.UI
         void BuildInventoryPresentation(VisualElement root, bool readOnly)
         {
             var redeem = FFView.RequireClass<Button>(root, "inventory-redeem");
-            redeem.text = T("REDEEM CODE", "ВВЕСТИ КОД");
+            redeem.text = T("ui.inventory_presentation.redeem_code");
             redeem.SetEnabled(!readOnly);
             if (!readOnly) redeem.clicked += OpenRedeemCode;
 
             Label LabelFor(string role) => FFView.RequireClass<Label>(root, role);
-            LabelFor("boost-caption").text = T("BOOSTS", "БАТАРЕИ");
-            LabelFor("potion-caption").text = T("POTIONS", "НАНО-БАТ.");
-            LabelFor("inventory-vehicle-heading").text = T("VEHICLE", "ТРАНСПОРТ");
-            LabelFor("inventory-guide-heading").text = T("GUIDE:", "ГИД:");
-            LabelFor("inventory-health-caption").text = T("HEALTH", "ЗДОРОВЬЕ");
-            LabelFor("inventory-fusion-caption").text = T("FUSION MATTER", "ПСЕВДО МАТЕРИЯ");
+            LabelFor("boost-caption").text = T("ui.inventory_presentation.boosts");
+            LabelFor("potion-caption").text = T("ui.inventory_presentation.potions");
+            LabelFor("inventory-vehicle-heading").text = T("ui.inventory_presentation.vehicle");
+            LabelFor("inventory-guide-heading").text = T("ui.inventory_presentation.guide");
+            LabelFor("inventory-health-caption").text = T("ui.inventory_presentation.health");
+            LabelFor("inventory-fusion-caption").text = T("ui.inventory_presentation.fusion_matter");
 
             var character = FFView.RequireClass<VisualElement>(root, "inventory-character");
             var preview = new InventoryPreview(character);
@@ -161,7 +161,7 @@ namespace FFOne.UI
                 }
             }
             var owned = session.Snapshot.Nanos.Where(nano => nano.IsOwned).Select(nano => nano.Id).ToHashSet();
-            string lockedSuffix = T("\nNot acquired", "\nЕщё не получено");
+            string lockedSuffix = T("ui.inventory_presentation.not_acquired");
             foreach (var slot in slots.Nanos) slot.Bind(owned.Contains(slot.Id), lockedSuffix);
         }
 
@@ -183,7 +183,7 @@ namespace FFOne.UI
             if (root.Q(className: "inventory-character")?.userData is not InventoryPreview preview) return;
 
             preview.Name.text = state.DisplayName;
-            preview.Level.text = T("LEVEL :  ", "УРОВЕНЬ :  ") + state.Level;
+            preview.Level.text = InventoryText("level_value").Substitute("{level}", state.Level.ToString());
             preview.Health.text = state.Hp + "/" + (state.MaxHp?.ToString() ?? "—");
             preview.Fusion.text = state.FusionMatter + "/" + (state.MaxFusionMatter?.ToString() ?? "—");
             preview.HealthFill.style.width = 470 * (state.HealthFraction ?? 0);
@@ -194,7 +194,7 @@ namespace FFOne.UI
             preview.Multi.text = ratings.multi.ToString();
             preview.Defense.text = ratings.defense.ToString();
             var vehicle = state.Equipment.FirstOrDefault(item => item.Slot == 8);
-            preview.Vehicle.text = vehicle.IsEmpty ? T("EMPTY", "ПУСТО") : catalog.Item(vehicle.ItemType, vehicle.ItemId, language)?.Name ?? "";
+            preview.Vehicle.text = vehicle.IsEmpty ? T("ui.inventory_presentation.empty") : catalog.Item(vehicle.ItemType, vehicle.ItemId, language)?.Name ?? "";
             int guideNpc = GuideMailNpc(state.Guide);
             string key = "content.npc." + guideNpc + ".name";
             string guideName = guideNpc > 0 ? LocalizationCatalog.Lookup(key, language) : "—";
@@ -207,7 +207,7 @@ namespace FFOne.UI
                 int id = i < state.NanoSlots.Count ? state.NanoSlots[i] : 0;
                 var nano = state.Nanos.FirstOrDefault(n => n.IsOwned && n.Id == id);
                 var content = nano.IsOwned ? catalog.Nano(id, language) : null;
-                card.Number.text = content == null ? T("EMPTY", "ПУСТО") : "NANO " + (i + 1);
+                card.Number.text = content == null ? T("ui.inventory_presentation.empty") : InventoryText("nano.slot").Substitute("{ordinal}", (i + 1).ToString());
                 string name = content?.Name ?? "";
                 string power = content == null ? "" : catalog.NanoPowerName(id, nano.SkillId, language);
                 if (card.Name.text != name || card.Power.text != power)

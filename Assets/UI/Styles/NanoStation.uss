@@ -159,3 +159,27 @@
 }
 .nano-station-close:disabled > .retro-background { background-image:url("../Artwork/en/user-equip/close.png"); }
 .nano-station-card .retro-stateful:disabled > .retro-text { color:rgb(204,255,255); }
+
+.nano-presets {
+    display:none; position:absolute; top:14px; left:14px; right:22px;
+    flex-direction:row; justify-content:space-between; align-items:flex-start;
+}
+.inventory-at-nano-station.inventory-show-nanos .nano-presets { display:flex; }
+.nano-preset-save { width:136px; height:36px; }
+.nano-preset-load { width:38px; height:36px; margin-bottom:5px; }
+.nano-preset-modal {
+    position:absolute; left:0; right:0; top:0; bottom:0; justify-content:center;
+    align-items:center; background-color:rgba(0,11,23,0.55);
+}
+.nano-preset-modal.nano-preset-confirming { display:none; }
+.nano-preset-dialog {
+    background-image:url("../Artwork/en/gameplay/mission/journal/window.png");
+    -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
+    width:440px; padding:24px;
+}
+.nano-preset-choose { color:cyan; height:36px; -unity-text-align:middle-center; }
+.nano-preset-dialog .ff-button { height:38px; margin-top:6px; }
+.nano-preset-dialog .nano-preset-slot { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
+.nano-preset-dialog .ff-button:hover, .nano-preset-dialog .ff-button:focus,
+.nano-presets .ff-button:hover, .nano-presets .ff-button:focus { color:rgb(0,36,65); }
+.nano-preset-cancel { width:144px; align-self:center; }

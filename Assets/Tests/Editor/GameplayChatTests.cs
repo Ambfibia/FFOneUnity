@@ -60,6 +60,61 @@ namespace FFOne.Tests
 
     public sealed class GameplayChatTests
     {
+        [TestCase("en")]
+        [TestCase("ru")]
+        public void OnlyLocalTemplatesAreEditableWhenChatTextMatches(string language)
+        {
+            const string key = "ui.chat.command.nano.rejected";
+            var root = new VisualElement();
+            var session = GameplayUiValidationData.Session();
+            using var ui = new GameplayUiController(root, session, language, null, null);
+            ui.ReceiveChat(new ProtocolFrame(0x31000054, ProtocolTravel.Words(session.Snapshot.PlayerId, 73)));
+            string text = LocalizationCatalog.Lookup(key, language).Replace("{error}", "73");
+            var server = new byte[1026];
+            Protocol0104.WriteUtf16(server, 2, 512, text);
+            ui.ReceiveChat(new ProtocolFrame(ProtocolChat.ServerMessage, server));
+            var player = new byte[264];
+            Protocol0104.Write32(player, 0, session.Snapshot.PlayerId);
+            Protocol0104.WriteUtf16(player, 4, 128, text);
+            ui.ReceiveChat(new ProtocolFrame(ProtocolChat.Success, player));
+            ui.ShowSystemChat(text);
+
+            var rows = root.Query<Label>(className: "ff-chat-message").ToList();
+            Assert.AreEqual(text, rows[^4].text);
+            Assert.AreEqual(key, LocalizationTarget.Key(rows[^4]));
+            foreach (var row in rows.Skip(rows.Count - 3))
+            {
+                StringAssert.EndsWith(text, row.text);
+                Assert.That(LocalizationTarget.IsExcluded(row), Is.True);
+                Assert.That(LocalizationTarget.Key(row), Is.Null);
+            }
+        }
+
+        [Test]
+        public void ChatPreviewReusesOriginalAmountAndTimestampAfterRebuild()
+        {
+            const string key = "ui.hud.chat.reward.taros";
+            const string timestamp = "[15:31:45] ";
+            var line = ChatLine.Localized(key, text => text.Replace("{amount}", "25").Replace("{total}", "405"));
+            var root = new VisualElement();
+            var label = new Label();
+            root.Add(label);
+            line.Present(label, "en", timestamp);
+            var original = LocalizationCatalog.Preview;
+            try
+            {
+                LocalizationCatalog.Preview = new LocalizationPatch(Guid.NewGuid().ToString("N"),
+                    (id, locale) => id == key ? "Total {total} (+{amount})" : LocalizationCatalog.Original(id, locale));
+                LocalizationTarget.Refresh(root, key, "en");
+                Assert.AreEqual(timestamp + "Total 405 (+25)", label.text);
+                var rebuilt = new Label();
+                line.Present(rebuilt, "en", timestamp);
+                Assert.AreEqual(label.text, rebuilt.text);
+                Assert.AreEqual(key, LocalizationTarget.Key(rebuilt));
+            }
+            finally { LocalizationCatalog.Preview = original; }
+        }
+
         [Test]
         public void CommandHintsCoverBothLocalesAndRespectFreeChatPermissions()
         {

@@ -115,7 +115,7 @@ namespace FFOne.UI
             Tile(6144, 1024, "Pokey Oaks North", "The Future"),
             Tile(6144, 512, "Pokey Oaks South", "The Future"),
             Tile(7168, 512, "Goat's Junk Yard", "The Future"),
-            Tile(512, 512, "Tech Square", "The Future"),
+            Tile(5632, 0, "Tech Square", "The Future"),
         };
         public static Location Resolve(int serverX, int serverY) => Resolve(new Vector2(serverX * .01f, serverY * .01f));
 
@@ -129,7 +129,8 @@ namespace FFOne.UI
         internal static Location RosterLocation(CharacterInfo character)
         {
             if (character.Style.AppearanceComplete && !character.Style.TutorialComplete &&
-                character.X == 0 && character.Y == 0 && character.Z == 0)
+                ((character.X == 0 && character.Y == 0 && character.Z == 0) ||
+                 World.WorldTileReference.IsTutorialOnly(character.X / 51200, character.Y / 51200)))
                 return ResolveWorld(FFOne.Tutorial.TutorialController.StartPosition);
             return Resolve(character.X, character.Y);
         }

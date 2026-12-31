@@ -1,4 +1,9 @@
+using System.Collections;
+using System.IO;
 using FFOne.Content;
+using FFOne.Network;
+using FFOne.World;
+using UnityEngine.TestTools;
 using FFOne.UI;
 using NUnit.Framework;
 using UnityEditor;
@@ -91,30 +96,58 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void BenKeepsHisAuthoredScaleInTheStationPortrait()
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var resource = catalog.Nano(64).NanoModelResource;
+            var model = Object.Instantiate(NativeModelAssets.Load(resource));
+            try
+            {
+                var scale = Vector3.one * 1.35f;
+                Assert.AreEqual(scale, model.transform.localScale);
+                var animation = model.GetComponentInChildren<Animation>();
+                var renderers = model.GetComponentsInChildren<Renderer>(true);
+                var anchor = model.GetComponentInChildren<NanoPortraitAnchor>();
+                Assert.NotNull(anchor);
+                var position = GameplayNanoRenderStage.FitPortrait(model, animation, renderers, out var pivot);
+                Assert.AreEqual(anchor.transform, pivot);
+                Assert.AreEqual(scale, model.transform.localScale);
+                var idle = animation["stand1"] ?? animation["Stand1"];
+                idle.clip.SampleAnimation(model, 0);
+                Assert.AreEqual(scale, model.transform.localScale);
+                model.transform.localScale = Vector3.one * 1.5f;
+                Assert.AreEqual(position, GameplayNanoRenderStage.FitPortrait(model, animation, renderers, out _),
+                    "The portrait camera must not undo changes to the authored model scale.");
+            }
+            finally { Object.DestroyImmediate(model); }
+        }
+
+        [Test]
         public void TallNanoIdlesStayInsideTheSquarePortrait()
         {
             var catalog = GameplayUiCatalog.Load();
             var baked = new Mesh();
             try
             {
-                foreach (int id in new[] { 6, 55, 60, 67, 68 })
+                foreach (int id in new[] { 6, 55, 60, 64, 67, 68 })
                 {
                     string resource = catalog.Nano(id).NanoModelResource;
                     var model = Object.Instantiate(NativeModelAssets.Load(resource));
                     try
                     {
                         var animation = model.GetComponentInChildren<Animation>();
-                        var position = GameplayNanoRenderStage.FitPortrait(model, animation, model.GetComponentsInChildren<Renderer>(true));
-                        var toCamera = Matrix4x4.TRS(model.transform.position + position,
-                            Quaternion.LookRotation(Quaternion.Euler(-10, 0, 0) * Vector3.back), Vector3.one).inverse;
+                        var position = GameplayNanoRenderStage.FitPortrait(model, animation, model.GetComponentsInChildren<Renderer>(true), out var anchor);
                         var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>();
                         float maxSlope = 0;
                         foreach (AnimationState idle in animation)
                         {
                             if (!idle.name.StartsWith("stand", System.StringComparison.OrdinalIgnoreCase)) continue;
-                            for (int i = 0; i < 16; i++)
+                            int samples = id == 64 ? 64 : 16;
+                            for (int i = 0; i < samples; i++)
                             {
-                                idle.clip.SampleAnimation(model, idle.length * i / 16);
+                                idle.clip.SampleAnimation(model, idle.length * i / samples);
+                                var toCamera = Matrix4x4.TRS(anchor.position + position,
+                                    Quaternion.LookRotation(Quaternion.Euler(-10, 0, 0) * Vector3.back), Vector3.one).inverse;
                                 foreach (var skin in skins)
                                 {
                                     skin.BakeMesh(baked);
@@ -127,7 +160,10 @@ namespace FFOne.Tests
                                 }
                             }
                         }
-                        Assert.That(maxSlope, Is.InRange(.01f, Mathf.Tan(22.5f * Mathf.Deg2Rad)), resource);
+                        float frame = Mathf.Tan(22.5f * Mathf.Deg2Rad);
+                        Assert.That(maxSlope, Is.InRange(.01f, frame), resource);
+                        if (id == 64) Assert.That(maxSlope / frame, Is.InRange(.85f, .98f),
+                            "Ben's travelling idle should fill the portrait with a margin.");
                     }
                     finally { Object.DestroyImmediate(model); }
                 }
@@ -158,6 +194,102 @@ namespace FFOne.Tests
             Assert.That(catalog.SkillIcon(1), Is.Not.Null);
             Assert.That(ContentAssets.Load<Texture2D>(catalog.SkillIcon(1)), Is.Not.Null);
             Assert.That(catalog.SkillIcon(int.MaxValue), Is.Null);
+        }
+    }
+
+    public sealed class NanoStationPortraitTests
+    {
+        [UnityTest]
+        public IEnumerator EquippedBenAppearsInTheStation()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Needs a graphics device.");
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+
+            var panel = Object.Instantiate(AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset")));
+            var owner = new GameObject("Nano Station preview");
+            var target = new RenderTexture(1280, 720, 0);
+            try
+            {
+                target.Create();
+                panel.targetTexture = target;
+                panel.scaleMode = PanelScaleMode.ConstantPixelSize;
+                panel.scale = 1;
+                owner.SetActive(false);
+                var rig = new PanelTestRig(owner, panel);
+                yield return rig.WaitForRoot();
+                var entry = GameplayUiValidationData.Entry();
+                // Ben is beyond the original 37 slots. Supply the book extension
+                // through the same subset packets that the shard sends on login.
+                var pages = new System.Collections.Generic.List<ProtocolFrame>();
+                for (int offset = 37; offset <= 64; offset += 10)
+                {
+                    var bytes = new byte[76];
+                    Protocol0104.Write64(bytes, 0, entry.PlayerId);
+                    Protocol0104.Write32(bytes, 8, 65);
+                    Protocol0104.Write32(bytes, 12, offset);
+                    if (offset == 57)
+                    {
+                        Protocol0104.Write16(bytes, 16 + 7 * 6, 64);
+                        Protocol0104.Write16(bytes, 20 + 7 * 6, 100);
+                    }
+                    pages.Add(new ProtocolFrame(0x31000134, bytes));
+                }
+                entry.BootstrapPackets = pages;
+                Protocol0104.Write16(entry.RawLoadData, 1666, 64);
+                var session = GameplayUiValidationData.Session();
+                session.SetWorld(entry);
+                using var client = new FusionClient();
+                using var ui = new GameplayUiController(rig.Root, session, "ru", null, null);
+                ui.ConfigureTravel(client, default, entry);
+                var station = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = 640, Id = 10640, Hp = 1 };
+                Assert.True(ui.OpenNpcTravel(station, WorldNpcCatalog.Load().Find(station.NpcType)));
+                var deadline = Time.realtimeSinceStartup + 10;
+                while (rig.Root.Q(className: "npc-conversation-entering") != null && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                var service = ui.Windows.View.Q<Button>("npc-use-service");
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = service;
+                    service.SendEvent(submit);
+                }
+                Assert.AreEqual(GameplayWindow.Nanos, ui.Windows.Current);
+                var portrait = ui.Windows.View.Q<Image>(className: "inventory-nano-portrait-0");
+                while (!portrait.image && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.That(portrait.image, Is.InstanceOf<RenderTexture>());
+                Assert.That(portrait.worldBound.width, Is.GreaterThan(0));
+                yield return null; yield return null;
+                var image = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+                var previous = RenderTexture.active;
+                try
+                {
+                    RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                    image.Apply();
+                    Directory.CreateDirectory("Logs/MigrationPreview");
+                    File.WriteAllBytes("Logs/MigrationPreview/station-ben.png", image.EncodeToPNG());
+                }
+                finally
+                {
+                    RenderTexture.active = previous;
+                    Object.DestroyImmediate(image);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(owner);
+                Object.DestroyImmediate(panel);
+                target.Release();
+                Object.DestroyImmediate(target);
+            }
+        }
+
+        [UnityTearDown]
+        public IEnumerator Cleanup()
+        {
+            if (Application.isPlaying) yield return new ExitPlayMode();
         }
     }
 }

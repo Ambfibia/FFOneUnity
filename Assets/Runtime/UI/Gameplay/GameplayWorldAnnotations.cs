@@ -40,7 +40,7 @@ namespace FFOne.UI
         {
             nearbyShinies = shinies;
             UpdateGroupMapMarkers(world, shinies);
-            bool blocked = worldBlocked || InputBlocked;
+            bool blocked = worldBlocked || WorldHudBlocked;
             // NanoCom suspends aiming, but the labels are useful while entering admin commands.
             bool menuLabels = Windows.Current == GameplayWindow.NanoCom && !worldBlocked && !interactionSuspended && !OverlayBlocksInput;
             bool showNames = (!blocked || menuLabels) && (chatLocations.HasLabels || showDebugIds) ||
@@ -56,7 +56,8 @@ namespace FFOne.UI
                 ActorNameRole, showDebugIds || !blocked && showMyName, showNames, language,
                 !interactionSuspended && prompt == null && gameGuide == null ? ConversationNpcId : null,
                 minimap?.ObjectiveHint?.parent, showDebugIds, chatLocations.HasLabels ? chatLocations : null,
-                menuLabels ? administrationTarget : targetActor, shinies);
+                menuLabels ? administrationTarget : targetActor, shinies,
+                Windows.Current == GameplayWindow.NpcMissions ? Windows.View?.userData as VisualElement : null);
         }
 
         string ActorNameRole(NetworkEntityView actor)
@@ -102,10 +103,10 @@ namespace FFOne.UI
                 if (showDamageNumbers) GetWorldAnnotations().ShowDamage(hit, incoming);
                 if (!showCombatChat) continue;
                 string other = incoming ? ResolveCombatName(combat.AttackerKind, combat.AttackerId) : ResolveCombatName(hit.Kind, hit.Id);
-                string template = incoming
-                    ? T("{0} dealt {1} damage to you.", "{0} наносит вам {1} урона.")
-                    : T("You dealt {1} damage to {0}.", "Ваш урон по цели «{0}» — {1}.");
-                AppendChat(ChatChannel.All, string.Format(CultureInfo.InvariantCulture, template, other, hit.Damage), incoming ? "receive" : "attack");
+                string key = incoming ? "ui.hud.chat.combat.receive" : "ui.hud.chat.combat.attack";
+                string damage = hit.Damage.ToString(CultureInfo.InvariantCulture);
+                AppendChat(ChatChannel.All, ChatLine.Localized(key, text => text
+                    .Replace("{damage}", damage).Replace("{actor}", other)), incoming ? "receive" : "attack");
                 chatChanged = true;
             }
             if (chatChanged) RefreshChat(chatView);
@@ -118,7 +119,7 @@ namespace FFOne.UI
                 foreach (var peer in socialPeers())
                     if (peer.Kind == kind && peer.Id == id) { entity = peer; break; }
             string title = GameplayWorldAnnotations.ActorName(entity, language);
-            return !string.IsNullOrEmpty(title) ? title : kind == WorldEntityKind.Player ? T("Player ", "Игрок ") + id : T("NPC ", "NPC ") + id;
+            return !string.IsNullOrEmpty(title) ? title : kind == WorldEntityKind.Player ? T("ui.world_annotations.player") + id : T("ui.world_annotations.npc") + id;
         }
 
         internal void DisposeWorldAnnotations()
@@ -227,7 +228,7 @@ namespace FFOne.UI
             ShowNpcBubble(npc, message, quest: true);
             var mark = bubbles[(WorldEntityKind.Npc, npc.Id)];
             mark.DeliveryText = message;
-            mark.DeliveryCaption = speaker + ": " + message;
+            mark.DeliveryCaption = message.WithPrefix(speaker + ": ");
             if (!reply)
             {
                 mark.DeliveryEscort = escortType;
@@ -336,14 +337,39 @@ namespace FFOne.UI
                 else mark.View.SendToBack();
                 SetNpcSpeech(mark.Text, message);
             }
-            else mark.Text.text = message;
+            else
+            {
+                mark.Text.text = message;
+                LocalizationTarget.Exclude(mark.Text);
+            }
         }
 
         internal static void SetNpcSpeech(Label label, string message)
         {
-            label.text = message;
+            label.SetCopy(message);
             if (label.layout.height > 0) MeasureNpcSpeech(label);
             else label.RegisterCallbackOnce<GeometryChangedEvent>(evt => MeasureNpcSpeech((Label)evt.target));
+        }
+
+        internal void RefreshSpeech(string key, string language)
+        {
+            // The delivery bubble switches between an overhead and an offscreen caption.
+            // Both are cached, so a change must survive the next camera update.
+            string Updated(string text)
+            {
+                var source = LocalizedText.Source(text);
+                if (source == null || key != null && key != source.Key) return text;
+                string value = LocalizationCatalog.Lookup(source.Key, language);
+                return source.Render == null ? value : LocalizedText.Transform(value, source.Render);
+            }
+            foreach (var mark in bubbles.Values)
+            {
+                if (mark.Kind != WorldEntityKind.Npc) continue;
+                mark.Greeting = Updated(mark.Greeting);
+                mark.DeliveryText = Updated(mark.DeliveryText);
+                mark.DeliveryCaption = Updated(mark.DeliveryCaption);
+                if (mark.Text.layout.height > 0) MeasureNpcSpeech(mark.Text);
+            }
         }
 
         static void MeasureNpcSpeech(Label label)
@@ -390,7 +416,8 @@ namespace FFOne.UI
         internal void Tick(NetworkWorldController world, bool blocked, int localId, string localName,
             Func<NetworkEntityView, string> nameRole, bool self, bool showNames, string language, int? speakingNpc,
             VisualElement objective = null, bool debugIds = false, ChatLocations locations = null,
-            NetworkEntityView target = null, IReadOnlyCollection<ShinyInterest> shinies = null)
+            NetworkEntityView target = null, IReadOnlyCollection<ShinyInterest> shinies = null,
+            VisualElement conversationPanel = null)
         {
             if (lastWorld != world || replicaSet != world?.Replicas || world && mapNumber != world.MapNumber)
             {
@@ -478,6 +505,8 @@ namespace FFOne.UI
                     point.y = world.ConversationHeadTop;
                     visible = float.IsFinite(point.y);
                 }
+                if (visible && actor && actor.NpcAnimator)
+                    point.y += actor.NpcAnimator.SpeechClearance;
                 string role = actor && !blocked ? nameRole(actor) : null;
                 if (!conversation && mark.Kind == WorldEntityKind.Npc)
                 {
@@ -517,7 +546,7 @@ namespace FFOne.UI
                 }
                 if (role != null || selfSpeech && self) gap += debugIds ? 23 : 15;
                 Draw(mark.View, visible, world.View, point, gap,
-                    mark.SpeechTail, conversation, mark.DeliveryText != null && !conversation ? objective : null);
+                    mark.SpeechTail, conversation, conversation ? conversationPanel : mark.DeliveryText != null ? objective : null);
             }
             foreach (var key in removed) bubbles.Remove(key);
         }
@@ -688,8 +717,8 @@ namespace FFOne.UI
             {
                 float halfWidth = Mathf.Min(width, view.layout.width * scale) * .5f;
                 float speakerX = x;
-                // A delivery can update the objective while its speaker is at the
-                // right edge. Slide the frame only where the two actually intersect.
+                // Fixed cameras can leave the speaker directly under the mission
+                // menu. Shift the balloon and keep its tail pointing to the speaker.
                 float right = width;
                 if (objective != null && objective.resolvedStyle.display != DisplayStyle.None)
                 {

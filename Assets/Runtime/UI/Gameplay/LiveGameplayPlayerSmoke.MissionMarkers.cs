@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,6 +13,60 @@ namespace FFOne.UI
 {
     public sealed partial class LiveGameplayPlayerSmoke
     {
+        async Task RadarHunt()
+        {
+            var world = frontend.LiveWorld;
+            var session = frontend.LiveState;
+            var ui = frontend.LiveUi;
+            var options = SettingsPreferences.Defaults();
+            options["display"]["compass"] = true;
+            options["display"]["minimap"] = true;
+            ui.ApplyDisplayPreferences(options);
+            world.MovementEnabled = false;
+            var icon = FFWidgets.Texture("ui/en/world-map/markers/map_icon_20");
+            int Count(string part) => ui.Hud.View.Q(className: part).Query<Image>().ToList()
+                .Count(i => i.image == icon && i.resolvedStyle.display == DisplayStyle.Flex);
+            async Task Show(string phase, int count)
+            {
+                await Frames(8);
+                RenderPipeline.SubmitRenderRequest(world.View,
+                    new UniversalRenderPipeline.SingleCameraRequest { destination = worldTexture });
+                Capture(uiTexture, "radar-" + phase, worldTexture);
+                Check(icon && Count("ff-minimap-face") == count && Count("ff-compass") == count,
+                    $"Radar {phase} has {count} target(s) on each display");
+            }
+
+            await Wait(() => world.IsReady && world.Replicas.Actors.Count(a => a.IsNpc && a.Entity.NpcType == 249) >= 12,
+                "twelve live Fusion Spawns in Radar range");
+            await Show("before", 0);
+            await frontend.Session.ActivateNanoAsync(2);
+            await Wait(() => session.Snapshot.HasBuff(13) && session.Snapshot.RadarTarget.HasValue, "Radar activated");
+            var first = session.Snapshot.RadarTarget.Value;
+            await Show("marked", 1);
+            var mob = world.Replicas.FindNpc(first.Id).Entity;
+            await frontend.LiveMoveTo(mob.X - 100, mob.Y, mob.Z);
+            var before = session.Snapshot;
+            received.Clear();
+            float fired = Time.realtimeSinceStartup;
+            await frontend.Session.AttackNpcsAsync(new[] { first.Id });
+            await Wait(() => received.Contains(ProtocolGameplay.Reward) && !session.Snapshot.RadarTarget.HasValue,
+                "marked enemy defeated and both reward and reset received");
+            var after = session.Snapshot;
+            int taros = after.Taros - before.Taros, fm = after.FusionMatter - before.FusionMatter;
+            int crates = after.Inventory.Count(i => i.ItemType == 9) - before.Inventory.Count(i => i.ItemType == 9);
+            Check((taros, fm, crates) is (310, 16, 0) or (31, 80, 0) or (31, 16, 1),
+                $"one guaranteed bonus with {taros} taros, {fm} FM and {crates} chest(s)");
+            await Show("waiting", 0);
+            await Wait(() => session.Snapshot.RadarTarget.HasValue, "new Radar target selected");
+            float elapsed = Time.realtimeSinceStartup - fired;
+            Check(elapsed >= 7 && elapsed < 10 && session.Snapshot.RadarTarget.Value.Id != first.Id,
+                $"Radar chose another spawn after {elapsed:F2} s from the fatal shot");
+            await Show("next", 1);
+            await frontend.Session.ActivateNanoAsync(-1);
+            await Wait(() => !session.Snapshot.HasBuff(13) && !session.Snapshot.RadarTarget.HasValue, "Radar dismissed");
+            await Show("off", 0);
+        }
+
         async Task MissionMarkers()
         {
             var world = frontend.LiveWorld;

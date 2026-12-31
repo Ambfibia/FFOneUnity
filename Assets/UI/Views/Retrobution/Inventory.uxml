@@ -23,6 +23,14 @@
       <ui:VisualElement name="inventory-character" class="retro-control inventory-character" picking-mode="Ignore">
         <ui:Image name="inventory-avatar" class="retro-control inventory-avatar" scale-mode="StretchToFill" picking-mode="Ignore" />
         <ui:Image class="nano-station-projection" scale-mode="StretchToFill" picking-mode="Ignore" />
+        <ui:VisualElement class="nano-presets" picking-mode="Ignore">
+          <ui:Button class="ff-button ff-button--primary nano-preset-save" />
+          <ui:VisualElement class="nano-preset-list">
+            <ui:Button class="ff-button ff-button--primary nano-preset-load" text="1" />
+            <ui:Button class="ff-button ff-button--primary nano-preset-load" text="2" />
+            <ui:Button class="ff-button ff-button--primary nano-preset-load" text="3" />
+          </ui:VisualElement>
+        </ui:VisualElement>
         <ui:VisualElement name="inventory-combat-stat-0" class="ff-artwork inventory-combat-stat-0" picking-mode="Ignore" />
         <ui:Label name="inventory-combat-value-0" class="inventory-copy ff-label retro-control inventory-combat-value-0" picking-mode="Ignore" enable-rich-text="false" />
         <ui:VisualElement name="inventory-combat-stat-1" class="ff-artwork inventory-combat-stat-1" picking-mode="Ignore" />

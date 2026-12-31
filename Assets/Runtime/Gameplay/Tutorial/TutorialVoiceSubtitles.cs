@@ -107,8 +107,10 @@ namespace FFOne.Tutorial
         {
             Clear();
             if (string.IsNullOrEmpty(cue) || !specs.TryGetValue(cue, out var spec)) return;
-            Set(!russian && spec.english != null ? spec.english : localize("content.tutorial.scene.2." + spec.line),
-                Mathf.Max(spec.seconds, localizedRecordingSeconds));
+            string key = "content.tutorial.scene.2." + spec.line;
+            string text = localize(key);
+            if (!russian && spec.english != null && (string.IsNullOrEmpty(text) || text == key)) text = spec.english;
+            Set(text, Mathf.Max(spec.seconds, localizedRecordingSeconds));
         }
         public void Set(string text, float seconds)
         {

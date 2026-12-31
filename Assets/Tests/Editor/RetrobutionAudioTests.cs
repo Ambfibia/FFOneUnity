@@ -108,7 +108,7 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void InstanceSelectionAndRetroDowntownRoutesMatchTheirPublishedZones()
+        public void InstanceSelectionRespectsPublishedZones()
         {
             var catalog = Catalog();
             var lair = catalog.Music.First(z => z.Address == "audio/music/buttercuplair1");
@@ -116,17 +116,25 @@ namespace FFOne.Tests
             Assert.That(lair.Instance, Is.True);
             Assert.That(catalog.Find(catalog.Music, center, true).Address, Is.EqualTo(lair.Address));
             Assert.That(catalog.Find(catalog.Music, center, false)?.Address, Is.Not.EqualTo(lair.Address));
-            Assert.That(ContentAssets.Load<AudioClip>("audio/music/midtown_v1")?.samples, Is.Positive);
-            foreach (int index in new[] { 60, 61, 62, 63 })
-            {
-                var zone = catalog.Music[index];
-                var point = zone.Points.Aggregate(Vector2.zero, (a, p) => a + p) / zone.Points.Length;
-                var selected = catalog.Find(catalog.Music, point, false);
-                Assert.That(selected, Is.SameAs(zone));
-                Assert.That(RetrobutionAudioController.MusicAddress(selected, 0), Is.EqualTo("audio/music/midtown_v1"));
-                Assert.That(zone.Delay, Is.EqualTo(45));
-            }
             Assert.That(catalog.Music[64].Address, Is.Null);
+        }
+
+        [TestCase(60, "City Point")]
+        [TestCase(61, "City Station")]
+        [TestCase(62, "Townsville Center")]
+        [TestCase(63, "City Hall")]
+        public void DowntownDistrictsPlayOriginalMidtown(int index, string district)
+        {
+            var catalog = Catalog();
+            var zone = catalog.Music[index];
+            var point = zone.Points.Aggregate(Vector2.zero, (a, p) => a + p) / zone.Points.Length;
+            Assert.That(CharacterLocations.Resolve(point)?.District, Is.EqualTo(district));
+            var selected = catalog.Find(catalog.Music, point, false);
+            Assert.That(selected, Is.SameAs(zone));
+            const string track = "audio/music/05_midtown";
+            Assert.That(RetrobutionAudioController.MusicAddress(selected, 0), Is.EqualTo(track));
+            Assert.That(ContentAssets.Load<AudioClip>(track)?.samples, Is.Positive);
+            Assert.That(zone.Delay, Is.EqualTo(45));
         }
 
         [Test]

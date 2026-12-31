@@ -350,6 +350,122 @@ namespace FFOne.Tests
             return mesh;
         }
 
+        const int FloodedSquareVisuals = 66 + 11;
+        const int FloodedSquareColliders = 19 + 4;
+
+        [Test]
+        public void FloodedTechSquareMapMatchesTheSavedSceneAtBothScales()
+        {
+            var cell = WorldTileReference.At(11, 0);
+            byte[] generated = EnvironmentCellBinding.Read(cell.Id, scene => WorldMapGenerator.RenderFloodedTile(scene, cell));
+            Assert.AreEqual(WorldMapGenerator.Output, Content.ContentPaths.ResourcePath(UI.WorldMapArt.FloodedArt));
+            var map = new Texture2D(2, 2);
+            var saved = new Texture2D(2, 2);
+            try
+            {
+                Assert.True(map.LoadImage(generated));
+                Assert.True(saved.LoadImage(File.ReadAllBytes(WorldMapGenerator.Output)));
+                Assert.AreEqual(128, map.width);
+                Assert.AreEqual(256, map.height);
+                CollectionAssert.AreEqual(map.GetPixels32(), saved.GetPixels32(),
+                    "Rebuild the flooded square map after changing the scene.");
+                var detail = map.GetPixels(0, 0, 128, 128);
+                var overview = map.GetPixels(0, 128, 128, 128);
+                Assert.That(detail.Select(p => p.a > 0), Is.EqualTo(overview.Select(p => p.a > 0)));
+                Assert.Greater(detail.Max(p => p.b), overview.Max(p => p.b));
+                Assert.True(map.GetPixels(1, 74, 11, 14).Any(p => p.a > .5f), "Ship");
+                Assert.True(map.GetPixels(13, 39, 9, 17).Any(p => p.a > .5f), "DexTech");
+                Assert.True(map.GetPixels(0, 104, 49, 24).Any(p => p.a > .5f), "Northern apartments");
+                Assert.True(map.GetPixels(49, 116, 79, 12).All(p => p.a == 0), "Open water east of the apartments");
+            }
+            finally
+            {
+                Object.DestroyImmediate(saved);
+                Object.DestroyImmediate(map);
+            }
+        }
+
+        [Test]
+        public void FloodedTechSquareKeepsDexTechAndTheShipAtTheirWorldPositions()
+        {
+            // Compare the same physical parts. Compound prefab pivots differ from the
+            // original scene placements, particularly on the tilted ship.
+            const string headquarters = "Assets/Environment/Buildings/Landmarks/DexTechHeadquarters_SDTS/Prefabs/DexTechHeadquarters_SDTS_01_Part07.prefab";
+            const string hull = "Assets/Environment/Vehicles/Spacecraft/DexterShip_DLFL/Prefabs/DexterShip_DLFL_Part01.prefab";
+            Pose Part(Scene cell, string path)
+            {
+                var mesh = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponentInChildren<MeshFilter>(true).sharedMesh;
+                var part = cell.GetComponentsInChildren<MeshFilter>(true).Single(filter => filter.sharedMesh == mesh).transform;
+                return new Pose(part.position, part.rotation);
+            }
+
+            var past = EnvironmentCellBinding.Read("map_06_05", cell => Part(cell, headquarters));
+            var flight = EnvironmentCellBinding.Read("map_01_01", cell => Part(cell, hull));
+            const string shore = "Assets/Environment/Buildings/Landmarks/BuildingA_SDTS/Prefabs/BuildingA_SDTS_2_01_Part01.prefab";
+            var east = EnvironmentCellBinding.Read("map_00_01", cell => Part(cell, shore));
+            EnvironmentCellBinding.Read("map_11_00", cell =>
+            {
+                var lab = Part(cell, headquarters);
+                var wreck = Part(cell, hull);
+                var shift = WorldTileReference.At(11, 0).Minimum - WorldTileReference.At(6, 5).Minimum;
+                var expectedShip = FFOne.Tutorial.TutorialScenery.TransformPoint(flight.position);
+                Assert.That(lab.position.x, Is.EqualTo(past.position.x + shift.x).Within(.002f));
+                Assert.That(lab.position.z, Is.EqualTo(past.position.z + shift.z).Within(.002f));
+                Assert.Less(Quaternion.Angle(lab.rotation, past.rotation), .1f);
+                Assert.That(wreck.position.x, Is.EqualTo(expectedShip.x).Within(.002f));
+                Assert.That(wreck.position.z, Is.EqualTo(expectedShip.z).Within(.002f));
+                var expectedShore = FFOne.Tutorial.TutorialScenery.TransformPoint(east.position);
+                var facade = AssetDatabase.LoadAssetAtPath<GameObject>(shore).GetComponentInChildren<MeshFilter>(true).sharedMesh;
+                Assert.IsTrue(cell.GetComponentsInChildren<MeshFilter>(true).Any(filter => filter.sharedMesh == facade &&
+                    Mathf.Abs(filter.transform.position.x - expectedShore.x) < .002f &&
+                    Mathf.Abs(filter.transform.position.z - expectedShore.z) < .002f), "Eastern shore");
+                return true;
+            });
+        }
+
+        [Test]
+        public void FloodedTechSquareBuildingsAndShipBreakTheSurfaceWithSolidGeometry()
+        {
+            EnvironmentCellBinding.Read("map_11_00", cell =>
+            {
+                var liquid = cell.GetComponentsInChildren<MeshCollider>().Single(c =>
+                    c.gameObject.layer == SurfaceInfection.FusionMatterLayer);
+                var level = liquid.transform.TransformPoint(liquid.sharedMesh.bounds.center).y;
+                var range = cell.GetComponentInChildren<WorldObjectRange>();
+                int visuals = 0, colliders = 0;
+                foreach (Transform model in range.transform)
+                {
+                    var solid = model.GetComponentInChildren<MeshCollider>(true);
+                    if (!solid) continue;
+                    Assert.True(PrefabUtility.IsAnyPrefabInstanceRoot(model.gameObject), model.name);
+                    Assert.True(solid.gameObject.activeInHierarchy && solid.enabled && !solid.isTrigger && !solid.convex, model.name);
+                    Assert.True(solid.sharedMesh.HasPreBakeCollisionMesh(false), model.name);
+                    Assert.True(CrossesSurface(solid.sharedMesh, solid.transform, level), model.name);
+                    var parts = model.GetComponentsInChildren<MeshRenderer>(true);
+                    Assert.True(parts.All(r => r.gameObject.activeInHierarchy && r.enabled && r.GetComponent<MeshFilter>().sharedMesh), model.name);
+                    Assert.True(parts.Any(r => CrossesSurface(r.GetComponent<MeshFilter>().sharedMesh, r.transform, level)), model.name);
+                    visuals += parts.Length;
+                    colliders++;
+                }
+                Assert.AreEqual(FloodedSquareVisuals, visuals);
+                Assert.AreEqual(FloodedSquareColliders, colliders);
+                return true;
+            });
+        }
+
+        static bool CrossesSurface(Mesh mesh, Transform placement, float level)
+        {
+            // A tilted mesh can have bounds on both sides while every triangle is submerged.
+            var heights = mesh.vertices.Select(v => placement.TransformPoint(v).y - level).ToArray();
+            var indices = mesh.triangles;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                float a = heights[indices[i]], b = heights[indices[i + 1]], c = heights[indices[i + 2]];
+                if ((a < 0 || b < 0 || c < 0) && (a > 0 || b > 0 || c > 0)) return true;
+            }
+            return false;
+        }
+
         [Test]
         public void CoordinateAddressesMatchEveryAuthoredCellAndAllBarrierMarkers()
         {
@@ -445,8 +561,12 @@ namespace FFOne.Tests
             CollectionAssert.AreEquivalent(EnvironmentWorldWorkspace.TileIds(), checkedTiles);
             Assert.AreEqual(32, sidewalkTiles.Count);
             Assert.AreEqual(336, sidewalks);
-            Assert.AreEqual(144642 + sidewalks, visuals);
-            Assert.AreEqual(59476 + sidewalks, colliders);
+            // The northern and western apartments use three and six solid assemblies.
+            const int shoreVisuals = 9 + 18, shoreColliders = 3 + 6;
+            // Existing additions in 07_08 and 08_07 include four double-sided fences.
+            const int campAndPropsVisuals = 14 + 2, campAndPropsColliders = 10 + 2;
+            Assert.AreEqual(144642 + sidewalks + FloodedSquareVisuals + shoreVisuals + campAndPropsVisuals, visuals);
+            Assert.AreEqual(59476 + sidewalks + FloodedSquareColliders + shoreColliders + campAndPropsColliders, colliders);
             Assert.AreEqual(86, water);
             Assert.AreEqual(65, fusionMatter);
             Assert.AreEqual(5 * 4, guidePortraits);

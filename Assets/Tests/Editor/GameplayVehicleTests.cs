@@ -8,6 +8,8 @@ using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEditor.Animations;
 
 namespace FFOne.Tests
@@ -19,7 +21,8 @@ namespace FFOne.Tests
         {
             var appearances = NativeData.Object("characters/player/shared/vehicles")["vehicles"]
                 .ToDictionary(row => (int)row["itemId"]);
-            CollectionAssert.AreEquivalent(Enumerable.Range(1, 161), appearances.Keys);
+            CollectionAssert.AreEquivalent(Enumerable.Range(1, 167), appearances.Keys);
+            CollectionAssert.AreEquivalent(GameplayUiCatalog.Load().VehicleIds, appearances.Keys);
             foreach (var pair in appearances)
             {
                 var row = pair.Value;
@@ -70,9 +73,10 @@ namespace FFOne.Tests
         public async Task DialogueWaitsForLocalDismountAndCancelsOnFailureOrWindowChange(uint reply, bool changeWindow, int conversations)
         {
             var session = GameplayUiValidationData.Session();
-            session.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1]));
             using var ui = new GameplayUiController(new UnityEngine.UIElements.VisualElement(), session, "en", null, null);
             int sent = 0, opened = 0;
+            Receive(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1]));
+            Assert.That(ui.VehicleRemaining, Is.InRange(4.9f, 5f));
             ui.ConfigureVehicle((mount, token) =>
             {
                 if (!mount) sent++;
@@ -114,6 +118,42 @@ namespace FFOne.Tests
             s.ApplyFrame(new ProtocolFrame(ProtocolVehicle.ExpiredItems, ProtocolTravel.Words(2, 0, 8, 1, 47)));
             Assert.IsTrue(s.Snapshot.Equipment[8].IsEmpty); Assert.IsTrue(s.Snapshot.Inventory[47].IsEmpty); Assert.IsFalse(s.Snapshot.VehicleMounted);
             Assert.AreEqual(1, previous.Equipment[8].ItemId); Assert.AreEqual(4, previous.Inventory[47].ItemId); Assert.IsTrue(previous.VehicleMounted);
+        }
+
+        [TestCase(ProtocolVehicle.OffSuccess, false)]
+        [TestCase(ProtocolVehicle.OffFailure, true)]
+        [TestCase(ProtocolVehicle.StateChanged, false)]
+        public async Task ImpactHidesTheMountImmediatelyAndReconcilesTheServerReply(uint reply, bool restored)
+        {
+            var session = GameplayUiValidationData.Session();
+            using var ui = new GameplayUiController(new UnityEngine.UIElements.VisualElement(), session, "en", null, null);
+            session.ApplyFrame(new ProtocolFrame(ProtocolVehicle.OnSuccess, new byte[1]));
+            Assert.IsTrue(ui.Windows.Open(GameplayWindow.NanoCom));
+            int sent = 0;
+            bool visible = true;
+            ui.ConfigureVehicle((mount, token) =>
+            {
+                Assert.False(mount);
+                sent++;
+                return Task.CompletedTask;
+            }, default, () => true);
+            void Refresh() => visible = session.Snapshot.VehicleMounted && !ui.DismountingOnImpact;
+            await ui.DismountOnImpact(Refresh);
+            await ui.DismountOnImpact(Refresh);
+            Assert.AreEqual(1, sent);
+            Assert.False(visible);
+            Assert.True(session.Snapshot.VehicleMounted);
+            var frame = new ProtocolFrame(reply, reply switch
+            {
+                ProtocolVehicle.StateChanged => ProtocolTravel.Words(session.Snapshot.PlayerId, 0),
+                ProtocolVehicle.OffFailure => ProtocolTravel.Words(1),
+                _ => new byte[1]
+            });
+            session.ApplyFrame(frame);
+            ui.ReceiveVehicle(frame);
+            Assert.AreEqual(restored, visible);
+            Assert.False(ui.VehicleBusy);
+            Assert.False(ui.DismountingOnImpact);
         }
         [Test] public void BadExpiryPageIsAtomicAndUnopenedBankExpiryDoesNotInventContents()
         {
@@ -518,6 +558,271 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void TriggersControlTheBoardAndVerticalStickControlsOnlyWalking()
+        {
+            var map = GameplayInput.Map;
+            bool enabled = map.enabled;
+            var pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                map.Enable();
+                void Input(GamepadState state)
+                {
+                    InputSystem.QueueStateEvent(pad, state);
+                    InputSystem.Update();
+                }
+                Input(default);
+                Input(new GamepadState { leftStick = Vector2.up });
+                Assert.That(GameplayInput.Movement().forward, Is.EqualTo(1));
+                Assert.That(GameplayInput.Movement(vehicle: true).forward, Is.Zero);
+                Input(new GamepadState { leftStick = Vector2.down, rightTrigger = 1 });
+                Assert.That(GameplayInput.Movement(vehicle: true).forward, Is.EqualTo(1));
+                Assert.That(GameplayInput.VehicleActionPressed(GameplayAction.Fire1), Is.False);
+                Input(new GamepadState { leftStick = Vector2.left, leftTrigger = 1 });
+                var input = GameplayInput.Movement(vehicle: true);
+                Assert.That(input.side, Is.EqualTo(-1));
+                Assert.That(input.forward, Is.EqualTo(-1));
+            }
+            finally
+            {
+                if (!enabled) map.Disable();
+                InputSystem.RemoveDevice(pad);
+            }
+        }
+
+        [Test]
+        public void MotionProfilesRoundTripIndependentOverridesAndRejectInvalidData()
+        {
+            var profiles = new MotionProfiles();
+            var source = profiles.For(1);
+            source.Set(MotionField.TopSpeed, 1900);
+            source.Set(MotionField.FallAcceleration, -100);
+            source.Set(MotionField.CanJump, 0);
+            Assert.AreEqual(VehicleCollisionReaction.Stop, source.CollisionReaction);
+            source.Set(MotionField.CollisionReaction, (int)VehicleCollisionReaction.ReflectAndTurn);
+            source.Set(MotionField.CollisionPenalty, 37.5f);
+            profiles.For(4).CopyFrom(source);
+            source.Reset(MotionField.TopSpeed);
+            source.Reset(MotionField.CollisionReaction);
+            profiles.For(0).Set(MotionField.WalkUphill, 33);
+            MotionProfiles Read(string text) => MotionProfiles.Parse(text, new[] { 1, 4 });
+            var restored = Read(profiles.Serialize());
+            Assert.AreEqual(1000, restored.For(1).Get(MotionField.TopSpeed, 1000));
+            Assert.AreEqual(1900, restored.For(4).Get(MotionField.TopSpeed));
+            Assert.AreEqual(-100, restored.For(4).Get(MotionField.FallAcceleration));
+            Assert.AreEqual(0, restored.For(4).Get(MotionField.CanJump));
+            Assert.AreEqual(VehicleCollisionReaction.Stop, restored.For(1).CollisionReaction);
+            Assert.AreEqual(VehicleCollisionReaction.ReflectAndTurn, restored.For(4).CollisionReaction);
+            Assert.AreEqual(37.5f, restored.For(4).Get(MotionField.CollisionPenalty));
+            Assert.AreEqual(33, restored.For(0).Get(MotionField.WalkUphill));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'0':{'CollisionReaction':0}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'1':{'CollisionReaction':4}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'1':{'CollisionReaction':1.5}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'1':{'CollisionPenalty':100.1}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'1':{'Drift':101}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'0':{'CanJump':1}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'4':{'Rate500':0}}"));
+            Assert.Throws<System.IO.InvalidDataException>(() => Read("{'3':{'TopSpeed':900}}"));
+        }
+
+        [Test]
+        public void VehicleAccelerationSplitsAtEveryBandAndClipsAtTheSelectedMaximum()
+        {
+            var profile = new MotionProfile();
+            profile.Set(MotionField.Rate0, 1000);
+            profile.Set(MotionField.Rate500, 500);
+            profile.Set(MotionField.Rate1000, 250);
+            profile.Set(MotionField.Rate1500, 125);
+            Assert.That(profile.Accelerate(0, 750, .75f), Is.EqualTo(625));
+            Assert.That(profile.Accelerate(0, 750, 3), Is.EqualTo(750));
+            Assert.That(profile.Accelerate(0, 1800, 4.5f), Is.EqualTo(1625));
+            Assert.That(MotionProfile.LastBandSpan(1800) / profile.BandRate(3, 1800), Is.EqualTo(2.4f));
+            Assert.That(profile.Accelerate(0, 1800, 10), Is.EqualTo(1800));
+            Assert.That(MotionProfile.LastBandSpan(1400), Is.Zero);
+        }
+
+        [Test]
+        public void VehicleBonusesDoNotEnableAnAccelerationBandAboveTheRatedMaximum()
+        {
+            var profile = new MotionProfile();
+            profile.Set(MotionField.Rate0, 500);
+            profile.Set(MotionField.Rate500, 500);
+            profile.Set(MotionField.Rate1000, .1f);
+            profile.Set(MotionField.RunBonus, 20);
+            var motion = new PersonalVehicleMotion();
+            var normal = (Vector3.up + Vector3.forward).normalized;
+            for (int i = 0; i < 108; i++)
+                motion.Drive(0, 1, 0, 9, true, 1f / 60, normal, false, true, 0, 5, profile, false);
+            Assert.That(motion.Momentum.z, Is.EqualTo(9 * 1.2f * 1.2f).Within(.001f));
+            profile.Set(MotionField.JumpPenalty, 100);
+            var jump = motion.Drive(0, 1, 0, 9, false, .1f, Vector3.up, true, true, 0, 5, profile, false);
+            Assert.That(jump, Is.EqualTo(Vector3.zero));
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void ReducedVehicleMaximumAppliesWhileCoastingOrBraking(int pedal)
+        {
+            var motion = new PersonalVehicleMotion();
+            motion.Reset(Vector3.forward * 15);
+            var movement = motion.Drive(0, pedal, 0, 7, true, .1f, Vector3.up, false, false, 0, 5, new MotionProfile(), false);
+            Assert.That(movement.z, Is.GreaterThan(0).And.LessThanOrEqualTo(7));
+        }
+
+        [Test]
+        public void BoardHeadingUsesCameraOnlyAtRestWithBrakeRequiringAFreshPressForOppositeStart()
+        {
+            var motion = new PersonalVehicleMotion();
+            var profile = new MotionProfile();
+            profile.Set(MotionField.Rate0, 500);
+            profile.Set(MotionField.Brake, 1000);
+            Vector3 Drive(float pedal, float yaw) => motion.Drive(0, pedal, yaw, 10, true, .1f,
+                Vector3.up, false, false, 7.2f, 5, profile, false);
+            Assert.That(Drive(1, 90).x, Is.EqualTo(.5f).Within(.0001f));
+            Assert.That(Drive(1, 180).x, Is.EqualTo(1).Within(.0001f));
+            Assert.That(Drive(-1, 45).magnitude, Is.LessThan(.0001f));
+            Assert.That(Drive(-1, 0).magnitude, Is.Zero);
+            Drive(0, 0);
+            Assert.That(Drive(-1, 0).z, Is.LessThan(0));
+        }
+
+        [TestCase(0, 1, 0)]
+        [TestCase(100, 0, 1)]
+        public void SteeringAndDriftHaveIndependentHeadings(float drift, float x, float z)
+        {
+            var motion = new PersonalVehicleMotion();
+            var profile = new MotionProfile();
+            profile.Set(MotionField.InstantTurn, 1);
+            profile.Set(MotionField.Drift, drift);
+            profile.Set(MotionField.AirSteering, 0);
+            profile.Set(MotionField.TurnLoss, 100);
+            motion.Reset(Vector3.forward * 10);
+            var move = motion.Drive(1, 0, 180, 10, true, 1f / 60, Vector3.up, false, false, 7.2f, 5, profile, false);
+            Assert.That(motion.Heading, Is.EqualTo(90));
+            Assert.That(move.magnitude, Is.EqualTo(9 * .98f).Within(.0001f));
+            Assert.That(move.normalized.x, Is.EqualTo(x).Within(.0001f));
+            Assert.That(move.normalized.z, Is.EqualTo(z).Within(.0001f));
+            motion.Drive(-1, 1, 270, 10, false, .1f, Vector3.up, true, false, 7.2f, 5, profile, false);
+            Assert.That(motion.Heading, Is.EqualTo(90));
+        }
+
+        [Test]
+        public void InstantTurnUsesTheInputAngleAndLosesSpeedOnlyOncePerTurn()
+        {
+            var motion = new PersonalVehicleMotion();
+            var profile = new MotionProfile();
+            profile.Set(MotionField.InstantTurn, 1);
+            profile.Set(MotionField.TurnLoss, 200);
+            profile.Set(MotionField.Rate500, 100);
+            motion.Reset(Vector3.forward * 10);
+            Vector3 Drive() => motion.Drive(1, 1, 0, 10, true, .1f, Vector3.up, false, false, 0, 5, profile, false);
+            var turn = Drive();
+            Assert.That(motion.Heading, Is.EqualTo(45).Within(.001f));
+            Assert.That(turn.x, Is.EqualTo(turn.z).Within(.001f));
+            Assert.That(turn.magnitude, Is.EqualTo(9.1f).Within(.001f));
+            Assert.That(Drive().magnitude, Is.EqualTo(9.2f).Within(.001f));
+            Assert.That(motion.Heading, Is.EqualTo(45).Within(.001f));
+        }
+
+        [Test]
+        public void SteeringFollowsLateralSpeedAndDisabledAirControlKeepsTheLaunchDirection()
+        {
+            var motion = new PersonalVehicleMotion();
+            var profile = new MotionProfile();
+            profile.Set(MotionField.AirSteering, 0);
+            void Drive(float side, bool flying) =>
+                motion.Drive(side, 1, 90, 10, !flying, .1f, Vector3.up, flying, false, 0, 5, profile, false);
+            Drive(1, true);
+            Assert.That(motion.Momentum, Is.EqualTo(Vector3.zero));
+            motion.Reset(Vector3.forward * 5);
+            Drive(1, false);
+            Assert.That(motion.Heading, Is.EqualTo(6.75f).Within(.001f));
+            var launch = motion.Momentum.normalized;
+            Drive(-1, true);
+            Assert.That(Vector3.Distance(launch, motion.Momentum.normalized), Is.LessThan(.0001f));
+            motion.Reset(Vector3.forward * 10);
+            Drive(.5f, false);
+            Assert.That(motion.Heading, Is.EqualTo(6.75f).Within(.001f));
+        }
+
+        [Test]
+        public void UniformInclineIsSmoothButAStepOrChangeOfNormalIsRough()
+        {
+            var normal = (Vector3.up + Vector3.forward).normalized;
+            var center = new RaycastHit { point = new Vector3(3, 5, 1), normal = normal };
+            var sample = new RaycastHit { point = center.point + new Vector3(0, -.5f, .5f), normal = normal };
+            Assert.IsFalse(WorldStreamer.UnevenVehicleContact(center, sample));
+            sample.point += Vector3.up * .1f;
+            Assert.IsTrue(WorldStreamer.UnevenVehicleContact(center, sample));
+            sample.point = center.point + Vector3.right * .3f;
+            sample.normal = Vector3.up;
+            Assert.IsTrue(WorldStreamer.UnevenVehicleContact(center, sample));
+        }
+
+        [Test]
+        public void SlopeThresholdControlsTiltSpeedAndRollingFromRestTogether()
+        {
+            var motion = new PersonalVehicleMotion();
+            var profile = new MotionProfile();
+            profile.Set(MotionField.SlopeAngle, 22.5f);
+            profile.Set(MotionField.Resistance, 9);
+            float Drive(float angle, float pedal)
+            {
+                motion.Reset();
+                var normal = Quaternion.Euler(angle, 0, 0) * Vector3.up;
+                return motion.Drive(0, pedal, 0, 10, true, 5, normal, false, false, 2, 5, profile, false).z;
+            }
+            Assert.That(Drive(22, 1), Is.EqualTo(10).Within(.001f));
+            Assert.That(motion.GroundNormal, Is.EqualTo(Vector3.up));
+            Assert.That(Drive(22, 0), Is.Zero);
+            Assert.That(Drive(22.5f, 1), Is.EqualTo(11).Within(.001f));
+            Assert.That(Vector3.Angle(motion.GroundNormal, Vector3.up), Is.EqualTo(22.5f).Within(.001f));
+            Assert.That(Drive(22.5f, 0), Is.EqualTo(11).Within(.001f));
+        }
+
+        [Test]
+        public void RoughGroundAndPassiveRollingRespectTheConfiguredThresholds()
+        {
+            var motion = new PersonalVehicleMotion();
+            var profile = new MotionProfile();
+            profile.Set(MotionField.Roughness, 100);
+            var slope = (Vector3.up + Vector3.forward).normalized;
+            float Drive(Vector3 normal, bool rough, float pedal = 1)
+            {
+                motion.Reset();
+                return motion.Drive(0, pedal, 0, 10, true, 5, normal, false, false, 2, 5, profile, rough).z;
+            }
+            Assert.That(Drive(slope, false), Is.EqualTo(12).Within(.0001f));
+            Assert.That(Drive(slope, true), Is.EqualTo(10).Within(.0001f));
+            Assert.That(Drive(Vector3.up - Vector3.forward, true), Is.EqualTo(6).Within(.0001f));
+            profile.Set(MotionField.Resistance, 21);
+            Assert.That(Drive(slope, false, 0), Is.Zero);
+            profile.Set(MotionField.Resistance, 20);
+            Assert.That(Drive(slope, false, 0), Is.GreaterThan(0));
+            profile.Set(MotionField.Resistance, 19);
+            Assert.That(Drive(slope, false, 0), Is.GreaterThan(0));
+            Assert.That(Drive(slope, true, 0), Is.Zero);
+        }
+
+        [Test]
+        public void OnFootSlopesAndFallBonusAreDirectional()
+        {
+            var profile = new MotionProfile();
+            profile.Set(MotionField.WalkUphill, 40);
+            profile.Set(MotionField.WalkDownhill, 20);
+            profile.Set(MotionField.WalkUphillAngle, 30);
+            var incline = new Vector3(0, 1, Mathf.Tan(22.5f * Mathf.Deg2Rad)).normalized;
+            Assert.That(profile.OnFootScale(incline, Vector3.back), Is.EqualTo(1));
+            Assert.That(profile.OnFootScale(incline, Vector3.forward), Is.EqualTo(1.1f).Within(.0001f));
+            Assert.That(profile.OnFootScale(incline, Vector3.right), Is.EqualTo(1));
+            Assert.That(profile.OnFootScale(Vector3.up + Vector3.back, Vector3.forward), Is.EqualTo(.6f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(4, .1f, -5), Is.EqualTo(3));
+            Assert.That(NativePlayerMotor.AdvanceJump(-1, .1f, -5), Is.EqualTo(-1.5f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.5f, .1f, -5), Is.EqualTo(-.25f).Within(.0001f));
+            Assert.That(NativePlayerMotor.AdvanceJump(.5f, .1f, 10), Is.EqualTo(-1f).Within(.0001f));
+        }
+
+        [Test]
         public void VehicleGradeFollowsTravelAndJumpPenaltyDoesNotStack()
         {
             var normal = (Vector3.up + Vector3.forward).normalized;
@@ -603,6 +908,66 @@ namespace FFOne.Tests
             Assert.That(air.magnitude, Is.EqualTo(coast.magnitude * .997f).Within(.00001));
             motion.Reset(); Assert.AreEqual(Vector3.zero, motion.Momentum);
         }
+        [TestCase(0, 0, 0)]
+        [TestCase(1, 0, 0)]
+        [TestCase(2, 0, 10)]
+        [TestCase(2, 100, 0)]
+        [TestCase(3, 25, 7.5f)]
+        public void VehicleWallImpactUsesTheContactNormalAndAppliesLossOnce(int reaction, float penalty, float expectedSpeed)
+        {
+            var root = new GameObject("Vehicle obstacle");
+            try
+            {
+                var motor = root.AddComponent<CharacterController>();
+                NativePlayerMotor.Configure(motor);
+                var wall = new GameObject("Wall").AddComponent<BoxCollider>();
+                wall.transform.SetParent(root.transform, false);
+                wall.center = new Vector3(0, 1.5f, 1);
+                wall.size = new Vector3(4, 3, 1);
+                Physics.SyncTransforms();
+                var profile = new MotionProfile();
+                profile.Set(MotionField.CollisionReaction, reaction);
+                profile.Set(MotionField.CollisionPenalty, penalty);
+                var motion = new PersonalVehicleMotion();
+                var incoming = new Vector3(6, 0, 8);
+                motion.Reset(incoming);
+                var point = new Vector3(0, .6f, .5f);
+                motion.ConsiderWall(motor, wall, point, Vector3.up, true);
+                motion.ConsiderWall(motor, wall, point, Vector3.forward, true);
+                Assert.False(motion.ResolveImpact(profile), "Floor or separating contacts");
+                motion.ConsiderWall(motor, wall, point, Vector3.back, true);
+                motion.ConsiderWall(motor, wall, point, Vector3.back, true);
+                Assert.True(motion.ResolveImpact(profile));
+                Assert.False(motion.ResolveImpact(profile));
+                Vector3 outgoing = new Vector3(.6f, 0, -.8f);
+                Assert.That(Vector3.Distance(motion.Momentum, outgoing * expectedSpeed), Is.LessThan(.0001f));
+                var facing = Quaternion.Euler(0, motion.Heading, 0) * Vector3.forward;
+                Assert.That(Vector3.Distance(facing, reaction == 3 ? outgoing : incoming.normalized), Is.LessThan(.0001f));
+                if (expectedSpeed == 0) return;
+                var coast = motion.Drive(0, 0, 0, 12, true, 1f / 60, Vector3.up, false, false, 0, 5, profile, false);
+                Assert.That(Vector3.Distance(coast, outgoing * (expectedSpeed * .98f)), Is.LessThan(.0001f));
+                profile.Set(MotionField.Drift, 0);
+                foreach (float side in new[] { 1f, -1f })
+                {
+                    float before = motion.Heading;
+                    var steered = motion.Drive(side, 0, 0, 12, true, 1f / 60, Vector3.up, false, false, 0, 5, profile, false);
+                    float turn = Vector3.SignedAngle(coast, steered, Vector3.up);
+                    Assert.That(turn * side, Is.GreaterThan(0));
+                    Assert.That(turn, Is.EqualTo(Mathf.DeltaAngle(before, motion.Heading)).Within(.001f));
+                    coast = steered;
+                }
+                wall.size = new Vector3(4, 1, 1);
+                wall.center = new Vector3(0, .5f, 1);
+                Physics.SyncTransforms();
+                motion.Reset(incoming);
+                motion.ConsiderWall(motor, wall, point, Vector3.back, true);
+                Assert.False(motion.ResolveImpact(profile), "Reachable top");
+                motion.ConsiderWall(motor, wall, point, Vector3.back, false);
+                Assert.True(motion.ResolveImpact(profile), "Jump disabled");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
         [TestCase(0, 1, 1.35f)] [TestCase(0, -1, .54f)] [TestCase(1, 1, 1.215f)] [TestCase(1, 0, .9f)]
         public void ObstacleResponseRetainsOriginalDirectionalCapAndCoastsFromTheCappedBounce(float side, float forward, float multiplier)
         {

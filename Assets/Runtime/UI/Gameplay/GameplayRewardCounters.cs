@@ -163,7 +163,7 @@ namespace FFOne.UI
                 string mob = LocalizationCatalog.Lookup("content.npc." + npc + ".name", language);
                 string name = LocalizationCatalog.Lookup("content.quest_item." + item + ".name", language);
                 string key = found ? "ui.gameplay.reward.quest_found" : "ui.gameplay.reward.quest_missing";
-                questNotice.text = LocalizationCatalog.Lookup(key, language).Replace("{mob}", mob).Replace("{item}", name).ToUpperInvariant();
+                questNotice.text = FFStyle.Caption(LocalizationCatalog.Lookup(key, language).Substitute("{mob}", mob).Substitute("{item}", name));
                 questNoticeFound = found;
                 questNotice.EnableInClassList("reward-quest-notice--found", found);
                 questNotice.EnableInClassList("reward-quest-notice--missing", !found);
@@ -310,13 +310,13 @@ namespace FFOne.UI
                         var catalog = GameplayUiCatalog.Load();
                         powerIcon.image = FFWidgets.Texture(buff == 0 ? catalog.SkillIcon(skill) : catalog.BuffIcon(buff));
                         if (healing?.Restored > 0) label.text = "+" + healing.Restored.ToString(CultureInfo.InvariantCulture) + " HP";
-                        else if (healing?.StartedFull == true) label.text = language == "ru" ? "Здоровье полное" : "Health full";
+                        else if (healing?.StartedFull == true) label.text = LocalizationCatalog.Lookup("ui.reward_counters.health_full", language);
                         else label.text = catalog.SkillName(skill, language);
                     }
                     else
                     {
                         label.text = LocalizationCatalog.Lookup(textKey, language).TrimEnd()
-                            .Replace("{count}", count.ToString(CultureInfo.InvariantCulture));
+                            .Substitute("{count}", count.ToString(CultureInfo.InvariantCulture));
                     }
                     FFWidgets.FitTree(panel);
                     drawnLanguage = language;

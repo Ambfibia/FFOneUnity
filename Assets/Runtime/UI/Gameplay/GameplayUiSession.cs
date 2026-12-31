@@ -19,6 +19,7 @@ namespace FFOne.UI
         Dictionary<int, GameplayLevelLimits> cachedLevelLimits;
         TradeUpdate appliedTradeReceipt;
         public GameplayUiState Snapshot { get; private set; } = GameplayUiState.Empty;
+        internal WorldClock Clock { get; private set; }
         internal World.WorldCombatState Combat { get; private set; } = new();
         public event Action<GameplayUiState> Changed;
         internal event Action<GameplayUiState> ContentChanged;
@@ -57,6 +58,7 @@ namespace FFOne.UI
                 foreach (var frame in entry.BootstrapPackets)
                     if (frame.PacketType == MissionPage) next = ReadMissionPage(next, frame.Payload);
             appliedTradeReceipt = null;
+            Clock = entry.Clock;
             Combat = new World.WorldCombatState();
             Publish(next.WithMissionFlags(entry.RawLoadData).WithCondition(ProtocolGameplay.I(entry.RawLoadData, 1676)));
             completionBranches.Clear(); pendingMissionEnds.Clear();
@@ -68,6 +70,7 @@ namespace FFOne.UI
 
         public void Clear()
         {
+            Clock = null;
             Combat = new World.WorldCombatState();
             pendingMissionEnds.Clear();
             pendingMissionSelections.Clear();

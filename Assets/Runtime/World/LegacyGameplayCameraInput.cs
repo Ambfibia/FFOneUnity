@@ -1,6 +1,7 @@
 using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace FFOne.World
 {
@@ -69,17 +70,30 @@ namespace FFOne.World
         float? followStartYaw;
         float stickLookTime;
         int stickDirection;
-        bool followMovement, manualLook;
+        bool followMovement, manualLook, admin;
+        bool runAwaitNeutral;
+        internal float RunYaw { get; private set; }
         internal float Fov { get; private set; } = 45;
         internal bool CombatFocus { get; private set; }
+        internal DialogueCameraMode Dialogue { get; private set; }
+        internal Vector3 Shoulder { get; private set; } = new(.45f, .15f, 1.2f);
+        internal bool Secret { get; private set; }
+        internal bool Admin => admin;
+        internal bool AdminCursor => admin && Keyboard.current?.shiftKey.isPressed == true;
 
-        internal float Configure(SettingsPreferences source)
+        internal float Configure(SettingsPreferences source, int? userLevel = null)
         {
             preferences = source;
             var options = source.Committed["camera"];
-            Fov = (float)options["fov"];
-            followMovement = (bool)options["follow"];
-            CombatFocus = (bool)options["combat_focus"];
+            admin = ChatCommandCatalog.HasAdminAccess(userLevel);
+            Secret = admin && (bool)options["secret"];
+            Dialogue = Secret ? DialogueCameraMode.Stationary : (DialogueCameraMode)(int)options["dialogue"];
+            Shoulder = admin ? new Vector3((float)options["shoulder_x"], (float)options["shoulder_y"],
+                (float)options["shoulder_distance"]) * .01f : new Vector3(.45f, .15f, 1.2f);
+            Fov = Secret ? 45 : (float)options["fov"];
+            followMovement = !Secret && (bool)options["follow"];
+            CombatFocus = !Secret && (bool)options["combat_focus"];
+            StopFollowing();
             foot = new Profile(options["foot"]);
             vehicle = new Profile(options["vehicle"]);
             return foot.Distance;
@@ -87,10 +101,13 @@ namespace FFOne.World
 
         internal Vector3 Shift(float distance) => Vector2.Lerp(foot.Shift(distance), vehicle.Shift(distance), mountBlend);
 
-        internal float UpdateDistance(float distance, float delta, bool mounted = false, bool acceptInput = true)
+        internal float UpdateDistance(float distance, float delta, bool mounted = false, bool acceptInput = true,
+            bool focusLocked = false)
         {
             ref Profile profile = ref (mounted ? ref vehicle : ref foot);
-            float next = acceptInput ? GameplayInput.CameraDistance(profile.Distance, delta) : profile.Distance;
+            float next = acceptInput
+                ? GameplayInput.CameraDistance(profile.Distance, delta, !AdminCursor, focusLocked)
+                : profile.Distance;
             if (next != profile.Distance)
             {
                 profile.Distance = next;
@@ -123,30 +140,33 @@ namespace FFOne.World
             return stickDirection;
         }
 
-        // The 1000 cm leash is measured from the player, independent of camera zoom.
-        internal static bool InFocusRange(Vector3 player, Vector3 target) => (target - player).sqrMagnitude <= 10f * 10f;
+        // Measure 2,000 server units from the player, independent of camera zoom.
+        internal static bool InFocusRange(Vector3 player, Vector3 target) => (target - player).sqrMagnitude <= 20f * 20f;
 
-        // R3 searches from the reticle. A flick searches from the selected mob,
-        // which may still be off-centre while the camera is turning towards it.
+        // A new lock searches from the reticle. Switches start from the selected
+        // mob, which may still be off-centre while the camera is turning.
         internal struct FocusSearch
         {
             readonly Camera view;
             readonly Transform player;
             readonly WorldCastBuffer hits;
             readonly WeaponTargetCone sight;
-            readonly Vector2 origin;
+            readonly Vector3 origin;
             readonly int direction;
-            float best;
+            readonly bool cycle;
+            (bool wrapped, float primary, float secondary, float depth) best;
 
-            internal FocusSearch(Camera view, Transform player, WorldCastBuffer hits, int direction, Vector3 current)
+            internal FocusSearch(Camera view, Transform player, WorldCastBuffer hits, int direction, Vector3 current,
+                bool cycle = false)
             {
                 this.view = view;
                 this.player = player;
                 this.hits = hits;
                 this.direction = direction;
+                this.cycle = cycle;
                 sight = new WeaponTargetCone(player.position, view.transform.forward, null);
-                origin = direction == 0 ? new Vector2(.5f, .5f) : (Vector2)view.WorldToViewportPoint(current);
-                best = float.PositiveInfinity;
+                origin = direction == 0 ? new Vector3(.5f, .5f) : view.WorldToViewportPoint(current);
+                best = (true, float.PositiveInfinity, 0, 0);
             }
 
             internal bool Consider(Transform enemy, float height, float radius)
@@ -155,12 +175,29 @@ namespace FFOne.World
                 var center = enemy.position + Vector3.up * (.5f * height);
                 var point = view.WorldToViewportPoint(center);
                 if (point.z <= 0 || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return false;
-                Vector2 offset = (Vector2)point - origin;
-                if (direction != 0 && offset.x * direction <= 0) return false;
-                offset.x *= view.aspect;
-                float score = offset.sqrMagnitude;
-                if (score >= best || !sight.CanSee(enemy.position, height, radius)) return false;
-                var ray = new Ray(view.transform.position, center - view.transform.position);
+                var offset = point - origin;
+                (bool, float, float, float) score;
+                if (cycle)
+                {
+                    // The wheel follows screen order and wraps at either end.
+                    // Height and depth break ties for enemies in the same column.
+                    var order = direction * offset;
+                    int side = (order.x, order.y, order.z).CompareTo(default);
+                    if (side == 0) return false;
+                    score = (side < 0, order.x, order.y, order.z);
+                }
+                else
+                {
+                    if (direction != 0 && offset.x * direction <= 0) return false;
+                    score = (false, new Vector2(offset.x * view.aspect, offset.y).sqrMagnitude, 0, 0);
+                }
+                if (score.CompareTo(best) >= 0) return false;
+                // In the isometric view the player can aim in any direction.
+                var visibility = view.orthographic
+                    ? new WeaponTargetCone(player.position, enemy.position - player.position, null) : sight;
+                if (!visibility.CanSee(enemy.position, height, radius)) return false;
+                var ray = view.orthographic ? view.ViewportPointToRay(point)
+                    : new Ray(view.transform.position, center - view.transform.position);
                 foreach (var hit in hits.Ray(ray, Vector3.Distance(center, ray.origin), QueryTriggerInteraction.Ignore))
                     if (!hit.transform.IsChildOf(player) && !hit.transform.IsChildOf(enemy)) return false;
                 best = score;
@@ -192,6 +229,17 @@ namespace FFOne.World
         }
 
         internal void StopFollowing() => followStartYaw = null;
+        internal bool UpdateAutoRun(bool running, bool pressed, bool steering, float facing)
+        {
+            // L3 may still be held off-centre when toggled. The next movement
+            // after release cancels autorun, even if the camera has turned.
+            if (!steering) runAwaitNeutral = false;
+            if (!pressed) return running && (!steering || runAwaitNeutral);
+            runAwaitNeutral = !running && steering;
+            if (!running) RunYaw = facing;
+            return !running;
+        }
+
         internal float MovementYaw(float yaw) => followStartYaw ?? yaw;
         internal void Follow(ref float yaw, float side, float forward, float delta, bool running, bool stick = false, bool mounted = false)
         {
@@ -217,11 +265,13 @@ namespace FFOne.World
         }
 
         bool captured;
-        public bool Capture(bool gameplay)
+        public bool Capture(bool gameplay, bool flyingCamera = false)
         {
-            bool next = gameplay && Application.isFocused;
+            // Shift is the descent control while the camera is flying.
+            bool freeCursor = !flyingCamera && AdminCursor;
+            bool next = gameplay && Application.isFocused && !freeCursor;
             bool continuous = next && captured && Cursor.lockState == CursorLockMode.Locked;
-            if (next || captured)
+            if (next || captured || freeCursor || Secret && (Cursor.lockState != CursorLockMode.None || !Cursor.visible))
             {
                 Cursor.lockState = next ? CursorLockMode.Locked : CursorLockMode.None;
                 Cursor.visible = !next;

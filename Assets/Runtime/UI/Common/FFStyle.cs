@@ -56,6 +56,7 @@ namespace FFOne.UI
             button.enabledInHierarchy && state.Down ? state.Pressed :
             button.enabledInHierarchy && (state.Inside || state.Focused) ? state.Hover : state.Normal);
 
-        public static string Caption(string text) => (text ?? "").ToUpperInvariant();
+        public static string Caption(string text) =>
+            FFOne.Content.LocalizedText.Transform(text ?? "", value => value.ToUpperInvariant());
     }
 }

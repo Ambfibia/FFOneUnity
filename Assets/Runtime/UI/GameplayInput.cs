@@ -80,6 +80,7 @@ namespace FFOne.UI
             // The default state immediately after AddDevice is not a hardware report.
             reportedState.RemoveWhere(pad =>
             {
+                if (pad.rightTrigger.ReadValue() > .05f || pad.leftTrigger.ReadValue() > .05f) return false;
                 for (var id = GameplayAction.Up; id <= GameplayAction.Left; id++)
                     foreach (var control in Action(id).controls)
                         if (control.device == pad && control is ButtonControl button && MovementValue(button) > 0) return false;
@@ -121,7 +122,14 @@ namespace FFOne.UI
                 (Axis(GameplayAction.CameraUp) - Axis(GameplayAction.CameraDown)) * (invert ? 60 : -60) * scale);
         }
 
-        internal static float CameraDistance(float distance, float delta)
+        internal static int FocusWheelStep()
+        {
+            if (Mouse.current == null || !Map.enabled) return 0;
+            float scroll = Mouse.current.scroll.y.ReadValue();
+            return scroll > 0 ? -1 : scroll < 0 ? 1 : 0;
+        }
+
+        internal static float CameraDistance(float distance, float delta, bool allowMouse = true, bool focusLocked = false)
         {
             float steps = 0;
             int held = 0;
@@ -135,10 +143,12 @@ namespace FFOne.UI
                 if (!input.enabled) return;
                 foreach (var control in input.controls)
                 {
+                    if (!allowMouse && control.device is Mouse) continue;
                     if (!IsAvailable(control) || control.device is Gamepad pad && !PadShortcutAllowed(action, pad, control)) continue;
                     // Scroll directions are synthetic axes. Buttons and triggers stay held across frames.
                     if (control is AxisControl axis && control.device is Mouse mouse && control.parent == mouse.scroll)
                     {
+                        if (focusLocked) continue;
                         float value = axis.ReadValue();
                         if (value > 0) steps += direction * WheelSteps(value);
                     }
@@ -160,23 +170,39 @@ namespace FFOne.UI
 
         // The four directions are rebindable independently. Preserve the stick's
         // magnitude below the button press point, including after a reconnect.
-        static float MovementValue(ButtonControl button)
+        static float MovementValue(ButtonControl button, bool vehicle = false)
         {
             if (button.parent is not StickControl stick) return button.isPressed ? 1f : 0f;
             // Apply one radial dead zone. Independent axis dead zones bend
             // diagonal input towards the nearest cardinal direction.
             var value = stick.ReadValue();
+            // Keep the stick's neutral zone, but measure gait against physical
+            // travel. The default processor turns an 80% deflection into 84%.
+            if (!vehicle && value.sqrMagnitude > 0) value = UnityEngine.Vector2.ClampMagnitude(stick.ReadUnprocessedValue(), 1);
             float axis = button == stick.right ? value.x : button == stick.left ? -value.x :
                 button == stick.up ? value.y : -value.y;
             return UnityEngine.Mathf.Max(0, axis);
         }
 
-        internal static (float side, float forward, bool stick) Movement(bool up = true, bool down = true, bool strafe = true)
+        internal static (float side, float forward, bool stick) Movement(bool up = true, bool down = true, bool strafe = true,
+            bool vehicle = false, bool isometric = false)
         {
             bool stick = false;
             float side = strafe ? Axis(GameplayAction.Right) - Axis(GameplayAction.Left) : 0;
-            float forward = (up ? Axis(GameplayAction.Up) : 0) - (down ? Axis(GameplayAction.Down) : 0);
-            return (side, forward, stick);
+            float gas = up ? Axis(GameplayAction.Up) : 0;
+            float brake = down ? Axis(GameplayAction.Down) : 0;
+            if (vehicle && Map.enabled)
+            {
+                foreach (var pad in Gamepad.all)
+                {
+                    if (waitingForNeutral.Contains(pad)) continue;
+                    gas = UnityEngine.Mathf.Max(gas, Trigger(pad.rightTrigger));
+                    brake = UnityEngine.Mathf.Max(brake, Trigger(pad.leftTrigger));
+                }
+            }
+            return (side, vehicle && brake > 0 ? -brake : gas - brake, stick);
+
+            static float Trigger(ButtonControl button) => UnityEngine.Mathf.InverseLerp(.05f, 1, button.ReadValue());
 
             float Axis(GameplayAction action)
             {
@@ -186,12 +212,32 @@ namespace FFOne.UI
                 foreach (var control in input.controls)
                 {
                     if (control is not ButtonControl button || !IsAvailable(control)) continue;
-                    float axis = MovementValue(button);
+                    // Reserve the modified stick for the camera before merging
+                    // axes, so a diagonal flick cannot move the player or mask WASD.
+                    if (isometric && control.device is Gamepad pad && pad.leftShoulder.isPressed &&
+                        button.parent is StickControl) continue;
+                    if (vehicle && control.device is Gamepad && (action == GameplayAction.Up || action == GameplayAction.Down))
+                        continue;
+                    float axis = MovementValue(button, vehicle);
                     if (axis > 0 && button.parent is StickControl) stick = true;
                     value = UnityEngine.Mathf.Max(value, axis);
                 }
                 return value;
             }
+        }
+
+        internal static bool VehicleActionPressed(GameplayAction action)
+        {
+            var input = Action(action);
+            if (!input.enabled) return false;
+            foreach (var control in input.controls)
+            {
+                if (control is not ButtonControl button || !button.wasPressedThisFrame || !IsAvailable(control)) continue;
+                if (button.device is Gamepad pad && (button == pad.rightTrigger || button == pad.leftTrigger ||
+                    !PadShortcutAllowed(action, pad, button))) continue;
+                return true;
+            }
+            return false;
         }
 
         internal static bool Held(GameplayAction action)
@@ -243,6 +289,7 @@ namespace FFOne.UI
             return input.WasPressedThisFrame() && input.activeControl?.device is Gamepad;
         }
 
+        internal static Gamepad ActivePad => Gamepad.current is Gamepad pad && !waitingForNeutral.Contains(pad) ? pad : null;
         static bool IsAvailable(InputControl control) => control.device is not Gamepad pad || !waitingForNeutral.Contains(pad);
         internal static bool Released(GameplayAction action) => Action(action).WasReleasedThisFrame();
 

@@ -64,7 +64,18 @@ namespace FFOne.Content
         [SerializeField] Animator animator;
         [SerializeField] Transform groundAnchor;
         [SerializeField] float groundAnchorHeight;
+        [Serializable]
+        struct Wheel
+        {
+            public Transform Hub;
+            public float Radius;
+            [NonSerialized] public float SurfaceOffset;
+        }
+        [SerializeField] Wheel[] wheels = Array.Empty<Wheel>();
+        float nextWheelProbe;
         internal bool HasGroundAnchor => groundAnchor;
+        [SerializeField, Min(0)] float speechClearance;
+        internal float SpeechClearance => speechClearance * transform.lossyScale.y;
         public TutorialAnimationSound[] AnimationSounds = Array.Empty<TutorialAnimationSound>();
         public TutorialFaceTexture[] Faces = Array.Empty<TutorialFaceTexture>();
         [SerializeField] AnimationClip[] sequenceMotions = Array.Empty<AnimationClip>();
@@ -361,13 +372,14 @@ namespace FFOne.Content
 
         void LateUpdate()
         {
-            // The parked vehicle clips lift the entire chassis. Constrain only
-            // its vertical translation, retaining the suspension and body roll.
+            // The parked vehicle clips lift the chassis and roll the axles.
+            // Keep the body motion, but plant each tyre independently.
             if (groundAnchor)
             {
                 var point = transform.InverseTransformPoint(groundAnchor.position);
                 point.y = groundAnchorHeight;
                 groundAnchor.position = transform.TransformPoint(point);
+                PlaceWheels();
             }
             if ((activeAttackLayer == 0 && activeWoundLayer == 0) || !Animator.isInitialized) return;
             // An Empty additive state can keep the previous motion's final offsets in
@@ -375,6 +387,27 @@ namespace FFOne.Content
             bool released = ReleaseEmptyLayer(ref activeAttackLayer);
             released |= ReleaseEmptyLayer(ref activeWoundLayer);
             if (released) Animator.Update(0);
+        }
+
+        void PlaceWheels()
+        {
+            float baseY = transform.position.y;
+            float scale = transform.lossyScale.y;
+            bool probe = EventWorld && EventWorld.Stream && Time.time >= nextWheelProbe;
+            if (probe) nextWheelProbe = Time.time + .25f;
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                ref var wheel = ref wheels[i];
+                if (!wheel.Hub) continue;
+                var point = wheel.Hub.position;
+                if (probe)
+                {
+                    point.y = baseY;
+                    wheel.SurfaceOffset = (EventWorld.Stream.StandingNpcFloor(point, 1f) ?? baseY) - baseY;
+                }
+                point.y = baseY + wheel.SurfaceOffset + wheel.Radius * scale;
+                wheel.Hub.position = point;
+            }
         }
 
         bool ReleaseEmptyLayer(ref int layer)

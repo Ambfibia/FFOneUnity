@@ -128,6 +128,24 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void BenAndAlienPowersUseTheirActualTuneEffects()
+        {
+            string[] actions = { "call", "skill1", "skill2", "skill3" };
+            string[] sounds = { "nano_ability_06", "rewardmoney_root_generic", "rewardfusion_root_generic", "stun_root_generic" };
+            foreach (int id in new[] { 64, 65, 66 })
+            {
+                var resource = GameplayUiCatalog.Load().Nano(id).NanoModelResource;
+                var model = NanoPresentationCatalog.Find(resource);
+                for (int i = 0; i < actions.Length; ++i)
+                {
+                    var effect = model.FindCues(actions[i]).SelectMany(cue => cue.sfx).Single();
+                    Assert.That(effect, Does.EndWith(sounds[i]), resource + " " + actions[i]);
+                    Assert.NotNull(ContentAssets.Load<AudioClip>(effect), effect);
+                }
+            }
+        }
+
+        [Test]
         public void AcademySummonsAndPowersPlayEffectsAlongsideTheirVoiceTakes()
         {
             var catalog = GameplayUiCatalog.Load();

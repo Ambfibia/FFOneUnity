@@ -18,8 +18,10 @@ namespace FFOne.Tests
         static ulong LoginKey(int count) => Protocol0104.DeriveKey(LoginTime, count + 1, 2);
         static ulong ShardKey => Protocol0104.DeriveKey(ShardTime, PlayerId + 1, 1);
 
-        [Test]
-        public async Task ReservedNameSurvivesAppearanceRejectionAndRetryWithoutAnotherSave()
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task ReservedNameSurvivesAppearanceRejectionAndRetryWithoutAnotherSave(bool administrator, bool playerOnly)
         {
             using (var listener = new Listener())
             using (var client = new FusionClient())
@@ -29,13 +31,16 @@ namespace FFOne.Tests
                 {
                     var stream = socket.GetStream();
                     await Read(stream, Protocol0104.DefaultKey, 0, 0x12000001);
-                    await Login(stream, 0); await login;
-                    var draft = new CharacterCreation { FirstName = "Alice", LastName = "Test", Slot = 1 };
+                    await Login(stream, 0, administrator); await login;
+                    Assert.AreEqual(administrator, client.CanChooseCharacterPrivileges);
+                    var draft = new CharacterCreation { FirstName = "Alice", LastName = "Test", Slot = 1, PlayerOnly = playerOnly };
                     var reserving = client.ReserveCharacterNameAsync(draft);
                     var check = await Read(stream, LoginKey(0), 1, 0x12000002);
                     byte[] checkedName = new byte[52]; Buffer.BlockCopy(check.Payload, 12, checkedName, 0, 52);
                     await Write(stream, 0x21000005, checkedName, LoginKey(0));
-                    await Read(stream, LoginKey(0), 2, 0x12000003);
+                    var reserve = await Read(stream, LoginKey(0), 2, 0x12000003);
+                    Assert.AreEqual(68, reserve.Payload.Length);
+                    Assert.AreEqual(playerOnly ? 0x41 : 1, reserve.Payload[0]);
                     byte[] saved = new byte[64]; Protocol0104.Write64(saved, 0, Uid); saved[8] = 1; saved[9] = 1;
                     Buffer.BlockCopy(checkedName, 0, saved, 10, 52);
                     await Write(stream, 0x21000007, saved, LoginKey(0));
@@ -117,9 +122,10 @@ namespace FFOne.Tests
             }
         }
 
-        static async Task Login(NetworkStream stream, int count)
+        static async Task Login(NetworkStream stream, int count, bool administrator = false)
         {
             byte[] reply = new byte[84]; reply[0] = (byte)count; reply[1] = 1;
+            if (administrator) reply[3] = 1;
             Protocol0104.Write64(reply, 4, (long)LoginTime); Protocol0104.WriteUtf16(reply, 12, 33, "tester");
             await Write(stream, 0x21000001, reply, Protocol0104.DefaultKey);
             if (count == 0) return;

@@ -15,8 +15,10 @@ namespace FFOne.Tests
         {
             var terrain = scene.RequireTerrain(out var ground);
             Assert.AreSame(terrain.terrainData, ground.terrainData, scene.name);
-            Assert.That(terrain.GetComponents<Component>().Select(c => c?.GetType()),
-                Is.EquivalentTo(new[] { typeof(Transform), typeof(Terrain), typeof(TerrainCollider) }), scene.name);
+            var components = new[] { typeof(Transform), typeof(Terrain), typeof(TerrainCollider) };
+            if (scene.name is "map_00_01" or "map_01_01" or "map_02_01")
+                components = components.Append(typeof(Tutorial.TutorialScenery)).ToArray();
+            Assert.That(terrain.GetComponents<Component>().Select(c => c?.GetType()), Is.EquivalentTo(components), scene.name);
             Assert.True(AssetDatabase.Contains(terrain.terrainData), scene.name);
             Assert.True(terrain.drawHeightmap, scene.name);
             Assert.IsNotEmpty(terrain.terrainData.terrainLayers, scene.name);
@@ -144,10 +146,10 @@ namespace FFOne.Tests
             finally { Object.DestroyImmediate(root); }
         }
 
-        static MeshCollider MeshAt(Scene scene, Vector3 position, int vertices, int indices)
+        static MeshCollider MeshAt(Scene scene, Vector3 position, int vertices, int indices, int layer = -1)
         {
             var collider = scene.GetComponentsInChildren<MeshCollider>(true).Single(c =>
-                Vector3.Distance(c.transform.position, position) < .001f);
+                (layer < 0 || c.gameObject.layer == layer) && Vector3.Distance(c.transform.position, position) < .001f);
             Assert.True(collider.enabled && !collider.isTrigger);
             var mesh = collider.sharedMesh;
             Assert.IsNotNull(mesh);
@@ -188,12 +190,13 @@ namespace FFOne.Tests
             });
         }
 
-        [Test]
-        public void TutorialWaterRetainsAnUpwardFrontFace()
+        [TestCase(SurfaceInfection.FusionMatterLayer, 2538, 10167)]
+        [TestCase(SurfaceInfection.WaterLayer, 25, 45)]
+        public void TutorialWaterRetainsAnUpwardFrontFace(int layer, int vertexCount, int indexCount)
         {
             EnvironmentCellBinding.Read("map_01_01", scene =>
             {
-                var source = MeshAt(scene, new Vector3(512, 0, 512), 2517, 10092);
+                var source = MeshAt(scene, new Vector3(512, 0, 512), vertexCount, indexCount, layer);
                 var mesh = source.sharedMesh;
                 var vertices = mesh.vertices;
                 var indices = mesh.triangles;

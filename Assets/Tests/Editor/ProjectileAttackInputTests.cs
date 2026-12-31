@@ -9,37 +9,40 @@ namespace FFOne.Tests
     public sealed class ProjectileAttackInputTests
     {
         [Test]
-        public void ShortPressFiresOnceOnReleaseWithoutShowingAim()
+        public void ShortPressFiresOnceOnReleaseWithoutShowingThePreview()
         {
             var input = new ProjectileAttackInput();
             Assert.That(input.Tick(true, true, false, 0), Is.EqualTo(ProjectileAttackPhase.Idle));
-            Assert.That(input.Tick(false, true, false, .25), Is.EqualTo(ProjectileAttackPhase.Idle));
-            Assert.That(input.Tick(false, false, true, .3), Is.EqualTo(ProjectileAttackPhase.BlindRelease));
-            Assert.That(input.Tick(false, false, true, .3), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(false, true, false, .09), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(false, false, true, .1), Is.EqualTo(ProjectileAttackPhase.Fire));
+            Assert.That(input.Tick(false, false, true, .11), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(true, false, true, .12), Is.EqualTo(ProjectileAttackPhase.Fire));
         }
 
         [Test]
-        public void HoldShowsAimAfterOneSecondAndFiresOnlyOnRelease()
+        public void HoldKeepsAimAndFiresOnlyOnRelease()
         {
             var input = new ProjectileAttackInput();
-            input.Tick(true, true, false, 0);
-            Assert.That(input.Tick(false, true, false, .999), Is.EqualTo(ProjectileAttackPhase.Idle));
-            Assert.That(input.Tick(false, true, false, 1), Is.EqualTo(ProjectileAttackPhase.Aiming));
-            Assert.That(input.Tick(false, true, false, 3), Is.EqualTo(ProjectileAttackPhase.Aiming));
-            Assert.That(input.Tick(false, false, true, 3.1), Is.EqualTo(ProjectileAttackPhase.AimedRelease));
-            Assert.That(input.Tick(false, false, false, 3.2), Is.EqualTo(ProjectileAttackPhase.Idle));
-            Assert.That(input.Tick(true, false, true, 3.3), Is.EqualTo(ProjectileAttackPhase.BlindRelease));
+            Assert.That(input.Tick(true, true, false, 0), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(false, true, false, .149), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(false, true, false, .15), Is.EqualTo(ProjectileAttackPhase.Aiming));
+            Assert.That(input.Tick(false, true, false, .8), Is.EqualTo(ProjectileAttackPhase.Aiming));
+            Assert.That(input.Tick(false, false, true, .81), Is.EqualTo(ProjectileAttackPhase.Fire));
+            Assert.That(input.Tick(false, false, false, .82), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(true, false, true, .9), Is.EqualTo(ProjectileAttackPhase.Fire));
         }
 
-        [Test]
-        public void CanceledPressCannotFireWhenInputIsUnblocked()
+        [TestCase(.05)]
+        [TestCase(.2)]
+        public void CanceledPressCannotFireWhenInputIsUnblocked(double cancelAt)
         {
             var input = new ProjectileAttackInput();
             input.Tick(true, true, false, 0);
+            input.Tick(false, true, false, cancelAt);
             input.Cancel();
-            Assert.That(input.Tick(false, true, false, 2), Is.EqualTo(ProjectileAttackPhase.Idle));
-            Assert.That(input.Tick(false, false, true, 3), Is.EqualTo(ProjectileAttackPhase.Idle));
-            Assert.That(input.Tick(true, false, true, 4), Is.EqualTo(ProjectileAttackPhase.BlindRelease));
+            Assert.That(input.Tick(false, true, false, .5), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(false, false, true, .6), Is.EqualTo(ProjectileAttackPhase.Idle));
+            Assert.That(input.Tick(true, false, true, .7), Is.EqualTo(ProjectileAttackPhase.Fire));
         }
 
         [Test]
@@ -71,12 +74,12 @@ namespace FFOne.Tests
             Assert.That(weapon.Delay, Is.EqualTo(1.5f));
             var input = new ProjectileAttackInput();
             var cooldown = new WeaponAttackCooldown();
-            Assert.AreEqual(ProjectileAttackPhase.BlindRelease, input.Tick(true, false, true, 0));
+            Assert.AreEqual(ProjectileAttackPhase.Fire, input.Tick(true, false, true, 0));
             cooldown.StartWrite(System.Threading.Tasks.Task.CompletedTask, 0, weapon.Delay).GetAwaiter().GetResult();
-            input.Tick(true, true, false, .1);
-            Assert.AreEqual(ProjectileAttackPhase.Aiming, input.Tick(false, true, false, 1.2));
+            Assert.AreEqual(ProjectileAttackPhase.Idle, input.Tick(true, true, false, .1));
+            Assert.AreEqual(ProjectileAttackPhase.Aiming, input.Tick(false, true, false, .3));
             Assert.False(cooldown.IsReady(1.4999));
-            Assert.AreEqual(ProjectileAttackPhase.AimedRelease, input.Tick(false, false, true, 1.5));
+            Assert.AreEqual(ProjectileAttackPhase.Fire, input.Tick(false, false, true, 1.5));
             Assert.True(cooldown.IsReady(1.5));
         }
 

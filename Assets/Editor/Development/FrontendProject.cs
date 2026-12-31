@@ -69,6 +69,9 @@ namespace FFOne.Editor
             stream.sun = light.GetComponent<Light>();
             stream.sun.shadowStrength = .65f;
             world.GetComponent<WorldNeighborWater>().Stream = stream;
+            var cliffWind = world.AddComponent<WorldCliffWind>();
+            cliffWind.ribbon = AssetDatabase.LoadAssetAtPath<Material>("Assets/Rendering/Effects/CliffWind.mat");
+            cliffWind.wind = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Ambience/World/ambience_cliff_wind.ogg");
 
             using (var serialized = new SerializedObject(frontend))
             {

@@ -49,14 +49,42 @@ namespace FFOne.UI
         {
             var panel = OpenFrontendDialog("ff-frontend-dialog--registration");
             var body = FFView.RequireClass<Label>(panel, "ff-frontend-registration-text");
-            body.text = language == "ru"
-                ? "Учётную запись для выбранного сервера создайте на его сайте. Если сервер разрешает регистрацию при входе, введите новое имя пользователя и пароль."
-                : "Create your account on the selected server's website. If the server allows registration at login, enter a new username and password.";
+            body.text = T("ui.login.server_registration", "Create your account on the selected server's website. If the server allows registration at login, enter a new username and password.");
             var close = FFView.RequireClass<Button>(panel, "ff-frontend-registration-close");
             close.text = FFStyle.Caption(T("ui.common.close", "CLOSE"));
             close.clicked += () => { PlayUiSound("no_button"); CloseModal(); };
             AutoFit(close);
             FocusWindow(modal, close);
+        }
+
+        void CharacterPrivilegesDialog(int slot)
+        {
+            var panel = OpenFrontendDialog("ff-frontend-dialog--privileges");
+            var title = FFView.RequireClass<Label>(panel, "ff-privileges-title");
+            title.text = FFStyle.Caption(T("ui.character_select.create", "CREATE CHARACTER"));
+            AutoFit(title);
+            var prompt = FFView.RequireClass<Label>(panel, "ff-privileges-prompt");
+            prompt.text = T("ui.character_select.privileges", "Choose access for this character.");
+            var player = Bind("ff-create-as-player", T("ui.character_select.player", "REGULAR PLAYER"), true);
+            Bind("ff-create-as-admin", T("ui.character_select.admin", "ADMINISTRATOR"), false);
+            Bind("ff-cancel-privileges", T("ui.common.cancel", "CANCEL"), null);
+            FocusWindow(modal, player);
+
+            Button Bind(string role, string caption, bool? playerOnly)
+            {
+                var button = FFView.RequireClass<Button>(panel, role);
+                button.text = FFStyle.Caption(caption);
+                AutoFit(button);
+                button.clicked += () =>
+                {
+                    if (busy || panel != frontendDialogPanel) return;
+                    PlayUiSound(playerOnly.HasValue ? "yes_button" : "no_button");
+                    CloseModal();
+                    if (playerOnly.HasValue) BeginCharacterCreation(slot, playerOnly.Value);
+                    else create.Focus();
+                };
+                return button;
+            }
         }
 
         void DeleteDialog()

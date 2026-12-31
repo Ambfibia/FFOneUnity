@@ -35,8 +35,7 @@ namespace FFOne.UI
             nextMailCheck = Time.unscaledTime + 60;
             UpdateGuideMailNotices();
         }
-        string T(string en, string ru) => language == "ru" ? ru : en;
-        string SocialTitle => T("FRIENDS AND GROUP", "ДРУЗЬЯ И ГРУППА");
+        string SocialTitle => T("ui.social.friends_and_group");
         bool SocialAvailable => socialClient != null && !disposed && !interactionSuspended && !TradeWindowActive && !ServiceActive && !inventoryPending && !MailBusy && !TravelBusy && !serviceFaulted;
         public void OpenSocial()
         {
@@ -74,13 +73,13 @@ namespace FFOne.UI
             {
                 Protocol0104.RequireSize(frame.Payload,16);
                 if(frame.PacketType==0x310000cb)_=SocialSend(()=>socialClient.RefreshFriendsAsync(socialToken));
-                else Error?.Invoke(T("Unable to ignore player.","Не удалось добавить игрока в список игнорирования."));
+                else Error?.Invoke(T("ui.social.unable_to_ignore_player"));
                 return;
             }
             if (!ProtocolSocial.TryDecode(frame, out var u)) return;
             social.Apply(u);
             if(u.Members!=null || u.Npcs!=null)RefreshGroupHud();
-            if (u.Failed) socialStatus = T("Server rejected the social action: ", "Сервер отклонил действие: ") + u.Error;
+            if (u.Failed) socialStatus = T("ui.social.server_rejected_the_social_action") + u.Error;
             if (u.Type == 0x310000f0 || u.Type == 0x310000f2) travelStatus = socialStatus;
             if (u.Type == ProtocolSocial.Request || u.Type == ProtocolSocial.NamedRequest || u.Type == ProtocolSocial.Invite)
             {
@@ -91,13 +90,13 @@ namespace FFOne.UI
                 if ((!group && !allowBuddyInvites) || (group && !allowGroupInvites) || social.Friends.Any(f=>f!=null && f.Blocked && (u.Id>0 && f.PlayerId==u.Id || u.Uid>0 && f.Uid==u.Uid)))
                 { _ = SendInvitationAnswer(Answer, false); return; }
                 string host = (socialPeers?.Invoke() ?? Enumerable.Empty<WorldEntity>()).FirstOrDefault(e => e.Kind == WorldEntityKind.Player && e.Id == u.Id)?.Character?.DisplayName
-                    ?? social.Friends.FirstOrDefault(f => f?.PlayerId == u.Id)?.Name ?? T("a player", "игрока");
+                    ?? social.Friends.FirstOrDefault(f => f?.PlayerId == u.Id)?.Name ?? T("ui.social.a_player");
                 var sender=(u.First+" "+u.Last).Trim();
                 QueueInvitation(group, sender.Length > 0 ? sender : host, Answer);
             }
-            if (u.Type == ProtocolSocial.Added) { socialStatus = T("Friend added.", "Друг добавлен."); _ = SocialSend(() => socialClient.RefreshFriendsAsync(socialToken)); }
-            if (u.Type == ProtocolSocial.Join) socialStatus = T("Group joined.", "Группа создана.");
-            if (u.Type == 0x31000088) socialStatus = T("Group invitation declined.", "Приглашение в группу отклонено.");
+            if (u.Type == ProtocolSocial.Added) { socialStatus = T("ui.social.friend_added"); _ = SocialSend(() => socialClient.RefreshFriendsAsync(socialToken)); }
+            if (u.Type == ProtocolSocial.Join) socialStatus = T("ui.social.group_joined");
+            if (u.Type == 0x31000088) socialStatus = T("ui.social.group_invitation_declined");
             bool groupChat = u.Type == ProtocolSocial.GroupChatOk || u.Type == ProtocolSocial.GroupMenuOk;
             if (groupChat || u.Type == ProtocolSocial.WhisperOk || u.Type == ProtocolSocial.WhisperMenuOk)
             {
@@ -147,27 +146,26 @@ namespace FFOne.UI
             var view = FFView.InstantiateClass(SocialViewAddress, "social-root");
             var first = SocialRole<TextField>(view, "friend-first");
             var last = SocialRole<TextField>(view, "friend-last");
-            first.label = T("First", "Имя");
-            last.label = T("Last", "Фамилия");
+            first.label = T("ui.social.first");
+            last.label = T("ui.social.last");
             SocialRole<Label>(view, "social-title").text = SocialTitle;
-            SocialRole<Label>(view, "friend-heading").text = T("BUDDIES", "ДРУЗЬЯ");
-            SocialRole<Label>(view, "group-heading").text = T("GROUP", "ГРУППА");
+            SocialRole<Label>(view, "friend-heading").text = T("ui.social.buddies");
+            SocialRole<Label>(view, "group-heading").text = T("ui.social.group");
             var friendEmpty = SocialRole<Label>(view, "friend-empty");
             var groupEmpty = SocialRole<Label>(view, "group-empty");
-            friendEmpty.text = T("Enter a player's first and last name below to add a buddy.",
-                "Чтобы добавить друга, введите его имя и фамилию внизу.");
+            friendEmpty.text = T("ui.social.enter_a_player_s_first_and_last");
             groupEmpty.text = FFOne.Content.LocalizationCatalog.Lookup("ui.hud.chat.empty.group", language);
             var groupActions = SocialRole<VisualElement>(view, "social-group-actions");
-            BindSocialButton(view, "social-close", "", () => Windows.Close()).tooltip = T("CLOSE", "ЗАКРЫТЬ");
-            var add = BindSocialButton(view, "friend-add-name", T("ADD FRIEND", "ДОБАВИТЬ"),
+            BindSocialButton(view, "social-close", "", () => Windows.Close()).tooltip = T("ui.social.close");
+            var add = BindSocialButton(view, "friend-add-name", T("ui.social.add_friend"),
                 () => _ = SocialSend(() => socialClient.RequestFriendByNameAsync(first.value.Trim(), last.value.Trim(), socialToken)));
             first.RegisterValueChangedCallback(_ => UpdateAdd());
             last.RegisterValueChangedCallback(_ => UpdateAdd());
-            var refresh = BindSocialButton(view, "social-refresh", T("REFRESH", "ОБНОВИТЬ"),
+            var refresh = BindSocialButton(view, "social-refresh", T("ui.social.refresh"),
                 () => _ = SocialSend(() => socialClient.RefreshFriendsAsync(socialToken)));
-            var leave = BindSocialButton(view, "group-leave", T("LEAVE GROUP", "ПОКИНУТЬ ГРУППУ"),
+            var leave = BindSocialButton(view, "group-leave", T("ui.social.leave_group"),
                 () => _ = SocialSend(() => socialClient.LeaveGroupAsync(socialToken)));
-            var groupChat = BindSocialButton(view, "social-group-channel", T("GROUP CHAT", "ЧАТ ГРУППЫ"),
+            var groupChat = BindSocialButton(view, "social-group-channel", T("ui.social.group_chat"),
                 () => OpenChat(ChatChannel.Group));
 
             var status = SocialRole<Label>(view, "social-status");
@@ -201,13 +199,13 @@ namespace FFOne.UI
                 {
                     var row = CreateSocialRow<VisualElement>("social-friend-row");
                     SocialRole<Label>(row, "social-row-name").text = friend.Name +
-                        (friend.Blocked ? T(" [blocked]", " [заблокирован]") : friend.State != 0 ? T(" [online]", " [в сети]") : "");
-                    BindSocialButton(row, "social-row-chat", T("CHAT", "ЧАТ"), () => OpenChat(ChatChannel.Friend, friend),
+                        (friend.Blocked ? T("ui.social.blocked") : friend.State != 0 ? T("ui.social.online") : "");
+                    BindSocialButton(row, "social-row-chat", T("ui.social.chat"), () => OpenChat(ChatChannel.Friend, friend),
                         "friend-chat-" + friend.Slot).SetEnabled(ready && !friend.Blocked);
-                    BindSocialButton(row, "social-row-block", T("BLOCK", "БЛОК"),
+                    BindSocialButton(row, "social-row-block", T("ui.social.block"),
                         () => _ = SocialSend(() => socialClient.RemoveFriendAsync(friend.Slot, friend.Uid, true, socialToken)),
                         "friend-block-" + friend.Slot).SetEnabled(ready && !friend.Blocked);
-                    BindSocialButton(row, "social-row-remove", friend.Blocked ? T("UNBLOCK", "РАЗБЛОК.") : T("REMOVE", "УДАЛИТЬ"),
+                    BindSocialButton(row, "social-row-remove", friend.Blocked ? T("ui.social.unblock") : T("ui.social.remove"),
                         () => _ = SocialSend(() => socialClient.RemoveFriendAsync(friend.Slot, friend.Uid, false, socialToken)),
                         "friend-remove-" + friend.Slot).SetEnabled(ready);
                     list.Add(row);
@@ -216,11 +214,11 @@ namespace FFOne.UI
                     .Where(entity => entity.Kind == WorldEntityKind.Player && entity.Character != null && !entity.Hidden).Take(20))
                 {
                     var row = CreateSocialRow<VisualElement>("social-peer-row");
-                    SocialRole<Label>(row, "social-peer-name").text = T("Nearby: ", "Рядом: ") + peer.Character.DisplayName;
-                    BindSocialButton(row, "social-peer-buddy", T("ADD FRIEND", "В ДРУЗЬЯ"),
+                    SocialRole<Label>(row, "social-peer-name").text = T("ui.social.nearby").WithSuffix(peer.Character.DisplayName);
+                    BindSocialButton(row, "social-peer-buddy", T("ui.social.add_friend_2"),
                         () => _ = SocialSend(() => socialClient.RequestFriendAsync(peer.Id, peer.Character.Uid, socialToken)),
                         "friend-nearby-" + peer.Id).SetEnabled(ready);
-                    BindSocialButton(row, "social-peer-group", T("INVITE GROUP", "В ГРУППУ"),
+                    BindSocialButton(row, "social-peer-group", T("ui.social.invite_group"),
                         () => _ = SocialSend(() => socialClient.InviteGroupAsync(peer.Id, socialToken)),
                         "group-invite-" + peer.Id).SetEnabled(ready);
                     list.Add(row);
@@ -232,7 +230,9 @@ namespace FFOne.UI
                 {
                     var label = CreateSocialRow<Label>("social-member-row");
                     label.name = "group-member-" + member.Id;
-                    label.text = $"{member.Name}   {T("Lv", "Ур.")} {member.Level}   HP {member.Hp}/{member.MaxHp}";
+                    label.text = T("ui.social.member").Substitute("{level}", member.Level.ToString())
+                        .Substitute("{hp}", member.Hp.ToString()).Substitute("{maxHp}", member.MaxHp.ToString())
+                        .Substitute("{name}", member.Name);
                     group.Add(label);
                 }
                 foreach (var npc in social.Npcs)
@@ -241,7 +241,7 @@ namespace FFOne.UI
                     var label = SocialRole<Label>(row, "social-group-npc-name");
                     label.name = "group-npc-" + npc.Id;
                     label.text = GameplayWorldAnnotations.NpcName(npc.Type, language) + $"   HP {npc.Hp}";
-                    BindSocialButton(row, "social-group-npc-remove", T("REMOVE NPC", "УБРАТЬ NPC"),
+                    BindSocialButton(row, "social-group-npc-remove", T("ui.social.remove_npc"),
                         () => _ = SocialSend(() => socialClient.KickNpcAsync(npc.Id, socialToken)),
                         "group-npc-kick-" + npc.Id).SetEnabled(ready && !TravelBusy);
                     group.Add(row);

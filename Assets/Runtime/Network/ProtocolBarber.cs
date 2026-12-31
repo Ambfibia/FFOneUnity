@@ -16,10 +16,7 @@ namespace FFOne.Network
             data[8] = unchecked((byte)checked((sbyte)character.Style.NameCheck));
             Protocol0104.WriteUtf16(data, 10, 9, character.FirstName);
             Protocol0104.WriteUtf16(data, 28, 17, character.LastName);
-            var style = character.Style;
-            int[] values = { style.Gender, style.FaceStyle, style.HairStyle, style.HairColor, style.SkinColor, style.EyeColor, style.Height, style.Body };
-            for (int i = 0; i < values.Length; i++) data[62 + i] = checked((byte)values[i]);
-            Protocol0104.Write32(data, 72, style.Class);
+            Protocol0104.WriteAppearance(data, character.Style);
             return data;
         }
 

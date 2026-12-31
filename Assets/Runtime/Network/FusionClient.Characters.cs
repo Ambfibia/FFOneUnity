@@ -7,6 +7,8 @@ namespace FFOne.Network
 {
     public sealed partial class FusionClient
     {
+        const byte PlayerOnlySlotFlag = 0x40;
+
         /// <summary>Reserve the name at the end of the name screen; appearance remains resumable.</summary>
         public async Task<CharacterInfo> ReserveCharacterNameAsync(CharacterCreation request, CancellationToken cancellationToken = default)
         {
@@ -15,17 +17,18 @@ namespace FFOne.Network
                 throw new ArgumentException("Choose a valid slot, name and gender.");
             byte[] check = NameCheckPayload(request);
             int slot = request.Slot, gender = request.Style.Gender;
+            bool playerOnly = request.PlayerOnly;
             long uid = request.ExistingUid;
             using (var token = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token))
             {
                 await operations.WaitAsync(token.Token).ConfigureAwait(false);
-                try { return await ReserveNameCoreAsync(check, slot, gender, uid, token.Token).ConfigureAwait(false); }
+                try { return await ReserveNameCoreAsync(check, slot, gender, playerOnly, uid, token.Token).ConfigureAwait(false); }
                 catch (ProtocolException) { login?.Dispose(); throw; }
                 finally { operations.Release(); }
             }
         }
 
-        private async Task<CharacterInfo> ReserveNameCoreAsync(byte[] check, int slot, int gender, long uid, CancellationToken cancellation)
+        private async Task<CharacterInfo> ReserveNameCoreAsync(byte[] check, int slot, int gender, bool playerOnly, long uid, CancellationToken cancellation)
         {
             RequireLogin();
             if (IsInWorld) throw new InvalidOperationException("Return to character selection first.");
@@ -39,12 +42,15 @@ namespace FFOne.Network
                 return pending;
             }
             if (characters.Any(c => c.Slot == slot)) throw new InvalidOperationException("This character slot is occupied.");
+            if (playerOnly && !CanChooseCharacterPrivileges)
+                throw new InvalidOperationException("Character privilege selection unavailable.");
             var response = await login.RequestAsync(PacketId.CheckName, check,
                 new[] { PacketId.CheckNameSuccess, PacketId.CheckNameFailure }, ReplyTimeout, cancellation).ConfigureAwait(false);
             Reject(response, "Character name check", PacketId.CheckNameFailure);
             Expect(response, PacketId.CheckNameSuccess, 52);
             RequireName(response.Payload, 0, 18, check, 12, 30);
             byte[] save = new byte[68]; save[0] = (byte)slot; save[1] = (byte)gender;
+            if (playerOnly) save[0] |= PlayerOnlySlotFlag;
             Buffer.BlockCopy(check, 0, save, 4, 64);
             response = await login.RequestAsync(PacketId.SaveName, save,
                 new[] { PacketId.SaveNameSuccess, PacketId.SaveNameFailure, PacketId.CheckNameFailure, PacketId.ShardSelectFailure }, ReplyTimeout, cancellation).ConfigureAwait(false);
@@ -72,13 +78,14 @@ namespace FFOne.Network
             // Snapshot UI intent before yielding; later control edits cannot alter the transaction.
             byte[] check = NameCheckPayload(request), appearance = AppearancePayload(request);
             int slot = request.Slot, gender = request.Style.Gender;
+            bool playerOnly = request.PlayerOnly;
             long uid = request.ExistingUid;
             using (var token = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token))
             {
                 await operations.WaitAsync(token.Token).ConfigureAwait(false);
                 try
                 {
-                    var pendingCharacter = await ReserveNameCoreAsync(check, slot, gender, uid, token.Token).ConfigureAwait(false);
+                    var pendingCharacter = await ReserveNameCoreAsync(check, slot, gender, playerOnly, uid, token.Token).ConfigureAwait(false);
                     uid = pendingCharacter.Uid;
                     Protocol0104.Write64(appearance, 0, uid);
                     var created = await login.RequestAsync(PacketId.Create, appearance,
@@ -143,10 +150,7 @@ namespace FFOne.Network
         {
             byte[] p = new byte[100];
             Protocol0104.WriteUtf16(p, 10, 9, r.FirstName); Protocol0104.WriteUtf16(p, 28, 17, r.LastName);
-            int[] values = { r.Style.Gender, r.Style.FaceStyle, r.Style.HairStyle, r.Style.HairColor,
-                r.Style.SkinColor, r.Style.EyeColor, r.Style.Height, r.Style.Body };
-            for (int i = 0; i < values.Length; i++) p[62 + i] = (byte)values[i];
-            Protocol0104.Write32(p, 72, r.Style.Class);
+            Protocol0104.WriteAppearance(p, r.Style);
             Protocol0104.Write16(p, 78, r.UpperBodyId); Protocol0104.Write16(p, 80, r.LowerBodyId); Protocol0104.Write16(p, 82, r.FootId);
             int[] indices = { r.UpperBodyIndex, r.LowerBodyIndex, r.FootIndex, r.FaceStyleIndex, r.HairStyleIndex };
             for (int i = 0; i < indices.Length; i++) Protocol0104.Write16(p, 90 + i * 2, indices[i]);
@@ -157,8 +161,7 @@ namespace FFOne.Network
         {
             if (r.Style == null || r.Slot < 1 || r.Slot > 4) throw new ArgumentException("Choose a valid character slot and appearance.");
             if (string.IsNullOrWhiteSpace(r.FirstName)) throw new ArgumentException("A character needs a first name.");
-            int[] bytes = { r.Style.Gender, r.Style.FaceStyle, r.Style.HairStyle, r.Style.HairColor,
-                r.Style.SkinColor, r.Style.EyeColor, r.Style.Height, r.Style.Body };
+            int[] bytes = { r.Style.Gender, r.Style.FaceStyle, r.Style.HairStyle, r.Style.SkinColor, r.Style.Height, r.Style.Body };
             if (bytes.Any(v => v < 0 || v > 127)) throw new ArgumentException("Appearance value exceeds its signed wire byte.");
             int[] ids = { r.UpperBodyId, r.LowerBodyId, r.FootId };
             if (ids.Any(v => v <= 0 || v > short.MaxValue)) throw new ArgumentException("Select valid starter equipment IDs.");

@@ -34,7 +34,7 @@ namespace FFOne.UI
             if (!IsGuideMachine(type) || disposed || interactionSuspended || prompt != null || mentorPending != 0 || mentorDeparture || TravelBusy) return;
             if (type == TimeMachineConsole && paymentFlag != 1)
             {
-                if (paymentFlag == 0) Error?.Invoke(T("Membership is required to travel to the past.", "Для путешествия в прошлое требуется подписка."));
+                if (paymentFlag == 0) Error?.Invoke(T("ui.mentor.membership_is_required_to_travel_to_the"));
                 return;
             }
             mentorOwned = session.Snapshot.Guide;
@@ -70,7 +70,7 @@ namespace FFOne.UI
             SocialRole<Label>(selection, "computress-name").text = FFStyle.Caption(MentorText("computress"));
             SocialRole<Label>(selection, "mentor-heading").text = FFStyle.Caption(MentorText("heading." + purpose));
             SocialRole<Label>(selection, "mentor-intro").text = MentorText("intro." + purpose);
-            SocialRole<Label>(selection, "mentor-cost").text = FFStyle.Caption(MentorText("cost").Replace("{price}", "0"));
+            SocialRole<Label>(selection, "mentor-cost").text = FFStyle.Caption(MentorText("cost").Substitute("{price}", "0"));
 
             var cards = new (int Id, string Art, VisualElement View)[Mentors.Length];
             for (int i = 0; i < Mentors.Length; i++)
@@ -112,7 +112,7 @@ namespace FFOne.UI
                 if (mentorSelected == mentorOwned)
                 {
                     PaintMentor(root);
-                    Error?.Invoke(T("Can not change same guide.", "Этот гид уже выбран."));
+                    Error?.Invoke(T("ui.mentor.can_not_change_same_guide"));
                     return;
                 }
                 _ = SendMentor(root);
@@ -167,7 +167,7 @@ namespace FFOne.UI
                 if (!mentorWarning)
                 {
                     var mentor = Mentors.First(item => item.Id == mentorSelected);
-                    body.text = body.text.Replace("{mentor}", MentorText("mentor." + mentor.Key));
+                    body.text = body.text.Substitute("{mentor}", MentorText("mentor." + mentor.Key));
                 }
                 yes.text = FFStyle.Caption(mentorWarning ? MentorText("warp.action") : confirm);
             }
@@ -197,8 +197,8 @@ namespace FFOne.UI
                 mentorPending = 0;
                 if (Windows.Current == GameplayWindow.Mentor) PaintMentor(Windows.View);
                 Error?.Invoke(session.Snapshot.Level < 4
-                    ? T("Reach level 4 to change your guide.", "Сменить наставника можно с 4-го уровня.")
-                    : T("The server could not change your guide.", "Серверу не удалось сменить наставника."));
+                    ? T("ui.mentor.reach_level_4_to_change_your_guide")
+                    : T("ui.mentor.the_server_could_not_change_your_guide"));
                 return true;
             }
             int count = Protocol0104.Read16(f.Payload, 2), matter = Protocol0104.Read32(f.Payload, 4);

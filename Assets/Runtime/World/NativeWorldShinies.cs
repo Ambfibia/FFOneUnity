@@ -27,6 +27,7 @@ namespace FFOne.World
         }
         static Dictionary<int, Definition> definitions;
         readonly Dictionary<int, Egg> eggs = new();
+        readonly Dictionary<int, ShinyInterest> photoChanges = new();
         NetworkWorldController world;
         NativeBuffPresentation playerBuffs;
         Egg pending;
@@ -91,6 +92,12 @@ namespace FFOne.World
 
         internal void Apply(ShinyInterest value)
         {
+            if (world && world.PhotoMode)
+            {
+                if (value.Removed && !eggs.ContainsKey(value.Id)) photoChanges.Remove(value.Id);
+                else photoChanges[value.Id] = value;
+                return;
+            }
             eggs.TryGetValue(value.Id, out var previous);
             if (value.Removed)
             {
@@ -140,8 +147,13 @@ namespace FFOne.World
 
         internal void Tick(bool alive, bool searching, Func<int, Task> send)
         {
+            if (!world || !world.Player || world.PhotoMode) return;
+            if (photoChanges.Count != 0)
+            {
+                foreach (var value in photoChanges.Values) Apply(value);
+                photoChanges.Clear();
+            }
             treasureSight = searching;
-            if (!world || !world.Player) return;
             foreach (var egg in eggs.Values)
             {
                 if (!egg.Root) continue;
@@ -174,8 +186,9 @@ namespace FFOne.World
             var egg = pending;
             pending = null;
             if (reply.PacketType == ProtocolShiny.PickupFail) return;
-            if (buff > 0 && playerBuffs) playerBuffs.ReplayActiveInstant(buff);
             onPickedUp?.Invoke(skill, buff);
+            if (world && world.PhotoMode) return;
+            if (buff > 0 && playerBuffs) playerBuffs.ReplayActiveInstant(buff);
             playPickup(skill);
             var at = WorldCoordinates.FromServer(egg.Interest.X, egg.Interest.Y, egg.Interest.Z);
             var definition = WorldCombatEffects.Find(egg.Definition.PickupEffect);
@@ -205,6 +218,7 @@ namespace FFOne.World
 
         internal void Clear()
         {
+            photoChanges.Clear();
             foreach (var egg in eggs.Values) if (egg.Root) Destroy(egg.Root);
             eggs.Clear(); pending = null;
         }

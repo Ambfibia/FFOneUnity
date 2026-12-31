@@ -34,6 +34,7 @@ namespace FFOne.Network
         public bool IsWorldLoaded { get => worldLoaded && IsInWorld; private set => worldLoaded = value; }
         public int SelectedSlot { get; private set; }
         public int PaymentFlag { get; private set; }
+        public bool CanChooseCharacterPrivileges { get; private set; }
         public WorldEntry World => IsInWorld ? world : null;
         // Only the game loop drains the queue. A loading screen can wait for the
         // current batch without waiting for movement or chat traffic to stop.
@@ -93,6 +94,7 @@ namespace FFOne.Network
                         if (count < 0 || count > 4) throw new ProtocolException("Invalid character count.");
                         SelectedSlot = (sbyte)response.Payload[1];
                         PaymentFlag = (sbyte)response.Payload[2];
+                        CanChooseCharacterPrivileges = response.Payload[3] == 1;
                         ulong key = Protocol0104.DeriveKey(unchecked((ulong)Protocol0104.Read64(response.Payload, 4)), count + 1, SelectedSlot + 1);
                         login.InboundKey = key; login.OutboundKey = key;
                         loginId = Protocol0104.ReadUtf16(response.Payload, 12, 33);
@@ -241,6 +243,13 @@ namespace FFOne.Network
                 // A retired pump can finish a read while the next shard is connecting.
                 // Its packets must never enter the replacement world's bootstrap/event stream.
                 if (!ReferenceEquals(shard, source) || generation != Interlocked.Read(ref shardGeneration)) return;
+                if (frame.PacketType == PacketId.WorldTime)
+                {
+                    if (world == null || IsWorldLoaded || world.Clock != null)
+                        throw new ProtocolException("Unexpected world time outside the entry prelude.");
+                    world.Clock = Protocol0104.DecodeWorldTime(frame.Payload);
+                    return;
+                }
                 if (frame.PacketType == ProtocolWorld.SpecialStateSuccess)
                 {
                     var state = ProtocolWorld.ReadSpecialState(frame.Payload);
@@ -343,7 +352,17 @@ namespace FFOne.Network
             if (value.Kind != NetworkEventKind.Disconnected && events.Count >= 4096) throw new ProtocolException("Network event queue is full; the client must drain it every frame.");
             events.Enqueue(value);
         }
-        private void DisconnectSockets() { Interlocked.Increment(ref shardGeneration); shard?.Dispose(); login?.Dispose(); shard = null; login = null; world = null; IsWorldLoaded = false; }
+        private void DisconnectSockets()
+        {
+            Interlocked.Increment(ref shardGeneration);
+            shard?.Dispose();
+            login?.Dispose();
+            shard = null;
+            login = null;
+            world = null;
+            IsWorldLoaded = false;
+            CanChooseCharacterPrivileges = false;
+        }
         public void Dispose() { if (disposed) return; disposed = true; lifetime.Cancel(); DisconnectSockets(); }
     }
 }

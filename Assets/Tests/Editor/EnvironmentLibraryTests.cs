@@ -40,17 +40,66 @@ namespace FFOne.Tests
         [TestCase("map_12_01", 184, 147)]
         [TestCase("map_06_06", 220, 283)]
         [TestCase("map_04_04", 256, 257)]
+        [TestCase("map_07_07", 196, 10)] // Grass
+        [TestCase("map_06_06", 288, 190)] // Arboretum
+        [TestCase("map_04_04", 380, 10)] // Natural ground
         public void TerrainPaintStopsAtTheSidewalkFace(string tile, int x, int z)
         {
             var data = SceneTerrain(tile);
             int width = data.alphamapWidth;
-            var mask = new byte[width * data.alphamapHeight];
+            var mask = new World.GroundControl.PaintCell[width * data.alphamapHeight];
             World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
             int row = Mathf.FloorToInt(z * data.alphamapHeight / data.size.z);
             int kerb = row * width + Mathf.RoundToInt(x * width / data.size.x);
-            Assert.That(mask[kerb - 1], Is.Zero, "Paving must keep its own paint.");
-            Assert.That(mask[kerb], Is.EqualTo(255), "Asphalt must not sample the paving across the kerb.");
-            Assert.That(mask[kerb + 1], Is.Zero, "Keep ordinary filtering in the road interior.");
+            Assert.That(mask[kerb - 1].Edge, Is.Zero, "Paving must keep its own paint.");
+            Assert.That(mask[kerb].Edge, Is.EqualTo(255), "Exposed terrain must not sample the paving across the kerb.");
+            Assert.That(mask[kerb + 1].Edge, Is.Zero, "Keep ordinary filtering away from the kerb.");
+        }
+
+        [TestCase("map_12_01", 402, 339, 200)] // Asphalt and paving are in different passes.
+        [TestCase("map_12_01", 404, 339, 255)] // Clean asphalt borders a mixed cell.
+        [TestCase("map_12_01", 456, 243, 163)] // Three passes share the corner.
+        [TestCase("map_07_07", 422, 143, 128)] // Almost half paving on the road.
+        [TestCase("map_06_06", 460, 409, 166)] // Grass and road.
+        [TestCase("map_04_04", 380, 237, 229)] // Two natural layers.
+        public void ExposedPaintRetainsTheCombinedWeightOfAllNonPavingLayers(string tile, int x, int z, int expected)
+        {
+            var data = SceneTerrain(tile);
+            int width = data.alphamapWidth;
+            var mask = new World.GroundControl.PaintCell[width * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+            var cell = mask[Mathf.FloorToInt(z * data.alphamapHeight / data.size.z) * width +
+                Mathf.FloorToInt(x * width / data.size.x)];
+            Assert.AreEqual(255, cell.Edge);
+            Assert.AreEqual(expected, cell.Ground);
+        }
+
+        [Test]
+        public void StreetAndKerbsAtTheSuburbsStoreAreClean()
+        {
+            EnvironmentCellBinding.Read("map_07_07", scene =>
+            {
+                var terrain = NativeWorldColliderTests.AssertTerrain(scene);
+                var surface = new World.SurfaceInfection(terrain, terrain.GetComponent<TerrainCollider>());
+                var point = World.WorldCoordinates.FromServer(390034, 371673, -5956);
+                Assert.False(World.WorldAmbientEffect.LargeInfectedArea(surface, point));
+                for (int z = 66; z < 72; z++)
+                for (int x = 144; x < 164; x++)
+                    Assert.False(surface.Painted(terrain.GetPosition() + new Vector3(x * 2 + 1, 0, z * 2 + 1)), $"{x}, {z}");
+                Assert.True(surface.Painted(terrain.GetPosition() + new Vector3(317, 0, 111)));
+                return true;
+            });
+        }
+
+        [Test]
+        public void VolcanoGlassDrawsAfterItsFrameWithoutOccludingObjectsBelow()
+        {
+            const string folder = "Assets/Environment/Structures/Windows/PlaneGlass/Materials/";
+            var glass = AssetDatabase.LoadAssetAtPath<Material>(folder + "PlaneGlass_ArboretumPavilion101.mat");
+            var frame = AssetDatabase.LoadAssetAtPath<Material>(folder + "PlaneGlass_01.mat");
+            Assert.That(glass.GetFloat("_ZWrite"), Is.Zero);
+            Assert.That(frame.GetFloat("_ZWrite"), Is.EqualTo(1f));
+            Assert.That(glass.renderQueue, Is.GreaterThan(frame.renderQueue));
         }
 
         [Test]
@@ -62,7 +111,7 @@ namespace FFOne.Tests
             var ground = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
             Assert.That(ground.enableInstancing, Is.True);
             Assert.That(ground.shader.name, Is.EqualTo("FFOne/Ground"));
-            foreach (string name in new[] { "Ground", "GroundAdd", "NativeWorld", "NativeToon" })
+            foreach (string name in new[] { "Ground", "GroundAdd", "GroundBase", "NativeWorld", "NativeToon", "Pavement" })
             {
                 var shader = AssetDatabase.LoadAssetAtPath<Shader>($"Assets/Rendering/Shaders/{name}.shader");
                 Assert.That(shader, Is.Not.Null, name);
@@ -71,16 +120,48 @@ namespace FFOne.Tests
                 try
                 {
                     if (name != "GroundAdd") Assert.That(material.FindPass("ShadowCaster"), Is.GreaterThanOrEqualTo(0), name);
-                    if (name.StartsWith("Ground", StringComparison.Ordinal))
+                    if (name is "Ground" or "GroundAdd")
                         Assert.That(material.HasProperty("_RoadEdges"), Is.True, name);
                 }
                 finally { UnityEngine.Object.DestroyImmediate(material); }
             }
         }
 
+        [TestCase("TileBlockStone_1_01", "4x4")]
+        [TestCase("TileBlockStone_6_01", "2x2")]
+        [TestCase("TileBlockStone101D", "4x4")]
+        [TestCase("SurfaceF_05_1", "2x2")]
+        [TestCase("SurfaceF_05D", "2x2")]
+        public void PavementAndTerrainShareLinearHeightAndDepth(string surface, string size)
+        {
+            const string root = "Assets/Environment/";
+            var material = AssetDatabase.LoadAssetAtPath<Material>($"{root}Infrastructure/Roads/Sidewalks/{surface}.mat");
+            var layer = AssetDatabase.LoadAssetAtPath<TerrainLayer>($"{root}Terrain/Layers/{surface}_{size}.terrainlayer");
+            Assert.AreEqual("FFOne/Pavement", material.shader.name);
+            Assert.AreEqual(layer.diffuseTexture, material.mainTexture);
+            Assert.IsNotNull(layer.maskMapTexture);
+            Assert.AreEqual(layer.maskMapTexture, material.GetTexture("_ParallaxMap"));
+            Assert.IsFalse(layer.maskMapTexture.isDataSRGB);
+            Assert.Greater(layer.maskMapTexture.mipmapCount, 1);
+            Assert.AreEqual(TextureWrapMode.Repeat, layer.maskMapTexture.wrapMode);
+            Assert.AreEqual(.5f, layer.maskMapRemapMin.z);
+            float depth = layer.maskMapRemapMax.z - layer.maskMapRemapMin.z;
+            Assert.Greater(depth, 0);
+            Assert.AreEqual(depth, material.GetFloat("_Parallax"), 1e-7f);
+        }
+
         [TestCase("GroundTile_Wilds_01_8x8", true)]
         [TestCase("RockTile_Wilds_03_16x16", true)]
         [TestCase("TileSoil_01_8x8", true)]
+        [TestCase("GrassTile_Wilds_01_8x8", true)]
+        [TestCase("Tile_Wilds_14_4x4", true)]
+        [TestCase("TileGrass_01_20x20", true)]
+        [TestCase("ArboretumTile_SDAT_06_8x8", true)]
+        [TestCase("Naturetile_Wilds_05_8x8", true)]
+        [TestCase("Tfnaturetile_Wilds_02_4x4", true)]
+        [TestCase("Ttop_Wilds_01_2x2", true)]
+        [TestCase("Tile_08_4x4", true)]
+        [TestCase("Tile_Wilds_13_1_8x8", false)]
         [TestCase("TileRoadBasic_02_4x4", false)]
         [TestCase("PoisonTile_02_16x16", false)]
         public void OnlyNaturalGroundLayersUseRandomUv(string name, bool expected)

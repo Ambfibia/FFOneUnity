@@ -1,7 +1,6 @@
 using System;
 using FFOne.Content;
 using FFOne.World;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace FFOne.Tutorial
@@ -12,16 +11,15 @@ namespace FFOne.Tutorial
         // from ffone-tutorial-core and tutorial_runtime/logic, not saved progression.
         Vector3? marker;
         string instruction = "";
-        readonly Dictionary<string, string> instructionKeys = new(StringComparer.OrdinalIgnoreCase);
         float pendingWarp = -1;
         Vector3 warpTarget;
         const float LessonRadius = 6;
         GameObject lessonBarrier;
-        static readonly Vector3 LedgeApproach = new(555.82f, -105, 654.2f);
-        static readonly Vector3 LedgeLanding = new(566, -99, 665);
-        static readonly Vector3 FusionPortal = new(564.31f, -91, 724.16f);
-        static readonly Vector3 LairDexter = new(587, -133, 984);
-        static readonly Vector3 BridgeGuide = new(907, 11, 685);
+        static readonly Vector3 LedgeApproach = ToWorld(555.82f, -105, 654.2f);
+        static readonly Vector3 LedgeLanding = ToWorld(566, -99, 665);
+        static readonly Vector3 FusionPortal = ToWorld(564.31f, -91, 724.16f);
+        static readonly Vector3 LairDexter = ToWorld(587, -133, 984);
+        static readonly Vector3 BridgeGuide = ToWorld(907, 11, 685);
 
         // The movement lesson ends on the upper ledge. Limit the player's route,
         // leaving the authored rocks, camera and cinematic actors on their own colliders.
@@ -43,10 +41,10 @@ namespace FFOne.Tutorial
                 var ascent = Nearest(LedgeApproach, LedgeLanding);
                 if ((position - ascent).sqrMagnitude < (position - nearest).sqrMagnitude) nearest = ascent;
             }
-            // World coordinates here have a precision of about 0.06 mm. Keep a
+            // World X in the Future has a precision of about 0.49 mm. Keep a
             // stationary capsule on the boundary from receiving a new correction each tick.
             var offset = position - nearest;
-            const float tolerance = .0001f;
+            const float tolerance = .0005f;
             if (offset.sqrMagnitude <= (radius + tolerance) * (radius + tolerance)) return position;
             return nearest + offset.normalized * radius;
         }
@@ -81,8 +79,8 @@ namespace FFOne.Tutorial
             }
             if (lessonBarrier || !worldRoot || !content || !content.LessonBarrier) return;
 
-            lessonBarrier = Instantiate(content.LessonBarrier, new Vector3(550, -110, 650),
-                Quaternion.identity, worldRoot.transform);
+            lessonBarrier = Instantiate(content.LessonBarrier, ToWorld(550, -110, 650),
+                TutorialScenery.Rotation, worldRoot.transform);
             lessonBarrier.transform.localScale = new Vector3(1, 2, 1);
         }
 
@@ -90,7 +88,7 @@ namespace FFOne.Tutorial
         {
             var next = TutorialStages.Get(chapter, step);
             // Opening the menu and selecting Journal are two steps of the same spoken request.
-            bool continuing = next.Voice == null && next.Instruction != null && next.Instruction == Stage.Instruction;
+            bool continuing = next.Voice == null && next.InstructionKey != null && next.InstructionKey == Stage.InstructionKey;
             if (!continuing)
             {
                 pendingGuidance = default;
@@ -107,13 +105,14 @@ namespace FFOne.Tutorial
             if (!preserveEvents) { deaths = damageNpc = damageUser = 0; jumped = nanoPowerUsed = false; }
             missionSelected = accepted = rewardClaimed = warped = false;
             marker = null;
-            instruction = LocalizeLiteral(Stage.Instruction);
+            instruction = Localized(Stage.InstructionKey);
             subtitle = ""; voiceSubtitles.Clear();
             if (!string.IsNullOrEmpty(Stage.Voice) && TutorialAuxiliaryTimeline.ForStage(chapter, step) == TutorialAuxiliarySequence.None) PlayGuidance(Stage.Voice);
             if (Stage.Scene != TutorialScene.None)
             {
-                interacting = 0; mainMenu = journal = false;
-                conversationCamera.Restore();
+                if (ViewCamera) IsometricCamera.SetProjection(ViewCamera, false);
+                EndTutorialConversation();
+                mainMenu = journal = false;
                 avatar?.PlayerAnimation?.ResetLocomotion();
                 if (Stage.Scene == TutorialScene.InfectionC)
                 {
@@ -124,35 +123,20 @@ namespace FFOne.Tutorial
             }
             if (chapter == 0)
             {
+                static Vector3 FromStart(float x, float y, float z) =>
+                    StartPosition + TutorialScenery.Rotation * new Vector3(x, y, z);
                 marker = step switch {
-                    3 => StartPosition + new Vector3(0, 2, -8),
-                    4 => StartPosition + new Vector3(8, 2, 0),
-                    5 => StartPosition + new Vector3(7, 5, 0),
-                    6 => StartPosition + new Vector3(4, 1, 0),
-                    7 => StartPosition + new Vector3(9, 1, 0),
+                    3 => FromStart(0, 2, -8),
+                    4 => FromStart(8, 2, 0),
+                    5 => FromStart(7, 5, 0),
+                    6 => FromStart(4, 1, 0),
+                    7 => FromStart(9, 1, 0),
                     10 => LedgeApproach + Vector3.up,
                     11 => LedgeLanding, _ => null
                 };
-                if (step == 7) { yaw = 90; pitch = LegacyGameplayCameraInput.DefaultPitch; }
+                if (step == 7) { yaw = StartYaw; pitch = LegacyGameplayCameraInput.DefaultPitch; }
             }
             SyncAuxiliary();
-        }
-        void IndexInstructions()
-        {
-            instructionKeys.Clear();
-            if (!Russian) return;
-            foreach (var entry in LocalizationCatalog.EnglishEntries)
-                if (entry.Name.StartsWith("tutorial.", StringComparison.Ordinal) ||
-                    entry.Name.StartsWith("content.tutorial.", StringComparison.Ordinal))
-                    instructionKeys.TryAdd((string)entry.Value, entry.Name);
-        }
-
-        string LocalizeLiteral(string value)
-        {
-            if (string.IsNullOrEmpty(value)) return "";
-            if (!Russian) return value;
-            if (instructionKeys.Count == 0) IndexInstructions();
-            return instructionKeys.TryGetValue(value, out string key) ? Localized(key) : value;
         }
         bool Near(int id, float radius)
         {
@@ -180,7 +164,9 @@ namespace FFOne.Tutorial
                 // Present the destination camera before lifting the overlay.
                 // NanoPowerA owns the cave exit's subsequent fade-in.
                 UpdateCamera();
-                pendingWarp = -1; fade = bridgeScene ? 1 : 0; interacting = 0; warped = true;
+                pendingWarp = -1; fade = bridgeScene ? 1 : 0;
+                EndTutorialConversation();
+                warped = true;
             }
             switch (Stage.Chapter)
             {
@@ -208,7 +194,7 @@ namespace FFOne.Tutorial
                         Mathf.Abs(position.y - .5f) * ViewCamera.pixelHeight < halfHeight)
                         SetStage(0, Stage.Step + 1);
                     break;
-                case 7: if (Vector3.Distance(Player.position, StartPosition + new Vector3(9, 1, 0)) < 3) SetStage(0, 8); break;
+                case 7: if (Vector3.Distance(Player.position, marker!.Value) < 3) SetStage(0, 8); break;
                 case 8: if (HorizontalDistance(Player.position, stageOrigin) > 5) SetStage(0, 9); break;
                 case 9: if (HorizontalDistance(Player.position, stageOrigin) > 5 && Mathf.Abs(Mathf.DeltaAngle(yaw, stageOriginYaw)) > 40) SetStage(0, 10); break;
                 case 10: if (Vector3.Distance(Player.position, LedgeApproach) < 3) SetStage(0, 11); break;
@@ -266,7 +252,7 @@ namespace FFOne.Tutorial
             var scene = Array.Find(content.Cinematics, s => s.Scene == TutorialScene.BasicCombatB);
             var member = Array.Find(scene.Cast, c => c.ActorId == opponent);
             var pose = member.SkipMark;
-            var restored = SpawnActor(member.ActorId, member.NpcType, pose.position, pose.eulerAngles.y);
+            var restored = SpawnActor(member.ActorId, member.NpcType, ToWorld(pose.position), pose.eulerAngles.y);
             var position = restored.transform.position;
             if (worldStream && worldStream.NpcFloor(position, actors[opponent].Height) is float floor)
             {
@@ -291,7 +277,7 @@ namespace FFOne.Tutorial
                 case 0:
                     // A pad press on arrival has already opened the conversation.
                     if (interacting == 1005) SetStage(3, 3);
-                    else if (Near(1005, FirstMissionApproachRange)) SetStage(3, 1);
+                    else if (Near(1005, SecretCamera ? IsometricCamera.TalkDistance : FirstMissionApproachRange)) SetStage(3, 1);
                     break;
                 case 1: if (interacting == 1005) SetStage(3, 3); break;
                 case 3: if (missionSelected) SetStage(3, 100); break;
@@ -307,8 +293,9 @@ namespace FFOne.Tutorial
                 case 102:
                     if (interacting == 0)
                     {
-                        SpawnActor(2000, 2374, new Vector3(697, -82, 794));
-                        SpawnActor(1100, 2676, new Vector3(697, -82, 794), WorldCoordinates.FromServerHeading(90));
+                        var encounter = ToWorld(697, -82, 794);
+                        SpawnActor(2000, 2374, encounter);
+                        SpawnActor(1100, 2676, encounter, WorldCoordinates.FromServerHeading(90));
                         SetStage(3, 4);
                     }
                     break;
@@ -335,8 +322,8 @@ namespace FFOne.Tutorial
                 case 18:
                     if (interacting == 0)
                     {
-                        SpawnActor(1007, 2672, new Vector3(624, -82, 772), WorldCoordinates.FromServerHeading(275));
-                        var gate = new Vector3(596, -82, 784);
+                        SpawnActor(1007, 2672, ToWorld(624, -82, 772), WorldCoordinates.FromServerHeading(275));
+                        var gate = ToWorld(596, -82, 784);
                         SpawnActor(1008, 2375, gate);
                         SpawnActor(1009, 2694, gate, WorldCoordinates.FromServerHeading(291));
                         AdvanceTutorialTask(2250);
@@ -371,8 +358,8 @@ namespace FFOne.Tutorial
                 case 6:
                     if (warped)
                     {
-                        SpawnActor(1010, 2376, new Vector3(595, -92, 745));
-                        SpawnActor(1011, 2377, new Vector3(564.5f, -91, 724));
+                        SpawnActor(1010, 2376, ToWorld(595, -92, 745));
+                        SpawnActor(1011, 2377, ToWorld(564.5f, -91, 724));
                         SpawnActor(1012, 2695, FusionPortal);
                         RemoveActor(1005); AdvanceTutorialTask(2252); SetStage(4, 8);
                     }
@@ -418,9 +405,9 @@ namespace FFOne.Tutorial
             switch (Stage.Step)
             {
                 case 0:
-                    SpawnActor(5100, 2671, BridgeGuide, 180);
+                    SpawnActor(5100, 2671, BridgeGuide, WorldCoordinates.FromServerHeading(0));
                     // Match NanoPowerA's Angle command even when the player skips the flyover.
-                    SpawnActor(5101, 2800, new Vector3(908, 11, 682), 104 + 180);
+                    SpawnActor(5101, 2800, ToWorld(908, 11, 682), WorldCoordinates.FromServerHeading(104));
                     SetStage(5, 1);
                     break;
                 case 1: if (SceneDone) { RemoveActor(2); SetStage(5, 2); } break;
@@ -443,9 +430,9 @@ namespace FFOne.Tutorial
             if (pendingWarp >= 0) return;
             // Accepted XDT m_pWarpData rows 253,254,255. Unity axis order is X,Z,Y /100.
             warpTarget = interacting switch {
-                1009 => new Vector3(595.73f, -90.66f, 745.45f),
-                1012 => new Vector3(596.12f, -133, 985.67f),
-                4001 => new Vector3(907.65f, 10.43f, 715.58f),
+                1009 => ToWorld(595.73f, -90.66f, 745.45f),
+                1012 => ToWorld(596.12f, -133, 985.67f),
+                4001 => ToWorld(907.65f, 10.43f, 715.58f),
                 _ => throw new InvalidOperationException("No tutorial warp owned by this actor.")
             };
             PlayServiceVoice("ClickWarp");

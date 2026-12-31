@@ -16,6 +16,35 @@ namespace FFOne.Tests
 {
     public sealed class NetworkWorldContractTests
     {
+        [TestCase(1, true)]     // Fusion Eduardo
+        [TestCase(18, true)]    // Fusion Buttercup
+        [TestCase(2678, true)]  // Tutorial Buttercup
+        [TestCase(3256, true)]  // Instance boss with a normal map icon
+        [TestCase(36, false)]   // Overcharged Megawatt uses a Fusion rig
+        [TestCase(3169, false)] // Mini Fusion Echo Echo
+        [TestCase(249, false)]  // Fusion Spawn
+        [TestCase(1134, false)] // Travel agent
+        public void OnlyFusionBossModelsReceiveCaveHighlight(int type, bool boss)
+        {
+            var npc = WorldNpcCatalog.Load().Find(type);
+            Assert.AreEqual(boss, npc.IsFusionBoss);
+            var model = Object.Instantiate(NativeModelAssets.Load(npc.Model));
+            try
+            {
+                var body = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                Assert.IsNotNull(body);
+                var properties = new MaterialPropertyBlock();
+                properties.SetFloat("_AvatarVisibility", .4f);
+                body.SetPropertyBlock(properties);
+                WorldNpcSkins.Apply(model, npc);
+                body.GetPropertyBlock(properties);
+                Assert.AreEqual(boss ? 1f : 0f, properties.GetFloat("_FusionBoss"));
+                Assert.AreEqual(.4f, properties.GetFloat("_AvatarVisibility"));
+                Assert.AreEqual(0f, body.sharedMaterial.GetFloat("_FusionBoss"));
+            }
+            finally { Object.DestroyImmediate(model); }
+        }
+
         [TestCase(1007)]
         [TestCase(2567)]
         [TestCase(3338)]
@@ -154,6 +183,55 @@ namespace FFOne.Tests
         public void MobFootstepsOnlyMatchGaitEffects(string cue, bool moving, bool expected)
         {
             Assert.That(NativeNpcAnimator.IsMobFootstep(cue, moving), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void HeadTrackingSelectsTheNearestReachableNpcAndOnlyTalkMarkers()
+        {
+            var root = new GameObject("NPC head tracking");
+            try
+            {
+                var replicas = root.AddComponent<NetworkWorldEntities>();
+                var actors = (Dictionary<(WorldEntityKind, int), NetworkEntityView>)
+                    typeof(NetworkWorldEntities).GetField("views", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(replicas);
+                var player = root.transform;
+                var far = Npc(1, WorldCoordinates.FromServer(0, 301, 0));
+                Assert.That(replicas.NearestLookNpc(player, 0), Is.Null);
+                far.transform.position = WorldCoordinates.FromServer(0, 300, 0);
+                Assert.That(replicas.NearestLookNpc(player, 0), Is.SameAs(far));
+                var other = Npc(2, Quaternion.Euler(0, 85, 0) * Vector3.forward);
+                Assert.That(replicas.NearestLookNpc(player, 0), Is.SameAs(far));
+                other.transform.position = Quaternion.Euler(0, -84, 0) * Vector3.forward;
+                Assert.That(replicas.NearestLookNpc(player, 0), Is.SameAs(other));
+                other.Entity.Hidden = true;
+                Assert.That(replicas.NearestLookNpc(player, 0), Is.SameAs(far));
+                other.Entity.Hidden = false;
+                other.Entity.Hp = 0;
+                var marker = Npc(3492, Vector3.forward * 2);
+                marker.Definition = WorldNpcCatalog.Load().Find(3492);
+                var rules = WorldMissionCatalog.Load();
+                Assert.That(replicas.NearestLookNpc(player, 0), Is.SameAs(far));
+                Assert.That(replicas.NearestLookNpc(player, rules.Find(5257).TalkNpc), Is.SameAs(marker));
+                Assert.That(replicas.NearestLookNpc(player, rules.Find(5258).TalkNpc), Is.SameAs(far));
+                Assert.That(replicas.NearestLookNpc(player, rules.Find(5259).TalkNpc), Is.SameAs(marker));
+                foreach (int type in new[] { 2, 3, 4, 5, 6, 7 })
+                {
+                    var task = new WorldMissionDefinition { Type = type, EndNpc = 3492, WaypointNpc = 3492 };
+                    Assert.That(replicas.NearestLookNpc(player, task.TalkNpc), Is.SameAs(far));
+                }
+
+                NetworkEntityView Npc(int id, Vector3 position)
+                {
+                    var actor = new GameObject("Look target").AddComponent<NetworkEntityView>();
+                    actor.transform.SetParent(player, false);
+                    actor.transform.position = position;
+                    actor.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, Id = id, NpcType = id, Hp = 100 };
+                    actor.Definition = new WorldNpcDefinition { Team = 1 };
+                    actors.Add((WorldEntityKind.Npc, id), actor);
+                    return actor;
+                }
+            }
+            finally { Object.DestroyImmediate(root); }
         }
 
         [Test]
@@ -300,14 +378,29 @@ namespace FFOne.Tests
             => AssertNpcGrounding(type, x, y, z, floor, "npc_wilt_idle");
 
         [TestCase(2586, 423698, 379472, -5269, -52.740f, null)]
+        [TestCase(2573, 423680, 380517, -5263, -52.727f, null)]
+        [TestCase(965, 422514, 378582, -5270, -52.727f, null)]
+        [TestCase(983, 428726, 381339, -5262, -52.679f, null)]
         [TestCase(1183, 742514, 743581, -4965, -50.163f, "npc_numbuh_two_future")]
         [TestCase(746, 633483, 498847, -7979, -79.809f, "npc_courage")]
         [TestCase(2920, 352163, 339812, -5715, -57.199f, "npc_passenger_car")]
+        [TestCase(2921, 312536, 339408, -5715, -57.176f, "npc_passenger_car")]
         [TestCase(2923, 307729, 326679, -5724, -57.250f, "npc_pickup_truck")]
         public void BankersSpeakersAndParkedVehiclesUseTheirAuthoredTerrain(int type, int x, int y, int z, float floor, string rig)
             => AssertNpcGrounding(type, x, y, z, floor, rig);
 
-        static void AssertNpcGrounding(int type, int x, int y, int z, float floor, string rig)
+        // Route 70 crosses a nearly level road with waypoints up to two metres above it.
+        [TestCase(329396, 339370, -5534, -57.213f)]
+        [TestCase(334990, 332962, -5524, -57.231f)]
+        [TestCase(335000, 329687, -5528, -57.250f)]
+        public void TrafficStaysOnTheRoadAtRaisedWaypoints(int x, int y, int z, float floor)
+            => AssertNpcGrounding(2921, x, y, z, floor, "npc_passenger_car");
+
+        [Test]
+        public void MentorRoomSpeakerUsesTheActualInstanceFloor()
+            => AssertNpcGrounding(1183, 742514, 743581, -4965, -50.163f, "npc_numbuh_two_future", 14);
+
+        static void AssertNpcGrounding(int type, int x, int y, int z, float floor, string rig, int map = 0)
         {
             var host = new GameObject("Overworld");
             host.SetActive(false);
@@ -318,6 +411,8 @@ namespace FFOne.Tests
                 var world = host.AddComponent<NetworkWorldController>();
                 var stream = host.AddComponent<WorldStreamer>();
                 typeof(NetworkWorldController).GetProperty(nameof(world.Stream)).SetValue(world, stream);
+                typeof(NetworkWorldController).GetProperty(nameof(world.MapNumber)).SetValue(world, map);
+                stream.MapNumber = map;
                 var view = npc.AddComponent<NetworkEntityView>();
                 view.Definition = WorldNpcCatalog.Load().Find(type);
                 view.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = type, Hp = 1, X = x, Y = y, Z = z };
@@ -410,6 +505,7 @@ namespace FFOne.Tests
         [TestCase(771, "npc_mandark", 0, true)]
         [TestCase(704, "npc_numbuh_two", 0, true)]
         [TestCase(769, "npc_numbuh_two_future", 0, true)]
+        [TestCase(1183, "npc_numbuh_two_future", 14, true)]
         [TestCase(771, "npc_mandark", 12, false)]
         [TestCase(730, "npc_computress", 0, false)]
         [TestCase(773, "npc_buttercup", 0, false)]
@@ -446,6 +542,16 @@ namespace FFOne.Tests
                     renderer.BakeMesh(mesh);
                     float bottom = mesh.vertices.Min(v => renderer.transform.TransformPoint(v).y);
                     Assert.That(bottom, Is.EqualTo(model.transform.position.y).Within(.06f), $"time {time}");
+                    // BakeMesh already includes the actor's 0.95 scale in the
+                    // displacement from the chassis pivot. Applying that scale
+                    // twice lifts the tyre contact by about five centimetres.
+                    var chassis = renderer.transform;
+                    var vertices = mesh.vertices.Select(v =>
+                        model.transform.InverseTransformPoint(chassis.position + chassis.rotation * v)).ToArray();
+                    foreach (int side in new[] { -1, 1 })
+                    foreach (int end in new[] { -1, 1 })
+                        Assert.That(vertices.Where(v => v.x * side > .35f && v.z * end > .35f).Min(v => v.y),
+                            Is.EqualTo(0f).Within(.035f), $"wheel {side}/{end} at {time}");
                     LifecycleTest.Invoke(animator, "LateUpdate");
                     renderer.BakeMesh(mesh);
                     Assert.That(mesh.vertices.Min(v => renderer.transform.TransformPoint(v).y), Is.EqualTo(bottom).Within(.001f));
@@ -654,6 +760,8 @@ namespace FFOne.Tests
                     player.transform.position, camera.transform.forward, far, weapon);
                 Assert.False(Reticle(sword), "The distant camera target is still available for Nano skills, but not the sword.");
                 Assert.True(Reticle(rifle));
+                foreach (int mode in new[] { 5, 6 })
+                    Assert.False(Reticle(new WorldWeaponDefinition { Mode = mode, Range = 100, Angle = 90 }));
                 far.transform.localPosition = Vector3.forward * 3;
                 Assert.True(Reticle(sword), "The target extent is included at the server's exact reach boundary.");
                 far.transform.localPosition = Vector3.forward * 3.01f;

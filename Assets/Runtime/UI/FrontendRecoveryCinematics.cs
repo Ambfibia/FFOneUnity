@@ -124,7 +124,7 @@ namespace FFOne.UI
                 await ValidateTutorialOpening(tutorial, playback);
                 tutorial.ExternalInputBlocked = true;
                 tutorial.WarpPlayer(TutorialController.StartPosition);
-                tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
+                tutorial.FacePlayer(Quaternion.Euler(0, TutorialController.StartYaw, 0));
                 type.GetField("pitch", flags).SetValue(tutorial, 12f);
                 type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
                 type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { 0, 1, false });
@@ -143,7 +143,8 @@ namespace FFOne.UI
                     "The tutorial retained the overworld's infinite raster projection.");
                 var skyline = tutorial.Actor(2);
                 Require(skyline && skyline.GetComponent<TutorialActor>().IsScenery &&
-                    Vector3.Distance(skyline.transform.position, new Vector3(973, -124, 702)) < .01f,
+                    Vector3.Distance(skyline.transform.position, TutorialController.ToWorld(973, -124, 702)) < .01f &&
+                    Mathf.Abs(Mathf.DeltaAngle(88, skyline.transform.eulerAngles.y)) < .1f,
                     "The tutorial skyline is missing or no longer embedded in the infected sea.");
                 Require(tutorial.WorldStream.NeighborWaterVisuals > 0, "The actual tutorial did not admit surrounding infected water.");
                 Require(Mathf.Abs(tutorial.ViewCamera.farClipPlane - 340) < .01f, "Tutorial camera lost the accepted native horizon.");
@@ -156,7 +157,7 @@ namespace FFOne.UI
                 Require(renderedFog.w >= Mathf.Sqrt(-Mathf.Log(.02f)) / tutorial.ViewCamera.farClipPlane - .00001f,
                     "The actual tutorial world render has no distance fog.");
                 Debug.Log($"TUTORIAL ENVIRONMENT PASSED: neighbor water={tutorial.WorldStream.NeighborWaterVisuals}; rendered fog={renderedFog}; far={tutorial.ViewCamera.farClipPlane}.");
-                foreach (var point in new[] { new Vector3(907, 14, 685), new Vector3(908, 14, 682) })
+                foreach (var point in new[] { TutorialController.ToWorld(907, 14, 685), TutorialController.ToWorld(908, 14, 682) })
                     Require(Physics.RaycastAll(point, Vector3.down, 4, ~0, QueryTriggerInteraction.Ignore)
                         .Any(hit => tutorial.WorldStream.Owns(hit.collider) && hit.normal.y > .9f && hit.point.y > 11),
                         "The actual tutorial bridge has no upward support beneath its NPC spawn: " + point);
@@ -168,16 +169,16 @@ namespace FFOne.UI
                     // entry to each finite scene. No server progression is mutated.
                     if (scene.Scene == TutorialScene.InfectionA)
                     {
-                        tutorial.WarpPlayer(new Vector3(596, -82, 784));
+                        tutorial.WarpPlayer(TutorialController.ToWorld(596, -82, 784));
                         type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
                     }
                     if (scene.Scene == TutorialScene.InfectionB)
                     {
                         // This conversation follows walking up to Dexter and
                         // accepting his mission, rather than the initial warp.
-                        tutorial.WarpPlayer(new Vector3(590, -133, 984));
+                        tutorial.WarpPlayer(TutorialController.ToWorld(590, -133, 984));
                         type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
-                        tutorial.SpawnActor(3000, 2673, new Vector3(587, -133, 984), 262);
+                        tutorial.SpawnActor(3000, 2673, TutorialController.ToWorld(587, -133, 984), WorldCoordinates.FromServerHeading(262));
                         // Ordinary play has already grounded Dexter while the
                         // player walks to him and accepts the mission. Camera
                         // expressions capture that settled position once.
@@ -187,15 +188,15 @@ namespace FFOne.UI
                     }
                     if (scene.Scene == TutorialScene.InfectionC)
                     {
-                        tutorial.SpawnActor(3000, 2902, new Vector3(562, -133, 967));
-                        tutorial.SpawnActor(4000, 2678, new Vector3(563, -133, 967), 266);
+                        tutorial.SpawnActor(3000, 2902, TutorialController.ToWorld(562, -133, 967), 90);
+                        tutorial.SpawnActor(4000, 2678, TutorialController.ToWorld(563, -133, 967), 270);
                     }
                     if (scene.Scene == TutorialScene.NanoPowerA)
                     {
                         // Exercise the ordinary warp/next-chapter path rather
                         // than hiding a stale camera by preparing the shot here.
                         type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { 4, 16, false });
-                        type.GetField("warpTarget", flags).SetValue(tutorial, new Vector3(907.65f, 10.43f, 715.58f));
+                        type.GetField("warpTarget", flags).SetValue(tutorial, TutorialController.ToWorld(907.65f, 10.43f, 715.58f));
                         type.GetField("pendingWarp", flags).SetValue(tutorial, 1.5f);
                         type.GetMethod("Evaluate", flags).Invoke(tutorial, null);
                         Require((float)type.GetField("fade", flags).GetValue(tutorial) == 1 &&
@@ -350,7 +351,8 @@ namespace FFOne.UI
                     if (scene.Scene == TutorialScene.NanoPowerA2)
                     {
                         var mob = tutorial.Actor(5000).GetComponent<TutorialActor>();
-                        var temporary = tutorial.SpawnActor(5001, 2677, mob.transform.position + Vector3.right * 5).GetComponent<TutorialActor>();
+                        var temporary = tutorial.SpawnActor(5001, 2677,
+                            mob.transform.position + TutorialScenery.Rotation * Vector3.right * 5).GetComponent<TutorialActor>();
                         var stun = type.GetMethod("StunEnemy", flags);
                         stun.Invoke(tutorial, new object[] { temporary, .5f });
                         stun.Invoke(tutorial, new object[] { mob, .5f });
@@ -387,7 +389,7 @@ namespace FFOne.UI
                 await ValidateTutorialMotion(tutorial);
                 foreach (var actor in FindObjectsByType<TutorialActor>()) tutorial.RemoveActor(actor.RuntimeId);
                 tutorial.WarpPlayer(TutorialController.StartPosition);
-                tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
+                tutorial.FacePlayer(Quaternion.Euler(0, TutorialController.StartYaw, 0));
                 foreach (var renderer in tutorial.Player.GetComponentsInChildren<Renderer>(true)) renderer.enabled = true;
                 type.GetField("nanoActive", flags).SetValue(tutorial, false);
                 if (tutorial.NanoTransform) tutorial.NanoTransform.gameObject.SetActive(false);
@@ -415,8 +417,8 @@ namespace FFOne.UI
             }
             void LookAtActor(Vector3 playerPosition, float yaw)
             {
-                tutorial.WarpPlayer(playerPosition);
-                tutorial.FacePlayer(Quaternion.Euler(0, yaw, 0));
+                tutorial.WarpPlayer(TutorialController.ToWorld(playerPosition));
+                tutorial.FacePlayer(TutorialScenery.Rotation * Quaternion.Euler(0, yaw, 0));
                 type.GetField("pitch", flags).SetValue(tutorial, 12f);
                 type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
             }
@@ -432,7 +434,7 @@ namespace FFOne.UI
             EnterMissionStep(102);
             AssertMarker(2000);
             var ogre = tutorial.Actor(1100);
-            Require(ogre && Mathf.Abs(Mathf.DeltaAngle(270, ogre.transform.eulerAngles.y)) < .1f,
+            Require(ogre && Mathf.Abs(Mathf.DeltaAngle(90, ogre.transform.eulerAngles.y)) < .1f,
                 "Oil Ogre's mission spawn does not apply the tutorial heading conversion.");
             await Frames(2);
             Capture("tutorial-oil-ogre-spawn");
@@ -459,7 +461,7 @@ namespace FFOne.UI
             EnterMissionStep(18);
             AssertMarker(1008);
             var buttercup = tutorial.Actor(1007);
-            Require(buttercup && Mathf.Abs(Mathf.DeltaAngle(95, buttercup.transform.eulerAngles.y)) < .1f,
+            Require(buttercup && Mathf.Abs(Mathf.DeltaAngle(275, buttercup.transform.eulerAngles.y)) < .1f,
                 "Buttercup's mission spawn does not apply the tutorial heading conversion.");
             await Frames(2);
             Capture("tutorial-buttercup-spawn");
@@ -576,7 +578,8 @@ namespace FFOne.UI
             Submit("cancel");
             Require(frontend.Root.Q("quit-dialog") == null, "Cancel did not dismiss the quit menu.");
             tutorial.ExternalInputBlocked = true;
-            tutorial.WarpPlayer(new Vector3(566, -100, 665)); tutorial.FacePlayer(Quaternion.identity);
+            tutorial.WarpPlayer(TutorialController.ToWorld(566, -100, 665));
+            tutorial.FacePlayer(TutorialScenery.Rotation);
             type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
             void Stage(int chapter, int step) => type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { chapter, step, false });
             Stage(0, 3);
@@ -594,8 +597,8 @@ namespace FFOne.UI
                     Require(panels is { Length: > 0 } && panels.All(r => r.sharedMaterial &&
                         r.GetComponent<MeshFilter>().sharedMesh), "The movement boundary has no visible field.");
                     bool jump = lesson.Item2 == 11;
-                    tutorial.WarpPlayer(jump ? new Vector3(555.82f, -105, 654.2f) : TutorialController.StartPosition);
-                    tutorial.FacePlayer(Quaternion.Euler(0, jump ? 42 : 90, 0));
+                    tutorial.WarpPlayer(jump ? TutorialController.ToWorld(555.82f, -105, 654.2f) : TutorialController.StartPosition);
+                    tutorial.FacePlayer(TutorialScenery.Rotation * Quaternion.Euler(0, jump ? 42 : 90, 0));
                     type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
                 }
                 if (lesson == (4, 9)) type.GetMethod("TickAuxiliary", flags).Invoke(tutorial, new object[] { 5.1f });
@@ -606,7 +609,7 @@ namespace FFOne.UI
                 Capture("tutorial-instruction-" + lesson.Item1 + "-" + lesson.Item2);
                 if (lesson == (0, 7))
                 {
-                    tutorial.FacePlayer(Quaternion.identity);
+                    tutorial.FacePlayer(TutorialScenery.Rotation);
                     type.GetMethod("UpdateCamera", flags).Invoke(tutorial, null);
                     await Frames(3);
                     Capture("tutorial-cliff-gap");
@@ -632,7 +635,7 @@ namespace FFOne.UI
                 for (int i = 0; i < 120; i++) type.GetMethod("GroundActors", flags).Invoke(tutorial, new object[] { 1f / 60 });
             }
 
-            var hostile = tutorial.SpawnActor(7000, 2674, tutorial.Player.position + Vector3.forward * 4);
+            var hostile = tutorial.SpawnActor(7000, 2674, tutorial.Player.position + TutorialScenery.Rotation * Vector3.forward * 4);
             Settle();
             var targetActor = hostile.GetComponent<TutorialActor>();
             Stage(1, 2); type.GetField("target", flags).SetValue(tutorial, targetActor);
@@ -686,7 +689,7 @@ namespace FFOne.UI
             Capture("tutorial-combat-danger");
 
             tutorial.RemoveActor(7000);
-            var friendly = tutorial.SpawnActor(7001, 2671, tutorial.Player.position + Vector3.forward * 3);
+            var friendly = tutorial.SpawnActor(7001, 2671, tutorial.Player.position + TutorialScenery.Rotation * Vector3.forward * 3);
             Settle();
             Stage(3, 1); type.GetField("target", flags).SetValue(tutorial, friendly.GetComponent<TutorialActor>());
             type.GetField("currentTask", flags).SetValue(tutorial, 2248);
@@ -732,8 +735,8 @@ namespace FFOne.UI
             void Stage(int step) => Invoke("SetStage", 3, step, false);
             void LookFrom(Vector3 point, float angle)
             {
-                tutorial.WarpPlayer(point);
-                tutorial.FacePlayer(Quaternion.Euler(0, angle, 0));
+                tutorial.WarpPlayer(TutorialController.ToWorld(point));
+                tutorial.FacePlayer(TutorialScenery.Rotation * Quaternion.Euler(0, angle, 0));
                 Field("pitch", 12f);
                 Invoke("UpdateCamera");
             }
@@ -753,7 +756,7 @@ namespace FFOne.UI
 
             int previousTask = Read<int>("currentTask");
             Field("currentTask", 0);
-            var numbuhTwo = tutorial.SpawnActor(1005, 2671, new Vector3(651, -82, 739));
+            var numbuhTwo = tutorial.SpawnActor(1005, 2671, TutorialController.ToWorld(651, -82, 739));
             LookFrom(new Vector3(647, -82, 739), 90);
             Stage(1);
             await Frames(3);
@@ -879,7 +882,8 @@ namespace FFOne.UI
             var keyboard = (Keyboard)InputSystem.AddDevice("RecoveryKeyboard");
             var mouse = (Mouse)InputSystem.AddDevice("RecoveryMouse");
             type.GetMethod("SetStage", flags).Invoke(tutorial, new object[] { 0, 11, false });
-            tutorial.WarpPlayer(TutorialController.StartPosition); tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
+            tutorial.WarpPlayer(TutorialController.StartPosition);
+            tutorial.FacePlayer(Quaternion.Euler(0, TutorialController.StartYaw, 0));
             var motor = tutorial.Player.GetComponent<CharacterController>();
             bool Grounded() => (bool)type.GetMethod("IsPlayerGrounded", flags).Invoke(tutorial, null);
             Time.timeScale = 1;
@@ -899,19 +903,19 @@ namespace FFOne.UI
                     "Mouse steering without a held button failed after the look tutorial.");
                 type.GetField("readCameraMotion", flags).SetValue(tutorial, false);
                 InputState.Change(mouse.delta, Vector2.zero);
-                tutorial.FacePlayer(Quaternion.Euler(0, 90, 0));
+                tutorial.FacePlayer(Quaternion.Euler(0, TutorialController.StartYaw, 0));
                 await Drive(60);
                 Require(Grounded(), "The actual tutorial player could not settle on the authored floor.");
                 var start = tutorial.Player.position;
                 await Drive(30, Key.W); Capture("motion-run");
-                Require(Vector3.Distance(start, tutorial.Player.position) > 1,
-                    $"Forward input did not move the actual tutorial player. enabled={keyboard.enabled}; W={keyboard.wKey.isPressed}; " +
+                Require(Vector3.Dot(tutorial.Player.position - start, Vector3.left) > 1,
+                    $"Forward input did not move the tutorial player west. enabled={keyboard.enabled}; W={keyboard.wKey.isPressed}; " +
                     $"forwardAllowed={tutorial.Stage.Allows(0)}; from={start}; to={tutorial.Player.position}; " +
                     $"menu={type.GetField("mainMenu", flags).GetValue(tutorial)}; journal={type.GetField("journal", flags).GetValue(tutorial)}; " +
                     $"interacting={type.GetField("interacting", flags).GetValue(tutorial)}; eventScene={type.GetField("eventScene", flags).GetValue(tutorial)}; HUD={tutorial.HudConsumedInput}");
                 await Drive(20, Key.S); Capture("motion-backward");
                 await Drive(30, Key.W, Key.D, Key.RightArrow); Capture("motion-turn-strafe");
-                Require(Mathf.Abs(Mathf.DeltaAngle(90, tutorial.Player.eulerAngles.y)) > 30,
+                Require(Mathf.Abs(Mathf.DeltaAngle(TutorialController.StartYaw, tutorial.Player.eulerAngles.y)) > 30,
                     "Turning input did not turn the actual tutorial player.");
                 // Return to the known flat start floor for the jump check;
                 // the steering sample can leave it on a sloped ledge.

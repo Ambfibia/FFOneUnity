@@ -83,9 +83,6 @@ namespace FFOne.UI
                     BindItem(slot, session.Snapshot.Inventory[i], catalog, FFOne.Network.ItemContainer.Inventory, !readOnly);
             }
 
-            string[] captions = language == "ru"
-                ? new[] { "ГОЛОВА", "ЛИЦО", "СПИНА", "КОРПУС", "НОГИ", "ОБУВЬ", "ОРУЖИЕ 1", "ОРУЖИЕ 2", "ТРАНСПОРТ" }
-                : new[] { "HEAD", "FACE", "BACK", "CHEST", "LEGS", "FEET", "WEAPON 1", "WEAPON 2", "VEHICLE" };
             for (int i = 0; i < EquipmentKinds.Length; i++)
             {
                 int kind = EquipmentKinds[i];
@@ -93,7 +90,7 @@ namespace FFOne.UI
                 var id = "equipment-type-" + kind;
                 var slot = slots.Equipment[index] = new InventorySlotView(slotTemplate, id, "inventory-equipment-slot");
                 slot.Button.AddToClassList(id);
-                slot.Caption.text = captions[i];
+                slot.Caption.text = InventoryText("slot." + i);
                 // Match the original draw order: the battery panels sit over equipment.
                 equipment.Insert(i + 1, slot.Button);
                 if (index < session.Snapshot.Equipment.Count)
@@ -115,12 +112,9 @@ namespace FFOne.UI
             var nanoTab = FFView.RequireClass<Button>(root, "inventory-nanos-tab");
             BindTabArtwork(equipmentTab, FFView.RequireClass<VisualElement>(root, "inventory-inactive-equipment"));
             BindTabArtwork(nanoTab, FFView.RequireClass<VisualElement>(root, "inventory-inactive-nanos"));
-            if (language == "ru")
-            {
-                FFView.RequireClass<Label>(equipmentTab, "inventory-equipment-caption").text = "ЭКИПИРОВКА";
-                FFView.RequireClass<Label>(nanoTab, "inventory-nanos-caption").text = "НАНО";
-                FFView.RequireClass<Label>(equipment, "equipment-title-caption").text = "НАДЕТО";
-            }
+            FFView.RequireClass<Label>(equipmentTab, "inventory-equipment-caption").SetCopy(T("ui.inventory.caption.equipment"));
+            FFView.RequireClass<Label>(nanoTab, "inventory-nanos-caption").SetCopy(T("ui.inventory.caption.nanos"));
+            FFView.RequireClass<Label>(equipment, "equipment-title-caption").SetCopy(T("ui.inventory.caption.equipped"));
 
             bool nanoSelected = showNanos;
             void Tab(bool nano)
@@ -169,7 +163,7 @@ namespace FFOne.UI
                     detail.RemoveFromClassList("inventory-item-detail--compare");
                     if (transferFocus) closeItem.Focus();
                 };
-                string equipped = InventoryText("equipped").Trim();
+                string equipped = LocalizedText.Transform(InventoryText("equipped"), value => value.Trim());
                 FFView.RequireClass<Label>(primary, "inventory-detail-equipped").text = equipped;
                 FFView.RequireClass<Label>(comparison, "inventory-detail-equipped").text = equipped;
                 foreach (string role in new[] { "inventory-detail-action", "inventory-detail-secondary", "inventory-detail-trash" })
@@ -234,7 +228,7 @@ namespace FFOne.UI
             FFView.RequireClass<VisualElement>(card, "inventory-detail-slot")
                 .EnableInClassList("inventory-item-restricted", content.UnavailableTo(session.Snapshot));
             FFView.RequireClass<Label>(card, "inventory-detail-level").text =
-                InventoryText("popup.level").Replace("{level}", content.RequiredLevel.ToString());
+                InventoryText("popup.level").Substitute("{level}", content.RequiredLevel.ToString());
             var description = FFView.RequireClass<ScrollView>(card, "inventory-detail-description-box");
             FFView.RequireClass<Label>(description, "inventory-detail-description").text = content.Description;
             description.scrollOffset = Vector2.zero;

@@ -22,6 +22,7 @@ namespace FFOne.UI
             if (!Windows.Open(GameplayWindow.Nanos)) return;
             stationRoot = Windows.View;
             stationRoot.AddToClassList("inventory-at-nano-station");
+            BindNanoPresets(stationRoot);
 #if UNITY_EDITOR
             EnableInventoryNanoPreviewInEditor(stationRoot);
 #endif
@@ -74,7 +75,7 @@ namespace FFOne.UI
 
             var close = AttachControl(panel, "nano-station-close-host", "nano-station-close", "close-nano-card", "",
                 () => { playSound?.Invoke("button"); CloseInventoryDetail(); });
-            close.tooltip = T("Close", "Закрыть");
+            close.tooltip = T("ui.nano_station.close");
             shell.Add(modal);
 
             var tunes = catalog.Tunes(id).OrderByDescending(tune => tune.Skill == nano.SkillId).ToArray();
@@ -116,7 +117,7 @@ namespace FFOne.UI
                 if (!station || !alternative) continue;
                 row.AddToClassList("nano-station-power--action");
                 var activate = AttachControl(row, "nano-station-power-action-host", "nano-station-power-activate",
-                    "tune-" + tune.Id, T("ACTIVATE", "АКТИВИРОВАТЬ"),
+                    "tune-" + tune.Id, T("ui.nano_station.activate"),
                     () => _ = StationSend(id, tune.Skill, 0x31000029,
                         () => travelClient.TuneNanoAsync(id, tune.Id, slots.ToArray(), travelToken)));
                 activate.SetEnabled(stationReply == 0 && (!showCost || state.FusionMatter >= cost && usable >= tune.Count));
@@ -135,7 +136,7 @@ namespace FFOne.UI
                 int index = i;
                 if (equipped >= 0 && equipped != i) continue;
                 string caption = Localized(equipped >= 0 ? "ui.nano_station.unequip" : "ui.nano_station.slot")
-                    .Replace("{slot}", (i + 1).ToString());
+                    .Substitute("{slot}", (i + 1).ToString());
                 var slot = AttachControl(panel, "nano-station-slots", equipped >= 0 ? "nano-station-unequip" : "nano-station-slot",
                     "station-slot-" + i, caption,
                     () => _ = StationSend(id, index, equipped >= 0 ? ProtocolGameplay.NanoUnequipSuccess : ProtocolGameplay.NanoEquipSuccess,
@@ -159,7 +160,7 @@ namespace FFOne.UI
                 string prefix = "nano-station-" + role;
                 SetLabel(row, prefix + "-name", caption);
                 SetLabel(row, prefix + "-value", Localized("ui.inventory.nano.requirement_ratio")
-                    .Replace("{current}", current.ToString()).Replace("{required}", required.ToString()));
+                    .Substitute("{current}", current.ToString()).Substitute("{required}", required.ToString()));
                 var fill = FFView.RequireClass<VisualElement>(row, prefix + "-fill");
                 fill.style.width = Length.Percent(required <= 0 ? 100 : Mathf.Clamp01((float)current / required) * 100);
             }
@@ -179,7 +180,7 @@ namespace FFOne.UI
             if(stationReply!=0 || Windows.View!=stationRoot || disposed || !TravelAvailable)return;
             stationReply=reply;stationRequest=id;stationSlot=slot;playSound?.Invoke("button");
             stationDeadline=Time.unscaledTime+12;
-            ShowNanoCard(stationRoot,id);
+            if (pendingPreset == null) ShowNanoCard(stationRoot,id);
             try { await send(); }
             catch(Exception error){if(!disposed)StationFailure(error.Message);}
         }
@@ -187,6 +188,7 @@ namespace FFOne.UI
         void StationFailure(string message)
         {
             stationReply=0;
+            FinishPreset();
             if(Windows.View==stationRoot && stationRoot?.Q("nano-card-modal")!=null)ShowNanoCard(stationRoot,selectedStationNano);
             Error?.Invoke(message);
         }
@@ -211,8 +213,9 @@ namespace FFOne.UI
             if(!failed && stationReply==ProtocolGameplay.NanoUnequipSuccess && Protocol0104.Read16(p,0)!=stationSlot)return;
             if(!failed && stationReply==0x31000029 && (Protocol0104.Read16(p,0)!=stationRequest || Protocol0104.Read16(p,2)!=stationSlot))return;
             stationReply=0;
+            if (pendingPreset != null) ApplyNextPresetSlot();
             if(Windows.View==stationRoot && stationRoot!=null && stationRoot.Q("nano-card-modal")!=null) ShowNanoCard(stationRoot,selectedStationNano);
-            if(failed) Error?.Invoke(T("Tuning failed.","Настройка не удалась."));
+            if(failed) Error?.Invoke(T("ui.nano_station.tuning_failed"));
         }
     }
 

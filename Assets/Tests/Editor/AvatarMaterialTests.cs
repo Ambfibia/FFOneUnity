@@ -166,6 +166,43 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(1, 108, 80, 89, 101)]
+        [TestCase(2, 70, 91, 116, 130)]
+        public void BlinkRetainsTheOriginalBrowAndOnlyShowsClosedLids(int appearance, int browX, int browY, int lashY, int lidY)
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("This render regression requires a graphics device.");
+            var root = new GameObject("Face decal render");
+            try
+            {
+                var avatar = root.AddComponent<NativeAvatarPreview>();
+                avatar.ApplyHnpc(appearance);
+                Assert.That(avatar.IsReady, Is.True, avatar.LastError);
+                var decal = root.GetComponentsInChildren<SkinnedMeshRenderer>()
+                    .SelectMany(renderer => renderer.sharedMaterials)
+                    .Single(m => m.name.Contains("_face_") && m.renderQueue == 2901);
+                // Sample decal coverage directly, before compositing onto skin.
+                decal.SetFloat("_Cull", 0);
+                decal.SetFloat("_ColorMask", (float)ColorWriteMask.All);
+                decal.SetFloat("_SrcBlend", (float)BlendMode.One);
+                decal.SetFloat("_DstBlend", (float)BlendMode.Zero);
+                decal.mainTextureScale = Vector2.zero;
+                float Coverage(int x, int y)
+                {
+                    decal.mainTextureOffset = new Vector2(x + .5f, 255.5f - y) / 256;
+                    return RenderSurface(decal).a;
+                }
+                float brow = Coverage(browX, browY);
+                Assert.That(brow, Is.GreaterThan(.7f));
+                Assert.That(Coverage(65, lashY), Is.GreaterThan(.7f));
+                avatar.TickBlink(32);
+                Assert.That(Coverage(browX, browY), Is.EqualTo(brow).Within(.01f));
+                Assert.That(Coverage(65, lashY), Is.LessThan(.1f));
+                Assert.That(Coverage(65, lidY), Is.GreaterThan(.7f));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
         [Test]
         public void FusionMaskScrollsHalfATileInTwoSeconds()
         {
@@ -309,6 +346,82 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void WorldToonAffectsSolidObjectsIndependentlyOfTerrainAndGlow()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("This render regression requires a graphics device.");
+            var material = new Material(Shader.Find("FFOne/NativeWorld"));
+            float objects = Shader.GetGlobalFloat("_FFOneToonObjects");
+            float terrain = Shader.GetGlobalFloat("_FFOneToonGround");
+            float cel = Shader.GetGlobalFloat("_FFOneCelShading");
+            try
+            {
+                material.SetFloat("_Cull", 0);
+                Shader.SetGlobalFloat("_FFOneCelShading", 0);
+                Shader.SetGlobalFloat("_FFOneToonObjects", 0);
+                Shader.SetGlobalFloat("_FFOneToonGround", 0);
+                var original = RenderSurface(material);
+                Shader.SetGlobalFloat("_FFOneToonGround", 1);
+                Assert.That(RenderSurface(material), Is.EqualTo(original));
+                Shader.SetGlobalFloat("_FFOneToonObjects", 1);
+                var lit = RenderSurface(material);
+                Assert.That(lit.r, Is.GreaterThan(original.r + .1f));
+                Assert.That(lit.a, Is.EqualTo(original.a));
+                material.SetFloat("_DstBlend", (int)BlendMode.One);
+                Assert.That(RenderSurface(material), Is.EqualTo(original));
+            }
+            finally
+            {
+                Shader.SetGlobalFloat("_FFOneToonObjects", objects);
+                Shader.SetGlobalFloat("_FFOneToonGround", terrain);
+                Shader.SetGlobalFloat("_FFOneCelShading", cel);
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        [Test]
+        public void WorldCelHasTwoLightLevelsAndKeepsGlowAndAlpha()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("This render regression requires a graphics device.");
+            var material = new Material(Shader.Find("FFOne/NativeWorld"));
+            var paint = Ramp(new Color(.54f, .34f, .19f, .75f));
+            float objects = Shader.GetGlobalFloat("_FFOneToonObjects");
+            float cel = Shader.GetGlobalFloat("_FFOneCelShading");
+            try
+            {
+                material.SetFloat("_Cull", 0);
+                material.SetTexture("_MainTex", paint);
+                Shader.SetGlobalFloat("_FFOneToonObjects", 0);
+                Shader.SetGlobalFloat("_FFOneCelShading", 0);
+                var original = RenderSurface(material);
+                Shader.SetGlobalFloat("_FFOneCelShading", 1);
+                var light = RenderSurface(material);
+                var oblique = new Vector3(.8f, 0, .6f);
+                Assert.That(RenderSurface(material, sun: oblique), Is.EqualTo(light));
+                var shade = RenderSurface(material, sun: Vector3.right);
+                Assert.That(light.r, Is.GreaterThan(shade.r + .1f));
+                Assert.That(shade, Is.EqualTo(RenderSurface(material, sun: Vector3.back)));
+                Assert.That(light.a, Is.EqualTo(original.a));
+                Assert.That(shade.a, Is.EqualTo(original.a));
+                Shader.SetGlobalFloat("_FFOneToonObjects", 1);
+                Assert.That(RenderSurface(material, sun: oblique).r, Is.LessThan(light.r));
+                material.SetFloat("_GlowMask", 1);
+                material.SetTexture("_BumpMap", Texture2D.whiteTexture);
+                var glow = RenderSurface(material);
+                Shader.SetGlobalFloat("_FFOneCelShading", 0);
+                Assert.That(RenderSurface(material), Is.EqualTo(glow));
+            }
+            finally
+            {
+                Shader.SetGlobalFloat("_FFOneToonObjects", objects);
+                Shader.SetGlobalFloat("_FFOneCelShading", cel);
+                Object.DestroyImmediate(paint);
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        [Test]
         public void RailCrossingTheCameraDoesNotBringFarFogToTheNearPlane()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
@@ -406,7 +519,7 @@ namespace FFOne.Tests
         static Vector3 Rgb(Color color) => new Vector3(color.r, color.g, color.b);
 
         static Color RenderSurface(Material material, float seconds = 0, Vector3 camera = default,
-            Vector4 fog = default, float? foliageDepth = null, float depthSlope = 0)
+            Vector4 fog = default, float? foliageDepth = null, float depthSlope = 0, Vector3? sun = null)
         {
             var mesh = new Mesh {
                 vertices = new[] { new Vector3(-.9f, -.9f, -1 + depthSlope), new Vector3(.9f, -.9f, -1 - depthSlope),
@@ -435,7 +548,7 @@ namespace FFOne.Tests
                 // Match ScriptableRenderer.SetCameraMatricesAndPos. The command
                 // converts the projection to GPU space, including reversed Z.
                 commands.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, .01f, 10));
-                commands.SetGlobalVector("_MainLightPosition", new Vector4(0, 0, 1, 0));
+                commands.SetGlobalVector("_MainLightPosition", sun ?? Vector3.forward);
                 commands.SetGlobalVector("_WorldSpaceCameraPos", new Vector4(camera.x, camera.y, camera.z, 1));
                 commands.SetGlobalVector("_Time", new Vector4(seconds / 20, seconds, seconds * 2, seconds * 3));
                 commands.SetGlobalVector("_FFWorldFog", fog);

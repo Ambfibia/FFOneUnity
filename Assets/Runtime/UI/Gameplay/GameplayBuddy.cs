@@ -41,7 +41,7 @@ namespace FFOne.UI
             buddyList = SocialRole<ScrollView>(buddyPanel, "buddy-rows");
             buddyDelete = BindSocialButton(buddyPanel, "buddy-delete", "", () => {
                 var buddy = SelectedChatFriend; if (buddy == null || !SocialAvailable) return;
-                ShowPrompt(T("DELETE BUDDY?", "УДАЛИТЬ ДРУГА?"), buddy.Name, null,
+                ShowPrompt(T("ui.buddy.delete_buddy"), buddy.Name, null,
                     _ => SelectedChatFriend?.Uid == buddy.Uid ? SocialSend(() => socialClient.RemoveFriendAsync(buddy.Slot, buddy.Uid, false, socialToken)) : Task.CompletedTask,
                     null, "ui/en/gameplay/chat/icons/buddy");
             });
@@ -57,9 +57,9 @@ namespace FFOne.UI
                     RefreshBuddy();
                 }
                 if (raceRunning)
-                    ConfirmRaceExit(T("Warp to buddy: ", "К другу: ") + buddy.Name, WarpToBuddy);
+                    ConfirmRaceExit(T("ui.buddy.warp_to_buddy") + buddy.Name, WarpToBuddy);
                 else
-                    ShowPrompt(T("WARP TO BUDDY?", "ПЕРЕМЕСТИТЬСЯ К ДРУГУ?"), buddy.Name, null, _ => WarpToBuddy(), null, "ui/en/gameplay/chat/icons/buddy");
+                    ShowPrompt(T("ui.buddy.warp_to_buddy_2"), buddy.Name, null, _ => WarpToBuddy(), null, "ui/en/gameplay/chat/icons/buddy");
             });
             buddyAdd = BindSocialButton(buddyPanel, "buddy-add", "", OpenBuddyEntry);
             LocalizeBuddy();
@@ -69,12 +69,12 @@ namespace FFOne.UI
         void LocalizeBuddy()
         {
             buddyHeading.text = FFStyle.Caption(BuddyText("title"));
-            buddyDelete.text = T("DELETE", "УДАЛИТЬ");
+            buddyDelete.text = T("ui.buddy.delete");
             buddyWarp.text = FFStyle.Caption(BuddyText("warp"));
             buddyAdd.text = FFStyle.Caption(BuddyText("add"));
             if (buddyMore != null)
             {
-                buddyMore.text = T("MORE", "ЕЩЁ");
+                buddyMore.text = T("ui.buddy.more");
                 buddyMore.tooltip = SocialTitle;
             }
             FFWidgets.FitTree(buddyPanel);
@@ -125,7 +125,7 @@ namespace FFOne.UI
             var instruction = SocialRole<Label>(panel, "buddy-add-instruction");
             instruction.text = BuddyText("add_instruction");
             var field = SocialRole<TextField>(panel, "buddy-full-name");
-            BindSocialButton(panel, "buddy-add-cancel", T("CANCEL", "ОТМЕНА"),
+            BindSocialButton(panel, "buddy-add-cancel", T("ui.buddy.cancel"),
                 () => { playSound?.Invoke("no_button"); CloseBuddyEntry(); });
             void Submit()
             {
@@ -161,8 +161,8 @@ namespace FFOne.UI
             if (warpBuddyUid == 0 || !local && Protocol0104.Read64(frame.Payload, 0) != warpBuddyUid) return true;
             warpBuddyUid = 0;
             if (local) { nextBuddyWarp = Time.unscaledTime + 60; Windows.Close(); }
-            else Error?.Invoke(frame.PacketType == 0x310000db ? T("Your buddy is on a different shard.", "Ваш друг находится на другом сервере.") :
-                T("Unable to warp to this buddy.", "Не удалось переместиться к другу."));
+            else Error?.Invoke(frame.PacketType == 0x310000db ? T("ui.buddy.your_buddy_is_on_a_different_shard") :
+                T("ui.buddy.unable_to_warp_to_this_buddy"));
             RefreshBuddy(); return true;
         }
     }

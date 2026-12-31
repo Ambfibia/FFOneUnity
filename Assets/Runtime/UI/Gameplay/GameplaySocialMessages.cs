@@ -25,8 +25,8 @@ namespace FFOne.UI
         float invitationStart;
         int invitationSeconds;
         bool expandedInvitation, allowBuddyInvites=true;
-        bool InvitationBlocked => interactionSuspended || gameGuide != null || buddyEntry != null || prompt != null || TradeWindowActive;
-        bool CanExpandInvitation => currentInvitation != null && !expandedInvitation && !InvitationBlocked;
+        bool InvitationBlocked => DetachedCameraActive || interactionSuspended || gameGuide != null || buddyEntry != null || prompt != null || TradeWindowActive;
+        bool CanExpandInvitation => !EditingTranslation && currentInvitation != null && !expandedInvitation && !InvitationBlocked;
         WorldEntity selectedPeer;
 
         internal bool OpenPlayer(WorldEntity peer)
@@ -51,7 +51,7 @@ namespace FFOne.UI
             var name = SocialRole<Label>(panel, "player-name");
             name.text = FFStyle.Caption(peer.Character.DisplayName);
             AutoFit(name);
-            BindSocialButton(panel, "player-dismiss", "", () => Windows.Close()).tooltip = T("CLOSE", "ЗАКРЫТЬ");
+            BindSocialButton(panel, "player-dismiss", "", () => Windows.Close()).tooltip = T("ui.social_messages.close");
             FriendInfo buddy = null;
             var offer = BindAction("trade", () => OfferTrade(peer.Id));
             var invite = BindAction("group", () => SocialSend(() => socialClient.InviteGroupAsync(peer.Id, socialToken)));
@@ -99,8 +99,8 @@ namespace FFOne.UI
         }
 
         string InvitationText(string suffix) => FFOne.Content.LocalizationCatalog.Lookup(
-            currentInvitation.Key + suffix, language).Replace("{name}", currentInvitation.Sender)
-                .Replace("{seconds}", invitationSeconds.ToString());
+            currentInvitation.Key + suffix, language).Substitute("{name}", currentInvitation.Sender)
+                .Substitute("{seconds}", invitationSeconds.ToString());
 
         void QueueInvitation(bool group, string sender, Func<bool,Task> answer)
         {
@@ -164,8 +164,8 @@ namespace FFOne.UI
             invitationExpiration.text = InvitationText("expiration");
             var decline = FFView.RequireClass<Button>(card, "nanocom-invitation-decline");
             var accept = FFView.RequireClass<Button>(card, "nanocom-invitation-accept");
-            decline.text = T("DECLINE", "ОТКЛОНИТЬ");
-            accept.text = T("ACCEPT", "ПРИНЯТЬ");
+            decline.text = T("ui.social_messages.decline");
+            accept.text = T("ui.social_messages.accept");
             decline.clicked += () => _ = AnswerInvitation(false, true);
             accept.clicked += () => _ = AnswerInvitation(true, true);
             AutoFit(decline);

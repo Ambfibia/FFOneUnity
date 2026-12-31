@@ -93,7 +93,7 @@ namespace FFOne.Tests
             Assert.AreEqual(2, announcement[1]);
             Assert.AreEqual(5, Protocol0104.Read32(announcement, 4));
             Assert.AreEqual("Привет всем", Protocol0104.ReadUtf16(announcement, 8, 512));
-            string Read(uint type, byte[] payload) => GameplayUiController.AdministrationReply(new ProtocolFrame(type, payload), false);
+            string Read(uint type, byte[] payload) => GameplayUiController.AdministrationReply(new ProtocolFrame(type, payload), false).Resolve("en");
             StringAssert.Contains("Привет всем", Read(0x310000c2, announcement));
             StringAssert.Contains("2 (12)", Read(0x310000fa, ProtocolTravel.Words(1, 2, 1, 8, 2, 12)));
             StringAssert.Contains("already", Read(0x310000fc, ProtocolTravel.Words(2)));

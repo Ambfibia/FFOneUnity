@@ -130,7 +130,7 @@ namespace FFOne.UI
                 description.text = copy.description;
                 FFWidgets.AutoFit(description);
                 var button = FFView.RequireClass<Button>(row, "nano-reward-select");
-                button.text = T("SELECT", "ВЫБРАТЬ");
+                button.text = T("ui.nano_reward.select");
                 FFWidgets.AutoFit(button);
                 button.clicked += () => _ = SelectRewardPower(power);
             }
@@ -160,7 +160,7 @@ namespace FFOne.UI
             if (!rewardPreview || rewardAckAt >= 0) return;
             if (frame.PacketType == 0x31000055 && pendingRewardSkill != 0)
             {
-                ResetRewardSelection(T("Tuning failed.", "Настройка не удалась."));
+                ResetRewardSelection(T("ui.nano_reward.tuning_failed"));
                 return;
             }
             // ApplyNanoTune has already published the authoritative power. A
@@ -177,7 +177,7 @@ namespace FFOne.UI
         {
             pendingRewardSkill = 0;
             rewardPanel.SetEnabled(true);
-            rewardError.text = message + T(" Retry or press Esc to defer.", " Повторите или нажмите Esc, чтобы отложить.");
+            rewardError.text = message + T("ui.nano_reward.retry_or_press_esc_to_defer");
             FFWidgets.AutoFit(rewardError);
             FFWidgets.FocusWindow(rewardView);
             Error?.Invoke(message);
@@ -236,7 +236,7 @@ namespace FFOne.UI
                     EndNanoReward();
             }
             else if (pendingRewardSkill != 0 && rewardAckAt < 0 && now-rewardRequestedAt > 12)
-                ResetRewardSelection(T("No tuning response.","Нет ответа на настройку."));
+                ResetRewardSelection(T("ui.nano_reward.no_tuning_response"));
         }
 
         void EndNanoReward()

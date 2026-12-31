@@ -79,10 +79,9 @@ namespace FFOne.UI
 
             public void Bind(GameplayItemPresentation item, GameplayItemPresentation baseline)
             {
-                bool ru = language == "ru";
-                SetRating(ratings, "point", ru ? "Урон" : "Point", item.PointRating, baseline?.PointRating ?? (inventoryPopup ? 0 : item.PointRating));
-                SetRating(ratings, "group", ru ? "По группе" : "Group", item.GroupRating, baseline?.GroupRating ?? (inventoryPopup ? 0 : item.GroupRating));
-                SetRating(ratings, "defense", ru ? "Защита" : "Defense", item.DefenseRating, baseline?.DefenseRating ?? (inventoryPopup ? 0 : item.DefenseRating));
+                SetRating(ratings, "point", LocalizationCatalog.Lookup("ui.croc_pot.point", language), item.PointRating, baseline?.PointRating ?? (inventoryPopup ? 0 : item.PointRating));
+                SetRating(ratings, "group", LocalizationCatalog.Lookup("ui.croc_pot.group", language), item.GroupRating, baseline?.GroupRating ?? (inventoryPopup ? 0 : item.GroupRating));
+                SetRating(ratings, "defense", LocalizationCatalog.Lookup("ui.croc_pot.defense", language), item.DefenseRating, baseline?.DefenseRating ?? (inventoryPopup ? 0 : item.DefenseRating));
 
                 string kind = item.ItemType switch { 0 => "weapon", 1 => "body", 2 => "legs", 3 => "shoes", _ => null };
                 string quality = item.Rarity switch
@@ -92,10 +91,10 @@ namespace FFOne.UI
                 string unavailable = Copy("range.not_applicable");
                 type.text = item.ItemType switch
                 {
-                    4 => ru ? "Голова" : "Head",
-                    5 => ru ? "Лицо" : "Face",
-                    6 => ru ? "Спина" : "Back",
-                    10 => ru ? "Транспорт" : "Vehicle",
+                    4 => LocalizationCatalog.Lookup("ui.croc_pot.head", language),
+                    5 => LocalizationCatalog.Lookup("ui.croc_pot.face", language),
+                    6 => LocalizationCatalog.Lookup("ui.croc_pot.back", language),
+                    10 => LocalizationCatalog.Lookup("ui.croc_pot.vehicle", language),
                     _ => kind == null ? unavailable : Copy("type." + kind)
                 };
                 range.text = item.AttackRange?.ToString("0.##") ?? unavailable;
@@ -136,7 +135,7 @@ namespace FFOne.UI
                 }
                 bool vehicle = item.ItemType == 10;
                 rangeCaption.text = Inventory(vehicle ? "popup.speed" : "popup.range");
-                if (vehicle) range.text = item.VehicleSpeed + (language == "ru" ? " класс" : " Class");
+                if (vehicle) range.text = LocalizationCatalog.Lookup("ui.croc_pot.class", language).WithPrefix(item.VehicleSpeed.ToString());
                 range.EnableInClassList("inventory-range--unavailable", !vehicle && !item.AttackRange.HasValue);
                 trade.EnableInClassList("inventory-trade--allowed", item.Tradable);
             }
@@ -207,7 +206,7 @@ namespace FFOne.UI
             template.RemoveFromHierarchy();
             var view = new CrocView(panel, overlay, language);
             panel.userData = view;
-            FFView.RequireClass<Label>(overlay, "croc-wait-label").text = T("ATTEMPTING COMBINATION", "ОБЪЕДИНЯЕМ ПРЕДМЕТЫ");
+            FFView.RequireClass<Label>(overlay, "croc-wait-label").text = T("ui.croc_pot.attempting_combination");
 
             void Localize(VisualElement parent, string role, string key, bool upper = true)
             {
@@ -527,9 +526,9 @@ namespace FFOne.UI
 
         void CrocMessage(string message, bool returned = false)
         {
-            var lines = message.Split(new[] { '\n' }, 2);
-            var dialog = new GameplayPrompt(layers.Host(UiLayer.Dialog), lines.Length > 1 ? lines[0] : CrocText("title"),
-                lines.Length > 1 ? lines[1] : message, language == "ru", null, _ => Task.CompletedTask, null,
+            bool hasTitle = message.Contains('\n');
+            var dialog = new GameplayPrompt(layers.Host(UiLayer.Dialog), hasTitle ? message.MessagePart(0) : CrocText("title"),
+                hasTitle ? message.MessagePart(1) : message, language == "ru", null, _ => Task.CompletedTask, null,
                 text => Error?.Invoke(text), playSound, CrocArt + "npc-icon", acknowledgementOnly: true);
             if (returned)
             {
@@ -632,7 +631,7 @@ namespace FFOne.UI
             else if (!reply.Failed) playSound?.Invoke("crocpot_fail");
             RefreshTravel();
             if (Windows.Current != GameplayWindow.Travel) return;
-            if (reply.Failed) CrocMessage(CrocText("error.wire").Replace("{error_code}", reply.Error.ToString()));
+            if (reply.Failed) CrocMessage(CrocText("error.wire").Substitute("{error_code}", reply.Error.ToString()));
             else if (!reply.Combined) CrocMessage(CrocText("modal.combination_failed"), returned: true);
         }
 
@@ -642,7 +641,7 @@ namespace FFOne.UI
             if (panel?.userData is not CrocView view) return;
             var catalog = GameplayUiCatalog.Load();
             string Level(GameplayItemPresentation item) =>
-                item == null ? "" : CrocText("item.level").Replace("{level}", item.RequiredLevel.ToString());
+                item == null ? "" : CrocText("item.level").Substitute("{level}", item.RequiredLevel.ToString());
 
             void BindDetails(CrocDetails details, GameplayItemPresentation item)
             {

@@ -112,7 +112,8 @@ namespace FFOne.Tests
         {
             Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(6000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Future));
             Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(2000, 0, 6000)), Is.EqualTo(RetrobutionMapLayout.Dark));
-            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(1000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Tutorial));
+            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(1000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Overworld));
+            Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(5712, 0, 193)), Is.EqualTo(RetrobutionMapLayout.Future));
             Assert.That(RetrobutionMapLayout.Zone(0, new Vector3(4000, 0, 4000)), Is.EqualTo(RetrobutionMapLayout.Overworld));
             Assert.That(RetrobutionMapLayout.Zone(1, new Vector3(6000, 0, 1000)), Is.EqualTo(RetrobutionMapLayout.Unavailable));
         }
@@ -171,7 +172,11 @@ namespace FFOne.Tests
             Assert.That(full, Is.EqualTo(new Rect(0, 0, 1, 1)));
             Rect zoom = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Future, 2, Vector2.one);
             Rect bounds = RetrobutionMapLayout.Bounds(RetrobutionMapLayout.Future);
-            Assert.That(zoom.xMin, Is.EqualTo(bounds.xMin).Within(.00001f));
+            Assert.That(zoom.xMax, Is.EqualTo(bounds.xMax).Within(.00001f));
+            Rect west = RetrobutionMapLayout.Camera(RetrobutionMapLayout.Future, 2, Vector2.zero);
+            Assert.That(west.xMin, Is.EqualTo(bounds.xMin).Within(.00001f));
+            var ship = RetrobutionMapLayout.Marker(new Vector3(5658, 0, 336), west, new Rect(0, 0, 950, 624));
+            Assert.True(RetrobutionMapLayout.ClickArea.Contains(ship), "Dexter's ship should clear the frame.");
             Assert.That(zoom.yMax, Is.EqualTo(bounds.yMax).Within(.00001f));
             Assert.That(zoom.width, Is.EqualTo(.25f));
             Assert.That(zoom.height, Is.EqualTo(.25f * .6568421f));

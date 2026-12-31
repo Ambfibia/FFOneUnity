@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using FFOne.UI;
+using FFOne.World;
 using UnityEngine;
 
 namespace FFOne.Tutorial
@@ -115,18 +116,21 @@ namespace FFOne.Tutorial
                     auxiliaryPointer = FFOne.Content.ContentAssets.Load<Texture2D>("ui/en/gameplay/tutorial/" + action.Text); auxiliaryPointerAnchor = action.Anchor; break;
                 case TutorialAuxiliaryCommand.HidePicture: auxiliaryPicture = auxiliaryPointer = null; break;
                 case TutorialAuxiliaryCommand.Primary:
-                    if (AuxiliaryPresentationVisible) instruction = action.Value == 0 ? LocalizeLiteral(action.Text) : Localized("content.tutorial.scene.2." + action.Value); break;
-                case TutorialAuxiliaryCommand.Secondary: auxiliarySecondary = LocalizeLiteral(action.Text); break;
+                    if (AuxiliaryPresentationVisible) instruction = action.Value == 0 ? Localized(action.Text) : Localized("content.tutorial.scene.2." + action.Value); break;
+                case TutorialAuxiliaryCommand.Secondary: auxiliarySecondary = Localized(action.Text); break;
                 case TutorialAuxiliaryCommand.ClearText: instruction = auxiliarySecondary = ""; break;
                 case TutorialAuxiliaryCommand.Preload: effects.Preload(action.Value); break;
                 case TutorialAuxiliaryCommand.Message:
-                    QueueTutorialCall(new MissionCall(action.Value, LocalizeLiteral(action.Text), Language));
+                    QueueTutorialCall(new MissionCall(action.Value, Localized(action.Text), Language));
                     break;
                 case TutorialAuxiliaryCommand.SpawnNumbuhTwo:
-                    SpawnActor(1005, 2671, new Vector3(651, -82, 739)); break;
+                    SpawnActor(1005, 2671, ToWorld(651, -82, 739)); break;
                 case TutorialAuxiliaryCommand.NumbuhTwoMarker:
                     auxiliaryWaypoint = 1005; break;
-                case TutorialAuxiliaryCommand.NumbuhTwoAngle: Actor(1005).transform.rotation = Quaternion.Euler(0, action.Value + 180, 0); break;
+                case TutorialAuxiliaryCommand.NumbuhTwoAngle:
+                    Actor(1005).transform.rotation = TutorialScenery.Rotation *
+                        Quaternion.Euler(0, WorldCoordinates.FromServerHeading(action.Value), 0);
+                    break;
                 case TutorialAuxiliaryCommand.NumbuhTwoAnimation: Animate(Actor(1005), action.Text); break;
                 case TutorialAuxiliaryCommand.MyPoint: auxiliaryMyPoint = action.Value != 0; break;
                 case TutorialAuxiliaryCommand.WaypointFlash: auxiliaryWaypointFlash = action.Value != 0; break;

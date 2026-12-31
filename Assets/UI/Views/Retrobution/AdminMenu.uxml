@@ -43,8 +43,36 @@
           <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
           <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
         </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-motion">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
       </ui:VisualElement>
       <ui:VisualElement class="ff-admin-body">
+        <ui:VisualElement class="ff-admin-line ff-admin-motion-panel ff-admin-hidden">
+          <ui:VisualElement class="ff-motion-controls">
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-motion-vehicles" />
+              <ui:Button class="ff-button ff-button--primary ff-motion-walking" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-motion-vehicle-options">
+              <ui:DropdownField class="ff-motion-choice ff-motion-select" />
+              <ui:Label class="ff-motion-title ff-motion-graph-title" />
+              <ui:VisualElement class="ff-motion-graph" picking-mode="Ignore" />
+              <ui:Label class="ff-motion-summary" />
+              <ui:Label class="ff-motion-title ff-motion-from" />
+              <ui:DropdownField class="ff-motion-choice ff-motion-source" />
+              <ui:Button class="ff-button ff-button--primary ff-motion-copy" />
+            </ui:VisualElement>
+            <ui:Label class="ff-copy ff-motion-walk-hint ff-admin-hidden" />
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-motion-save" />
+              <ui:Button class="ff-button ff-button--primary ff-motion-export" />
+              <ui:Button class="ff-button ff-button--primary ff-motion-import" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:ScrollView class="retro-scrollbar ff-motion-rows" horizontal-scroller-visibility="Hidden" />
+        </ui:VisualElement>
         <ui:VisualElement class="ff-admin-line ff-admin-catalog">
           <ui:VisualElement class="ff-admin-browser">
             <ui:VisualElement class="ff-admin-line ff-admin-filters">
@@ -175,6 +203,10 @@
           <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-fm" />
           <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-batteryW" />
           <ui:Instance template="AdminParameter" class="ff-admin-parameter ff-admin-stat-batteryN" />
+          <ui:VisualElement class="ff-admin-line ff-admin-actions ff-l10n-tools">
+            <ui:Button class="ff-button ff-button--primary ff-l10n-toggle" />
+            <ui:Button class="ff-button ff-button--primary ff-l10n-changes" />
+          </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement class="ff-admin-line ff-admin-map ff-admin-hidden">
           <ui:Image class="ff-admin-map-image" scale-mode="StretchToFill" picking-mode="Position">
@@ -210,9 +242,76 @@
             <ui:Button class="ff-button ff-admin-switch ff-admin-viewnetinfo" />
             <ui:Button class="ff-button ff-admin-switch ff-admin-camera" />
           </ui:VisualElement>
+          <ui:VisualElement class="ff-admin-grid ff-admin-actions">
+            <ui:Button class="ff-button ff-button--primary ff-admin-free-camera" />
+            <ui:Button class="ff-button ff-button--primary ff-report-open" />
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-report-panel ff-admin-hidden">
+            <ui:Label class="ff-label ff-report-title" />
+            <ui:VisualElement class="ff-admin-line">
+              <ui:Label text="X" /><ui:TextField class="ff-input ff-report-axis ff-report-x" max-length="11" />
+              <ui:Label text="Y" /><ui:TextField class="ff-input ff-report-axis ff-report-y" max-length="11" />
+              <ui:Label text="Z" /><ui:TextField class="ff-input ff-report-axis ff-report-z" max-length="11" />
+              <ui:Button class="ff-button ff-button--primary ff-report-here" />
+            </ui:VisualElement>
+            <ui:Label class="ff-report-description" />
+            <ui:TextField class="ff-input retro-scrollbar ff-report-text" multiline="true" max-length="4096" vertical-scroller-visibility="Auto" />
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-report-save" />
+              <ui:Button class="ff-button ff-button--primary ff-report-back" />
+            </ui:VisualElement>
+          </ui:VisualElement>
         </ui:VisualElement>
       </ui:VisualElement>
       <ui:Label class="ff-admin-status" enable-rich-text="false" />
+    </ui:VisualElement>
+    <ui:VisualElement class="ff-screen ff-l10n-dialog ff-admin-hidden" picking-mode="Position">
+      <ui:VisualElement class="ff-admin-window ff-l10n-window">
+        <ui:VisualElement class="ff-admin-line ff-admin-header">
+          <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
+          <ui:Label class="ff-label ff-admin-title ff-l10n-title" />
+          <ui:Button class="ff-button ff-admin-close ff-l10n-close" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-body ff-l10n-body">
+          <ui:VisualElement class="ff-l10n-edit">
+            <ui:Label class="ff-l10n-key" enable-rich-text="false" />
+            <ui:VisualElement class="ff-admin-line ff-admin-texts">
+              <ui:VisualElement class="ff-admin-language">
+                <ui:Label text="English" />
+                <ui:TextField class="ff-input retro-scrollbar ff-l10n-en" multiline="true" vertical-scroller-visibility="Auto" />
+              </ui:VisualElement>
+              <ui:VisualElement class="ff-admin-language">
+                <ui:Label text="Русский" />
+                <ui:TextField class="ff-input retro-scrollbar ff-l10n-ru" multiline="true" vertical-scroller-visibility="Auto" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label class="ff-l10n-tokens" enable-rich-text="false" />
+            <ui:VisualElement class="ff-admin-line ff-admin-actions">
+              <ui:Button class="ff-button ff-button--primary ff-l10n-original" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-list" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-cancel" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-save" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-l10n-history">
+            <ui:TextField class="ff-input ff-l10n-search" />
+            <ui:ListView class="ff-l10n-records retro-scrollbar" fixed-item-height="26" selection-type="Single" />
+            <ui:Label class="ff-admin-empty ff-l10n-empty" />
+            <ui:Label class="ff-l10n-path" enable-rich-text="false" />
+            <ui:VisualElement class="ff-admin-line ff-admin-actions ff-l10n-actions">
+              <ui:Button class="ff-button ff-button--primary ff-l10n-folder" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-undo" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-reset" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-done" />
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-admin-actions ff-l10n-confirm ff-admin-hidden">
+              <ui:Button class="ff-button ff-button--primary ff-admin-confirm-delete ff-l10n-confirm-reset" />
+              <ui:Button class="ff-button ff-button--primary ff-l10n-keep" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label class="ff-admin-status ff-l10n-status" enable-rich-text="false" />
+      </ui:VisualElement>
     </ui:VisualElement>
   </ui:VisualElement>
 </ui:UXML>

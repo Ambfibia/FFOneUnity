@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -52,9 +53,9 @@ namespace FFOne.UI
             }
             var yes = FFView.RequireClass<Button>(View, "gameplay-prompt-confirm");
             var no = FFView.RequireClass<Button>(View, "gameplay-prompt-cancel");
-            yes.text = deleteMission ? (russian ? "УДАЛИТЬ ЗАДАНИЕ" : "DELETE MISSION") :
-                deleteItem ? (russian ? "УДАЛИТЬ" : "DELETE") : (russian ? "ОК" : "OKAY");
-            no.text = russian ? "ОТМЕНА" : "CANCEL";
+            string confirmKey = deleteMission ? "ui.prompt.delete_mission" : deleteItem ? "ui.prompt.delete" : "ui.prompt.okay";
+            yes.SetCopy(LocalizationCatalog.Lookup(confirmKey, russian ? "ru" : "en"));
+            no.SetCopy(LocalizationCatalog.Lookup("ui.prompt.cancel", russian ? "ru" : "en"));
             View.EnableInClassList("gameplay-prompt--waiting", confirm == null);
             BindActions(parent, value, yes, no, confirm, cancel, error, sound, deleteMission);
             if (acknowledgementOnly)

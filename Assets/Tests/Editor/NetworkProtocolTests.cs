@@ -58,6 +58,30 @@ namespace FFOne.Tests
             Assert.Throws<ArgumentException>(() => Protocol0104.LoginPayload("canonical", "bad\0secret", true));
         }
 
+        [TestCase(55, 126, 55, 126, 2, 0u)]
+        [TestCase(0x1000000, 0x1FFFFFF, 0, 255, 0x32, 0xFFFF0000u)]
+        [TestCase(0x1FFFFFF, 0x1000000, 255, 0, 0x32, 0x0000FFFFu)]
+        [TestCase(0x1918B24, 10, 0x91, 10, 0x12, 0x00008B24u)]
+        [TestCase(54, 0x1000001, 54, 0, 0x22, 0x00010000u)]
+        [TestCase(0x1123456, 0x1ABCDEF, 0x12, 0xAB, 0x32, 0xCDEF3456u)]
+        public void AppearancePreservesIndexedAndRgbColors(int hair, int eyes, int hairByte, int eyeByte, int body, uint packed)
+        {
+            var style = new CharacterStyle { HairColor = hair, EyeColor = eyes, Body = 2 };
+            byte[] data = ProtocolBarber.Appearance(new CharacterInfo { Style = style });
+            Assert.AreEqual(76, data.Length);
+            Assert.AreEqual(hairByte, data[65]);
+            Assert.AreEqual(eyeByte, data[67]);
+            Assert.AreEqual(body, data[69]);
+            Assert.AreEqual(packed, unchecked((uint)Protocol0104.Read32(data, 72)));
+            var payload = new byte[204];
+            data.CopyTo(payload, 4);
+            var decoded = Protocol0104.ReadStyle(payload, 4, 80);
+            Assert.AreEqual(hair, decoded.HairColor);
+            Assert.AreEqual(eyes, decoded.EyeColor);
+            Assert.AreEqual(2, decoded.Body);
+            Assert.AreEqual(0, decoded.Class);
+        }
+
         [Test]
         public void CharacterSnapshotKeepsAuthoritativeUidAppearanceEquipmentAndSignedCoordinates()
         {

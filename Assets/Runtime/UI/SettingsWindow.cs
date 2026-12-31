@@ -13,12 +13,12 @@ namespace FFOne.UI
         readonly VisualElement host, overlay, window, popup, message, messageBox;
         readonly Label messageText;
         readonly Button messageOk;
-        readonly Button[] tabButtons = new Button[4];
-        readonly VisualElement[] pages = new VisualElement[4];
+        static readonly string[] tabs = { "graphics", "audio", "game-ui", "gameplay", "social", "admin", "controls" };
+        readonly Button[] tabButtons = new Button[tabs.Length];
+        readonly VisualElement[] pages = new VisualElement[tabs.Length];
         VisualElement dropdown, popupFocus;
         readonly List<(TextElement Element, string Key, string Fallback)> captions = new();
         readonly List<Action> refreshers = new();
-        readonly string[] tabs = { "graphics", "game-ui", "social", "controls" };
         public SettingsPreferences Preferences { get; }
         public bool Visible => overlay.ClassListContains("option-overlay--open");
         public event Action<string, string> LocaleChanged;
@@ -53,9 +53,13 @@ namespace FFOne.UI
                 tabButtons[i].clicked += () => SelectTab(tab);
             }
             B("settings-close").clicked += Close;
+            cameraSettings = B("camera-settings");
+            cameraBack = B("camera-back");
+            cameraSettings.clicked += () => ShowCamera(true);
+            cameraBack.clicked += () => ShowCamera(false);
             B("settings-apply").clicked += () => Execute(() => { Preferences.Apply(); Refresh(); });
             B("settings-save").clicked += () => Execute(() => { Preferences.Apply(); Hide(); });
-            foreach (string group in new[] { "graphics", "sound", "display", "colors", "social", "input", "camera" })
+            foreach (string group in new[] { "graphics", "sound", "display", "gameplay", "colors", "social", "input", "camera", "admin-camera" })
             { string captured = group; B("default-" + group).clicked += () => Execute(() => { Preferences.Reset(captured); Refresh(); }); }
             window.Query<Button>(className: "option-radio").ForEach(BindRadio);
             window.Query<Slider>(className: "option-slider").ForEach(BindSlider);
@@ -99,7 +103,12 @@ namespace FFOne.UI
                         LocaleChanged?.Invoke(key, locale);
                     });
             }
-            BindResolution(); BindPalettes(); BindMappings();
+            BindResolution(); BindPalettes(); BindMappings(); BindSpeedEffects(); BindUpscaler();
+            BindChoice("nvidia-latency", new[]
+            {
+                ("ui.option.common.off", "Off"), ("ui.option.common.on", "On"),
+                ("ui.option.graphics.nvidia_boost", "On + Boost")
+            }, () => Preferences.Get<int>("graphics.nvidia_latency"), i => Preferences.Set("graphics.nvidia_latency", i));
             B("unignore").SetEnabled(false);
             B("unignore").clicked += () => { if (blockedSelection >= 0) UnignoreRequested?.Invoke(blockedSelection); };
             host.RegisterCallback<GeometryChangedEvent>(OnGeometry);
@@ -118,8 +127,13 @@ namespace FFOne.UI
             overlay.RegisterCallback<NavigationSubmitEvent>(evt => PlayControl(evt.target), TrickleDown.TrickleDown);
             SelectTab(0); Refresh();
         }
-        public void Open()
+        public void Open(int? userLevel = null)
         {
+            bool admin = ChatCommandCatalog.HasAdminAccess(userLevel);
+            window.EnableInClassList("option-has-admin", admin);
+            tabButtons[Array.IndexOf(tabs, "admin")].SetEnabled(admin);
+            refreshUpscalers();
+            window.EnableInClassList("option-has-nvidia", NvidiaLatency.Available);
             Preferences.Open(); overlay.AddToClassList("option-overlay--open"); overlay.BringToFront();
             SelectTab(0); Refresh(); Layout(); overlay.Focus();
         }
@@ -145,26 +159,27 @@ namespace FFOne.UI
         }
         void SelectTab(int selectedTab)
         {
-            if (modalOpen) return; EndCapture();
-            var frame = FFView.RequireClass<VisualElement>(window, "option-frame");
+            if (modalOpen || !tabButtons[selectedTab].enabledSelf) return;
+            EndCapture();
+            window.RemoveFromClassList("option-camera-open");
             for (int i = 0; i < tabs.Length; i++)
             {
                 bool active = i == selectedTab;
                 tabButtons[i].EnableInClassList("selected", active);
                 pages[i].EnableInClassList("option-page--selected", active);
-                tabButtons[i].PlaceBehind(frame);
             }
-            tabButtons[selectedTab].PlaceBehind(popup);
         }
         void BindRadio(Button button)
         {
             string key = button.name.Substring(0, button.name.LastIndexOf('-'));
             bool automatic = button.ClassListContains("option-hud-auto");
+            bool changesDetail = button.parent.ClassListContains("option-graphics-switch");
             bool enabled = automatic || button.name.EndsWith("-on", StringComparison.Ordinal);
             string autoKey = button.parent.ClassListContains("option-hud-modes") ? key + "_auto" : null;
             button.clicked += () => Execute(() =>
             {
-                if (key.StartsWith("graphics.")) SetGraphics(key, enabled); else Preferences.Set(key, enabled);
+                if (changesDetail) SetGraphics(key, enabled);
+                else Preferences.Set(key, enabled);
                 if (autoKey != null) Preferences.Set(autoKey, automatic);
                 Refresh();
             });
@@ -178,7 +193,9 @@ namespace FFOne.UI
         }
         void BindSlider(Slider slider)
         {
-            if (slider.ClassListContains("option-speed-slider") || slider.ClassListContains("option-camera-fov"))
+            bool nanoScale = slider.ClassListContains("option-nano-scale");
+            if (slider.ClassListContains("option-speed-slider") || slider.ClassListContains("option-camera-fov") ||
+                slider.ClassListContains("option-volume-slider") || nanoScale)
             {
                 var track = FFView.RequireClass<VisualElement>(slider, Slider.trackerUssClassName);
                 var texture = FFWidgets.Texture("ui/en/option/slider-track");
@@ -200,7 +217,12 @@ namespace FFOne.UI
                 refreshers.Add(() => slider.SetValueWithoutNotify(Preferences.Get<float>(scaleKey)));
                 return;
             }
-            string key = slider.name;
+            string key = nanoScale ? "display.nano_scale" : slider.name;
+            if (nanoScale)
+            {
+                var percent = FFView.RequireClass<Label>(slider.parent, "option-nano-percent");
+                refreshers.Add(() => percent.text = Preferences.Get<int>(key) + "%");
+            }
             slider.RegisterValueChangedCallback(e => Execute(() =>
             {
                 int step = Mathf.RoundToInt(e.newValue);
@@ -218,11 +240,37 @@ namespace FFOne.UI
             {
                 int index = selection();
                 var caption = index >= 0 && index < choices.Length ? choices[index] : fallback;
-                button.text = T(caption.Key, caption.Fallback);
+                button.SetCopy(T(caption.Key, caption.Fallback));
             });
             button.clicked += () => Choose(button, choices.Select(caption => T(caption.Key, caption.Fallback)).ToArray(),
                 i => Execute(() => { changed(i); Refresh(); }));
         }
+        void BindUpscaler()
+        {
+            var button = B("upscaler");
+            string Label(int index) => index switch
+            {
+                1 => "AMD FSR", 2 => "AMD FSR 3", 3 => "NVIDIA DLSS", _ => T("ui.option.common.off", "Off")
+            };
+            var modes = new List<int>();
+            refreshers.Add(() =>
+            {
+                int selected = Preferences.Get<int>("graphics.upscaler");
+                button.SetCopy(Label(modes.Contains(selected) ? selected : 0));
+            });
+            button.clicked += () => Choose(button, modes.Select(Label).ToArray(),
+                i => Execute(() => { SetGraphics("graphics.upscaler", modes[i]); Refresh(); }));
+            refreshUpscalers = () =>
+            {
+                modes.Clear();
+                for (int i = 0; i <= 3; i++)
+                    if (World.WorldUpscaling.Available(i)) modes.Add(i);
+                button.SetEnabled(modes.Count > 1);
+            };
+        }
+
+        Action refreshUpscalers;
+
         void BindResolution()
         {
             var modes = Screen.resolutions.Select(r => (r.width, r.height))
@@ -264,6 +312,7 @@ namespace FFOne.UI
         }
         void DismissPopup()
         {
+            curveShield?.RemoveFromClassList("option-curve-open");
             colorPalette?.Close();
             dropdown?.RemoveFromHierarchy();
             dropdown = null;
@@ -304,7 +353,7 @@ namespace FFOne.UI
             bool russian = Preferences.Get<string>("text_locale") == "ru";
             bool languageChanged = overlay.ClassListContains("option-ru") != russian;
             overlay.EnableInClassList("option-ru", russian);
-            foreach (var (element, key, fallback) in captions) element.text = T(key, fallback);
+            foreach (var (element, key, fallback) in captions) element.SetCopy(T(key, fallback));
             if (languageChanged) FFWidgets.FitTree(overlay);
             foreach (var refresh in refreshers) refresh();
             B("settings-apply").SetEnabled(!Preferences.Clean);

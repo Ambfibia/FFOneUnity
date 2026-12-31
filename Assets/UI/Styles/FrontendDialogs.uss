@@ -6,7 +6,8 @@
 .frontend-modal.ff-frontend-dialog--registration {
     background-color:rgba(0,0,0,0.94);
 }
-.ff-frontend-dialog--registration .ff-frontend-dialog-panel {
+.ff-frontend-dialog--registration .ff-frontend-dialog-panel,
+.ff-frontend-dialog--privileges .ff-frontend-dialog-panel {
     width:510px; height:245px;
     background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
     -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
@@ -15,10 +16,11 @@
     width:526px; height:164px;
     background-image:url('../Artwork/en/character/selection/controls/CSDeleteWindow.png');
 }
-.ff-frontend-registration, .ff-frontend-delete { display:none; position:absolute; left:0; top:0; right:0; bottom:0; }
+.ff-frontend-registration, .ff-frontend-delete, .ff-frontend-privileges { display:none; position:absolute; left:0; top:0; right:0; bottom:0; }
 .ff-frontend-dialog--registration .ff-frontend-registration,
+.ff-frontend-dialog--privileges .ff-frontend-privileges,
 .ff-frontend-dialog--delete .ff-frontend-delete { display:flex; }
-.ff-frontend-registration-text, .ff-frontend-delete-prompt {
+.ff-frontend-registration-text, .ff-frontend-delete-prompt, .ff-privileges-prompt {
     position:absolute;
     -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
     -unity-text-align:middle-center;
@@ -26,7 +28,17 @@
 .ff-frontend-registration-text { left:30px; top:30px; width:450px; height:145px; font-size:16px; color:white; }
 .ff-frontend-registration-close { position:absolute; left:165px; top:190px; width:180px; height:30px; }
 .ff-frontend-registration-close:hover,
+.ff-frontend-privileges .ff-button:hover, .ff-frontend-privileges .ff-button:focus,
 .ff-frontend-registration-close:focus { color:rgb(0,49,82); }
+.ff-privileges-title {
+    position:absolute; top:28px; left:30px; width:450px; height:30px;
+    font-size:18px; -unity-text-align:middle-center;
+}
+.ff-privileges-prompt { left:30px; top:61px; width:450px; height:44px; font-size:17px; color:white; }
+.ff-frontend-privileges .ff-button { position:absolute; height:36px; width:210px; top:117px; }
+.ff-create-as-player { left:36px; }
+.ff-create-as-admin { right:36px; }
+.ff-frontend-privileges .ff-cancel-privileges { left:170px; top:175px; width:170px; }
 .ff-frontend-delete-title, .ff-frontend-delete-prompt {
     position:absolute; font-size:12px; -unity-text-align:middle-center;
 }

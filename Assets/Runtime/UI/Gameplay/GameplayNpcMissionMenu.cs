@@ -52,7 +52,7 @@ namespace FFOne.UI
             var active = state.RunningQuests.Select(q => rules.Find(q.TaskId))
                 .Where(r => IsMissionContact(r, npc.NpcType));
             var offers = rules.Tasks.Where(r => r.GiverNpc == npc.NpcType && MissionOffered(r,rules,state));
-            GameplayNpcMissionView.Bind(root, name, language, active, offers,
+            root.userData = GameplayNpcMissionView.Bind(root, name, language, active, offers,
                 task => SelectNpcMission(task, npc), CloseMissionWindow);
             return root;
         }
@@ -144,7 +144,7 @@ namespace FFOne.UI
             return Mathf.Clamp(besideSpeech, width * .75f, width - halfPanel - gap);
         }
 
-        internal static void Bind(VisualElement root, string name, string language,
+        internal static VisualElement Bind(VisualElement root, string name, string language,
             System.Collections.Generic.IEnumerable<WorldMissionDefinition> active, System.Collections.Generic.IEnumerable<WorldMissionDefinition> offers,
             System.Action<int> select, System.Action close, bool tutorial = false)
         {
@@ -153,14 +153,13 @@ namespace FFOne.UI
             title.text = name;
             FFWidgets.AutoFit(title);
             var catalog = GameplayUiCatalog.Load();
-            bool russian = language == "ru";
-            bool hasActive = Populate("npc-mission-active", "npc-mission-active-heading", russian ? "Активные задания:" : "Active missions:", active);
-            bool hasOffers = Populate("npc-mission-offers", "npc-mission-offer-heading", russian ? "Доступные задания:" : "Available missions:", offers);
+            bool hasActive = Populate("npc-mission-active", "npc-mission-active-heading", LocalizationCatalog.Lookup("ui.npc_mission_menu.active_missions", language), active);
+            bool hasOffers = Populate("npc-mission-offers", "npc-mission-offer-heading", LocalizationCatalog.Lookup("ui.npc_mission_menu.available_missions", language), offers);
             var body = FFView.RequireClass<ScrollView>(panel, "npc-mission-body");
             body.EnableInClassList("npc-mission-body--both", hasActive && hasOffers);
             panel.EnableInClassList("npc-mission-panel--empty", !hasActive && !hasOffers);
             var closeButton = FFView.RequireClass<Button>(panel, "npc-mission-close");
-            closeButton.text = russian ? "ЗАКРЫТЬ" : "CLOSE";
+            closeButton.text = LocalizationCatalog.Lookup("ui.npc_mission_menu.close", language);
             var corner = FFView.RequireClass<Button>(panel, "npc-mission-corner");
             closeButton.SetEnabled(close != null);
             corner.SetEnabled(close != null);
@@ -169,7 +168,7 @@ namespace FFOne.UI
                 closeButton.clicked += close;
                 corner.clicked += close;
             }
-            if (tutorial) return;
+            if (tutorial) return panel;
             root.RegisterCallback<GeometryChangedEvent>(_ => {
                 float width = root.resolvedStyle.width;
                 float height = root.resolvedStyle.height;
@@ -180,6 +179,7 @@ namespace FFOne.UI
                     panel.style.left = PanelCenter(width, scale);
                 }
             });
+            return panel;
 
             bool Populate(string listClass, string titleClass, string caption, System.Collections.Generic.IEnumerable<WorldMissionDefinition> entries)
             {

@@ -62,12 +62,12 @@ namespace FFOne.UI
             string Copy(string key) => LocalizationCatalog.Lookup("ui.race.hud." + key, language);
             int ticks = (int)(Mathf.Min(elapsed, raceLimit) * 100);
             raceHud.style.display = nanoComSlide == null ? DisplayStyle.Flex : DisplayStyle.None;
-            raceCount.text = Copy("pods").Replace("{pods}", racePods.ToString("000"));
+            raceCount.text = Copy("pods").Substitute("{pods}", racePods.ToString("000"));
             string time = $"{ticks / 6000:00}:{ticks / 100 % 60:00}:{ticks % 100:00}";
             raceHud.EnableInClassList("ff-race-hud--ru", language == "ru");
-            raceClockPrefix.text = Copy("time").Replace("{time}", "").TrimEnd();
+            raceClockPrefix.text = Copy("time").Substitute("{time}", "").TrimEnd();
             raceClock.text = time;
-            raceLimitLabel.text = Copy("limit").Replace("{time}", $"{raceLimit / 60:00}:{raceLimit % 60:00}");
+            raceLimitLabel.text = Copy("limit").Substitute("{time}", $"{raceLimit / 60:00}:{raceLimit % 60:00}");
             racePodImage.style.translate = new Translate(0, RacePodOffset(Time.unscaledTime - lastPickup));
 
             var frame = RaceCountdownFrame(raceLimit - elapsed);

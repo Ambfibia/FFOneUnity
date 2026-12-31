@@ -30,15 +30,13 @@ namespace FFOne.Content
 
         internal static Task PreloadMovementVoicesAsync(CharacterInfo character, string locale, CancellationToken cancellation)
         {
-            bool male = character.Style.Gender == 1;
+            bool male = character.MaleVoice;
             var clips = new List<Task>();
             void Add(string prefix, int count)
             {
                 for (int i = 1; i <= count; i++)
                 {
-                    string route = AvatarVoiceRoute(prefix + i.ToString("00"), male);
-                    string address = "audio/voice/ru" + route;
-                    if (locale != "ru" || !ContentAssets.Known(address)) address = "audio/voice/en" + route;
+                    string address = VoiceAddress(prefix + i.ToString("00"), male, locale);
                     clips.Add(ContentAssets.GetAsync<AudioClip>(address, cancellation));
                 }
             }
@@ -58,7 +56,7 @@ namespace FFOne.Content
         {
             var s = source.Style;
             return new CharacterInfo {
-                Uid = source.Uid, Slot = source.Slot, Level = source.Level,
+                Uid = source.Uid, Slot = source.Slot, Level = source.Level, Voice = source.Voice,
                 FirstName = source.FirstName, LastName = source.LastName,
                 Equipment = (EquipmentItem[])source.Equipment.Clone(),
                 Style = new CharacterStyle {
@@ -76,7 +74,9 @@ namespace FFOne.Content
         {
             cancellation.ThrowIfCancellationRequested();
             var style = character.Style;
-            string key = $"{style.Gender}:{style.FaceStyle}:{style.HairStyle}:{style.EyeColor}";
+            // Every custom iris uses the same pair of source textures.
+            int eyes = UI.ColorPalette.IsCustom(style.EyeColor) ? UI.ColorPalette.FirstCustom : style.EyeColor;
+            string key = $"{style.Gender}:{style.FaceStyle}:{style.HairStyle}:{eyes}";
             for (int slot = 0; slot < character.Equipment.Length; slot++)
                 key += $":{AppearanceItem(character, slot)}";
             if (warmups.TryGetValue(key, out var work) && (work.Task.IsFaulted || work.Task.IsCanceled))
@@ -149,6 +149,8 @@ namespace FFOne.Content
                     if (UI.ColorPalette.IsCustom(style.EyeColor))
                         textures.Add(BodyTexturePath(category, visual, texture + "_j"));
                     texture += EyeTextureSuffix(style.EyeColor);
+                    string blinkPath = BlinkTexturePath(texture);
+                    if (blinkPath != null) textures.Add(blinkPath);
                 }
                 if (category == "hair") texture += "_a";
                 string texturePath = BodyTexturePath(category, visual, texture);

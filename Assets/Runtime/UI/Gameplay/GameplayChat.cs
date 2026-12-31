@@ -11,10 +11,52 @@ using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
+    // Keep authorship when rebuilding the scroll view. A player or NPC may say
+    // exactly the same thing as a translated notification, even with its prefix.
+    internal readonly struct ChatLine
+    {
+        readonly string literal;
+        readonly string key;
+        readonly Func<string, string> format;
+
+        public ChatLine(string literal) : this(literal, null, null) { }
+
+        ChatLine(string literal, string key, Func<string, string> format)
+        {
+            this.literal = literal;
+            this.key = key;
+            this.format = format;
+        }
+
+        public static ChatLine Localized(string key, Func<string, string> format = null) =>
+            new(null, key, format);
+
+        public bool IsEmpty => key == null && string.IsNullOrWhiteSpace(literal);
+
+        public string Resolve(string language)
+        {
+            if (key == null) return literal;
+            string text = LocalizationCatalog.Lookup(key, language);
+            return format == null ? text : format(text);
+        }
+
+        public void Present(TextElement label, string language, string timestamp)
+        {
+            label.text = timestamp + Resolve(language);
+            if (key == null)
+            {
+                LocalizationTarget.Exclude(label);
+                return;
+            }
+            var render = format;
+            LocalizationTarget.Bind(label, key, text => timestamp + (render == null ? text : render(text)));
+        }
+    }
+
     public sealed partial class GameplayUiController
     {
         enum ChatChannel { All, Group, Friend }
-        readonly List<(string Text, string Tone, long Buddy, string Time, ChatChannel? Source)>[] chatHistory = { new(), new(), new() };
+        readonly List<(ChatLine Text, string Tone, long Buddy, string Time, ChatChannel? Source)>[] chatHistory = { new(), new(), new() };
         readonly int[] chatColors = { 1, 3, 2 };
         internal event Action<Vector2> ChatResized;
         internal event Action<bool> ChatVisibilityChanged;
@@ -68,9 +110,11 @@ namespace FFOne.UI
 
         internal void ConfigureChatCommands(int userLevel, NetworkWorldController world)
         {
+            if (DetachedCameraActive) cameraWorld.ExitDetachedCamera();
+            cameraWorld = world;
             chatUserLevel = userLevel;
-            if (userLevel > ChatCommandCatalog.Developer || !world) return;
-            locationDebugWorld = world;
+            locationDebugWorld = ChatCommandCatalog.HasAdminAccess(userLevel) ? world : null;
+            if (!locationDebugWorld) return;
             locationDebug.schedule.Execute(RefreshLocationDebug).Every(200);
         }
 
@@ -90,7 +134,7 @@ namespace FFOne.UI
                 if (Protocol0104.Read32(frame.Payload, 0) != session.Snapshot.PlayerId) return;
                 int code = Protocol0104.Read32(frame.Payload, 4);
                 string key = code == 1 ? "ui.chat.command.nano.unknown_server" : code == 2 ? "ui.chat.command.nano.already_owned" : "ui.chat.command.nano.rejected";
-                AppendChat(ChatChannel.All, LocalizationCatalog.Lookup(key, language).Replace("{error}", code.ToString()));
+                AppendChat(ChatChannel.All, ChatLine.Localized(key, text => text.Replace("{error}", code.ToString())));
                 RefreshChat(chatView);
                 return;
             }
@@ -98,7 +142,7 @@ namespace FFOne.UI
             if (!ProtocolChat.TryDecode(frame, out var message)) return;
             if (message.Kind == ChatMessageKind.Rejected)
             {
-                Error?.Invoke(language == "ru" ? "Сервер отклонил сообщение: " + message.ErrorCode : "Chat rejected: " + message.ErrorCode);
+                Error?.Invoke(T("ui.hud.chat.rejected").Substitute("{code}", message.ErrorCode.ToString()));
                 return;
             }
             bool own = message.PlayerId == session.Snapshot.PlayerId;
@@ -122,8 +166,8 @@ namespace FFOne.UI
             {
                 if (item.ItemType != 9 || !item.IsGainOver(previous.Inventory[item.Slot])) continue;
                 int? kind = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.ChestKind;
-                if (kind is 0 or 1) AppendChat(ChatChannel.All, FFOne.Content.LocalizationCatalog.Lookup(
-                    kind == 0 ? "ui.hud.chat.reward.crate" : "ui.hud.chat.reward.egg", language));
+                if (kind is 0 or 1) AppendChat(ChatChannel.All, ChatLine.Localized(
+                    kind == 0 ? "ui.hud.chat.reward.crate" : "ui.hud.chat.reward.egg"));
             }
             AddCurrency("ui.hud.chat.reward.taros", previous.Taros, reward.Taros);
             AddCurrency("ui.hud.chat.reward.fusion_matter", previous.FusionMatter, reward.FusionMatter);
@@ -132,8 +176,8 @@ namespace FFOne.UI
             void AddCurrency(string key, int before, int total)
             {
                 if (total <= before) return;
-                AppendChat(ChatChannel.All, FFOne.Content.LocalizationCatalog.Lookup(key, language)
-                    .Replace("{amount}", (total - before).ToString()).Replace("{total}", total.ToString()));
+                AppendChat(ChatChannel.All, ChatLine.Localized(key, text => text
+                    .Replace("{amount}", (total - before).ToString()).Replace("{total}", total.ToString())));
             }
         }
 
@@ -146,11 +190,10 @@ namespace FFOne.UI
             bool fullHealth = buff == ProtocolBuff.Heal && player.Hp == player.MaxHp;
             if (hasPower) rewardCounters.QueueEgg(skill, buff, fullHealth);
             if (!showNpcMessagesInChat) return;
-            string message = hasPower
-                ? T($"You receive {name} from Coco's Egg.", $"Получен эффект «{name}» из яйца Коко.")
-                : T("Collected a Coco egg.", "Подобрано яйцо Коко.");
-            if (fullHealth) message += T(" Your health is already full.", " Здоровье уже полное.");
-            AppendChat(ChatChannel.All, message);
+            string key = hasPower
+                ? (fullHealth ? "ui.hud.chat.reward.power_full" : "ui.hud.chat.reward.power")
+                : (fullHealth ? "ui.hud.chat.reward.coco_full" : "ui.hud.chat.reward.coco");
+            AppendChat(ChatChannel.All, ChatLine.Localized(key, text => text.Replace("{name}", name)));
             RefreshChat(chatView);
         }
 
@@ -161,22 +204,31 @@ namespace FFOne.UI
 
         internal void ShowSystemChat(string message)
         {
-            if (disposed || string.IsNullOrWhiteSpace(message)) return;
+            // The Error event carries strings. Only recover a source explicitly
+            // attached by the catalog, never infer it from server-provided words.
+            var source = LocalizedText.Source(message);
+            ShowSystemChat(source == null ? new ChatLine(message) : ChatLine.Localized(source.Key, source.Render));
+        }
+
+        internal void ShowSystemChat(ChatLine message, bool continuation = false)
+        {
+            if (disposed || message.IsEmpty) return;
             // CnGuiChat.ReceiveSystem routes type 1 to both general and group history.
-            AppendChat(ChatChannel.All, message, "system");
-            AppendChat(ChatChannel.Group, message, "system");
+            AppendChat(ChatChannel.All, message, "system", continuation: continuation);
+            AppendChat(ChatChannel.Group, message, "system", continuation: continuation);
             RefreshChat(chatView);
         }
 
-        string FormatChat(string channel, string sender, string message) =>
-            LocalizationCatalog.Lookup("ui.hud.chat.message." + channel, language)
-                .Replace("{sender}", sender).Replace("{message}", message);
+        ChatLine FormatChat(string channel, string sender, string message) =>
+            new(LocalizationCatalog.Lookup("ui.hud.chat.message." + channel, language)
+                .Replace("{sender}", sender).Replace("{message}", message));
 
-        void AppendChat(ChatChannel channel, string text, string tone = null, long buddy = 0, ChatChannel? source = null)
+        void AppendChat(ChatChannel channel, ChatLine text, string tone = null, long buddy = 0, ChatChannel? source = null,
+            bool continuation = false)
         {
             var lines = chatHistory[(int)channel];
-            // CnGuiChat.AddChatString stamps incoming lines once. Preserve the raw text for duplicate checks.
-            string time = GameplayChatPresentation.Timestamp(showChatTimestamp);
+            // CnGuiChat.AddChatString stamps incoming lines once, even when the display changes.
+            string time = GameplayChatPresentation.Timestamp(showChatTimestamp && !continuation);
             lines.Add((text, tone, buddy, time, source));
             if (lines.Count > 50) lines.RemoveAt(0);
         }
@@ -456,10 +508,10 @@ namespace FFOne.UI
             UpdateChatPreview();
             chatToggle.EnableInClassList("ff-chat-toggle--hidden", !showChatInGame);
             chatToggle.tooltip = showChatInGame
-                ? T("Hide chat during gameplay", "Скрыть чат во время игры")
-                : T("Show chat during gameplay", "Показывать чат во время игры");
-            if (quickChatButton != null) quickChatButton.tooltip = T("Quick chat", "Быстрые реплики");
-            else chatToggle.tooltip += T("\nRight-click for quick chat", "\nПКМ — быстрые реплики");
+                ? T("ui.chat.hide_chat_during_gameplay")
+                : T("ui.chat.show_chat_during_gameplay");
+            if (quickChatButton != null) quickChatButton.tooltip = T("ui.chat.quick_chat");
+            else chatToggle.tooltip += T("ui.chat.right_click_for_quick_chat");
         }
 
         void SetChatActive(bool active)
@@ -478,7 +530,7 @@ namespace FFOne.UI
             GameplayChatPresentation.SetActive(chatView, active);
             LocalizeChat();
             if (active) chatInput.schedule.Execute(() => {
-                if (!disposed && quickMenu == null && buddyEntry == null && prompt == null && gameGuide == null && !interactionSuspended && !session.Snapshot.IsTutorial && Windows.Current == GameplayWindow.NanoCom) chatInput.Focus();
+                if (!disposed && !EditingTranslation && quickMenu == null && buddyEntry == null && prompt == null && gameGuide == null && !interactionSuspended && !session.Snapshot.IsTutorial && Windows.Current == GameplayWindow.NanoCom) chatInput.Focus();
             });
         }
 
@@ -497,12 +549,13 @@ namespace FFOne.UI
             chatView.EnableInClassList("ff-chat-channel-group", group);
             chatView.EnableInClassList("ff-chat-channel-all", !friend && !group);
             RefreshCommandHints();
-            string role = group ? "ff-chat-group-label" : friend ? "ff-chat-friend-label" : "ff-chat-all-label";
-            FFView.RequireClass<Label>(chatView, "ff-chat-active-tab-label").text = FFView.RequireClass<Label>(chatView, role).text;
-            string hint = LocalizationCatalog.Lookup(group ? "ui.hud.chat.empty.group" : "ui.hud.chat.empty.buddy", language);
-            if (emptyChatText.text != hint)
+            string channel = group ? "group" : friend ? "buddy" : "all";
+            ChatLine.Localized("ui.hud.chat.channel." + channel)
+                .Present(FFView.RequireClass<Label>(chatView, "ff-chat-active-tab-label"), language, null);
+            string previous = emptyChatText.text;
+            ChatLine.Localized(group ? "ui.hud.chat.empty.group" : "ui.hud.chat.empty.buddy").Present(emptyChatText, language, null);
+            if (emptyChatText.text != previous)
             {
-                emptyChatText.text = hint;
                 // Switching between empty tabs keeps the same geometry.
                 FFWidgets.FitTree(emptyChatChannel);
             }
@@ -548,7 +601,7 @@ namespace FFOne.UI
             {
                 if (buddy != 0 && line.Buddy != buddy) continue;
                 int? color = line.Source.HasValue ? chatColors[(int)line.Source.Value] : null;
-                GameplayChatPresentation.AddLine(list, line.Time + line.Text, line.Tone, color);
+                GameplayChatPresentation.AddLine(list, line.Text, language, line.Time, line.Tone, color);
             }
             GameplayChatPresentation.ScrollToLatest(list);
         }
@@ -618,22 +671,26 @@ namespace FFOne.UI
 
         internal static void Localize(VisualElement root, string language)
         {
-            void SetText(string id, string en, string ru) => FFView.RequireClass<Label>(root, "ff-" + id).text = language == "ru" ? ru : en;
-            SetText("chat-all-label", "ALL", "ВСЕ");
-            SetText("chat-friend-label", "BUDDY", "ДРУЗЬЯ");
-            SetText("chat-group-label", "GROUP", "ГРУППА");
-            SetText("chat-active-tab-label", "ALL", "ВСЕ");
+            void SetText(string id, string key) =>
+                ChatLine.Localized(key).Present(FFView.RequireClass<Label>(root, "ff-" + id), language, null);
+            SetText("chat-all-label", "ui.hud.chat.channel.all");
+            SetText("chat-friend-label", "ui.hud.chat.channel.buddy");
+            SetText("chat-group-label", "ui.hud.chat.channel.group");
+            SetText("chat-active-tab-label", "ui.hud.chat.channel.all");
             var sendLabel = FFView.RequireClass<Button>(root, "ff-chat-send").Q<Label>(className: "retro-text");
-            if (sendLabel != null) sendLabel.text = language == "ru" ? "ПОСЛАТЬ" : "SEND";
-            SetText("chat-inactive-hint", "Press ENTER to access chat and menus.", "Нажмите ENTER для чата и меню.");
+            if (sendLabel != null) ChatLine.Localized("ui.hud.chat.submit").Present(sendLabel, language, null);
+            SetText("chat-inactive-hint", "ui.hud.chat.inactive");
         }
 
-        internal static void AddLine(ScrollView list, string text, string tone = null, int? channelColor = null)
+        internal static void AddLine(ScrollView list, string text, string tone = null) =>
+            AddLine(list, new ChatLine(text), null, null, tone);
+
+        internal static void AddLine(ScrollView list, ChatLine line, string language, string timestamp, string tone = null, int? channelColor = null)
         {
             var row = FFView.InstantiateClass("ui/views/Retrobution/ChatRow", "ff-chat-row");
             var label = FFView.RequireClass<Label>(row, "ff-chat-message");
             label.enableRichText = false;
-            label.text = text;
+            line.Present(label, language, timestamp);
             if (tone != null) label.AddToClassList("ff-chat-message--" + tone);
             FFWidgets.Font(label, true, 12);
             if (channelColor.HasValue)

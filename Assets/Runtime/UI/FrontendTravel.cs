@@ -40,11 +40,13 @@ namespace FFOne.UI
             if (u.PlayerId != gameplayState.Snapshot.PlayerId) return;
             if (u.Type == ProtocolTravel.Riding || u.Type == ProtocolTravel.PeerRiding)
             {
+                bool landing = networkWorld.Riding && u.Ride == 0;
                 networkWorld.SetRiding(u.Ride != 0); movementPending = lastMovementWasMoving = false;
-                if (u.Ride == 0)
+                if (landing)
                 {
                     lastMovementPosition = movementPosition = networkWorld.Player.position; lastMovementAt = Time.unscaledTime;
                     var p = WorldCoordinates.ToServer(movementPosition); gameplayState.Relocate(networkWorld.MapNumber, p.x, p.y, p.z);
+                    gameplayUi.ShowArrivalCaption();
                 }
             }
             if (u.Type == ProtocolTravel.FlightMove) networkWorld.FlyTo(u.X, u.Y, u.Z, u.FlightSpeed);
@@ -203,6 +205,8 @@ namespace FFOne.UI
                 SetStatus("");
                 worldTransition = false;
                 SyncWorldNano(gameplayState.Snapshot);
+                // The destination is known during loading, but the caption needs its full lifetime on screen.
+                if (portal || transport) gameplayUi.ShowArrivalCaption();
             }
             catch (OperationCanceledException) when (!CurrentWorldOperation(operation)) { }
             catch (Exception e)

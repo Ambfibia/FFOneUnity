@@ -32,7 +32,12 @@ def main():
     errors.extend(line for line in engine_errors if line != baseline)
     result.update(exitCode=process.returncode, exceptions=errors[:30], knownBaselineDiagnostics=[line for line in engine_errors if line == baseline],
                   screenshot=str(raw.with_suffix('.png')), log=str(LOG))
-    result['passed'] = result['passed'] and len(result.get('centersVisited', [])) == 170 and result.get('steps') == result.get('expectedSteps') and result.get('groundHits') == result.get('steps') and process.returncode == 0 and not errors and 'WORLD DISTRICT PLAYER PASSED' in log
+    centers = set(result.get('centersVisited') or [])
+    tutorial = {f'map_{x:02}_{z:02}' for x in range(3) for z in range(3)}
+    result['passed'] = (result['passed'] and len(centers) == 161 and tutorial.isdisjoint(centers)
+                        and centers == set(result.get('visited') or [])
+                        and result.get('steps') == result.get('expectedSteps') and result.get('groundHits') == result.get('steps')
+                        and process.returncode == 0 and not errors and 'WORLD DISTRICT PLAYER PASSED' in log)
     REPORT.write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(json.dumps({k:v for k,v in result.items() if k not in ("observations", "visited", "centersVisited")}))
     raise SystemExit(0 if result['passed'] else 1)
