@@ -42,6 +42,7 @@ namespace FFOne.Creation
         bool custom, busy, appearanceOpen;
         string customNameText = "";
         CancellationTokenSource lifetime, creationLifetime;
+        ContentAssets.Scope creationAssets;
         public bool IsOpen => overlay != null;
         internal VisualElement GamepadView => colorPalette?.ActiveView ?? overlay;
         internal void GoBack()
@@ -72,6 +73,7 @@ namespace FFOne.Creation
             if (IsOpen || busy) return;
             busy = true;
             creationLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            creationAssets = new ContentAssets.Scope();
             var operation = creationLifetime;
             try
             {
@@ -109,7 +111,7 @@ namespace FFOne.Creation
                 choiceIndices.Clear(); colorPages.Clear();
                 SetChoices();
                 RandomName();
-                view = FFOne.Content.ContentAssets.Load<VisualTreeAsset>("ui/views/CharacterCreation");
+                view = creationAssets.Load<VisualTreeAsset>("ui/views/CharacterCreation");
                 if (!view) throw new InvalidOperationException("Missing CharacterCreation.uxml.");
                 var shell = view.CloneTree();
                 overlay = Required<VisualElement>(shell, "character-creation");
@@ -127,7 +129,7 @@ namespace FFOne.Creation
                 if (draft.ExistingUid != 0)
                 {
                     RollAppearance(true);
-                    await NativeAvatarPreview.PreloadAsync(NativeAvatarPreview.Snapshot(CreationCatalog.Preview(draft)), operation.Token);
+                    await NativeAvatarPreview.PreloadAsync(CreationCatalog.Preview(draft), operation.Token, scope: creationAssets);
                     if (this == null || operation.IsCancellationRequested || operation != creationLifetime) return;
                     Appearance();
                     body.SetEnabled(false);
@@ -150,14 +152,15 @@ namespace FFOne.Creation
         }
         async Task PreloadCreatorAsync(CancellationToken cancellation)
         {
+            var assets = creationAssets;
             var requests = new List<Task> {
-                LoadCatalog(), ContentAssets.GetAsync<AudioClip>("audio/sfx/character_creation/hologramoff", cancellation),
-                ContentAssets.GetAsync<VisualTreeAsset>("ui/views/CharacterCreation", cancellation)
+                LoadCatalog(), assets.GetAsync<AudioClip>("audio/sfx/character_creation/hologramoff", cancellation),
+                assets.GetAsync<VisualTreeAsset>("ui/views/CharacterCreation", cancellation)
             };
             foreach (string gender in new[] { "male", "female" })
                 requests.Add(ContentAssets.GetAsync<NativePlayerAnimationProfile>("characters/player/shared/animation/" + gender + "-profile", cancellation));
             foreach (string sound in new[] { "randomize", "continue_01", "select_color", "height_down", "height_up", "girth_narrow", "girth_wide", "mouse_click01", "mouse_click02", "mouse_click03", "mouse_click04", "mouse_click05" })
-                requests.Add(ContentAssets.GetAsync<AudioClip>("audio/sfx/ui/" + sound, cancellation));
+                requests.Add(assets.GetAsync<AudioClip>("audio/sfx/ui/" + sound, cancellation));
             int completed = 0, total = requests.Count;
             await Task.WhenAll(requests.Select(async request => {
                 await request; frontend.SetLoadingProgress(.65f * ++completed / total, 1);
@@ -167,7 +170,7 @@ namespace FFOne.Creation
                 .Where(path => path != null).Distinct().ToArray();
             for (int offset = 0; offset < icons.Length; offset += 16)
             {
-                await Task.WhenAll(icons.Skip(offset).Take(16).Select(icon => ContentAssets.GetAsync<Texture2D>(icon, cancellation)));
+                await Task.WhenAll(icons.Skip(offset).Take(16).Select(icon => assets.GetAsync<Texture2D>(icon, cancellation)));
                 frontend.SetLoadingProgress(.65f + .35f * Mathf.Min(offset + 16, icons.Length) / Mathf.Max(1, icons.Length), 1);
             }
             async Task LoadCatalog() { if (catalog == null) catalog = await CreationCatalog.LoadAsync(cancellation); }
@@ -651,7 +654,7 @@ namespace FFOne.Creation
                 var button = Required<VisualElement>(body, category + "-item-" + i);
                 if (delta != 0) ((Button)button).clicked += () => Step(category, delta);
                 var icon = CreationCatalog.Icon(choices[index]);
-                button.style.backgroundImage = icon == null ? new StyleBackground(StyleKeyword.None) : new StyleBackground(FFWidgets.Texture(icon));
+                button.style.backgroundImage = icon == null ? new StyleBackground(StyleKeyword.None) : new StyleBackground(creationAssets.Load<Texture2D>(icon));
                 button.tooltip = (string)choices[index]["label"];
             }
         }
@@ -699,8 +702,8 @@ namespace FFOne.Creation
                 await frontend.ShowLoadingAsync(FrontendLoadingStage.CharacterCreation);
                 operation.Token.ThrowIfCancellationRequested();
                 RollAppearance(true);
-                await NativeAvatarPreview.PreloadAsync(NativeAvatarPreview.Snapshot(CreationCatalog.Preview(draft)), operation.Token,
-                    value => { if (this && operation == creationLifetime) frontend.SetLoadingProgress(value, value); });
+                await NativeAvatarPreview.PreloadAsync(CreationCatalog.Preview(draft), operation.Token,
+                    value => { if (this && operation == creationLifetime) frontend.SetLoadingProgress(value, value); }, creationAssets);
                 if (this == null || operation.IsCancellationRequested || operation != creationLifetime) return;
                 Appearance();
                 body.SetEnabled(false);
@@ -768,13 +771,22 @@ namespace FFOne.Creation
                 if (frontend.Session.IsLoggedIn && !returnToSelection) frontend.RefreshRoster();
             }
             if (preview != null) preview.EndDraft();
+            ReleaseCreationAssets();
+            if (returnToSelection && cutscene) cutscene.ReleasePreparedAssets();
             if (returnToSelection && frontend != null && frontend.Session.IsLoggedIn)
                 frontend.ShowSelection();
+        }
+        void ReleaseCreationAssets()
+        {
+            view = null;
+            creationAssets?.Dispose();
+            creationAssets = null;
         }
         void OnDestroy()
         {
             lifetime?.Cancel(); lifetime?.Dispose();
             creationLifetime?.Cancel(); creationLifetime?.Dispose();
+            ReleaseCreationAssets();
             if (frontend != null)
             {
                 frontend.CreateCharacterRequested -= Open;

@@ -73,6 +73,9 @@ namespace FFOne.Tutorial
         public bool IsScenery => NpcType == 2968;
         public bool Hostile, Damaged, Invulnerable, ForceUpdate;
         internal bool HiddenMarker, IsFusionPortal;
+        internal World.WorldNpcDefinition Definition;
+        internal BoxCollider Body;
+        internal float DialogueDistanceScale = 1;
         public string DisplayName;
         public float StunUntil;
         internal FFOne.World.NativeBuffPresentation Status;

@@ -1,0 +1,50 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/TutorialPresentation.uss" />
+  <ui:VisualElement name="race-root" class="ff-race-finish">
+    <ui:VisualElement class="ff-race-letterbox" picking-mode="Ignore" />
+    <ui:VisualElement name="race-result" class="ff-race-result" picking-mode="Ignore">
+      <ui:VisualElement class="ff-race-stars" picking-mode="Ignore">
+        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
+        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
+        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
+        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
+        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
+      </ui:VisualElement>
+      <ui:Label name="race-rating" class="ff-label ff-race-rating" picking-mode="Ignore" />
+      <ui:Label name="race-best" class="ff-label ff-race-result-best" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-race-stats ff-race-current" picking-mode="Ignore">
+        <ui:Label class="ff-label ff-race-key ff-race-time" picking-mode="Ignore" />
+        <ui:Label class="ff-label ff-race-key ff-race-pods" picking-mode="Ignore" />
+        <ui:Label class="ff-label ff-race-key ff-race-score" picking-mode="Ignore" />
+        <ui:Label name="time-value-20" class="ff-label ff-race-value ff-race-elapsed" picking-mode="Ignore" />
+        <ui:Label name="pods-value-20" class="ff-label ff-race-value ff-race-collected" picking-mode="Ignore" />
+        <ui:Label name="score-value-20" class="ff-label ff-race-value ff-race-points" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-race-stats ff-race-personal" picking-mode="Ignore">
+        <ui:Label class="ff-label ff-race-key ff-race-time" picking-mode="Ignore" />
+        <ui:Label class="ff-label ff-race-key ff-race-pods" picking-mode="Ignore" />
+        <ui:Label class="ff-label ff-race-key ff-race-score" picking-mode="Ignore" />
+        <ui:Label name="time-value-210" class="ff-label ff-race-value ff-race-elapsed" picking-mode="Ignore" />
+        <ui:Label name="pods-value-210" class="ff-label ff-race-value ff-race-collected" picking-mode="Ignore" />
+        <ui:Label name="score-value-210" class="ff-label ff-race-value ff-race-points" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Label name="reward" class="ff-label ff-race-result-reward" picking-mode="Ignore" />
+      <ui:VisualElement class="ff-race-awards" picking-mode="Ignore">
+        <ui:VisualElement name="reward-item-bar" class="ff-race-award ff-race-item" picking-mode="Ignore">
+          <ui:Image name="reward-item" class="ff-race-award-icon" picking-mode="Ignore" />
+          <ui:Label name="reward-name" class="ff-label ff-race-item-name" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:Label class="ff-label ff-race-item-level" picking-mode="Ignore" />
+          <ui:Label class="ff-label ff-race-inventory-full" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement name="reward-fm-bar" class="ff-race-award ff-race-matter" picking-mode="Ignore">
+          <ui:Image name="reward-fm" class="ff-race-award-icon" picking-mode="Ignore" />
+          <ui:Label name="reward-fm-copy" class="ff-label ff-race-amount" picking-mode="Ignore" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:Button name="race-accept" class="ff-button ff-race-accept" />
+    </ui:VisualElement>
+    <ui:VisualElement class="ff-race-letterbox" picking-mode="Ignore" />
+  </ui:VisualElement>
+</ui:UXML>

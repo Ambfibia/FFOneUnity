@@ -19,6 +19,9 @@ namespace FFOne.World
         {
             material = CoreUtils.CreateEngineMaterial(Resources.Load<Shader>("WorldOutline"));
             renderPassEvent = RenderPassEvent.BeforeRenderingTransparents;
+            // The desktop swapchain can have a depth-only attachment when
+            // post-processing is disabled. The selection mask needs stencil.
+            requiresIntermediateTexture = true;
             ConfigureInput(ScriptableRenderPassInput.Depth);
         }
 

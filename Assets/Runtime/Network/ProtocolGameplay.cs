@@ -54,6 +54,18 @@ namespace FFOne.Network
             }
             return payload;
         }
+        // The book and world appearance carry a style override in the high byte.
+        // Ordinary combat, regen and party frames still use unmodified stamina.
+        internal static (int id, int skill, int stamina, int? style) ReadNanoAppearance(byte[] bytes, int offset)
+        {
+            int id = Protocol0104.Read16(bytes, offset);
+            int packed = Protocol0104.Read16(bytes, offset + 4);
+            int style = packed >> 8;
+            if (style is < 0 or > 3 || style > 0 && id <= 0)
+                throw new ProtocolException("Invalid Nano style.");
+            return (id, Protocol0104.Read16(bytes, offset + 2), packed & 255, style == 0 ? null : style - 1);
+        }
+
         public static byte[] NanoSlotPayload(int slot, bool deactivate = false)
         {
             if (slot < (deactivate ? -1 : 0) || slot > 2) throw new ArgumentOutOfRangeException(nameof(slot));

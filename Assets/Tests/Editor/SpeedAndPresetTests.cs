@@ -1,3 +1,4 @@
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -9,6 +10,13 @@ namespace FFOne.Tests
 {
     public sealed class SpeedAndPresetTests
     {
+        [Test]
+        public void SpeedCurveMatchesTheGroundSpeedometerInServerUnits()
+        {
+            Assert.That(SpeedEffects.SpeedClass(new UnityEngine.Vector3(3, 10, 4)), Is.EqualTo(500));
+            Assert.That(SpeedEffects.SpeedClass(UnityEngine.Vector3.up * 12), Is.Zero);
+        }
+
         [Test]
         public void OnlyEastIsGuardedForOneUnscaledSecondAfterLeavingUi()
         {
@@ -76,19 +84,19 @@ namespace FFOne.Tests
         [Test]
         public void PresetRotationNeverEquipsTheSameNanoTwice()
         {
-            var target = GameplayUiController.ReadNanoPreset("2,3,1");
+            var target = NanoPresets.Read("2,3,1");
             var current = new[] { 1, 2, 3 };
             for (int step = 0; step < 6; step++)
             {
-                var (slot, id) = GameplayUiController.NextNanoChange(current, target);
+                var (slot, id) = NanoPresets.NextChange(current, target);
                 if (slot < 0) break;
                 if (id > 0) CollectionAssert.DoesNotContain(current, id);
                 current[slot] = id;
             }
             CollectionAssert.AreEqual(target, current);
-            Assert.That(GameplayUiController.ReadNanoPreset("2,2,1"), Is.Null);
-            Assert.That(GameplayUiController.ReadNanoPreset("2,0,0"), Is.EqualTo(new[] { 2, 0, 0 }));
-            Assert.That(GameplayUiController.ReadNanoPreset("1,-1,0"), Is.Null);
+            Assert.That(NanoPresets.Read("2,2,1"), Is.Null);
+            Assert.That(NanoPresets.Read("2,0,0"), Is.EqualTo(new[] { 2, 0, 0 }));
+            Assert.That(NanoPresets.Read("1,-1,0"), Is.Null);
         }
 
         [TestCase("ru")]

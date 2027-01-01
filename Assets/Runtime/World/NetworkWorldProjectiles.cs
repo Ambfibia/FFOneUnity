@@ -599,27 +599,21 @@ namespace FFOne.World
             if (volume <= 0) return;
             string address = CombatAudioAddress(cue);
             if (address == null) return;
-            var clip = ContentAssets.Load<AudioClip>(address);
+            var clip = ContentAssets.Gameplay.Load<AudioClip>(address);
             if (!clip) throw new InvalidOperationException("Missing weapon sound " + cue);
-            PlayWorldSound(parent, "Native weapon sound " + cue, clip, position, volume, local, pitch);
+            PlayWorldSound(parent, clip, position, volume, local, pitch);
         }
 
-        internal static void PlayWorldSound(Transform parent, string name, AudioClip clip, Vector3 position,
+        internal static void PlayWorldSound(Transform parent, AudioClip clip, Vector3 position,
             float volume, bool local, float pitch)
         {
-            var root = new GameObject(name);
-            root.transform.SetParent(parent, false);
-            root.transform.position = position;
-            var source = GameAudio.AddSource(root);
-            source.clip = clip;
+            if (!parent || !parent.gameObject.activeInHierarchy || !clip) return;
+            var source = OneShotAudio.For(parent).Acquire(clip, position, volume, pitch);
             // The listener rides the third-person camera. Zoom must not attenuate the player's own shot.
             source.spatialBlend = local ? 0 : 1;
             source.rolloffMode = AudioRolloffMode.Linear;
             source.maxDistance = 40;
-            source.volume = volume;
-            source.pitch = pitch;
             source.Play();
-            Destroy(root, clip.length / pitch);
         }
         internal static GameObject SpawnWarp(Transform player, Camera view)
         {

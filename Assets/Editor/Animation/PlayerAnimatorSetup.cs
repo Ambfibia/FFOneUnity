@@ -8,81 +8,121 @@ using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using ClipOverride = System.Collections.Generic.KeyValuePair<UnityEngine.AnimationClip, UnityEngine.AnimationClip>;
 
 namespace FFOne.Editor
 {
     public static class PlayerAnimatorSetup
     {
-        // Retrobution CharacterSelection.resourceFile: male 34404 and female
-        // 34533 end events, dispatched through cnAvatarAnimation.EndAnimation.
-        const float StandupEndSeconds = 2.0833335f;
-        // Both player rigs mark the end of the takeoff before the last blend keys.
-        const float JumpStartEndSeconds = .816666722f;
-        // CharacterSelection sheath clips 34243 and 34449 share the same end event.
-        const float SheathEndSeconds = .416666687f;
-        const float TutorialReturnBlend = .3f;
-
-        const string Root = "Assets/Characters/Player/Animation/";
-        internal const string GraphPath = Root + "Player.controller";
+        internal const string GraphPath = "Assets/Characters/Player/Animation/Player.controller";
         static readonly string[] ScooterTurns = { "scooter_turnleft", "scooter_turnright" };
 
-        public static void Rebuild()
+        public static void Validate()
         {
-            var catalog = NativeData.Load("characters/player/shared/player_rig_contract").ToToken();
-            var rigs = catalog["genders"].ToArray();
-            var paths = rigs.Select(r => ContentPaths.Resolve("Assets/Resources/" + (string)r["skeletonGlb"])).ToArray();
-            var clips = paths.Select(LoadMotions).ToArray();
-            var models = paths.Select(AssetDatabase.LoadAssetAtPath<GameObject>).ToArray();
-            var rows = Rows(rigs[0], models[0].GetComponent<Animation>());
-            string[] names = rows.Select(row => (string)row["name"]).ToArray();
-            for (int i = 0; i < rigs.Length; i++)
+            foreach (var (controller, missing) in CheckRigs(GraphPath))
+                if (missing.Count != 0)
+                    throw new InvalidDataException($"{controller.name} has no override for '{missing[0].Key.name}'. " +
+                        "Assign the clip or run FFOne/Animation/Fill Missing Player Overrides.");
+        }
+
+        // Keep the batch entry point. Only an explicit command may fill empty bindings.
+        [MenuItem("FFOne/Animation/Fill Missing Player Overrides")]
+        public static void Rebuild() => FillMissingOverrides(GraphPath);
+
+        internal static void FillMissingOverrides(string graphPath)
+        {
+            // Validate both rigs before modifying either of them.
+            foreach (var (controller, missing) in CheckRigs(graphPath).ToArray())
             {
-                var motions = Rows(rigs[i], models[i].GetComponent<Animation>());
-                if (!motions.Select(row => (string)row["name"]).SequenceEqual(names))
-                    throw new InvalidDataException("Player motion index differs between rigs.");
-                foreach (var row in rows)
-                {
-                    string name = (string)row["name"];
-                    if (!clips[i].TryGetValue(name, out var clip) || clip.isLooping != ((string)row["playback"] == "loop"))
-                        throw new InvalidDataException("Missing player GLB motion or playback mismatch: " + name);
-                    if ((NativeVehicleAnimation.EndSeconds(name) > 0 || name == "standup" || name.EndsWith("jumpstart", StringComparison.Ordinal)) &&
-                        Mathf.Abs(clip.length - clips[0][name].length) > .00001f)
-                        throw new InvalidDataException("Player exit time differs between rigs: " + name);
-                }
-            }
-            var controller = Build(rows, models, clips[0]);
-            for (int i = 0; i < rigs.Length; i++)
-            {
-                string gender = (string)rigs[i]["gender"];
-                string path = Root + gender + ".overrideController";
-                var overrides = AssetDatabase.LoadAssetAtPath<AnimatorOverrideController>(path);
-                if (!overrides)
-                {
-                    overrides = new AnimatorOverrideController(controller);
-                    AssetDatabase.CreateAsset(overrides, path);
-                }
-                overrides.runtimeAnimatorController = controller;
-                overrides.ApplyOverrides(controller.animationClips.Select(slot =>
-                    new KeyValuePair<AnimationClip, AnimationClip>(slot, clips[i][slot.name])).ToList());
-                EditorUtility.SetDirty(overrides);
-                var profile = AssetDatabase.LoadAssetAtPath<NativePlayerAnimationProfile>(Root + "Profiles/" + gender + "-profile.asset");
-                profile.Controller = overrides;
-                profile.ClipNames = names;
-                EditorUtility.SetDirty(profile);
-                AssetDatabase.SaveAssetIfDirty(overrides);
-                AssetDatabase.SaveAssetIfDirty(profile);
+                if (missing.Count == 0) continue;
+                Undo.RecordObject(controller, "Fill missing player overrides");
+                controller.ApplyOverrides(missing);
+                EditorUtility.SetDirty(controller);
+                AssetDatabase.SaveAssetIfDirty(controller);
             }
         }
 
-        static Dictionary<string, AnimationClip> LoadMotions(string path)
+        static IEnumerable<(AnimatorOverrideController controller, List<ClipOverride> missing)> CheckRigs(string graphPath)
         {
-            Dictionary<string, AnimationClip> Read() => AssetDatabase.LoadAllAssetsAtPath(path)
-                .OfType<AnimationClip>().Where(c => !c.legacy).ToDictionary(NativePlayerAnimator.MotionName);
-            var clips = Read();
-            if (ScooterTurns.All(clips.ContainsKey) && clips.ContainsKey(NativePlayerAnimator.WeaponChangeClip)) return clips;
-            // Existing GLBs have the legacy curves, but their cached imports predate the additive poses.
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-            return Read();
+            var graph = AnimatorGraphLayout.Load(graphPath);
+            ValidateGraph(graph);
+            string profiles = Path.GetDirectoryName(graphPath).Replace('\\', '/') + "/Profiles/";
+            var controllers = new HashSet<AnimatorOverrideController>();
+            var catalog = NativeData.Load("characters/player/shared/player_rig_contract");
+            if (!catalog || catalog.ToToken()["genders"] is not JArray rigs || rigs.Count == 0)
+                throw new InvalidDataException("Missing player rigs in player_rig_contract.");
+            string[] names = null;
+            Dictionary<string, AnimationClip> reference = null;
+            foreach (var rig in rigs)
+            {
+                string gender = (string)rig["gender"];
+                string path = ContentPaths.Resolve("Assets/Resources/" + (string)rig["skeletonGlb"]);
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (!model || !model.TryGetComponent<Animation>(out var source))
+                    throw new InvalidDataException("Missing player animation source: " + path);
+                var rows = Rows(rig, source);
+                var rigNames = rows.Select(row => (string)row["name"]).ToArray();
+                names ??= rigNames;
+                if (!rigNames.SequenceEqual(names))
+                    throw new InvalidDataException("Player motion index differs between rigs.");
+
+                var clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                    .Where(clip => !clip.legacy).ToDictionary(NativePlayerAnimator.MotionName);
+                reference ??= clips;
+                foreach (var row in rows)
+                {
+                    string name = (string)row["name"];
+                    if (!clips.TryGetValue(name, out var clip) || clip.isLooping != ((string)row["playback"] == "loop"))
+                        throw new InvalidDataException($"Missing player GLB motion or playback mismatch: {path} / {name}");
+                    if ((NativeVehicleAnimation.EndSeconds(name) > 0 || name == "standup" || name.EndsWith("jumpstart", StringComparison.Ordinal)) &&
+                        Mathf.Abs(clip.length - reference[name].length) > .00001f)
+                        throw new InvalidDataException("Player exit time differs between rigs: " + name);
+                }
+
+                string profilePath = profiles + gender + "-profile.asset";
+                var profile = AssetDatabase.LoadAssetAtPath<NativePlayerAnimationProfile>(profilePath);
+                if (!profile || !profile.Avatar || profile.Controller is not AnimatorOverrideController controller ||
+                    controller.runtimeAnimatorController != graph)
+                    throw new InvalidDataException("Invalid player avatar or controller reference: " + profilePath);
+                if (!controllers.Add(controller))
+                    throw new InvalidDataException("Player rigs must have separate overrides: " + profilePath);
+                // Motion and UpperMotion transitions use the indices in the saved profile.
+                if (profile.ClipNames == null || !profile.ClipNames.Take(names.Length).SequenceEqual(names))
+                    throw new InvalidDataException("Player motion IDs differ from the rig contract: " + profilePath);
+                yield return (controller, MissingOverrides(controller, names, clips));
+            }
+        }
+
+        static List<ClipOverride> MissingOverrides(AnimatorOverrideController controller, string[] names, Dictionary<string, AnimationClip> clips)
+        {
+            var missing = new List<ClipOverride>();
+            foreach (var pair in AnimatorGraphLayout.RequiredBindings(controller, names))
+            {
+                string name = pair.Key.name;
+                var clip = clips[name];
+                if (pair.Key.isLooping != clip.isLooping)
+                    throw new InvalidDataException($"Player slot '{name}' has incompatible loop settings.");
+                if (!pair.Value) missing.Add(new ClipOverride(pair.Key, clip));
+                else if (pair.Value.legacy || NativePlayerAnimator.MotionName(pair.Value) != name || pair.Value.isLooping != clip.isLooping)
+                    throw new InvalidDataException($"Incompatible player override: {controller.name} / {name}");
+            }
+            return missing;
+        }
+
+        static void ValidateGraph(AnimatorController graph)
+        {
+            // Gameplay addresses the two motion layers by index and the other layers by name.
+            AnimatorGraphLayout.RequireLayer(graph, NativePlayerAnimator.BaseLayer, 0);
+            AnimatorGraphLayout.RequireLayer(graph, NativePlayerAnimator.UpperLayer, 1);
+            foreach (string layer in new[] { NativePlayerAnimator.CombatWalkLayer, NativePlayerAnimator.DamageLayer,
+                NativePlayerAnimator.LeftTurnLayer, NativePlayerAnimator.RightTurnLayer, "height_Add", "height", "shape_Add", "shape" })
+                AnimatorGraphLayout.RequireLayer(graph, layer);
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Bool, "Locomotion", "Moving", "Ready", "Airborne");
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Int, "Stance", "Forward", "Side", "Motion", "UpperMotion");
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Trigger,
+                "PlayMotion", "RestartMotion", "PlayUpperMotion", "RestartUpperMotion", "TakeDamage", "ClearDamage");
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Float,
+                "Height", "BodyShape", "LeftTurn", "RightTurn", "WalkDirection");
         }
 
         static IEnumerable<string> HnpcClips(Animation source) => FFOne.World.WorldNpcCatalog.Load().Definitions
@@ -106,16 +146,6 @@ namespace FFOne.Editor
         public static void PublishHnpcIdleMotions() => Rebuild();
 
         public static void PublishTutorialMotionTransitions() => Rebuild();
-
-        static bool IsTutorialRest(string name) => name is "staying" or "standup";
-        static float TutorialExitTime(string name, AnimationClip clip)
-        {
-            if (!clip || clip.length < (name == "standup" ? StandupEndSeconds : Mathf.Epsilon))
-                throw new InvalidDataException("Accepted tutorial motion has no valid end sample: " + name);
-            // The accepted FFOneClient rig holds staying to clip completion when
-            // the script has not yet issued standup.
-            return name == "standup" ? StandupEndSeconds / clip.length : 1;
-        }
 
         static JToken[] Rows(JToken rig, Animation source)
         {
@@ -182,436 +212,6 @@ namespace FFOne.Editor
             AnimationUtility.SetAnimationClipSettings(clip, settings);
         }
 
-        static AnimatorController Build(JToken[] rows, GameObject[] models, Dictionary<string, AnimationClip> clips)
-        {
-            const string controllerPath = GraphPath;
-            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
-            if (!controller)
-            {
-                controller = new AnimatorController { name = "Player" };
-                AssetDatabase.CreateAsset(controller, controllerPath);
-            }
-            // Both published overrides use the local IDs of these clips as their keys.
-            var assets = AssetDatabase.LoadAllAssetsAtPath(controllerPath);
-            var slots = assets.OfType<AnimationClip>().ToDictionary(clip => clip.name, StringComparer.Ordinal);
-            controller.layers = Array.Empty<AnimatorControllerLayer>();
-            controller.parameters = Array.Empty<AnimatorControllerParameter>();
-            foreach (var old in assets)
-                if (old && old != controller && old is not AnimationClip) UnityEngine.Object.DestroyImmediate(old, true);
-            foreach (var row in rows)
-            {
-                string name = (string)row["name"];
-                if (!slots.TryGetValue(name, out var slot))
-                {
-                    slot = new AnimationClip { name = name, hideFlags = HideFlags.HideInHierarchy };
-                    slots.Add(name, slot);
-                    Persist(slot, controllerPath);
-                }
-                // AnimatorStateInfo.loop is read from the slot on the base controller.
-                var playback = AnimationUtility.GetAnimationClipSettings(slot);
-                if (playback.loopTime == clips[name].isLooping) continue;
-                playback.loopTime = clips[name].isLooping;
-                AnimationUtility.SetAnimationClipSettings(slot, playback);
-                EditorUtility.SetDirty(slot);
-            }
-            controller.AddParameter("Locomotion", AnimatorControllerParameterType.Bool);
-            controller.AddParameter("Stance", AnimatorControllerParameterType.Int);
-            controller.AddParameter("Moving", AnimatorControllerParameterType.Bool);
-            controller.AddParameter("Forward", AnimatorControllerParameterType.Int);
-            controller.AddParameter("Side", AnimatorControllerParameterType.Int);
-            controller.AddParameter("Ready", AnimatorControllerParameterType.Bool);
-            controller.AddParameter("Airborne", AnimatorControllerParameterType.Bool);
-            controller.AddParameter("Motion", AnimatorControllerParameterType.Int);
-            controller.AddParameter("PlayMotion", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("RestartMotion", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("UpperMotion", AnimatorControllerParameterType.Int);
-            controller.AddParameter("PlayUpperMotion", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("RestartUpperMotion", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("TakeDamage", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("ClearDamage", AnimatorControllerParameterType.Trigger);
-            controller.AddParameter("Height", AnimatorControllerParameterType.Float);
-            controller.AddParameter("BodyShape", AnimatorControllerParameterType.Float);
-            controller.AddParameter("LeftTurn", AnimatorControllerParameterType.Float);
-            controller.AddParameter("RightTurn", AnimatorControllerParameterType.Float);
-            controller.AddParameter("WalkDirection", AnimatorControllerParameterType.Float);
-            var layers = new List<AnimatorControllerLayer>();
-            var baseMachine = Machine(NativePlayerAnimator.BaseLayer, controllerPath);
-            var upperMachine = Machine(NativePlayerAnimator.UpperLayer, controllerPath);
-            var baseStates = new Dictionary<string, AnimatorState>();
-            var upperStates = new Dictionary<string, AnimatorState>();
-            var empty = State(upperMachine, "Empty", null);
-            upperMachine.defaultState = empty;
-            var clear = Request(upperMachine.AddAnyStateTransition(empty), "Clear upper motion", true);
-            clear.AddCondition(AnimatorConditionMode.If, 0, "RestartUpperMotion");
-            clear.AddCondition(AnimatorConditionMode.Equals, -1, "UpperMotion");
-            var groups = MovementGroups(baseMachine, slots, baseStates);
-            var actions = new Dictionary<string, AnimatorStateMachine>();
-            for (int i = 0; i < rows.Length; i++)
-            {
-                string name = (string)rows[i]["name"];
-                if (name is "height" or "height_Add" or "shape" or "shape_Add" or NativePlayerAnimator.DamageClip ||
-                    NativePlayerAnimator.IsDirectionalPose(name)) continue;
-                if (NativePlayerAnimator.IsUpperMotion(name))
-                {
-                    var state = State(upperMachine, name, slots[name]);
-                    upperStates.Add(name, state);
-                    foreach (bool restart in new[] { false, true })
-                    {
-                        var request = Request(upperMachine.AddAnyStateTransition(state), name, restart);
-                        request.AddCondition(AnimatorConditionMode.If, 0, restart ? "RestartUpperMotion" : "PlayUpperMotion");
-                        request.AddCondition(AnimatorConditionMode.Equals, i, "UpperMotion");
-                    }
-                    continue;
-                }
-                if (!groups.TryGetValue(name, out var group))
-                {
-                    string category = Category(name);
-                    if (!actions.TryGetValue(category, out group))
-                    {
-                        group = Group(baseMachine, category, 440, actions.Count);
-                        actions.Add(category, group);
-                    }
-                    var state = State(group, name, slots[name]);
-                    baseStates.Add(name, state);
-                    groups.Add(name, group);
-                }
-            }
-            foreach (var group in actions.Values)
-            {
-                group.defaultState = group.states[0].state;
-                AnimatorGraphLayout.ArrangeActions(group);
-            }
-            ScriptedMotions(baseMachine, groups, baseStates, rows);
-            baseMachine.defaultState = baseStates["stand1"];
-            foreach (var row in rows)
-            {
-                string name = (string)row["name"];
-                if (name is "height" or "height_Add" or "shape" or "shape_Add" || NativePlayerAnimator.IsDirectionalPose(name)) continue;
-                if (name == NativePlayerAnimator.DamageClip) continue;
-                float vehicleEnd = NativeVehicleAnimation.EndSeconds(name);
-                float eventEnd = vehicleEnd == 0 && name.EndsWith("jumpstart", StringComparison.Ordinal)
-                    ? JumpStartEndSeconds : vehicleEnd;
-                // MakeUperLayer assigns Loop to vehicle run/back/jump/idle. Their
-                // end callbacks do not authorize a transition that resets playback.
-                if ((string)row["playback"] == "loop") continue;
-                // Launcher flight ends on collision. Hold the final pose even on a long arc.
-                if (name == "luncher") continue;
-                if (upperStates.TryGetValue(name, out var upper))
-                    Return(upper, empty, controllerPath, name == NativePlayerAnimator.WeaponChangeClip ? SheathEndSeconds / clips[name].length : 1);
-                else if (IsTutorialRest(name)) Return(baseStates[name], baseStates[Next(name)], controllerPath,
-                    TutorialExitTime(name, clips[name]), TutorialReturnBlend);
-                else Return(baseStates[name], baseStates[Next(name)], controllerPath, eventEnd > 0 ? eventEnd / clips[name].length : 1,
-                    NativeVehicleAnimation.NextClip(name) != null ? NativeVehicleAnimation.ReturnBlendSeconds : .15f);
-            }
-            layers.Add(new AnimatorControllerLayer { name = NativePlayerAnimator.BaseLayer, stateMachine = baseMachine, defaultWeight = 1 });
-            var mask = new AvatarMask { name = "Upper Body" };
-            var paths = models.SelectMany(model => model.GetComponentsInChildren<Transform>(true)
-                .Select(t => AnimationUtility.CalculateTransformPath(t, model.transform))).Distinct().ToArray();
-            mask.transformCount = paths.Length;
-            for (int i = 0; i < paths.Length; i++) { mask.SetTransformPath(i, paths[i]); mask.SetTransformActive(i, paths[i].Contains("/Bip01 Spine", StringComparison.Ordinal)); }
-            Persist(mask, controllerPath);
-            layers.Add(new AnimatorControllerLayer { name = NativePlayerAnimator.UpperLayer, stateMachine = upperMachine, defaultWeight = 1, avatarMask = mask });
-            // Apply the gait before additive turning, body shape and damage.
-            var legs = new AvatarMask { name = "Legs", transformCount = paths.Length };
-            for (int i = 0; i < paths.Length; i++)
-            {
-                legs.SetTransformPath(i, paths[i]);
-                legs.SetTransformActive(i, paths[i].Contains("/Bip01 L Thigh", StringComparison.Ordinal) ||
-                    paths[i].Contains("/Bip01 R Thigh", StringComparison.Ordinal));
-            }
-            Persist(legs, controllerPath);
-            var walk = Machine(NativePlayerAnimator.CombatWalkLayer, controllerPath);
-            var step = State(walk, "walk", slots["walk"]);
-            step.speedParameter = "WalkDirection";
-            step.speedParameterActive = true;
-            walk.defaultState = step;
-            layers.Add(new AnimatorControllerLayer { name = NativePlayerAnimator.CombatWalkLayer, stateMachine = walk, defaultWeight = 0, avatarMask = legs });
-            foreach (var turn in new[] { (NativePlayerAnimator.LeftTurnLayer, "turnleft", "LeftTurn"), (NativePlayerAnimator.RightTurnLayer, "turnright", "RightTurn") })
-            {
-                var machine = Machine(turn.Item1, controllerPath);
-                foreach (string prefix in NativePlayerAnimator.TurnStances.Prepend(""))
-                {
-                    var state = State(machine, prefix + turn.Item2, slots[prefix + turn.Item2]);
-                    state.timeParameter = turn.Item3; state.timeParameterActive = true; state.speed = 0;
-                    if (prefix.Length == 0) machine.defaultState = state;
-                    var transition = machine.AddAnyStateTransition(state);
-                    transition.name = "Turn - " + state.name;
-                    transition.hasExitTime = false; transition.duration = 0; transition.canTransitionToSelf = false;
-                    if (prefix.Length == 0)
-                    {
-                        foreach (string other in NativePlayerAnimator.TurnStances)
-                            transition.AddCondition(AnimatorConditionMode.NotEqual, Array.IndexOf(NativePlayerAnimator.Stances, other), "Stance");
-                    }
-                    else transition.AddCondition(AnimatorConditionMode.Equals, Array.IndexOf(NativePlayerAnimator.Stances, prefix), "Stance");
-                    Persist(transition, controllerPath);
-                }
-                layers.Add(new AnimatorControllerLayer { name = turn.Item1, stateMachine = machine, defaultWeight = 1, blendingMode = AnimatorLayerBlendingMode.Additive });
-            }
-            foreach (var pose in new[] { "height_Add", "height", "shape_Add", "shape" })
-            {
-                var machine = Machine(pose, controllerPath);
-                var state = State(machine, pose, slots[pose]);
-                state.timeParameter = pose.StartsWith("height", StringComparison.Ordinal) ? "Height" : "BodyShape";
-                state.timeParameterActive = true; state.speed = 0; machine.defaultState = state;
-                layers.Add(new AnimatorControllerLayer { name = pose, stateMachine = machine, defaultWeight = 1, blendingMode = AnimatorLayerBlendingMode.Additive });
-            }
-            // The authored hit reaction is relative to its first frame, on top of the attack.
-            var damageMachine = Machine(NativePlayerAnimator.DamageLayer, controllerPath);
-            var neutral = State(damageMachine, "Empty", null);
-            damageMachine.defaultState = neutral;
-            var wound = State(damageMachine, NativePlayerAnimator.DamageClip, slots[NativePlayerAnimator.DamageClip]);
-            var reset = Request(damageMachine.AddAnyStateTransition(neutral), "Clear damage", true);
-            reset.AddCondition(AnimatorConditionMode.If, 0, "ClearDamage");
-            var hit = Request(damageMachine.AddAnyStateTransition(wound), "Take damage", true);
-            hit.canTransitionToSelf = false;
-            hit.AddCondition(AnimatorConditionMode.If, 0, "TakeDamage");
-            Return(wound, neutral, controllerPath, 1, .08f);
-            layers.Add(new AnimatorControllerLayer
-            {
-                name = NativePlayerAnimator.DamageLayer, stateMachine = damageMachine, defaultWeight = 1,
-                avatarMask = mask, blendingMode = AnimatorLayerBlendingMode.Additive
-            });
-            controller.layers = layers.ToArray();
-            AnimatorGraphLayout.ArrangePlayerLayers(controller);
-            EditorUtility.SetDirty(controller);
-            AssetDatabase.SaveAssetIfDirty(controller);
-            return controller;
-        }
-
-        static AnimatorStateMachine Group(AnimatorStateMachine root, string name, int x, int row)
-        {
-            var group = root.AddStateMachine(name, new Vector3(x, row * 90));
-            Persist(group, GraphPath);
-            group.entryPosition = new Vector3(0, 150);
-            group.anyStatePosition = new Vector3(0, -75);
-            group.parentStateMachinePosition = new Vector3(1200, 150);
-            group.exitPosition = new Vector3(1200, -75);
-            return group;
-        }
-
-        static Dictionary<string, AnimatorStateMachine> MovementGroups(AnimatorStateMachine root,
-            Dictionary<string, AnimationClip> slots, Dictionary<string, AnimatorState> states)
-        {
-            var groups = new Dictionary<string, AnimatorStateMachine>();
-            var movement = Group(root, "Locomotion", 880, 4);
-            movement.entryPosition = new Vector3(0, 0);
-            movement.anyStatePosition = new Vector3(0, 360);
-            movement.parentStateMachinePosition = new Vector3(880, 360);
-            movement.exitPosition = new Vector3(880, 0);
-            for (int stance = 0; stance <= NativePlayerAnimator.Swimming; stance++)
-            {
-                bool water = stance == NativePlayerAnimator.Swimming;
-                string prefix = water ? "swim" : NativePlayerAnimator.Stances[stance];
-                string title = water ? "Swimming" : prefix.Length == 0 ? "Unarmed" :
-                    char.ToUpperInvariant(prefix[0]) + prefix[1..].TrimEnd('_');
-                var group = Group(movement, title, 440, stance);
-                var route = Request(root.AddAnyStateTransition(group), $"Move - {title} ({stance})");
-                if (prefix is "scooter_" or "board_") route.duration = NativeVehicleAnimation.EntryBlendSeconds;
-                route.AddCondition(AnimatorConditionMode.If, 0, "PlayMotion");
-                route.AddCondition(AnimatorConditionMode.If, 0, "Locomotion");
-                route.AddCondition(AnimatorConditionMode.Equals, stance, "Stance");
-
-                AnimatorState Add(string suffix, int x, int y)
-                {
-                    string name = prefix + suffix;
-                    var state = State(group, name, slots[name], x, y);
-                    states.Add(name, state);
-                    groups.Add(name, group);
-                    return state;
-                }
-
-                AnimatorTransition Enter(AnimatorState state)
-                {
-                    var entry = group.AddEntryTransition(state);
-                    entry.name = "Move - " + state.name;
-                    entry.AddCondition(AnimatorConditionMode.If, 0, "Locomotion");
-                    Persist(entry, GraphPath);
-                    return entry;
-                }
-
-                if (water)
-                {
-                    group.defaultState = Add("idle", 410, 150);
-                    Enter(Add("", 410, 0)).AddCondition(AnimatorConditionMode.Greater, 0, "Forward");
-                    Enter(Add("back", 410, 300)).AddCondition(AnimatorConditionMode.Less, 0, "Forward");
-                    Enter(Add("left", 410, 75)).AddCondition(AnimatorConditionMode.Less, 0, "Side");
-                    Enter(Add("right", 410, 225)).AddCondition(AnimatorConditionMode.Greater, 0, "Side");
-                    continue;
-                }
-
-                group.entryPosition = new Vector3(570, -210);
-                var idle = Add("stand1", 245, 125);
-                group.defaultState = idle;
-                var ready = slots.ContainsKey(prefix + "ready") ? Add("ready", 245, -45) : null;
-                var run = Add("run", 900, 125);
-                var back = Add("runback", 900, -45);
-                var launch = Add("jumpstart", 570, 310);
-                var jump = Add("jump", 570, 595);
-                var land = Add("jumpend", 245, 450);
-                var roll = Add("jumplandrun", 900, 450);
-
-                Enter(launch).AddCondition(AnimatorConditionMode.If, 0, "Airborne");
-                Enter(back).AddCondition(AnimatorConditionMode.Less, 0, "Forward");
-                Enter(run).AddCondition(AnimatorConditionMode.If, 0, "Moving");
-                if (ready) Enter(ready).AddCondition(AnimatorConditionMode.If, 0, "Ready");
-
-                foreach (var pose in new[] { idle, ready, run, back })
-                {
-                    if (!pose) continue;
-                    pose.tag = NativePlayerAnimator.GroundTag(stance);
-                    Move(pose, launch).AddCondition(AnimatorConditionMode.If, 0, "Airborne");
-                    if (pose != back) Move(pose, back).AddCondition(AnimatorConditionMode.Less, 0, "Forward");
-                    if (pose != run)
-                    {
-                        var start = Move(pose, run);
-                        start.AddCondition(AnimatorConditionMode.If, 0, "Moving");
-                        start.AddCondition(AnimatorConditionMode.Greater, -1, "Forward");
-                    }
-                    if (ready && pose != ready)
-                    {
-                        var aim = Move(pose, ready);
-                        aim.AddCondition(AnimatorConditionMode.IfNot, 0, "Moving");
-                        aim.AddCondition(AnimatorConditionMode.If, 0, "Ready");
-                    }
-                    if (pose != idle)
-                    {
-                        var stop = Move(pose, idle);
-                        stop.AddCondition(AnimatorConditionMode.IfNot, 0, "Moving");
-                        if (ready) stop.AddCondition(AnimatorConditionMode.IfNot, 0, "Ready");
-                    }
-                }
-                foreach (var pose in new[] { launch, jump })
-                {
-                    foreach (var target in new[] { roll, land })
-                    {
-                        var touch = Move(pose, target);
-                        touch.AddCondition(AnimatorConditionMode.IfNot, 0, "Airborne");
-                        touch.AddCondition(target == roll ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, "Moving");
-                    }
-                }
-                if (NativeVehicleAnimation.EndSeconds(land.name) == 0)
-                    Move(land, roll).AddCondition(AnimatorConditionMode.If, 0, "Moving");
-            }
-            movement.defaultState = states["stand1"];
-            return groups;
-        }
-
-        static AnimatorStateTransition Move(AnimatorState source, AnimatorState target)
-        {
-            var move = Request(source.AddTransition(target), source.name + " to " + target.name);
-            move.AddCondition(AnimatorConditionMode.If, 0, "Locomotion");
-            return move;
-        }
-
-        static AnimatorStateTransition Request(AnimatorStateTransition transition, string name, bool immediate = false)
-        {
-            transition.name = immediate ? "Cut - " + name : name;
-            transition.hasExitTime = false;
-            transition.duration = immediate ? 0 : .15f;
-            transition.hasFixedDuration = true;
-            transition.canTransitionToSelf = true;
-            transition.interruptionSource = TransitionInterruptionSource.Destination;
-            transition.orderedInterruption = false;
-            Persist(transition, GraphPath);
-            return transition;
-        }
-
-        // Keep exact requests available for XDT poses, scripted actions and previews.
-        // Adjacent motion IDs can share one entrance without reindexing the profiles.
-        static void ScriptedMotions(AnimatorStateMachine root, Dictionary<string, AnimatorStateMachine> groups,
-            Dictionary<string, AnimatorState> states, JToken[] rows)
-        {
-            for (int first = 0; first < rows.Length; first++)
-            {
-                if (!groups.TryGetValue((string)rows[first]["name"], out var group)) continue;
-                int last = first;
-                bool computer = IsComputerPose((string)rows[first]["name"]);
-                while (last + 1 < rows.Length && groups.GetValueOrDefault((string)rows[last + 1]["name"]) == group &&
-                    IsComputerPose((string)rows[last + 1]["name"]) == computer) last++;
-                string range = first == last ? first.ToString() : $"{first}-{last}";
-                foreach (bool restart in new[] { false, true })
-                {
-                    var route = Request(root.AddAnyStateTransition(group), $"Action - {group.name} ({range})", restart);
-                    if (computer && !restart) route.duration = .1f; // cnAvatarAnimation.SetInvenMotion
-                    route.AddCondition(AnimatorConditionMode.If, 0, restart ? "RestartMotion" : "PlayMotion");
-                    route.AddCondition(AnimatorConditionMode.IfNot, 0, "Locomotion");
-                    if (first == last) route.AddCondition(AnimatorConditionMode.Equals, first, "Motion");
-                    else
-                    {
-                        route.AddCondition(AnimatorConditionMode.Greater, first - 1, "Motion");
-                        route.AddCondition(AnimatorConditionMode.Less, last + 1, "Motion");
-                    }
-                }
-                for (int id = first; id <= last; id++)
-                {
-                    var state = states[(string)rows[id]["name"]];
-                    if (state == group.defaultState) continue;
-                    var enter = group.AddEntryTransition(state);
-                    enter.name = $"Action - {state.name} ({id})";
-                    enter.AddCondition(AnimatorConditionMode.IfNot, 0, "Locomotion");
-                    enter.AddCondition(AnimatorConditionMode.Equals, id, "Motion");
-                    Persist(enter, GraphPath);
-                }
-                first = last;
-            }
-        }
-
-        static bool IsComputerPose(string name) => name is "inven" or "board_inven" or "scooter_inven";
-
-        static string Category(string name)
-        {
-            if (name.StartsWith("rope", StringComparison.Ordinal) || name is "slide" or "luncher" or "mount1" or "mount2") return "Traversal";
-            if (name.StartsWith("ffr_dance", StringComparison.Ordinal)) return "Special Dances";
-            if (name.StartsWith("dance", StringComparison.Ordinal)) return "Dances";
-            if (name.EndsWith("attack1", StringComparison.Ordinal) ||
-                name is "stickdash" or "rifledash" or "rifletumbling" or "rocketsomersault") return "Combat";
-            if (name is "staying" or "standup" or "die" or "death" or "stun") return "Conditions";
-            if (IsComputerPose(name) || name is "beach1" or "beach2" or "beach3") return "Poses";
-            if (name is "stand2" or "stand3" or "stand4" or "walk" or "rocketstand3" or "rocketstand4" or "rifleguard" or "swordguard") return "Idle Variants";
-            if (name is "foldedarms" or "observe" or "report" or "scratch" or "talk" or "talkexclamation" or "talkquestion" or "usestanding") return "Conversation";
-            return "Gestures";
-        }
-
-        static string Next(string name)
-        {
-            foreach (string weapon in NativePlayerAnimator.Stances)
-            {
-                if (name == weapon + "jumpstart") return weapon + "jump";
-                if (name == weapon + "jumplandrun") return weapon + "run";
-                if (weapon.Length > 0 && name.StartsWith(weapon, StringComparison.Ordinal)) return weapon + "stand1";
-            }
-            return name == "die" ? "death" : "stand1";
-        }
-        static AnimatorStateMachine Machine(string name, string path)
-        {
-            var machine = new AnimatorStateMachine { name = name }; Persist(machine, path); return machine;
-        }
-        static AnimatorState State(AnimatorStateMachine machine, string name, Motion clip, int x = 0, int y = 0)
-        {
-            var state = machine.AddState(name, new Vector3(x, y));
-            state.motion = clip;
-            state.writeDefaultValues = false;
-            Persist(state, GraphPath);
-            return state;
-        }
-        static void Return(AnimatorState source, AnimatorState destination, string path, float exitTime = 1, float duration = .15f)
-        {
-            var transition = source.AddTransition(destination);
-            transition.name = source.name + " to " + destination.name;
-            transition.hasExitTime = true; transition.exitTime = exitTime;
-            transition.hasFixedDuration = true; transition.duration = duration;
-            // The board and scooter must finish their authored landing blend even when
-            // the next movement packet already reports a different ground speed.
-            bool landing = NativeVehicleAnimation.EndSeconds(source.name) > 0 &&
-                (source.name.EndsWith("jumpend", StringComparison.Ordinal) || source.name.EndsWith("jumplandrun", StringComparison.Ordinal));
-            transition.interruptionSource = landing ? TransitionInterruptionSource.None : TransitionInterruptionSource.SourceThenDestination;
-            transition.orderedInterruption = false;
-            Persist(transition, path);
-        }
-        static void Persist(UnityEngine.Object value, string path)
-        {
-            if (!AssetDatabase.Contains(value)) AssetDatabase.AddObjectToAsset(value, ContentPaths.Resolve(path));
-        }
         static AnimationClip BindPose(GameObject root)
         {
             var clip = new AnimationClip { name = "bind-pose" };

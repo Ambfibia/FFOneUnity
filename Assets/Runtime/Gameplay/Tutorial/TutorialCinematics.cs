@@ -23,7 +23,7 @@ namespace FFOne.Tutorial
         internal PlayableDirector Director => stage ? stage.Director : null;
 
         public TutorialCinematics(TutorialController owner) : this(owner,
-            ContentAssets.Load<TutorialContent>("Tutorial/Content").Cinematics) { }
+            ContentAssets.Gameplay.Load<TutorialContent>("Tutorial/Content").Cinematics) { }
 
         internal TutorialCinematics(TutorialController owner, IEnumerable<TutorialCinematicStage> authored)
         {

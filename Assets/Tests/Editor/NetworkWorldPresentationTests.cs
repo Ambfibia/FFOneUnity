@@ -3,12 +3,16 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using FFOne.Creation;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.Tutorial;
 using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -18,6 +22,15 @@ namespace FFOne.Tests
     {
         GameObject owner, previousCamera, light;
         RenderTexture target;
+
+        Camera LobbyCamera()
+        {
+            var camera = Camera.main;
+            if (camera && camera.TryGetComponent<AudioListener>(out var listener) && listener.enabled)
+                return camera;
+            previousCamera = new GameObject("Previous presentation", typeof(Camera), typeof(AudioListener));
+            return previousCamera.GetComponent<Camera>();
+        }
 
         [UnityTest]
         public IEnumerator TutorialDexterKeepsHisOwnNanoAcrossCostumesAndSkip()
@@ -158,13 +171,19 @@ namespace FFOne.Tests
 
         IEnumerator CheckSporeLight(WorldStreamer stream, Camera camera, Vector3 spore)
         {
-            var lamps = stream.PresentedScenes.SelectMany(scene => scene.GetRootGameObjects())
-                .SelectMany(root => root.GetComponentsInChildren<WorldLightRange>())
-                .Select(range => range.GetComponent<Light>()).ToArray();
-            Assert.IsNotEmpty(lamps);
-            Assert.True(lamps.All(lamp => lamp.color.g > lamp.color.r && lamp.color.r > lamp.color.b));
-            var nearest = lamps.OrderBy(lamp => (lamp.transform.position - spore).sqrMagnitude).First();
-            var shell = nearest.GetComponentInParent<Renderer>();
+            var ranges = stream.PresentedScenes.SelectMany(scene => scene.GetRootGameObjects())
+                .SelectMany(root => root.GetComponentsInChildren<WorldLightRange>()).ToArray();
+            // Only pulsing spores bind a shell. Steady lamps in adjacent cells also compete for shadows.
+            var spores = ranges.Where(range => range.Glow).ToArray();
+            Assert.IsNotEmpty(spores);
+            foreach (var range in spores)
+            {
+                var color = range.GetComponent<Light>().color;
+                Assert.True(color.g > color.r && color.r > color.b, range.name);
+            }
+            var pulse = spores.OrderBy(range => (range.transform.position - spore).sqrMagnitude).First();
+            var nearest = pulse.GetComponent<Light>();
+            var shell = pulse.Glow;
             // Read the light on the next frame, after LateUpdate has sampled
             // the shell. The four authored clips have different pulse shapes.
             float dim = 0, bright = 0;
@@ -196,7 +215,7 @@ namespace FFOne.Tests
             Assert.That(dim, Is.Positive);
             Assert.That(bright, Is.GreaterThan(dim * 2));
             while (nearest.intensity < bright * .8f && Time.realtimeSinceStartup < deadline) yield return null;
-            var active = lamps.Where(lamp => lamp.isActiveAndEnabled).ToArray();
+            var active = ranges.Select(range => range.GetComponent<Light>()).Where(lamp => lamp.isActiveAndEnabled).ToArray();
             var closest = active.OrderByDescending(lamp => Vector3.Distance(lamp.transform.position, stream.Anchor) < lamp.range)
                 .ThenBy(lamp => (lamp.transform.position - stream.Anchor).sqrMagnitude).First();
             Assert.AreEqual(LightShadows.Soft, closest.shadows);
@@ -245,7 +264,8 @@ namespace FFOne.Tests
             var sceneWorld = new GameObject("World");
             sceneWorld.SetActive(false);
             sceneWorld.transform.SetParent(owner.transform, false);
-            world.Begin(character, entry, sceneWorld.AddComponent<WorldStreamer>());
+            var lobby = LobbyCamera();
+            world.Begin(character, entry, sceneWorld.AddComponent<WorldStreamer>(), lobby, lobby.GetComponent<AudioListener>());
             target = new RenderTexture(1280, 720, 24);
             target.Create();
             world.View.targetTexture = target;
@@ -435,7 +455,8 @@ namespace FFOne.Tests
             var tiles = new GameObject("World");
             tiles.SetActive(false);
             tiles.transform.SetParent(owner.transform, false);
-            world.Begin(character, entry, tiles.AddComponent<WorldStreamer>());
+            var lobby = LobbyCamera();
+            world.Begin(character, entry, tiles.AddComponent<WorldStreamer>(), lobby, lobby.GetComponent<AudioListener>());
             float deadline = Time.realtimeSinceStartup + 120;
             while (!world.IsReady)
             {
@@ -487,9 +508,9 @@ namespace FFOne.Tests
             yield return ExerciseTrafficCamera();
         }
 
-        IEnumerator ExerciseTrafficCamera()
+        IEnumerator StartRoute70()
         {
-            Assert.True(SceneManager.SetActiveScene(SceneManager.CreateScene("Traffic camera")));
+            Assert.True(SceneManager.SetActiveScene(SceneManager.CreateScene("Route 70 traffic")));
             var initialization = Content.ContentAssets.InitializeAsync();
             while (!initialization.IsCompleted) yield return null;
             initialization.GetAwaiter().GetResult();
@@ -500,15 +521,113 @@ namespace FFOne.Tests
                 UpperBodyId = Item("shirt"), LowerBodyId = Item("pants"), FootId = Item("shoes")
             });
             var entry = new WorldEntry { PlayerId = 7, X = 334630, Y = 332950, Z = -5715, Angle = -180, UserLevel = 30 };
-            owner = new GameObject("Traffic camera test");
+            owner = new GameObject("Traffic test");
             var world = owner.AddComponent<NetworkWorldController>();
             var tiles = new GameObject("World");
             tiles.SetActive(false);
             tiles.transform.SetParent(owner.transform, false);
             world.ConfigureCamera(new UI.SettingsPreferences(), entry.UserLevel);
-            world.Begin(character, entry, tiles.AddComponent<WorldStreamer>());
+            var lobby = LobbyCamera();
+            world.Begin(character, entry, tiles.AddComponent<WorldStreamer>(), lobby, lobby.GetComponent<AudioListener>());
             world.InputBlocked = true;
             world.StartReplication(entry);
+        }
+
+        [UnityTest]
+        public IEnumerator PassengerRidesAuthoredBusUntilBlockedByAnOverheadBeam()
+        {
+            yield return new EnterPlayMode();
+            yield return ExercisePassengerRide();
+        }
+
+        IEnumerator ExercisePassengerRide()
+        {
+            yield return StartRoute70();
+            var world = owner.GetComponent<NetworkWorldController>();
+            const int id = 23, x = 334990, y = 333162, z = -5723;
+            void Move(int distance) => world.Replicas.Receive(new ProtocolFrame(ProtocolSlider.Move,
+                ProtocolTravel.Words(3, id, x, y - distance, z, 450, 0)));
+            world.Replicas.Receive(new ProtocolFrame(ProtocolSlider.Enter, ProtocolTravel.Words(3, id, 1, x, y, z)));
+            var bus = world.Replicas.FindActor(WorldEntityKind.Transportation, id);
+            float deadline = Time.realtimeSinceStartup + 120;
+            while (!world.IsReady || bus.LoadingModel)
+            {
+                Assert.That(world.LastError, Is.Null.Or.Empty);
+                Assert.Less(Time.realtimeSinceStartup, deadline);
+                yield return null;
+            }
+            Assert.IsEmpty(world.Replicas.ContentFailures);
+            var roof = bus.GetComponentsInChildren<MeshCollider>().Single();
+            Physics.SyncTransforms();
+            var bounds = roof.bounds;
+            var ray = new Ray(bounds.center + Vector3.up * (bounds.extents.y + 1), Vector3.down);
+            Assert.True(roof.Raycast(ray, out var hit, bounds.size.y + 2));
+            Assert.Greater(hit.normal.y, .7f);
+            var landing = WorldCoordinates.ToServer(hit.point + Vector3.up * .35f);
+            world.SetServerPosition(landing.x, landing.y, landing.z);
+            var motor = world.Player.GetComponent<CharacterController>();
+            motor.Move(Vector3.down * .5f);
+            Assert.AreEqual(id, world.SliderId, "Board through the player's actual collider callback.");
+            var local = world.SliderLocalPosition;
+            world.MovementEnabled = true;
+            Move(300);
+            do
+            {
+                yield return null;
+                Assert.Less(Time.realtimeSinceStartup, deadline);
+                Assert.AreEqual(id, world.SliderId);
+                Assert.Less(Vector3.Distance(world.SliderLocalPosition, local), .002f,
+                    $"Start {local:F4}, now {world.SliderLocalPosition:F4}, bus {bus.transform.position:F4}, motor {motor.collisionFlags}");
+            } while (bus.HasPath);
+            Assert.AreEqual((y - 300) * .01f, bus.transform.position.z, .01f);
+
+            target = new RenderTexture(1280, 720, 24);
+            target.Create();
+            world.View.targetTexture = target;
+            yield return null;
+            yield return null;
+            SaveFrame("slider-passenger");
+            world.View.targetTexture = null;
+
+            // The beam clears the roof. Only the passenger hits its side.
+            var beam = owner.AddComponent<BoxCollider>();
+            beam.center = world.Player.position + new Vector3(0, 1.4f, -1.5f);
+            beam.size = new Vector3(8, .6f, .2f);
+            Physics.SyncTransforms();
+            float stop = beam.bounds.max.z + motor.radius;
+            Vector3? released = null;
+            void RecordRelease(Vector3 position, float heading)
+            {
+                if (world.SliderId == 0) released ??= position;
+            }
+            world.Moved += RecordRelease;
+            Move(300 + Mathf.CeilToInt((bounds.size.z + 3) * 100));
+            do
+            {
+                yield return null;
+                Assert.Less(Time.realtimeSinceStartup, deadline);
+                // The rear of this mesh is lower. The rider can land on it and
+                // clear the beam after losing contact with the upper deck.
+                if (!released.HasValue) Assert.GreaterOrEqual(world.Player.position.z, stop - .06f);
+                var axis = world.Player.TransformPoint(motor.center);
+                float halfSegment = motor.height * .5f - motor.radius;
+                axis.y = Mathf.Clamp(beam.bounds.center.y, axis.y - halfSegment, axis.y + halfSegment);
+                Assert.GreaterOrEqual(Vector3.Distance(beam.ClosestPoint(axis), axis), motor.radius - .06f);
+                Assert.False(Physics.GetIgnoreCollision(motor, roof));
+            } while (bus.HasPath);
+            world.Moved -= RecordRelease;
+            Assert.True(released.HasValue, "The upper deck moved out from under the passenger.");
+            Assert.AreEqual(stop, released.Value.z, .08f);
+            world.Replicas.Receive(new ProtocolFrame(ProtocolSlider.Exit, ProtocolTravel.Words(3, id)));
+            yield return null;
+            Assert.Zero(world.SliderId);
+            world.Stop();
+        }
+
+        IEnumerator ExerciseTrafficCamera()
+        {
+            yield return StartRoute70();
+            var world = owner.GetComponent<NetworkWorldController>();
             world.Replicas.Receive(new ProtocolFrame(ProtocolWorld.NpcEnter,
                 ProtocolTravel.Words(3034, 2921, 1, 0, 334990, 333162, -5524, 0, 0)));
             var car = world.Replicas.FindNpc(3034);
@@ -586,16 +705,24 @@ namespace FFOne.Tests
             light = new GameObject("World acceptance light", typeof(Light));
             light.GetComponent<Light>().type = LightType.Directional;
             light.transform.rotation = Quaternion.LookRotation(new Vector3(.89370085f, -.30901706f, -.32528046f));
-            previousCamera = new GameObject("Previous presentation", typeof(Camera), typeof(AudioListener));
-            var previous = previousCamera.GetComponent<Camera>();
-            previous.enabled = true;
+            var previous = LobbyCamera();
+            var listener = previous.GetComponent<AudioListener>();
             owner = new GameObject("World acceptance");
+            var preview = new GameObject("Independent preview").AddComponent<Camera>();
+            preview.transform.SetParent(owner.transform, false);
+            preview.cullingMask = 0;
+            preview.targetTexture = new RenderTexture(64, 64, 0);
             var world = owner.AddComponent<NetworkWorldController>();
             var sceneWorld = new GameObject("World");
             sceneWorld.SetActive(false);
             sceneWorld.transform.SetParent(owner.transform, false);
-            world.Begin(character, entry, sceneWorld.AddComponent<WorldStreamer>());
+            world.Begin(character, entry, sceneWorld.AddComponent<WorldStreamer>(), previous, listener);
             Assert.That(previous.enabled, Is.False);
+            Assert.False(listener.enabled);
+            Assert.True(preview.enabled);
+            preview.enabled = false;
+            Object.Destroy(preview.targetTexture);
+            preview.targetTexture = null;
             Assert.That(world.Player.position, Is.EqualTo(WorldCoordinates.FromServer(entry.X, entry.Y, entry.Z)));
             Assert.That(world.Player.eulerAngles.y, Is.EqualTo(135).Within(.001f));
             Assert.That(world.MovementEnabled, Is.False, "Loading must not emit gameplay movement before server acknowledgement.");
@@ -640,14 +767,279 @@ namespace FFOne.Tests
             yield return null;
             Assert.AreEqual(.5f, sky.material.GetFloat("_FusionStarScale"), "Past sky after streaming");
             Assert.AreEqual(scenario, SceneManager.GetActiveScene());
+            yield return CheckInputNearUnloadedCell(world);
+            yield return CheckLauncherAtCellBoundary(world);
+            yield return CheckZiplineAtCellBoundary(world);
             world.SetServerPosition(-100, -100, 0);
             Assert.That(world.LastError, Does.Contain("no imported world"));
             Assert.That(world.MovementEnabled, Is.False);
             world.Stop();
             Assert.That(previous.enabled, Is.True);
+            Assert.True(listener.enabled);
+            Assert.False(preview.enabled, "An independent camera must keep the state chosen by its owner.");
+            previous.enabled = false;
+            var tutorial = WorldCameraHandoff.Create("Tutorial camera", owner.transform, previous, listener);
+            Assert.False(listener.enabled);
+            tutorial.gameObject.SetActive(false);
+            Assert.False(previous.enabled);
+            Assert.True(listener.enabled);
+            previous.enabled = true;
+            listener.enabled = false;
+            tutorial.gameObject.SetActive(true);
+            Assert.False(previous.enabled);
+            tutorial.gameObject.SetActive(false);
+            Assert.True(previous.enabled);
+            Assert.False(listener.enabled);
+            listener.enabled = true;
             yield return null;
             Assert.IsFalse(sceneWorld.activeSelf);
             Assert.AreEqual(0, sceneWorld.GetComponent<WorldStreamer>().ResidentTiles);
+        }
+
+        static GameObject BoundaryObject(NetworkWorldController world, string name, Vector3 origin)
+        {
+            var cell = WorldTileReference.Grid(origin);
+            var id = WorldTileReference.IdAt(cell.x, cell.y);
+            var scene = world.Stream.PresentedScenes.Single(s => WorldTileReference.SceneId(s.name) == id);
+            var root = new GameObject(name);
+            root.SetActive(false);
+            SceneManager.MoveGameObjectToScene(root, scene);
+            root.transform.position = origin;
+            return root;
+        }
+
+        static IEnumerator WaitForContact(NetworkWorldController world, WorldTrigger trigger)
+        {
+            float deadline = Time.realtimeSinceStartup + 5;
+            while (!world.Touching(trigger))
+            {
+                Assert.Less(Time.realtimeSinceStartup, deadline, trigger.name);
+                yield return null;
+            }
+        }
+
+        static IEnumerator CheckLauncherAtCellBoundary(NetworkWorldController world)
+        {
+            var north = WorldTileReference.At(12, 13);
+            Assert.False(world.Stream.TilePresented(north.Id));
+            // The player boards 20 m from the next cell. The muzzle is 5 m
+            // farther north, inside the collision margin but still on this side.
+            var origin = new Vector3(north.Minimum.x + WorldTileReference.Size / 2, 1000, north.Minimum.z - 20);
+            var barrel = BoundaryObject(world, "Boundary launcher", origin);
+            var trigger = barrel.AddComponent<WorldSceneLauncher>();
+            trigger.InitialRotation = Vector3.up * 180;
+            trigger.MinimumPower = trigger.MaximumPower = 30;
+            var volume = barrel.AddComponent<SphereCollider>();
+            volume.radius = 2;
+            volume.isTrigger = true;
+            trigger.Volume = volume;
+            barrel.SetActive(true);
+            try
+            {
+                Assert.True(world.Stream.Owns(trigger.Volume));
+                world.MovementEnabled = false;
+                NativePlayerMotor.Teleport(world.Player.GetComponent<CharacterController>(), origin);
+                world.Stream.Anchor = origin;
+                yield return WaitForContact(world, trigger);
+                world.MovementEnabled = true;
+                Assert.True(world.HasLauncherTarget);
+                Assert.True(world.TryStartLauncher());
+                LifecycleTest.Invoke(world, "FireLauncher");
+                Assert.True(world.UsingLauncher && !world.AimingLauncher);
+                var start = world.Player.position;
+                var velocity = world.Velocity;
+                Assert.AreEqual(north.Minimum.z - 15, start.z, .01f);
+                Assert.False(world.LocalReady);
+                LifecycleTest.Invoke(world, "TickLauncherFlight");
+                Assert.AreEqual(start, world.Player.position);
+                Assert.AreEqual(velocity, world.Velocity, "Gravity advanced during a streaming pause.");
+                float deadline = Time.realtimeSinceStartup + 120;
+                while (world.Player.position.z <= start.z)
+                {
+                    Assert.That(world.LastError, Is.Null.Or.Empty);
+                    Assert.Less(Time.realtimeSinceStartup, deadline, "Flight never resumed.");
+                    yield return null;
+                }
+                Assert.True(world.Stream.TilePresented(north.Id));
+                Assert.True(world.UsingLauncher);
+                Assert.Less(world.Velocity.y, velocity.y);
+            }
+            finally
+            {
+                world.MovementEnabled = false;
+                Object.Destroy(barrel);
+            }
+        }
+
+        static IEnumerator CheckZiplineAtCellBoundary(NetworkWorldController world)
+        {
+            // The launcher loaded row 13. Ride from it into the next unloaded row.
+            var north = WorldTileReference.At(12, 14);
+            Assert.False(world.Stream.TilePresented(north.Id));
+            var origin = new Vector3(north.Minimum.x + WorldTileReference.Size / 2, 1000, north.Minimum.z - 17);
+            var spawn = WorldCoordinates.ToServer(origin);
+            world.SetServerPosition(spawn.x, spawn.y, spawn.z);
+            var cable = BoundaryObject(world, "Boundary zipline", origin);
+            var trigger = cable.AddComponent<WorldSceneZipline>();
+            var volume = cable.AddComponent<SphereCollider>();
+            volume.radius = 2;
+            volume.isTrigger = true;
+            trigger.Volume = volume;
+            trigger.From = Vector3.up * 2.2f;
+            trigger.To = trigger.From + Vector3.forward * 22;
+            trigger.Speed = 20;
+            cable.SetActive(true);
+            ZiplineMovement last = default;
+            void Record(ZiplineMovement movement) => last = movement;
+            world.ZiplineMoved += Record;
+            try
+            {
+                Assert.True(world.Stream.Owns(trigger.Volume));
+                yield return WaitForContact(world, trigger);
+                world.MovementEnabled = true;
+                Assert.False(world.AimReady);
+                Assert.True(world.HasZiplineTarget);
+                Assert.True(world.TryStartZipline());
+                Assert.True(last.Started);
+                float deadline = Time.realtimeSinceStartup + 120;
+                while (world.Ziplining)
+                {
+                    Assert.That(world.LastError, Is.Null.Or.Empty);
+                    Assert.Less(Time.realtimeSinceStartup, deadline, "Zipline never reached its landing.");
+                    if (!world.Stream.TilePresented(north.Id))
+                    {
+                        Assert.LessOrEqual(world.Player.position.z, north.Minimum.z - WorldTilePlan.CollisionMargin);
+                        Assert.LessOrEqual(last.Moved, 1);
+                    }
+                    yield return null;
+                }
+                Assert.True(world.Stream.TilePresented(north.Id));
+                Assert.False(last.Detached);
+                Assert.AreEqual(22, last.Moved, .01f);
+                Assert.AreEqual(origin.z + last.Moved, last.Position.z, .01f);
+            }
+            finally
+            {
+                world.ZiplineMoved -= Record;
+                world.MovementEnabled = false;
+                Object.Destroy(cable);
+            }
+        }
+
+        static IEnumerator CheckInputNearUnloadedCell(NetworkWorldController world)
+        {
+            // EditMode tests can resume in the Editor's input update. Fire1 must
+            // press, hold and release in the player's input update instead.
+            using var steps = MoveAndAimNearUnloadedCell(world);
+            bool done = false;
+            System.Exception failure = null;
+            void AfterInput()
+            {
+                if (done || InputState.currentUpdateType != InputUpdateType.Dynamic) return;
+                try { done = !steps.MoveNext(); }
+                catch (System.Exception error) { failure = error; done = true; }
+            }
+            InputSystem.onAfterUpdate += AfterInput;
+            try
+            {
+                float deadline = Time.realtimeSinceStartup + 5;
+                while (!done && Time.realtimeSinceStartup < deadline) yield return null;
+                if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                Assert.True(done, "Timed out waiting for the player's input updates.");
+            }
+            finally { InputSystem.onAfterUpdate -= AfterInput; }
+        }
+
+        static System.Collections.Generic.IEnumerator<object> MoveAndAimNearUnloadedCell(NetworkWorldController world)
+        {
+            var stream = world.Stream;
+            var north = WorldTileReference.At(12, 13);
+            Assert.True(WorldTileReference.Published(north.X, north.Z));
+            Assert.False(stream.TilePresented(north.Id));
+
+            // Row 13 was outside the previous view. Probe both distances before
+            // the next streaming update, above the scenery to keep the step clear.
+            var boundary = new Vector3(north.Minimum.x + WorldTileReference.Size / 2, 1000,
+                north.Minimum.z - NetworkWorldController.TargetRange);
+            var motor = world.Player.GetComponent<CharacterController>();
+            var originalPosition = world.Player.position;
+            var originalAnchor = stream.Anchor;
+            var movementEnabled = world.MovementEnabled;
+            var entry = UI.GameplayUiValidationData.Entry();
+            ProtocolServices.WriteItem(entry.RawLoadData, 136, new EquipmentItem { ItemType = 0, ItemId = 22, Option = 1 });
+            var session = new UI.GameplayUiSession(_ => new UI.GameplayLevelLimits(1000, 10000));
+            session.SetWorld(entry);
+            using var client = new FusionClient();
+            var commands = new GameplayCommands(default, message => Assert.Fail(message));
+            using var combat = new PlayerCombat(world, session, entry.UserLevel, client, commands, default);
+            // Hold the send queue so the real input path can aim and release offline.
+            var pending = new TaskCompletionSource<bool>();
+            var sending = commands.SendAsync(() => pending.Task);
+            void TickGrenade()
+            {
+                const UI.GameplayAction action = UI.GameplayAction.Fire1;
+                Assert.False(sending.IsCompleted);
+                Assert.True(commands.Sending);
+                Assert.True(combat.ProcessProjectileInput(null, UI.GameplayInput.Pressed(action), UI.GameplayInput.Held(action),
+                    UI.GameplayInput.Released(action), false, out var rocketDepth));
+                Assert.IsNull(rocketDepth);
+            }
+            var fire = UI.GameplayInput.Map.FindAction("Fire1", true);
+            bool fireEnabled = fire.enabled;
+            var mouse = InputSystem.AddDevice<Mouse>();
+            Vector3? reported = null;
+            void RecordMovement(Vector3 position, float heading) => reported = position;
+            try
+            {
+                fire.Enable();
+                InputState.Change(mouse, new MouseState().WithButton(MouseButton.Left));
+                Assert.True(fire.WasPressedThisFrame(), "Fire1 did not receive the initial press.");
+                TickGrenade();
+                Assert.NotNull(combat.ProjectileWeapon,
+                    $"Aiming blocked before the move, HP {session.Snapshot.Hp}, aim ready {world.AimReady}");
+                double holdUntil = Time.unscaledTimeAsDouble + .2;
+                while (Time.unscaledTimeAsDouble < holdUntil) yield return null;
+                Assert.True(fire.IsPressed(), "Fire1 was lost during the hold.");
+                Assert.False(fire.WasPressedThisFrame(), "Fire1 restarted during the hold.");
+                world.MovementEnabled = true;
+                NativePlayerMotor.Teleport(motor, boundary - Vector3.forward);
+                stream.Anchor = world.Player.position;
+                Assert.False(world.IsReady);
+                Assert.False(stream.DestinationReady);
+                Assert.True(world.LocalReady);
+                Assert.True(world.AimReady);
+                Assert.True(stream.CanMoveTo(boundary));
+                TickGrenade();
+                var arc = world.GetComponentsInChildren<LineRenderer>().SingleOrDefault(line => line.name == "Grenade arc");
+                Assert.True(arc && arc.enabled, "A distant pending scene cancelled the held grenade.");
+                InputState.Change(mouse, new MouseState());
+                TickGrenade();
+                Assert.False(arc.enabled);
+                Assert.That(combat.QueuedProjectileDirection, Is.TypeOf<Vector3>());
+
+                NativePlayerMotor.Teleport(motor, boundary);
+                stream.Anchor = world.Player.position;
+                Assert.False(world.AimReady, "The aim ray can reach the unloaded neighbour.");
+                Assert.True(world.LocalReady);
+                TickGrenade();
+                Assert.IsNull(combat.QueuedProjectileDirection, "A shot cannot cross unloaded collision geometry.");
+                world.Moved += RecordMovement;
+                world.AcceptBuffMotorStep(1, .05f);
+                var step = world.Player.position - boundary;
+                Assert.Greater(new Vector2(step.x, step.z).magnitude, .1f);
+                Assert.AreEqual(world.Player.position, stream.Anchor);
+                Assert.AreEqual(world.Player.position, reported);
+            }
+            finally
+            {
+                if (!fireEnabled) fire.Disable();
+                InputSystem.RemoveDevice(mouse);
+                pending.SetResult(true);
+                world.Moved -= RecordMovement;
+                world.MovementEnabled = movementEnabled;
+                NativePlayerMotor.Teleport(motor, originalPosition);
+                stream.Anchor = originalAnchor;
+            }
         }
 
         [UnityTearDown]

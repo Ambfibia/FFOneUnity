@@ -24,21 +24,20 @@ namespace FFOne.Tests
             settings.Set("camera.dialogue", 1);
             settings.Set("camera.shoulder_x", -50);
             settings.Set("camera.secret", true);
-            settings.Set("camera.npc_dialogue_look", true);
             settings.Set("camera.fov", 75);
             settings.Set("camera.combat_focus", true);
             settings.Apply();
             var input = new LegacyGameplayCameraInput();
             input.Configure(settings, ChatCommandCatalog.Developer);
             Assert.That(input.Secret, Is.True);
-            Assert.That(input.NpcDialogueLook, Is.True);
+            Assert.That(input.NpcDialogueLook, Is.False);
             Assert.That(input.Fov, Is.EqualTo(45));
             Assert.That(input.CombatFocus, Is.False);
             Assert.That(input.Dialogue, Is.EqualTo(DialogueCameraMode.Stationary));
             Assert.That(input.Shoulder.x, Is.EqualTo(-.5f));
             input.Configure(settings, ChatCommandCatalog.Developer + 1);
             Assert.That(input.Secret, Is.False);
-            Assert.That(input.NpcDialogueLook, Is.False);
+            Assert.That(input.NpcDialogueLook, Is.True);
             Assert.That(input.Fov, Is.EqualTo(75));
             Assert.That(input.CombatFocus, Is.True);
             Assert.That(input.Dialogue, Is.EqualTo(DialogueCameraMode.Shoulder));
@@ -510,6 +509,102 @@ namespace FFOne.Tests
                 Object.DestroyImmediate(player);
                 Object.DestroyImmediate(edd);
             }
+        }
+
+        [Test]
+        public void PhotoRadiusIncludesAltitudeAndNeverMovesThePlayer()
+        {
+            var camera = new GameObject("Photo test");
+            try
+            {
+                var anchor = new Vector3(123, 44, -987);
+                camera.transform.position = anchor + new Vector3(0, 60, 80);
+                NetworkWorldController.LimitPhotoPosition(camera.transform, anchor);
+                Assert.AreEqual(anchor + new Vector3(0, 15, 20), camera.transform.position);
+                camera.transform.position = anchor + Vector3.right;
+                NetworkWorldController.LimitPhotoPosition(camera.transform, anchor);
+                Assert.AreEqual(anchor + Vector3.right, camera.transform.position);
+            }
+            finally { Object.DestroyImmediate(camera); }
+        }
+
+        [Test]
+        public void ShoulderShotSearchesClockwiseThenInwardAndUsesGroundBelowSpeaker()
+        {
+            var root = new GameObject("Staging test");
+            try
+            {
+                root.transform.position = new Vector3(-8000, 4100, -8000);
+                Transform Child(string name, Vector3 position)
+                {
+                    var node = new GameObject(name).transform;
+                    node.SetParent(root.transform, false);
+                    node.localPosition = position;
+                    return node;
+                }
+                var npc = Child("Speaker", Vector3.zero);
+                npc.gameObject.AddComponent<BoxCollider>().size = Vector3.one * 8;
+                var avatar = Child("Hero", Vector3.forward * 3);
+                var ground = Child("Ground", Vector3.down * 2.5f).gameObject.AddComponent<BoxCollider>();
+                ground.size = new Vector3(20, 1, 20);
+                var wall = Child("Wall", Vector3.forward * 2 + Vector3.down).gameObject.AddComponent<BoxCollider>();
+                wall.size = new Vector3(.7f, 4, .7f);
+                Physics.SyncTransforms();
+                var stage = new ConversationCamera();
+                var position = stage.ShoulderFooting(npc, avatar, Vector3.forward * 2) - npc.position;
+                Assert.Greater(position.x, 0);
+                Assert.AreEqual(-2, position.y, .01f);
+                Assert.AreEqual(2, new Vector2(position.x, position.z).magnitude, .01f);
+                for (int i = 0; i < 12; i++)
+                {
+                    var along = Quaternion.Euler(0, 30 * i, 0) * Vector3.forward;
+                    var post = Child("Post", along * 2 + Vector3.down).gameObject.AddComponent<CapsuleCollider>();
+                    post.radius = .39f;
+                    post.height = 6;
+                }
+                Physics.SyncTransforms();
+                position = stage.ShoulderFooting(npc, avatar, Vector3.forward * 2) - npc.position;
+                Assert.AreEqual(1, new Vector2(position.x, position.z).magnitude, .01f);
+                Assert.AreEqual(Vector3.forward * 3, avatar.localPosition);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void PortalShotFindsNearbySupportAndLiftsTheRigOntoObstructions()
+        {
+            var root = new GameObject("Portal staging test");
+            try
+            {
+                var gate = root.transform;
+                gate.position = new Vector3(-8000, 4000, -8000);
+                var player = new GameObject("Player").transform;
+                var ground = new GameObject("Ground").AddComponent<BoxCollider>();
+                var platform = new GameObject("Plinth").AddComponent<BoxCollider>();
+                try
+                {
+                    player.position = gate.position + Vector3.back * 2;
+                    ground.size = new Vector3(8, 1, 4);
+                    ground.transform.position = gate.position + Vector3.down * .5f;
+                    platform.size = new Vector3(1, .6f, .9f);
+                    platform.transform.position = gate.position + Vector3.up * .3f + Vector3.back;
+                    Physics.SyncTransforms();
+                    var camera = new ConversationCamera();
+                    var acrossGap = camera.PortalFooting(gate.position + Vector3.back * 4, gate, player);
+                    Assert.That((acrossGap - gate.position).z, Is.InRange(-2.01f, -1.5f));
+                    Assert.AreEqual(gate.position.y, acrossGap.y, .01f);
+                    var onPlinth = camera.PortalFooting(gate.position + Vector3.back, gate, player);
+                    Assert.AreEqual(gate.position.y + .6f, onPlinth.y, .01f);
+                    Assert.AreEqual(gate.position + Vector3.back * 2, player.position);
+                }
+                finally
+                {
+                    Object.DestroyImmediate(player.gameObject);
+                    Object.DestroyImmediate(ground.gameObject);
+                    Object.DestroyImmediate(platform.gameObject);
+                }
+            }
+            finally { Object.DestroyImmediate(root); }
         }
 
         [Test]
@@ -1286,6 +1381,39 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void VehicleFollowDelaysEachTurnOneSecondAndYieldsToManualLook()
+        {
+            var prefs = new SettingsPreferences();
+            var camera = new LegacyGameplayCameraInput();
+            camera.Configure(prefs);
+            float yaw = 350;
+            void Follow(double now, float heading, bool moving = true) =>
+                camera.FollowVehicle(ref yaw, heading, .1f, now, true, moving);
+            Follow(0, 5);
+            Follow(.5, 15);
+            Follow(.99, 45);
+            Assert.AreEqual(350, yaw);
+            Follow(1, 45);
+            Assert.That(Mathf.DeltaAngle(yaw, 5), Is.EqualTo(0).Within(.0001f));
+            Follow(1.5, 45, false);
+            Assert.That(Mathf.DeltaAngle(yaw, 15), Is.EqualTo(0).Within(.0001f));
+            float pitch = 0;
+            camera.UpdateAngles(ref yaw, ref pitch, null, false, Vector2.right, default, 0, .1f, .1f);
+            float manual = yaw;
+            Follow(2, 60);
+            camera.UpdateAngles(ref yaw, ref pitch, null, false, default, default, 0, .1f, .1f);
+            Follow(4, 60);
+            Assert.AreEqual(manual, yaw);
+            prefs.Set("camera.vehicle_follow", false);
+            prefs.Set("camera.follow", true);
+            prefs.Apply();
+            camera.Configure(prefs);
+            Follow(5, 60);
+            Follow(7, 60);
+            Assert.AreEqual(manual, yaw);
+        }
+
+        [Test]
         public void FollowingAStickUsesTheTurningCameraAsItsMovementBasis()
         {
             var prefs = new SettingsPreferences();
@@ -1347,6 +1475,57 @@ namespace FFOne.Tests
             Assert.That(distance, Is.EqualTo(10));
             for (int i = 0; i < 60; i++) distance = camera.UpdateDistance(distance, 1f / 60, false, false);
             Assert.That(distance, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void CameraReadsOnlyEnabledBindingsAndSeparatesPixelMotionFromHeldButtons()
+        {
+            var map = GameplayInput.Map;
+            bool enabled = map.enabled;
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var keys = InputSystem.AddDevice<Keyboard>();
+            var pad = InputSystem.AddDevice<Gamepad>();
+            var right = map.FindAction("CameraRight", true);
+            var up = map.FindAction("CameraUp", true);
+            var zoom = map.FindAction("ZoomIn", true);
+            try
+            {
+                map.Enable();
+                InputState.Change(mouse.delta, new Vector2(30, -10));
+                Assert.AreEqual(new Vector2(30, -10), GameplayInput.CameraAxes(true).pixels);
+                right.ApplyBindingOverride(0, "<Keyboard>/f");
+                right.ApplyBindingOverride(1, "<Mouse>/backButton");
+                up.ApplyBindingOverride(2, "<Gamepad>/buttonNorth");
+                InputState.Change(pad, new GamepadState(GamepadButton.North));
+                InputState.Change(keys, new KeyboardState(Key.F));
+                var (pixels, held) = GameplayInput.CameraAxes(true);
+                Assert.AreEqual(new Vector2(0, -10), pixels);
+                Assert.AreEqual(Vector2.one, held);
+                InputState.Change(keys, new KeyboardState());
+                InputState.Change(mouse, new MouseState().WithButton(MouseButton.Back));
+                var (motion, turn) = GameplayInput.Look(false, .1f, 1, false, 5, false, out float horizontal);
+                Assert.AreEqual(Vector2.zero, motion);
+                Assert.AreEqual(1, horizontal);
+                Assert.AreEqual(new Vector2(9, -6), turn);
+                right.Disable();
+                Assert.AreEqual(0, GameplayInput.CameraAxes(true).held.x);
+                InputState.Change(mouse.scroll, Vector2.up);
+                Assert.AreEqual(-1, GameplayInput.FocusWheelStep());
+                zoom.ApplyBindingOverride(0, "");
+                Assert.AreEqual(0, GameplayInput.FocusWheelStep());
+            }
+            finally
+            {
+                right.RemoveBindingOverride(0);
+                right.RemoveBindingOverride(1);
+                up.RemoveBindingOverride(2);
+                zoom.RemoveBindingOverride(0);
+                if (!enabled) map.Disable();
+                else right.Enable();
+                InputSystem.RemoveDevice(pad);
+                InputSystem.RemoveDevice(keys);
+                InputSystem.RemoveDevice(mouse);
+            }
         }
 
         [Test]

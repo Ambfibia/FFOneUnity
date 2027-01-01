@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -10,8 +12,11 @@ namespace FFOne.Content
 {
     public sealed partial class NativeAvatarPreview
     {
+        const string VehicleCatalog = "characters/player/shared/vehicles";
         static JObject vehicles;
+        static Task<JObject> vehicleCatalogWarmup;
         GameObject personalVehicle;
+        ContentAssets.Scope vehicleAssets;
         readonly List<Material> vehicleMaterials = new();
         int vehicleId;
         string vehiclePrefix;
@@ -84,28 +89,67 @@ namespace FFOne.Content
             board.rotation = rotation;
         }
 
+        static (bool invisible, string model, string texture) VehicleAppearance(int itemId)
+        {
+            vehicles ??= Read(VehicleCatalog);
+            var row = vehicles["vehicles"]!.SingleOrDefault(v => (int)v["itemId"] == itemId)
+                ?? throw new InvalidDataException("Missing accepted vehicle appearance: " + itemId);
+            return ((bool?)row["invisible"] == true, (string)row["model"], (string)row["texture"]);
+        }
+
+        internal static async Task PreloadVehicleAsync(int itemId, CancellationToken token, ContentAssets.Scope scope)
+        {
+            token.ThrowIfCancellationRequested();
+            if (itemId == 0) return;
+            if (vehicles == null)
+            {
+                if (vehicleCatalogWarmup == null || vehicleCatalogWarmup.IsFaulted || vehicleCatalogWarmup.IsCanceled)
+                    vehicleCatalogWarmup = NativeData.ObjectAsync(VehicleCatalog, preloadLifetime.Token);
+                var pending = vehicleCatalogWarmup;
+                await ContentAssets.AwaitSharedAsync(pending, token);
+                vehicles = pending.Result;
+            }
+
+            var appearance = VehicleAppearance(itemId);
+            if (appearance.invisible) return;
+            var model = NativeModelAssets.PreloadAsync(appearance.model, token, scope);
+            await Task.WhenAll(model, LoadTextureAsync(appearance.texture, token, scope),
+                NativeVehicleExhaust.PreloadAsync(appearance.model, token));
+            token.ThrowIfCancellationRequested();
+            if (!model.Result) throw new FileNotFoundException("Missing vehicle model", appearance.model);
+        }
+
         public bool SetPersonalVehicle(int itemId)
+        {
+            ContentAssets.Scope scope = null;
+            return SetPersonalVehicle(itemId, ref scope);
+        }
+
+        internal bool SetPersonalVehicle(int itemId, ref ContentAssets.Scope scope)
         {
             if (vehicleId == itemId && (itemId == 0 || personalVehicle)) return true;
             CancelEmote();
             playerAnimation?.ResetLocomotion();
-            ClearVehicleVisual(); vehicleId = 0; vehiclePrefix = null;
-            if (itemId == 0 || !actor || actorBones == null) { if (itemId == 0) playerAnimation?.Play("stand1"); return itemId == 0; }
+            ClearPersonalVehicle();
             try
             {
-                vehicles ??= Read("characters/player/shared/vehicles");
-                var row = vehicles["vehicles"]!.SingleOrDefault(v => (int)v["itemId"] == itemId)
-                    ?? throw new InvalidDataException("Missing accepted vehicle appearance: " + itemId);
+                if (itemId == 0 || !actor || actorBones == null)
+                {
+                    if (itemId == 0) playerAnimation?.Play("stand1");
+                    return itemId == 0;
+                }
+                var appearance = VehicleAppearance(itemId);
                 var item = GameplayUiCatalog.Load().Item(10, itemId) ?? throw new InvalidDataException("Missing vehicle table row: " + itemId);
                 string prefix = item.VehicleEquipType switch { 1 => "board_", 2 or 3 => "scooter_", _ => throw new InvalidDataException("Unsupported vehicle equip type: " + item.VehicleEquipType) };
                 string root = actorGender == "male" ? "m" : "w";
                 string socketPath = root + "/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 R Thigh/Bip01 R Calf/Bip01 R Foot/vehicle";
                 if (!actorBones.TryGetValue(socketPath, out var socket)) throw new InvalidDataException("Missing accepted vehicle socket: " + socketPath);
                 // The invisible mounts still own a socket, locomotion and an engine.
-                bool invisible = (bool?)row["invisible"] == true;
                 // GameFrame.LoadVehicle instantiates at socket.position and socket.rotation * Euler(90,0,0),
                 // then reparents retaining world scale. This is different from equipment's scale-one socket policy.
-                personalVehicle = invisible ? new GameObject() : Instantiate(Load<GameObject>((string)row["model"]));
+                vehicleAssets = scope ?? new ContentAssets.Scope();
+                scope = null;
+                personalVehicle = appearance.invisible ? new GameObject() : Instantiate(Load<GameObject>(appearance.model, vehicleAssets));
                 personalVehicle.transform.SetPositionAndRotation(socket.position, socket.rotation * Quaternion.Euler(90, 0, 0));
                 personalVehicle.name = "Personal vehicle " + itemId;
                 personalVehicle.transform.SetParent(socket, true);
@@ -114,12 +158,11 @@ namespace FFOne.Content
                 if (prefix == "board_" && leftFoot && rightFoot)
                     boardPose = new BoardPose(leftFoot, rightFoot);
                 personalVehicle.layer = gameObject.layer;
-                if (!invisible) ConfigureVehicleVisual(row);
+                if (!appearance.invisible) ConfigureVehicleVisual(appearance.model, appearance.texture);
                 vehicleId = itemId;
                 vehiclePrefix = prefix;
                 vehicleTilt = new NativeVehicleTilt(item.VehicleEquipType);
                 playerAnimation.CancelUpperMotion();
-                SetWeaponVisible(false);
                 playerAnimation.Play(LocomotionClip("stand1"), true);
                 LastError = null;
                 return true;
@@ -132,15 +175,16 @@ namespace FFOne.Content
                 Debug.LogWarning("FFOne vehicle: " + LastError, this);
                 return false;
             }
+            finally { RefreshWeaponVisibility(); }
         }
-        void ConfigureVehicleVisual(JToken row)
+        void ConfigureVehicleVisual(string modelPath, string texturePath)
         {
             foreach (var animation in personalVehicle.GetComponentsInChildren<Animation>(true))
             {
                 foreach (AnimationState clip in animation) clip.wrapMode = WrapMode.Loop;
                 animation.wrapMode = WrapMode.Loop; if (animation.clip) animation.Play();
             }
-            var texture = Load<Texture2D>((string)row["texture"]);
+            var texture = Load<Texture2D>(texturePath, vehicleAssets);
             foreach (var renderer in personalVehicle.GetComponentsInChildren<Renderer>(true))
                 renderer.sharedMaterials = renderer.sharedMaterials.Select(source => {
                     var material = new Material(source); vehicleMaterials.Add(material);
@@ -150,38 +194,22 @@ namespace FFOne.Content
                     return material;
                 }).ToArray();
             foreach (var node in personalVehicle.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
-            personalVehicle.AddComponent<NativeVehicleExhaust>().Initialize((string)row["model"]);
-        }
-        internal bool WeaponHolstered { get; private set; }
-
-        internal void SetWeaponHolstered(bool hidden)
-        {
-            if (WeaponHolstered == hidden) return;
-            WeaponHolstered = hidden;
-            SetWeaponVisible(!hidden && !HasTransportPose && !HasActiveEmote);
-        }
-
-        void SetWeaponVisible(bool visible)
-        {
-            if (actorBones == null) return;
-            visible &= ComputerId == 0 && !WeaponHolstered;
-            foreach (var pair in actorBones.Where(p => p.Key.EndsWith("/Bip01 Rweapon01", StringComparison.Ordinal) || p.Key.EndsWith("/Bip01 Lweapon01", StringComparison.Ordinal)))
-                foreach (var renderer in pair.Value.GetComponentsInChildren<Renderer>(true))
-                    if (!ziplineTrolley || !renderer.transform.IsChildOf(ziplineTrolley.transform)) renderer.enabled = visible;
+            personalVehicle.AddComponent<NativeVehicleExhaust>().Initialize(modelPath);
         }
         void RestorePersonalVehicle()
         {
             int wanted = vehicleId;
             if (wanted <= 0) return;
-            if (personalVehicle && personalVehicle.transform.IsChildOf(actor.transform))
-            {
-                // Ordinary equipment updates reuse this rig. Keep the active mount and
-                // jump/landing state, but hide any weapon renderers the update replaced.
-                SetWeaponVisible(false); return;
-            }
-            vehicleId = -1; SetPersonalVehicle(wanted);
+            // Equipment updates on the same rig keep the mount and its jump phase.
+            if (personalVehicle && personalVehicle.transform.IsChildOf(actor.transform)) return;
+            // A replacement rig needs a new socket, but uses the same resident vehicle.
+            var scope = vehicleAssets;
+            vehicleAssets = null;
+            vehicleId = -1;
+            try { SetPersonalVehicle(wanted, ref scope); }
+            finally { scope?.Dispose(); }
         }
-        void ClearVehicleVisual()
+        void ClearPersonalVehicle()
         {
             boardPose?.Restore();
             boardPose = null;
@@ -191,8 +219,11 @@ namespace FFOne.Content
             if (personalVehicle) { personalVehicle.SetActive(false); Release(personalVehicle); }
             personalVehicle = null;
             foreach (var material in vehicleMaterials) if (material) Release(material);
-            vehicleMaterials.Clear(); SetWeaponVisible(true);
+            vehicleMaterials.Clear();
+            vehicleAssets?.Dispose();
+            vehicleAssets = null;
+            vehicleId = 0;
+            vehiclePrefix = null;
         }
-        void ClearPersonalVehicle() { ClearVehicleVisual(); vehicleId = 0; vehiclePrefix = null; }
     }
 }

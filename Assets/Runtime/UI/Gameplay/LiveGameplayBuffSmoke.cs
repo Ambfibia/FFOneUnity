@@ -23,12 +23,10 @@ namespace FFOne.UI
             await Session.LoginAsync("127.0.0.1", port, account, "test-only-password", lifetime.Token);
             await EnterLiveFixtureWorld();
         }
-        internal void LiveCastActiveNano() => UseActiveNanoSkill();
+        internal void LiveCastActiveNano() => _ = networkWorld.Nanos.UseSkillAsync(worldTransition);
     }
     public sealed partial class GameplayUiController
     {
-        internal Task LiveUseBuffItem(int slot, int nanoSlot) => UseInventoryItem(slot, nanoSlot);
-        internal bool LiveBuffItemPending => itemUsePending;
         internal bool LiveDetectorVisible(int buff, int enemyIcon)
         {
             var art = MinimapIcon(buff == MiniMapTreasureBuff ? ShinyMapIcon : enemyIcon);
@@ -323,7 +321,7 @@ namespace FFOne.UI
             var muzzle = world.Player.position + Vector3.up;
             world.View.transform.SetPositionAndRotation(muzzle, Quaternion.LookRotation(center - muzzle));
             target = world.Target();
-            Check(FrontendController.CanTargetEnemy(skill, target, world.Player.position, world.Player.forward) &&
+            Check(Gameplay.NanoActions.CanTargetEnemy(skill, target, world.Player.position, world.Player.forward) &&
                 mobs.Any(m => m != target && Vector3.Distance(target.transform.position, m.transform.position) < skill.Area),
                 "crosshair acquires a real hostile Nano target with a second mob within its authored area");
             int first = frames.Count, peerFirst = peerFrames.Count;
@@ -598,7 +596,7 @@ namespace FFOne.UI
         {
             int start = frames.Count, peerStart = peerFrames.Count;
             int remaining = frontend.LiveState.Snapshot.Inventory[item.Slot].Option;
-            if (item.Supported) await frontend.LiveUi.LiveUseBuffItem(item.Slot, 0);
+            if (item.Supported) await frontend.LiveState.Inventory.UseAsync(frontend.LiveState.Snapshot.Inventory[item.Slot], 0);
             else await frontend.Session.UseItemAsync(item.Slot, 0);
             await Wait(() => frames.Skip(start).Any(f => f.PacketType == (item.Supported ? ProtocolItemUse.Success : ProtocolItemUse.Fail)), "native item" + item.ItemId + " supported/rejected authoritative response");
             if (item.Supported)
@@ -607,9 +605,9 @@ namespace FFOne.UI
                 Check(result.SkillId == item.Skill && result.Slot == item.Slot && result.Remaining.Option == remaining - 1 && result.Effects.Count == 1,
                     "native item" + item.ItemId + " uses exact linked skill, typed effect and one-item consumption");
                 Check(frontend.LiveState.Snapshot.Inventory[item.Slot].Option == remaining - 1, "native inventory applies real item" + item.ItemId + " post-state");
-                Check(!frontend.LiveUi.LiveBuffItemPending, "native inventory item" + item.ItemId + " action releases its pending state on real ACK");
+                Check(!frontend.LiveState.Inventory.UsePending, "native inventory item" + item.ItemId + " action releases its pending state on real ACK");
                 await Wait(() => peerFrames.Skip(peerStart).Any(f => f.PacketType == ProtocolItemUse.Broadcast), "native item" + item.ItemId + " observer receives complete result");
-                start = frames.Count; await frontend.LiveUi.LiveUseBuffItem(item.Slot, 0);
+                start = frames.Count; await frontend.LiveState.Inventory.UseAsync(frontend.LiveState.Snapshot.Inventory[item.Slot], 0);
                 await Wait(() => frames.Skip(start).Any(f => f.PacketType == ProtocolItemUse.Fail), "native item" + item.ItemId + " cooldown replay rejected");
                 Check(frontend.LiveState.Snapshot.Inventory[item.Slot].Option == remaining - 1, "native cooldown failure preserves item" + item.ItemId + " remaining stack");
                 await Pause(1.1f);

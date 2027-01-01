@@ -10,6 +10,7 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         readonly List<TradeChatMessage> tradeChatHistory = new();
+        ScrollView tradeChatList;
         bool tradeChatSending;
 
         bool ReceiveTradeChat(ProtocolFrame frame)
@@ -27,9 +28,13 @@ namespace FFOne.UI
                 return true;
             }
             tradeChatHistory.Add(message);
-            if (tradeChatHistory.Count > 50) tradeChatHistory.RemoveAt(0);
+            if (tradeChatHistory.Count > GameplayChatPresentation.HistoryLimit) tradeChatHistory.RemoveAt(0);
             playSound?.Invoke(message.SenderId == state.LocalPlayerId ? "outgoing_chat" : "incoming_tell");
-            RefreshTradeChat();
+            if (tradeChatList != null)
+            {
+                AppendTradeLine(message);
+                GameplayChatPresentation.ScrollToLatest(tradeChatList);
+            }
             return true;
         }
 
@@ -48,7 +53,10 @@ namespace FFOne.UI
                 evt.StopPropagation();
                 if (send.enabledInHierarchy) _ = SubmitTradeChat(input, send);
             });
-            Enabled(); RefreshTradeChat(root);
+            Enabled();
+            tradeChatList = FFView.Require<ScrollView>(root, "trade-chat-history");
+            foreach (var message in tradeChatHistory) AppendTradeLine(message);
+            GameplayChatPresentation.ScrollToLatest(tradeChatList);
         }
 
         async Task SubmitTradeChat(TextField input, Button send)
@@ -71,18 +79,9 @@ namespace FFOne.UI
             }
         }
 
-        void RefreshTradeChat(VisualElement root = null)
+        void AppendTradeLine(TradeChatMessage message)
         {
-            root ??= Windows.Current == GameplayWindow.Trade ? Windows.View : null;
-            if (root == null) return;
-            var list = FFView.Require<ScrollView>(root, "trade-chat-history"); list.Clear();
-            foreach (var message in tradeChatHistory)
-            {
-                GameplayChatPresentation.AddLine(list, TradePlayerName(message.SenderId) + ": " + message.Text);
-            }
-            if (list.contentContainer.childCount > 0) list.schedule.Execute(() => {
-                if (list.contentContainer.childCount > 0) list.ScrollTo(list.contentContainer[list.contentContainer.childCount - 1]);
-            });
+            GameplayChatPresentation.AddLine(tradeChatList, new ChatLine(TradePlayerName(message.SenderId) + ": " + message.Text));
         }
     }
 }

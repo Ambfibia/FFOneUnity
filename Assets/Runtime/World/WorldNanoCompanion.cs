@@ -64,7 +64,7 @@ namespace FFOne.World
             var world = entities.GetComponentInParent<NetworkWorldController>();
             // Only the local player's Nano competes with nearby world lights for shadows.
             remote = !world || world.LocalNano != this;
-            if (world) SetSummonedScale(SettingsPreferences.NanoScale(world.Preferences));
+            if (!remote) SetSummonedScale(SettingsPreferences.NanoScale(world.Preferences));
             Initialize(worldCamera, leftSide, entities.ContentFailure, () => world ? world.Player : null,
                 () => world ? (string)world.Preferences["voice_locale"] : "en",
                 voice => world ? FrontendController.AudioGain(world.Preferences, voice ? "voice" : "effects") : 0);
@@ -119,7 +119,7 @@ namespace FFOne.World
             if (Model) Model.transform.position = position;
         }
 
-        internal void SetNano(int id, int stamina = -1, bool exhausted = false)
+        internal void SetNano(int id, int stamina = -1, bool exhausted = false, int? style = null)
         {
             if (id < 0 || exhausted)
             {
@@ -136,6 +136,11 @@ namespace FFOne.World
             }
             if (id == NanoId)
             {
+                if (style.HasValue && lightColor != NanoLightColor(style))
+                {
+                    lightColor = NanoLightColor(style);
+                    if (companionLight) companionLight.color = lightColor;
+                }
                 if (stamina >= 0) lowStamina = IsLowStamina(stamina, maxStamina);
                 return;
             }
@@ -159,7 +164,8 @@ namespace FFOne.World
             maxStamina = content.NanoMaxStamina ?? 0;
             lowStamina = IsLowStamina(stamina, maxStamina);
             modelResource = content.NanoModelResource;
-            lightColor = NanoLightColor(content.NanoStyle);
+            style ??= content.NanoStyle;
+            lightColor = NanoLightColor(style);
             offsetYaw = transform.eulerAngles.y;
             // The acquisition anchor is already the world-space destination of
             // both creation trails. Its call effect must start there as well.
@@ -171,8 +177,8 @@ namespace FFOne.World
                 NewPattern();
             }
             request = NativeModelAssets.LoadAsync(content.NanoModelResource);
-            if (residentNanoId == 0 && content.NanoStyle.HasValue)
-                SpawnDetachedEffect(527 + content.NanoStyle.Value, position, rotation);
+            if (residentNanoId == 0 && style.HasValue)
+                SpawnDetachedEffect(527 + style.Value, position, rotation);
         }
 
         void PlayWithdrawal()

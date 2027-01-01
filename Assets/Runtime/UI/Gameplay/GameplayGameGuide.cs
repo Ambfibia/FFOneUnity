@@ -28,7 +28,29 @@ namespace FFOne.UI
             var previous = FFView.RequireClass<Button>(view, "guide-previous");
             var next = FFView.RequireClass<Button>(view, "guide-next");
             var close = FFView.RequireClass<Button>(view, "guide-close");
-            FFView.RequireClass<Label>(view, "guide-title").text = FFStyle.Caption(GuideCaption("title", "GAME GUIDE"));
+            FFView.RequireClass<Label>(view, "guide-title").text = FFStyle.Caption(T("ui.nanocom.action.guide"));
+            var tabs = view.Query<Button>(className: "database-tab").ToList();
+            var lessons = FFView.RequireClass<VisualElement>(view, "database-lessons");
+            string[] sectionsByTab = { "biographies", "notes", "encyclopedia", "statistics", "trophies", "training" };
+            for (int i = 0; i < tabs.Count; i++)
+            {
+                var tab = tabs[i];
+                tab.SetCopy(T("ui.database." + sectionsByTab[i]));
+                FFWidgets.AutoFit(tab);
+                tab.clicked += () =>
+                {
+                    if (tab.ClassListContains("selected")) return;
+                    Select(tab);
+                    playSound?.Invoke("tab_click01");
+                };
+            }
+            Select(tabs[^1]);
+
+            void Select(Button active)
+            {
+                foreach (var item in tabs) item.EnableInClassList("selected", item == active);
+                lessons.EnableInClassList("ui-suppressed", active != tabs[^1]);
+            }
             FFView.RequireClass<Label>(view, "guide-choose-topic").text = FFStyle.Caption(GuideCaption("choose_topic", "CHOOSE A TOPIC:"));
             previous.text = FFStyle.Caption(GuideCaption("previous_section", "< PREVIOUS SECTION"));
             next.text = FFStyle.Caption(GuideCaption("next_section", "NEXT SECTION >"));

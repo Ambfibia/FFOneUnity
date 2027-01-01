@@ -1,24 +1,51 @@
 #if UNITY_EDITOR || DEBUG
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Creation;
 using FFOne.Integration;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 using CharacterInfo = FFOne.Network.CharacterInfo;
 
 namespace FFOne.UI
 {
+    // Measure the geometry attachments before URP resolves them for UI Toolkit.
+    internal sealed class PreviewSamplesPass : ScriptableRenderPass
+    {
+        readonly Dictionary<RenderTexture, (int Color, int Depth)> samples = new();
+
+        internal void Enqueue(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera.cameraType == CameraType.Preview && camera.targetTexture &&
+                camera.TryGetComponent<UniversalAdditionalCameraData>(out var data))
+                data.scriptableRenderer.EnqueuePass(this);
+        }
+
+        public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
+        {
+            var resources = frame.Get<UniversalResourceData>();
+            var target = frame.Get<UniversalCameraData>().camera.targetTexture;
+            samples[target] = (graph.GetRenderTargetInfo(resources.activeColorTexture).msaaSamples,
+                graph.GetRenderTargetInfo(resources.activeDepthTexture).msaaSamples);
+        }
+
+        internal (int Color, int Depth) Read(RenderTexture target) =>
+            samples.TryGetValue(target, out var value) ? value : default;
+    }
+
     /// <summary>Opt-in shipped-player acceptance using explicit local protocol fixtures, without login or sockets.</summary>
     [DefaultExecutionOrder(1000)]
     public sealed class GameplayUiSmoke : MonoBehaviour
@@ -36,6 +63,10 @@ namespace FFOne.UI
         float deadline;
         int chatSends, itemSends, acceptSends, confirmSends, tradeChatSends;
         string sentChat, sentTradeChat;
+        readonly PreviewSamplesPass previewSamples = new();
+
+        void OnEnable() => RenderPipelineManager.beginCameraRendering += previewSamples.Enqueue;
+        void OnDisable() => RenderPipelineManager.beginCameraRendering -= previewSamples.Enqueue;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Run()
@@ -125,9 +156,9 @@ namespace FFOne.UI
                 cue => { cues.Add(cue); frontend.PlayUiSound(cue); }, () => fullscreenRequests++);
             ui.Error += error => Fail(new InvalidOperationException("Gameplay UI action failed: " + error));
             ui.SetChatSender(text => { chatSends++; sentChat = text; ProtocolChat.FreeChatPayload(text); return Task.CompletedTask; });
-            ui.SetItemMover((from, fromSlot, to, toSlot) => { itemSends++; return Task.CompletedTask; });
+            session.Inventory.SetItemMover((from, fromSlot, to, toSlot) => { itemSends++; return Task.CompletedTask; });
             int deleted = -1;
-            ui.DeleteItem = id => { deleted = id; return Task.CompletedTask; };
+            session.Inventory.DeleteItem = id => { deleted = id; return Task.CompletedTask; };
             trade = new GameplayTradeSession(session.Snapshot.PlayerId);
             TradeItem offeredItem = default;
             int offerSends = 0, offerCancels = 0;
@@ -450,7 +481,7 @@ namespace FFOne.UI
             var move = ui.RequestItemMove(ItemContainer.Inventory, 0, ItemContainer.Inventory, 1);
             Require(move.IsCompletedSuccessfully && itemSends == 1, "Local item mover was not invoked exactly once.");
             Require(ReferenceEquals(before, session.Snapshot) && session.Snapshot.Inventory[1].IsEmpty, "Item send optimistically mutated inventory.");
-            ui.ReceiveInventory(GameplayUiValidationData.MoveAcknowledgement());
+            session.ApplyFrame(GameplayUiValidationData.MoveAcknowledgement());
             Require(session.Snapshot.Inventory[0].IsEmpty && session.Snapshot.Inventory[1].ItemId == 1, "Authoritative move reply did not update inventory.");
             Require(!slot.ClassListContains("inventory-item-occupied") && emptySlot.ClassListContains("inventory-item-occupied"),
                 "Inventory slot backgrounds did not follow the acknowledged move.");
@@ -466,7 +497,7 @@ namespace FFOne.UI
             Capture("inventory-delete");
             SubmitHit(container.Q<Button>("prompt-confirm"));
             Require(deleted == 1 && !session.Snapshot.Inventory[1].IsEmpty, "Inventory delete failed to wait for the server.");
-            ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolInventory.DeletePayload(1)));
+            session.ApplyFrame(new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolInventory.DeletePayload(1)));
             Require(session.Snapshot.Inventory[1].IsEmpty, "Delete acknowledgement failed to clear its slot.");
             panel.scale = 1.5f;
             for (int frame = 0; frame < 8; frame++) yield return null;
@@ -480,7 +511,9 @@ namespace FFOne.UI
             ui.Windows.Open(GameplayWindow.Nanos);
             yield return null; yield return null; yield return new WaitForEndOfFrame();
             var nanoSlots = FFView.RequireClass<VisualElement>(ui.Windows.View, "nano-inventory-slots");
-            Require(nanoSlots.childCount == GameplayUiCatalog.Load().NanoIds.Count(), "Nano collection must retain locked catalog entries.");
+            var nanoButtons = nanoSlots.Query<Button>(className: "inventory-nano-collection-slot").ToList();
+            Require(nanoSlots.childCount == 3 && nanoButtons.Count == GameplayUiCatalog.Load().NanoIds.Count(),
+                "The three Nano groups must retain locked catalog entries.");
             Capture("nanos");
             Require(Enumerable.Range(1, 68).All(id => ui.Windows.View.Q("inventory-nano-" + id) != null),
                 "Every published Nano identity must be represented in the collection.");
@@ -488,7 +521,7 @@ namespace FFOne.UI
             Require(nanoGrid.verticalScroller.highValue > 0, "Nano collection must scroll to reach its last row.");
             nanoGrid.scrollOffset = new Vector2(0, nanoGrid.verticalScroller.highValue);
             yield return null; yield return null; yield return new WaitForEndOfFrame();
-            Require(nanoGrid.contentViewport.worldBound.Contains(nanoSlots[nanoSlots.childCount - 1].worldBound.center),
+            Require(nanoGrid.contentViewport.worldBound.Contains(nanoButtons.Last().worldBound.center),
                 "At the bottom of the Nano collection the last row must remain visible.");
             Capture("nanos-extended");
             SubmitHit(FFView.RequireClass<Button>(ui.Windows.View, "inventory-equipment-tab"));
@@ -1192,25 +1225,43 @@ namespace FFOne.UI
             int regeneration = 0, attempts = 0;
             var defeated = session.Snapshot.WithHealth(0).WithCondition(1 << 4);
             var revivalCues = new System.Collections.Generic.List<string>();
-            using (var revival = new GameplayResurrection(container, locale, (type, _) => { regeneration = type; attempts++; return Task.CompletedTask; }, FailMessage, revivalCues.Add))
+            RevivalActions NewRevival()
             {
-                revival.Tick(defeated, true, false, 0);
+                var actions = new RevivalActions((choice, _) =>
+                {
+                    regeneration = (int)choice;
+                    attempts++;
+                    return Task.CompletedTask;
+                });
+                actions.Observe(defeated);
+                return actions;
+            }
+            var revives = NewRevival();
+            void UpdateRevival(GameplayResurrection view, bool ready, float delta)
+            {
+                revives.Advance(ready, delta, Time.unscaledTimeAsDouble);
+                view.Refresh(false);
+            }
+            using (var revival = new GameplayResurrection(container, locale, revives, FailMessage, revivalCues.Add))
+            {
+                UpdateRevival(revival, true, 0);
                 yield return null; yield return null; yield return new WaitForEndOfFrame();
                 Require(revivalCues.SequenceEqual(new[] { "open_screen" }), "The resurrection dialog must play its opening sound once.");
                 Require(HasArtwork(revival.View.Q(className: "ff-resurrection-grim")) && revival.View.Q<Label>("resurrection-countdown").text.Contains("60"), "Resurrection art or initial countdown missing.");
                 Capture("resurrection");
                 SubmitHit(revival.View.Q<Button>("revive-phoenix"));
-                revival.Tick(defeated, true, false, 61);
+                UpdateRevival(revival, true, 61);
                 Require(revivalCues.SequenceEqual(new[] { "open_screen", "button" }), "Phoenix and the countdown must not repeat the opening sound.");
                 Require(regeneration == 3 && attempts == 1, "Phoenix choice leaked a second automatic request.");
             }
-            using (var revival = new GameplayResurrection(container, locale, (type, _) => { regeneration = type; attempts++; return Task.CompletedTask; }, FailMessage, _ => { }))
+            revives = NewRevival();
+            using (var revival = new GameplayResurrection(container, locale, revives, FailMessage, _ => { }))
             {
-                revival.Tick(defeated, true, false, 59);
-                revival.Tick(defeated, false, false, 2);
+                UpdateRevival(revival, true, 59);
+                UpdateRevival(revival, false, 2);
                 Require(attempts == 1, "Automatic revival fired before the source timeout.");
-                revival.Tick(defeated, true, false, 1);
-                revival.Tick(defeated, true, false, 1);
+                UpdateRevival(revival, true, 1);
+                UpdateRevival(revival, true, 1);
                 Require(regeneration == 1 && attempts == 2, "Automatic revival did not choose the nearest Resurrect 'Em.");
                 Require(revival.View.Q<Label>("resurrection-countdown").text.Contains("0") &&
                     !revival.View.Q<Label>("resurrection-countdown").text.Contains("-1"), "Automatic revival countdown did not stop at zero.");
@@ -1263,7 +1314,7 @@ namespace FFOne.UI
                 yield return null; yield return new WaitForEndOfFrame();
                 Require(croc.Q<Image>("looks-selected-icon").image, "A bag item could not be dropped on the Croc Pot style slot.");
                 Capture("croc-after-drag");
-                ui.ReceiveInventory(GameplayUiValidationData.MoveAcknowledgement());
+                session.ApplyFrame(GameplayUiValidationData.MoveAcknowledgement());
                 yield return null; yield return new WaitForEndOfFrame();
                 Require(!croc.Q<Image>("inventory-slot-0-image").image && croc.Q<Image>("inventory-slot-1-image").image,
                     "The open Croc Pot kept stale inventory slot icons after a move acknowledgement.");
@@ -1937,7 +1988,7 @@ namespace FFOne.UI
             Hit(ui.Windows.View.Q<Button>("npc-dismiss"));
             Capture("npc-transport-return");
             Require((ui.Windows.View.Q<Button>("npc-missions") != null) ==
-                GameplayUiController.HasNpcMissions(contact.NpcType, WorldMissionCatalog.Load(), session.Snapshot),
+                MissionRules.HasNpcMissions(contact.NpcType, WorldMissionCatalog.Load(), session.Snapshot),
                 "The operator must only offer missions while there is something in the list.");
             SubmitHit(ui.Windows.View.Q<Button>("npc-dismiss"));
             Require(!ui.Windows.IsOpen && ui.ConversationNpcId == null, "Closing the operator did not release the conversation.");
@@ -2202,7 +2253,7 @@ namespace FFOne.UI
             var equipment = FFView.RequireClass<Button>(cabinet, "inventory-equipment-tab");
             var nanos = FFView.RequireClass<Button>(cabinet, "inventory-nanos-tab");
             var collection = FFView.RequireClass<VisualElement>(cabinet, "nano-inventory-slots");
-            Require(collection.childCount == 0, "Hidden Nano slots were built on equipment open.");
+            Require(collection.Q<Button>() == null, "Hidden Nano slots were built on equipment open.");
             var offset = grid.scrollOffset;
             Require(offset.y > 0, "Inventory did not scroll before switching tabs.");
             Require(cabinet.panel.Pick(cabinet.LocalToWorld(new Vector2(110, 12))) == equipment &&
@@ -2214,9 +2265,9 @@ namespace FFOne.UI
             while (hover.MoveNext()) yield return hover.Current;
             SubmitHit(nanos);
             yield return null; yield return null; yield return new WaitForEndOfFrame();
-            Require(collection.childCount == GameplayUiCatalog.Load().NanoIds.Count() &&
+            Require(collection.Query<Button>().ToList().Count == GameplayUiCatalog.Load().NanoIds.Count() &&
                 Mathf.Abs(grid.scrollOffset.y - offset.y) < 1, "Nano tab did not inherit the cabinet scroll position.");
-            var first = collection[0];
+            var first = collection.Q<Button>();
             Capture("inventory-tab-nanos");
             hover = HoverTab(equipment, "equipment");
             while (hover.MoveNext()) yield return hover.Current;
@@ -2225,7 +2276,7 @@ namespace FFOne.UI
             Require(Mathf.Abs(grid.scrollOffset.y - offset.y) < 1, "Equipment tab lost the shared scroll position.");
             Capture("inventory-tab-equipment");
             SubmitHit(nanos);
-            Require(collection[0] == first, "Reopening the Nano tab replaced the slot bindings.");
+            Require(collection.Q<Button>() == first, "Reopening the Nano tab replaced the slot bindings.");
             SubmitHit(equipment);
 
             IEnumerator HoverTab(Button tab, string role)
@@ -2643,7 +2694,9 @@ namespace FFOne.UI
             Require(texture.width >= physical.x * sampleScale - 2 && texture.height >= physical.y * sampleScale - 2,
                 $"Preview is undersized for its displayed pixels: {name}, texture={texture.width}x{texture.height}, display={physical}.");
             int supportedMsaa = SystemInfo.GetRenderTextureSupportedMSAASampleCount(new RenderTextureDescriptor(texture.width, texture.height, RenderTextureFormat.ARGB32, 24) { msaaSamples = 4 });
-            Require(texture.antiAliasing >= supportedMsaa, "Preview did not enable supported MSAA: " + name);
+            var samples = previewSamples.Read(texture);
+            Require(samples.Color >= supportedMsaa && samples.Depth >= supportedMsaa,
+                $"Preview MSAA mismatch for {name}: color={samples.Color}, depth={samples.Depth}, expected={supportedMsaa}.");
             var pixels = ReadPixels(texture);
             int foreground = pixels.Count(c => c.a > 32 && (c.r < 240 || c.g < 240 || c.b < 240));
             int transparent = pixels.Count(c => c.a < 16);

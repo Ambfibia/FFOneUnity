@@ -1,5 +1,6 @@
 using System.Linq;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
@@ -29,7 +30,7 @@ namespace FFOne.UI
         }
 
         bool ShowServiceMissions(WorldEntity npc) =>
-            HasNpcMissions(npc.NpcType, WorldMissionCatalog.Load(), session.Snapshot);
+            MissionRules.HasNpcMissions(npc.NpcType, WorldMissionCatalog.Load(), session.Snapshot);
 
         void CloseMissionWindow()
         {
@@ -50,8 +51,8 @@ namespace FFOne.UI
             var rules = WorldMissionCatalog.Load();
             var state = session.Snapshot;
             var active = state.RunningQuests.Select(q => rules.Find(q.TaskId))
-                .Where(r => IsMissionContact(r, npc.NpcType));
-            var offers = rules.Tasks.Where(r => r.GiverNpc == npc.NpcType && MissionOffered(r,rules,state));
+                .Where(r => MissionRules.IsMissionContact(r, npc.NpcType));
+            var offers = rules.Tasks.Where(r => r.GiverNpc == npc.NpcType && MissionRules.MissionOffered(r, rules, state));
             root.userData = GameplayNpcMissionView.Bind(root, name, language, active, offers,
                 task => SelectNpcMission(task, npc), CloseMissionWindow);
             return root;
@@ -59,21 +60,21 @@ namespace FFOne.UI
 
         void SelectNpcMission(int task, WorldEntity npc)
         {
-            if (disposed || interactionSuspended || missionSending || Windows.Current != GameplayWindow.NpcMissions ||
+            if (!CanSubmitMission || Windows.Current != GameplayWindow.NpcMissions ||
                 npc != missionMenuNpc || npc.Hidden || !npc.Interactable || npc.Hp <= 0) return;
             playSound?.Invoke("button");
             var rules = WorldMissionCatalog.Load();
             var rule = rules.Find(task);
             if (rule == null) return;
             var state = session.Snapshot;
-            if (endMission != null && CanHandInDirectly(rule, npc.NpcType, state))
+            if (endMission != null && MissionRules.CanHandInDirectly(rule, npc.NpcType, state))
             {
-                _ = MissionCommand(() => SubmitMissionEnd(task, npc.Id));
+                _ = MissionCommand(() => session.SubmitMissionEndAsync(task, false, () => endMission(task, npc.Id)));
                 return;
             }
             var quest = state.RunningQuests.FirstOrDefault(q => q.TaskId == task);
-            if (quest == null && (rule.GiverNpc != npc.NpcType || !MissionOffered(rule, rules, state))) return;
-            if (quest != null && (rule.EndNpc != npc.NpcType || !GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory)))
+            if (quest == null && (rule.GiverNpc != npc.NpcType || !MissionRules.MissionOffered(rule, rules, state))) return;
+            if (quest != null && !MissionRules.CanTurnIn(rule, npc.NpcType, quest, state))
             {
                 OpenMissionJournal(task, missionMenuParent.HasValue ? npc : null, false);
                 return;
@@ -83,7 +84,16 @@ namespace FFOne.UI
 
         void OnNpcMissionEdge(int task, GameplayMissionEdge edge)
         {
-            if (WorldMissionCatalog.Load().Find(task)?.IsTechnical == true) return;
+            if (WorldMissionCatalog.Load().Find(task)?.IsTechnical == true)
+            {
+                if (technicalMissionSounds && ChatCommandCatalog.HasAdminAccess(chatUserLevel))
+                {
+                    if (edge == GameplayMissionEdge.Start) playSound?.Invoke("mission_accepted");
+                    if (edge is GameplayMissionEdge.Success or GameplayMissionEdge.Complete)
+                        playSound?.Invoke(GameplayMissionProgression.CompletionSound(edge == GameplayMissionEdge.Complete));
+                }
+                return;
+            }
             // ProcessStartSucc offers the map hint after TASK_START_SUCC, including
             // follow-up tasks. The first-use flag suppresses subsequent offers.
             if (edge == GameplayMissionEdge.Start) CheckFirstUse(15);
@@ -108,7 +118,7 @@ namespace FFOne.UI
             }
             if (Windows.Current != GameplayWindow.NpcMissions || missionMenuNpc == null) return;
             var rule = WorldMissionCatalog.Load().Find(task);
-            if (!IsMissionContact(rule, missionMenuNpc.NpcType) && rule?.GiverNpc != missionMenuNpc.NpcType) return;
+            if (!MissionRules.IsMissionContact(rule, missionMenuNpc.NpcType) && rule?.GiverNpc != missionMenuNpc.NpcType) return;
             Windows.Refresh();
         }
     }

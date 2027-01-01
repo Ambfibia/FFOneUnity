@@ -16,6 +16,41 @@ namespace FFOne.Tests
 {
     public sealed class NetworkWorldContractTests
     {
+        [TestCase(12, true, false)]
+        [TestCase(4, false, false)]
+        [TestCase(2, false, true)]
+        public void ZoneSceneryDoesNotBecomeAWeaponTarget(int flags, bool scenery, bool interactive)
+        {
+            var data = ProtocolTravel.Words(71, flags, BitConverter.SingleToInt32Bits(1));
+            Assert.True(ProtocolWorld.TryDecode(new ProtocolFrame(0x3100013c, data), out var updates));
+            var actor = new GameObject("Projected mob").AddComponent<NetworkEntityView>();
+            try
+            {
+                actor.Entity = updates.Single().Entity;
+                actor.Definition = new WorldNpcDefinition { Team = 2 };
+                Assert.AreEqual(scenery, actor.Entity.Scenery);
+                Assert.AreEqual(!scenery, actor.Hostile);
+                Assert.AreEqual(interactive, actor.CanInteract);
+            }
+            finally { Object.DestroyImmediate(actor.gameObject); }
+        }
+
+        [TestCase(0f)]
+        [TestCase(.05f)]
+        public void SoleProfileMeasuresHeelHeightRelativeToBothContacts(float gap)
+        {
+            var points = new List<Vector3>();
+            var triangles = new List<int>();
+            foreach (var (z, y) in new[] { (0f, 0f), (.04f, 0f), (.04f, gap), (.1f, gap), (.14f, 0f), (.2f, 0f) })
+            {
+                int n = points.Count;
+                points.Add(new Vector3(0, y, z));
+                points.Add(new Vector3(.1f, y, z));
+                if (n > 0) triangles.AddRange(new[] { n - 2, n - 1, n, n - 1, n, n + 1 });
+            }
+            Assert.AreEqual(gap, GroundLegPose.ArchHeight(points, triangles), .001f);
+        }
+
         [TestCase(1, true)]     // Fusion Eduardo
         [TestCase(18, true)]    // Fusion Buttercup
         [TestCase(2678, true)]  // Tutorial Buttercup
@@ -433,10 +468,15 @@ namespace FFOne.Tests
             => AssertNpcGrounding(2921, x, y, z, floor, "npc_passenger_car");
 
         [Test]
+        public void TrafficFollowsTheOrchidBaySlope()
+            => AssertNpcGrounding(2923, 219346, 121200, -5407, -54.06f, "npc_pickup_truck", checkSlope: true);
+
+        [Test]
         public void MentorRoomSpeakerUsesTheActualInstanceFloor()
             => AssertNpcGrounding(1183, 742514, 743581, -4965, -50.163f, "npc_numbuh_two_future", 14);
 
-        static void AssertNpcGrounding(int type, int x, int y, int z, float floor, string rig, int map = 0)
+        static void AssertNpcGrounding(int type, int x, int y, int z, float floor, string rig, int map = 0,
+            bool checkSlope = false)
         {
             var host = new GameObject("Overworld");
             host.SetActive(false);
@@ -478,6 +518,25 @@ namespace FFOne.Tests
                 Assert.That(view.HasPath, Is.False);
                 Assert.That(view.Destination, Is.EqualTo(WorldCoordinates.FromServer(x, y, z)));
                 Assert.That(view.Entity.Z, Is.EqualTo(z));
+                if (checkSlope)
+                {
+                    var animator = view.NpcAnimator;
+                    animator.EventWorld = world;
+                    animator.EventActor = view;
+                    LifecycleTest.Invoke(animator, "LateUpdate");
+                    Assert.That(model.transform.forward.y, Is.GreaterThan(.12f));
+                    using var data = new SerializedObject(animator);
+                    var wheels = data.FindProperty("wheels");
+                    Assert.AreEqual(4, wheels.arraySize);
+                    for (int i = 0; i < wheels.arraySize; i++)
+                    {
+                        var wheel = wheels.GetArrayElementAtIndex(i);
+                        var hub = (Transform)wheel.FindPropertyRelative("Hub").objectReferenceValue;
+                        float radius = wheel.FindPropertyRelative("Radius").floatValue * model.transform.lossyScale.y;
+                        float? road = stream.StandingNpcFloor(hub.position, 2f);
+                        Assert.That(road, Is.EqualTo(hub.position.y - radius).Within(.08f), hub.name);
+                    }
+                }
             }
             finally
             {
@@ -540,6 +599,7 @@ namespace FFOne.Tests
 
         [TestCase(771, "npc_mandark", 0, true)]
         [TestCase(704, "npc_numbuh_two", 0, true)]
+        [TestCase(715, "npc_mr_herriman", 0, true)]
         [TestCase(769, "npc_numbuh_two_future", 0, true)]
         [TestCase(1183, "npc_numbuh_two_future", 14, true)]
         [TestCase(771, "npc_mandark", 12, false)]
@@ -814,9 +874,9 @@ namespace FFOne.Tests
                 Assert.AreSame(far, world.Target(out _, out selection));
                 CollectionAssert.AreEqual(new[] { 4 }, selection.Ids(), "Switching to a pistol clears the extra locks.");
                 var skill = new WorldSkillDefinition { TargetType = 1, TargetingType = 1, Range = 15 };
-                Assert.True(UI.FrontendController.CanTargetEnemy(skill, world.Target(), player.transform.position));
+                Assert.True(Gameplay.NanoActions.CanTargetEnemy(skill, world.Target(), player.transform.position));
                 skill.Range = 6;
-                Assert.False(UI.FrontendController.CanTargetEnemy(skill, world.Target(), player.transform.position));
+                Assert.False(Gameplay.NanoActions.CanTargetEnemy(skill, world.Target(), player.transform.position));
                 hand.SetValue(world, 365);
                 Assert.AreSame(far, world.Target(out _, out selection), "Projectile aim stays on the camera ray.");
                 CollectionAssert.IsEmpty(selection.Ids());
@@ -891,6 +951,14 @@ namespace FFOne.Tests
             host.transform.localScale = source.transform.lossyScale;
             var copy = host.AddComponent<T>();
             EditorUtility.CopySerialized(source, copy);
+            if (source is WorldTrigger original && copy is WorldTrigger trigger)
+            {
+                Assert.IsInstanceOf<SphereCollider>(original.Volume);
+                Assert.True(original.Volume.isTrigger && original.Volume.gameObject == source.gameObject);
+                if (!host.TryGetComponent<SphereCollider>(out var volume)) volume = host.AddComponent<SphereCollider>();
+                EditorUtility.CopySerialized(original.Volume, volume);
+                trigger.Volume = volume;
+            }
             return copy;
         }
 
@@ -905,22 +973,25 @@ namespace FFOne.Tests
                     CopySceneComponent(root.transform, cell.GetComponentsInChildren<WorldSceneZipline>()
                         .Single(t => t.ObjectId == 402000002)));
                 LifecycleTest.Invoke(trigger, "OnEnable");
-                var camera = WorldStreamer.ViewFor(root.scene);
-                var center = trigger.transform.TransformPoint(trigger.Center);
-                var route = WorldZipline.Find(camera, center);
-                Assert.IsNotNull(route, "The original volume admits a player at its local center.");
+                Physics.SyncTransforms();
+                var volume = (SphereCollider)trigger.Volume;
+                var center = trigger.transform.TransformPoint(volume.center);
+                var route = trigger.Route;
+                Assert.IsTrue(route.Active);
                 Assert.AreSame(trigger, route.Owner);
                 Assert.That(Vector3.Distance(route.Start, route.End), Is.GreaterThan(.01f));
                 Assert.That(route.Speed, Is.EqualTo(6f));
-                Assert.IsNull(WorldZipline.Find(camera, center + Vector3.up * 100));
+                Assert.That(Physics.OverlapSphere(center, .01f, ~0, QueryTriggerInteraction.Collide), Does.Contain(volume));
+                Assert.That(Physics.OverlapSphere(center + Vector3.up * 100, .01f, ~0, QueryTriggerInteraction.Collide),
+                    Has.No.Member(volume));
                 root.SetActive(false);
-                Assert.IsNull(WorldZipline.Find(camera, center), "An unloading cell must never admit a ride.");
+                Assert.IsFalse(route.Active, "An unloading cell must never admit a ride.");
                 LifecycleTest.Invoke(trigger, "OnDisable");
-                Assert.False(WorldZipline.Loaded.Contains(route));
+                Assert.IsNull(trigger.Route);
                 root.SetActive(true);
                 LifecycleTest.Invoke(trigger, "OnEnable");
                 Assert.IsFalse(route.Active, "Re-enabling must not resume a stale ride.");
-                Assert.AreSame(trigger.Route, WorldZipline.Find(camera, center));
+                Assert.IsTrue(trigger.Route.Active);
             }
             finally
             {
@@ -949,10 +1020,11 @@ namespace FFOne.Tests
                 LifecycleTest.Invoke(trigger, "OnEnable");
                 var motor = player.AddComponent<CharacterController>();
                 var pad = trigger.Pad;
-                Assert.That(WorldJumpPad.Loaded, Does.Contain(pad));
+                Physics.SyncTransforms();
                 var center = new Vector3(5970, -55.57f, 861.98f);
-                Assert.That(pad.DistanceSquared(center, .5f, .3f), Is.LessThan(.01f));
-                Assert.IsTrue(float.IsPositiveInfinity(pad.DistanceSquared(center + 4 * Vector3.right, .5f, .3f)));
+                Assert.That(Vector3.Distance(trigger.Volume.ClosestPoint(center), center), Is.LessThan(.01f));
+                Assert.That(Physics.OverlapSphere(center + 4 * Vector3.right, .3f, ~0, QueryTriggerInteraction.Collide),
+                    Has.No.Member(trigger.Volume));
                 var contact = new JumpPadContact();
                 Assert.AreEqual(0, contact.Consume(surface));
                 contact.Update(pad, 1);
@@ -971,7 +1043,7 @@ namespace FFOne.Tests
                 trigger.enabled = false;
                 LifecycleTest.Invoke(trigger, "OnDisable");
                 Assert.AreEqual(0, contact.Consume(surface));
-                Assert.False(WorldJumpPad.Loaded.Contains(pad));
+                Assert.IsNull(trigger.Pad);
                 trigger.enabled = true;
                 LifecycleTest.Invoke(trigger, "OnEnable");
                 Assert.AreEqual(0, contact.Consume(surface), "A stale contact must not launch after reactivation.");
@@ -1011,7 +1083,7 @@ namespace FFOne.Tests
             EnvironmentCellBinding.Read("map_15_09", owner =>
             {
                 var trigger = owner.GetComponentsInChildren<WorldSceneZipline>().Single(t => t.CneId == id);
-                var route = new WorldZipline(trigger, null);
+                var route = new WorldZipline(trigger);
                 Assert.That(Vector3.Distance(route.End, new Vector3(x, y, z)), Is.LessThan(.02f));
                 return true;
             });
@@ -1066,12 +1138,13 @@ namespace FFOne.Tests
             EnvironmentCellBinding.Read("map_13_02", cell =>
             {
                 var launcher = cell.GetComponentsInChildren<WorldSceneLauncher>().Single(p => p.ObjectId == 45000004);
-                var center = launcher.transform.TransformPoint(launcher.Center);
+                var volume = (SphereCollider)launcher.Volume;
+                var center = launcher.transform.TransformPoint(volume.center);
                 Assert.Less(Vector3.Distance(center, new Vector3(6781.84766f, -45.67168f, 1216.69980f)), .002f);
                 var offset = launcher.transform.position - center;
                 Assert.Less(Vector3.Distance(offset, new Vector3(-.02002328f, -2.673634f, -.05636738f)), .002f);
                 Assert.AreEqual(225.74537f, launcher.transform.eulerAngles.y, .001f);
-                Assert.AreEqual(3.99f, launcher.Radius, .001f);
+                Assert.AreEqual(3.99f, volume.radius * launcher.transform.lossyScale.x, .001f);
                 Assert.AreEqual((10f, 20f), (launcher.MinimumPower, launcher.MaximumPower));
                 Assert.AreEqual(new Vector2(50, 40), launcher.AimLimits);
                 Assert.That(launcher.Models, Has.Length.EqualTo(6));
@@ -1103,7 +1176,6 @@ namespace FFOne.Tests
             WorldSceneEffect symbol = null;
             try
             {
-                var view = WorldStreamer.ViewFor(root.scene);
                 var model = new GameObject("Barrel").AddComponent<MeshRenderer>();
                 model.transform.SetParent(root.transform, false);
                 EnvironmentCellBinding.Read("map_02_12", cell =>
@@ -1125,31 +1197,36 @@ namespace FFOne.Tests
                 player.transform.position = origin;
                 var motor = player.AddComponent<CharacterController>();
                 NativePlayerMotor.Configure(motor);
-                var cannon = WorldLauncher.Find(view, motor);
-                Assert.IsNotNull(cannon);
+                Physics.SyncTransforms();
+                var cannon = launcher.Launcher;
+                var volume = launcher.Volume;
+                bool OverlapsBarrel() => Physics.OverlapCapsule(player.transform.position + .3f * Vector3.up,
+                    player.transform.position + 1.3f * Vector3.up, motor.radius, ~0, QueryTriggerInteraction.Collide).Contains(volume);
+                Assert.IsTrue(OverlapsBarrel());
+                Assert.IsTrue(cannon.Active);
                 Assert.True(symbol.Ready);
                 Assert.AreEqual(1, symbol.ElementEffectBindings);
                 Assert.That(cannon.Models, Does.Contain(model));
                 Assert.That(cannon.Models.Length, Is.GreaterThan(1), "The ES461 marker must hide with the barrel.");
                 CollectionAssert.AreEquivalent(root.GetComponentsInChildren<Renderer>(true), cannon.Models);
-                Assert.That(Vector3.Distance(cannon.Center, new Vector3(1305.1663f, -58.27944f, 6340.3869f)), Is.LessThan(.002f));
+                Assert.That(Vector3.Distance(volume.bounds.center, new Vector3(1305.1663f, -58.27944f, 6340.3869f)), Is.LessThan(.002f));
                 Assert.That(Vector3.Distance(cannon.CameraPosition, origin + 1.4f * Vector3.up), Is.LessThan(.002f));
-                Assert.Greater(Vector3.Distance(origin, cannon.Center), cannon.Radius);
+                Assert.Greater(Vector3.Distance(origin, volume.bounds.center), volume.bounds.extents.x);
                 Assert.That(Vector2.Distance(cannon.Aim(Vector2.zero, 1, 1, .0334f), new Vector2(-1.6f, 1.6f)), Is.LessThan(.0001f));
                 Assert.AreEqual(new Vector2(-45, 50), cannon.Aim(Vector2.zero, 1, 1, 3));
                 Assert.AreEqual(new Vector2(0, -50), cannon.Aim(Vector2.zero, -1, -1, 3));
                 launcher.enabled = false;
                 LifecycleTest.Invoke(launcher, "OnDisable");
-                Assert.IsNull(WorldLauncher.Find(view, motor));
-                Assert.False(WorldLauncher.Loaded.Contains(cannon));
+                Assert.IsNull(launcher.Launcher);
+                Assert.False(cannon.Active);
                 LifecycleTest.Invoke(symbol, "OnDisable");
                 LifecycleTest.Invoke(symbol, "OnEnable");
                 launcher.enabled = true;
                 LifecycleTest.Invoke(launcher, "OnEnable");
                 Assert.IsFalse(cannon.Active);
-                CollectionAssert.AreEquivalent(cannon.Models, WorldLauncher.Find(view, motor).Models);
+                CollectionAssert.AreEquivalent(cannon.Models, launcher.Launcher.Models);
                 player.transform.position = origin + 4 * Vector3.right;
-                Assert.IsNull(WorldLauncher.Find(view, motor));
+                Assert.False(OverlapsBarrel());
             }
             finally
             {

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
@@ -84,80 +85,7 @@ namespace FFOne.UI
             OpenMissionJournal(0, npc, false);
         }
 
-        internal static bool HasNpcMissions(int npcType, WorldMissionCatalog rules, GameplayUiState state)
-        {
-            return state.RunningQuests.Any(q => IsMissionContact(rules.Find(q.TaskId), npcType)) ||
-                rules.OffersForNpc(npcType).Any(r => MissionOffered(r, rules, state));
-        }
-
-        internal static bool CanInteractWithMissionMarker(int npcType, WorldMissionCatalog rules, GameplayUiState state)
-        {
-            // Invisible props can also be technical mission triggers. They need no dialogue row.
-            foreach (var quest in state.RunningQuests)
-                if (GameplayMissionProgression.CanInteractWithMarker(rules.Find(quest.TaskId), npcType)) return true;
-            foreach (var rule in rules.OffersForNpc(npcType))
-                if (rule.IsTechnical ? MeetsMissionRequirements(rule, rules, state) : MissionOffered(rule, rules, state))
-                    return true;
-            return false;
-        }
-
-        // Technical tasks use the normal authenticated start/end requests but have no
-        // dialogue rows. An NPC can still have other missions or services.
-        internal bool ActivateTechnicalMissions(WorldEntity npc)
-        {
-            if (disposed || interactionSuspended || missionSending) return false;
-            var state = session.Snapshot;
-            var rules = WorldMissionCatalog.Load();
-            bool handled = false;
-            foreach (var quest in state.RunningQuests)
-            {
-                var rule = rules.Find(quest.TaskId);
-                if (!GameplayMissionProgression.CanEndTechnicalAt(rule, npc.NpcType) || endMission == null ||
-                    !GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory)) continue;
-                handled = true;
-                _ = SendMissionCommand(() => SubmitMissionEnd(rule.TaskId, npc.Id));
-            }
-            foreach (var rule in rules.OffersForNpc(npc.NpcType))
-            {
-                if (!rule.IsTechnical || !MeetsMissionRequirements(rule, rules, state)) continue;
-                if (rule.Type == 7 && endMission != null)
-                    _ = SendMissionCommand(() => endMission(rule.TaskId, npc.Id));
-                else if (startMission != null)
-                    _ = SendMissionCommand(() => startMission(rule.TaskId, npc.Id));
-                else continue;
-                handled = true;
-            }
-            return handled && !HasNpcMissions(npc.NpcType, rules, state);
-        }
-
-        static bool IsMissionContact(WorldMissionDefinition rule, int npcType)
-        {
-            // Retrobution matches active tasks against the NPC's termination list.
-            return npcType > 0 && rule != null && !rule.IsTechnical && rule.EndNpc == npcType;
-        }
-
-        internal static bool CanHandInDirectly(WorldMissionDefinition rule, int npcType, GameplayUiState state)
-        {
-            // The journal can preview a later reward. Only the current stage gates hand-in.
-            if (rule == null || rule.EndNpc != npcType || npcType <= 0) return false;
-            if (rule.RewardId > 0 || rule.NextTask == 0 && rule.GrantedNanoId > 0) return false;
-            var quest = state.RunningQuests.FirstOrDefault(q => q.TaskId == rule.TaskId);
-            return GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory);
-        }
-
-        async Task SubmitMissionEnd(int task, int npc)
-        {
-            if (!session.BeginMissionEnd(task, false)) return;
-            try
-            {
-                await endMission(task, npc);
-            }
-            catch
-            {
-                session.CancelMissionEnd(task);
-                throw;
-            }
-        }
+        internal bool CanSubmitMission => !disposed && !interactionSuspended && !missionSending;
 
         void RefreshJournal()
         {
@@ -191,7 +119,7 @@ namespace FFOne.UI
                 var selected = rules.Find(selectedMissionTask);
                 if (!list.Includes(selected) || selected.IsTechnical) return;
                 var running = state.RunningQuests.FirstOrDefault(q => q.TaskId == selected.TaskId);
-                bool offer = running == null && selected.GiverNpc == missionNpc?.NpcType && MissionOffered(selected, rules, state);
+                bool offer = running == null && selected.GiverNpc == missionNpc?.NpcType && MissionRules.MissionOffered(selected, rules, state);
                 if (offer || running != null) Add(selected, running, offer);
                 return;
             }
@@ -221,7 +149,7 @@ namespace FFOne.UI
                 Add(rule, quest, false);
             }
             if (missionNpc != null)
-                foreach (var rule in rules.Tasks.Where(r => r.GiverNpc == missionNpc.NpcType && MissionOffered(r, rules, state)))
+                foreach (var rule in rules.Tasks.Where(r => r.GiverNpc == missionNpc.NpcType && MissionRules.MissionOffered(r, rules, state)))
                     Add(rule, null, true);
             list.ShowCounts(false);
 
@@ -242,11 +170,8 @@ namespace FFOne.UI
                     selectedMissionTask = rule.TaskId;
                     if (missionRow != null) GameplayJournalView.SelectRow(root, missionRow);
                     string objectives = quest == null ? "" : GameplayMissionProgression.KillProgressText(rule, quest, language);
-                    bool objectivesReady = GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory);
-                    // An intermediate kill/loot objective can be ready for a frame
-                    // before automatic TASK_END. It is still part of the active mission.
-                    bool canTurnInHere = rule.EndNpc > 0 ? missionNpc?.NpcType == rule.EndNpc : rule.NextTask == 0;
-                    bool canComplete = !rule.IsTechnical && !completed && !offered && endMission != null && canTurnInHere && objectivesReady;
+                    bool canComplete = !completed && !offered && endMission != null &&
+                        MissionRules.CanTurnIn(rule, missionNpc?.NpcType ?? 0, quest, state);
                     string description = completed ? content?.CompletedSummary : offered ? content?.OfferDescription :
                         canComplete ? content?.CompletionDescription : content?.ActiveDescription;
                     string objective = content?.Objective ?? "";
@@ -259,7 +184,7 @@ namespace FFOne.UI
                     UpdateMissionClock(root);
                     root.Q<Button>(className: "mission-primary").style.display = DisplayStyle.None;
                     decline.style.display = offered ? DisplayStyle.Flex : DisplayStyle.None;
-                    abandon.style.display = !missionDialog && !completed && !offered && stopMission != null && rule.MissionType != 2
+                    abandon.style.display = !missionDialog && !completed && !offered && stopMission != null && MissionRules.CanAbandon(rule, state)
                         ? DisplayStyle.Flex : DisplayStyle.None;
                     if (completed) return;
                     int npc = missionNpc?.Id ?? 0;
@@ -268,7 +193,9 @@ namespace FFOne.UI
                         GameplayJournalView.PrimaryAction(root, offered ? T("ui.missions.accept_mission") :
                             GameplayJournalView.CompletionCaption(language), () => {
                             playSound?.Invoke("button");
-                            _ = MissionCommand(() => offered ? AcceptMission(rule, npc, list.Caption(rule)) : SubmitMissionEnd(rule.TaskId, npc));
+                            _ = MissionCommand(() => offered
+                                ? AcceptMission(rule, npc, list.Caption(rule))
+                                : session.SubmitMissionEndAsync(rule.TaskId, false, () => endMission(rule.TaskId, npc)));
                         }, completion: canComplete);
                     }
                     else if (!missionDialog && track != null && !isTracked)
@@ -297,27 +224,22 @@ namespace FFOne.UI
         void AbandonSelectedMission()
         {
             var rule = WorldMissionCatalog.Load().Find(selectedMissionTask);
-            if (showCompletedMissions || rule == null || rule.MissionType == 2 || stopMission == null ||
-                !session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)) return;
+            if (showCompletedMissions || stopMission == null || !MissionRules.CanAbandon(rule, session.Snapshot)) return;
             playSound?.Invoke("abandon_mission");
             string title = GameplayUiCatalog.Load().Mission(rule.TaskId, language)?.Title ?? rule.TaskId.ToString();
             string kind = LocalizationCatalog.Lookup("ui.mission.type." + (rule.MissionType == 1 ? "guide" : "quest"), language);
             string name = LocalizationCatalog.Lookup("ui.mission.journal.mission_name", language).Substitute("{kind}", kind).Substitute("{title}", title);
             string message = T("ui.mission.delete.confirm").Substitute("{mission}", name);
-            ShowPrompt(message.MessagePart(0), message.MessagePart(1, name), null, _ => session.Snapshot.RunningQuests.Any(q => q.TaskId == rule.TaskId)
+            ShowPrompt(message.MessagePart(0), message.MessagePart(1, name), null, _ => MissionRules.CanAbandon(rule, session.Snapshot)
                 ? MissionCommand(() => stopMission(rule.TaskId)) : Task.CompletedTask, null, deleteMission: true);
         }
-        static bool MissionOffered(WorldMissionDefinition r, WorldMissionCatalog rules, GameplayUiState state) =>
-            !r.IsTechnical && MeetsMissionRequirements(r, rules, state);
-
         Task AcceptMission(WorldMissionDefinition rule, int npc, string category)
         {
             // The journal can change while the player is reading the offer.
             var rules = WorldMissionCatalog.Load();
             var state = session.Snapshot;
-            if (!MissionOffered(rule, rules, state)) return Task.CompletedTask;
-            if (WorldMissionDefinition.Capacity(rule.MissionType) is not int limit ||
-                state.RunningQuests.Count(q => rules.Find(q.TaskId)?.MissionType == rule.MissionType) < limit)
+            if (!MissionRules.MissionOffered(rule, rules, state)) return Task.CompletedTask;
+            if (MissionRules.FullCategory(rule, rules, state) is not int limit)
                 return startMission(rule.TaskId, npc);
 
             string message = T("ui.mission.accept.category_full").Substitute("{category}", category)
@@ -326,13 +248,6 @@ namespace FFOne.UI
                 _ => Task.CompletedTask, null, acknowledgementOnly: true);
             return Task.CompletedTask;
         }
-
-        static bool MeetsMissionRequirements(WorldMissionDefinition r, WorldMissionCatalog rules, GameplayUiState state) =>
-            r.IsFirst && r.MinimumLevel <= state.Level && (r.MapNumber == 0 || r.MapNumber == state.MapNumber) &&
-            (r.RequiredGuide == 0 || r.RequiredGuide == state.Guide) && !state.CompletedMissions.Contains(r.MissionId) &&
-            !state.RunningQuests.Any(q => rules.Find(q.TaskId)?.MissionId == r.MissionId) &&
-            r.RequiredMissions.All(id => id == 0 || state.CompletedMissions.Contains(id)) &&
-            r.RequiredNanos.All(id => id == 0 || state.Nanos.Any(n => n.Id == id));
 
         void OnMissionError(string message)
         {
@@ -370,7 +285,7 @@ namespace FFOne.UI
 
         async Task MissionCommand(Func<Task> action)
         {
-            if (missionSending || interactionSuspended || disposed) return;
+            if (!CanSubmitMission) return;
             missionSending = true;
             try { await SendMissionCommand(action); }
             finally { missionSending = false; }

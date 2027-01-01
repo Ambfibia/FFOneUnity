@@ -1,6 +1,5 @@
 using System;
-using System.Linq;
-using System.Threading.Tasks;
+using FFOne.Gameplay;
 using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -17,18 +16,17 @@ namespace FFOne.UI
         readonly Label countdown;
         readonly string format;
         readonly string timeout;
-        readonly Func<int, int, Task> request;
+        readonly RevivalActions actions;
         readonly Action<string> error, sound;
-        GameplayUiState state;
-        int itemSlot = -1, displayedSeconds = -1;
+        int displayedSeconds = -1;
         internal int SecondsRemaining => displayedSeconds;
-        bool sent, automaticAttempted, disposed;
-        float elapsed, requestTime;
-        const float CountdownSeconds = 60;
+        bool disposed;
 
-        public GameplayResurrection(VisualElement parent, string language, Func<int, int, Task> request, Action<string> error, Action<string> sound)
+        public GameplayResurrection(VisualElement parent, string language, RevivalActions actions, Action<string> error, Action<string> sound)
         {
-            this.request = request; this.error = error; this.sound = sound;
+            this.actions = actions;
+            this.error = error;
+            this.sound = sound;
             string Copy(string key) => LocalizationCatalog.Lookup("ui.resurrect." + key, language);
             View = FFView.InstantiateClass("ui/views/GameplayPrompt", "ff-resurrection");
             panel = FFView.RequireClass<VisualElement>(View, "ff-resurrection-window");
@@ -42,10 +40,10 @@ namespace FFOne.UI
             timeout = LocalizationCatalog.Lookup("ui.resurrection.the_server_did_not_confirm_revival", language);
             countdown = FFView.RequireClass<Label>(panel, "ff-resurrection-countdown");
             AutoFit(countdown);
-            BindChoice(panel, "ff-resurrection-go", Copy("go"), 1);
+            BindChoice(panel, "ff-resurrection-go", Copy("go"), RevivalChoice.Nearest);
             phoenix = FFView.RequireClass<VisualElement>(panel, "ff-resurrection-phoenix");
-            BindChoice(phoenix, "ff-resurrection-alternative", Copy("revive"), 3);
-            item = BindChoice(panel, "ff-resurrection-use-item", Copy("use_item"), 6);
+            BindChoice(phoenix, "ff-resurrection-alternative", Copy("revive"), RevivalChoice.Phoenix);
+            item = BindChoice(panel, "ff-resurrection-use-item", Copy("use_item"), RevivalChoice.Item);
             View.RegisterCallback<GeometryChangedEvent>(_ => {
                 float height = View.resolvedStyle.height;
                 if (height > 0)
@@ -54,50 +52,48 @@ namespace FFOne.UI
                     panel.style.scale = new Scale(new Vector3(scale, scale, 1));
                 }
             });
+            actions.Failed += error;
+            actions.TimedOut += OnTimeout;
             parent.Add(View);
             sound?.Invoke("open_screen");
         }
 
-        Button BindChoice(VisualElement root, string role, string caption, int type)
+        Button BindChoice(VisualElement root, string role, string caption, RevivalChoice type)
         {
             var choice = FFView.RequireClass<Button>(root, role);
             choice.text = FFStyle.Caption(caption);
-            choice.clicked += () => _ = Send(type, true);
+            choice.clicked += () =>
+            {
+                if (disposed || !panel.enabledInHierarchy || !actions.TryRequest(type, Time.unscaledTimeAsDouble)) return;
+                sound?.Invoke("button");
+                panel.SetEnabled(actions.CanRequest);
+            };
             AutoFit(choice);
             return choice;
         }
 
-        public void Tick(GameplayUiState current, bool ready, bool modal, float delta)
+        void OnTimeout() => error?.Invoke(timeout);
+
+        public void Refresh(bool modal)
         {
             if (disposed) return;
-            if (state == null || !ReferenceEquals(state.Inventory, current.Inventory))
-                itemSlot = current.Inventory.Where(i => !i.IsEmpty && i.ItemType == 7 && GameplayUiCatalog.Load().Item(7, i.ItemId)?.GeneralKind == 10)
-                    .Select(i => i.Slot).DefaultIfEmpty(-1).Last();
-            state = current;
-            if (ready) elapsed = Mathf.Min(CountdownSeconds, elapsed + delta);
-            int seconds = Mathf.CeilToInt(CountdownSeconds - elapsed);
-            if (seconds != displayedSeconds) { displayedSeconds = seconds; countdown.text = format.Substitute("{seconds}", seconds.ToString()); }
-            phoenix.EnableInClassList("ff-resurrection-hidden", !state.HasBuff(5));
-            item.EnableInClassList("ff-resurrection-hidden", itemSlot < 0);
-            if (sent && Time.unscaledTime - requestTime > 10) { sent = false; error?.Invoke(timeout); }
-            panel.SetEnabled(!sent && !modal && ready);
-            if (ready && !sent && !automaticAttempted && elapsed >= CountdownSeconds)
+            if (actions.SecondsRemaining != displayedSeconds)
             {
-                automaticAttempted = true;
-                _ = Send(1, false);
+                displayedSeconds = actions.SecondsRemaining;
+                countdown.text = format.Substitute("{seconds}", displayedSeconds.ToString());
             }
+            phoenix.EnableInClassList("ff-resurrection-hidden", !actions.HasPhoenix);
+            item.EnableInClassList("ff-resurrection-hidden", !actions.HasItem);
+            panel.SetEnabled(actions.CanRequest && !modal);
         }
 
-        async Task Send(int type, bool manual)
+        public void Dispose()
         {
-            if (sent || disposed || state == null || state.Hp != 0 || (manual && !panel.enabledInHierarchy) ||
-                (type == 3 && !state.HasBuff(5)) || (type == 6 && itemSlot < 0)) return;
-            sent = true; requestTime = Time.unscaledTime; panel.SetEnabled(false);
-            if (manual) sound?.Invoke("button");
-            try { await request(type, itemSlot); }
-            catch (Exception failure) { if (!disposed) { sent = false; error?.Invoke(failure.Message); } }
+            if (disposed) return;
+            disposed = true;
+            actions.Failed -= error;
+            actions.TimedOut -= OnTimeout;
+            View.RemoveFromHierarchy();
         }
-
-        public void Dispose() { disposed = true; View.RemoveFromHierarchy(); }
     }
 }

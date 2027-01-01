@@ -54,6 +54,7 @@ namespace FFOne.Integration
         Image gameplayAvatar;
         int gameplaySlot;
         AudioSource voiceSample;
+        ContentAssets.Request sampleClip;
         int voiceRequest;
         readonly CancellationTokenSource lifetime = new();
         float zoom = 3;
@@ -104,7 +105,7 @@ namespace FFOne.Integration
         View CreateView(int index)
         {
             var view = new View { Root = new GameObject("Avatar preview " + index) };
-            view.Root.layer = 31;
+            view.Root.layer = CameraLayers.Avatar;
             view.Root.transform.SetParent(transform, false);
             view.Root.transform.localPosition = new Vector3(index * 50, 1000, 0);
             var avatar = new GameObject("Avatar");
@@ -113,18 +114,13 @@ namespace FFOne.Integration
             var camera = new GameObject("Preview Camera");
             camera.transform.SetParent(view.Root.transform, false);
             view.Camera = camera.AddComponent<Camera>();
-            view.Camera.cullingMask = 1 << 31;
+            view.Camera.cullingMask = 1 << CameraLayers.Avatar;
             view.Camera.clearFlags = CameraClearFlags.SolidColor;
             view.Camera.backgroundColor = Color.clear;
             view.Camera.fieldOfView = 30;
             view.Camera.nearClipPlane = .01f;
             view.Camera.farClipPlane = 100;
-            view.Camera.allowHDR = false;
-            view.Camera.allowMSAA = true;
-            view.Camera.allowDynamicResolution = false;
-            var data = view.Camera.GetUniversalAdditionalCameraData();
-            data.renderPostProcessing = false;
-            data.antialiasing = AntialiasingMode.None;
+            PreviewRenderQuality.Configure(view.Camera);
             view.Camera.enabled = false;
             return view;
         }
@@ -158,7 +154,9 @@ namespace FFOne.Integration
         void StopVoiceSample()
         {
             voiceRequest++;
-            if (voiceSample) voiceSample.Stop();
+            if (voiceSample) { voiceSample.Stop(); voiceSample.clip = null; }
+            sampleClip?.Dispose();
+            sampleClip = null;
         }
 
         void OnDisable() => StopVoiceSample();
@@ -173,8 +171,12 @@ namespace FFOne.Integration
             {
                 string cue = "yes" + UnityEngine.Random.Range(1, 4).ToString("00");
                 string address = NativeAvatarPreview.VoiceAddress(cue, male, frontend.VoiceLanguage);
-                var clip = await ContentAssets.GetAsync<AudioClip>(address, lifetime.Token);
-                if (!this || request != voiceRequest || !clip || !isActiveAndEnabled) return;
+                await ContentAssets.InitializeAsync(lifetime.Token);
+                if (!this || request != voiceRequest || !isActiveAndEnabled) return;
+                sampleClip = ContentAssets.AcquireAsync<AudioClip>(address);
+                await sampleClip.WaitAsync(lifetime.Token);
+                if (!this || request != voiceRequest || !isActiveAndEnabled) return;
+                if (sampleClip.asset is not AudioClip clip) { StopVoiceSample(); return; }
                 if (!voiceSample) voiceSample = GameAudio.AddCenteredSource(gameObject, AudioBus.Voice);
                 voiceSample.volume = frontend.VoiceVolume;
                 voiceSample.clip = clip;
@@ -183,7 +185,11 @@ namespace FFOne.Integration
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
-                if (this && request == voiceRequest) Debug.LogWarning("Voice sample: " + error.Message, this);
+                if (this && request == voiceRequest)
+                {
+                    StopVoiceSample();
+                    Debug.LogWarning("Voice sample: " + error.Message, this);
+                }
             }
         }
         void Select(CharacterInfo info) { if (main != null) Apply(main, info, true); }
@@ -251,11 +257,7 @@ namespace FFOne.Integration
             {
                 if (roster && !character.Style.AppearanceComplete)
                     character = await FFOne.Creation.CreationCatalog.RosterPreviewAsync(character, lifetime.Token);
-                await NativeAvatarPreview.PreloadAsync(character, lifetime.Token,
-                    value => { if (revision == view.Revision) view.PreloadProgress = value; });
                 if (!this || revision != view.Revision || lifetime.IsCancellationRequested) return;
-                // The picker can move while the first custom iris pair is loading.
-                if (draft) character = draftPreview;
                 var previous = view.Avatar;
                 if (!view.Genders.TryGetValue(character.Style.Gender, out var next))
                 {
@@ -264,30 +266,33 @@ namespace FFOne.Integration
                     {
                         var root = new GameObject("Avatar " + character.Style.Gender);
                         root.transform.SetParent(view.Root.transform, false);
+                        root.SetActive(false);
                         next = root.AddComponent<NativeAvatarPreview>();
                     }
                     view.Genders.Add(character.Style.Gender, next);
                 }
+                using var change = new NativeAvatarPreview.OutfitChange(next, character);
+                await change.PreloadAsync(lifetime.Token,
+                    value => { if (revision == view.Revision) view.PreloadProgress = value; });
+                if (!this || revision != view.Revision || lifetime.IsCancellationRequested) return;
+                next.gameObject.layer = view.Root.layer;
                 next.gameObject.SetActive(true);
                 next.transform.localRotation = previous.transform.localRotation;
-                next.Apply(character, previewPose: true);
+                next.Apply(change, true);
                 if (!next.IsReady || next.LastError != null)
                 {
                     if (next != previous) next.gameObject.SetActive(false);
                     throw new InvalidOperationException(next.LastError ?? "Avatar dependencies are not imported.");
                 }
+                // The picker can move while the first custom iris pair is loading.
+                if (draft && draftPreview != null) next.ApplyDraftTints(draftPreview.Style);
                 if (next != previous) previous.gameObject.SetActive(false);
                 view.Avatar = next;
                 view.Gender = character.Style.Gender;
                 view.AppearanceKey = key;
                 view.PresentedKey = null;
-                view.Head = view.Neck = null;
-                foreach (var child in view.Avatar.GetComponentsInChildren<Transform>(true))
-                {
-                    child.gameObject.layer = 31;
-                    if (!view.Head && child.name == "Bip01 Head") view.Head = child;
-                    if (!view.Neck && child.name == "Bip01 Neck") view.Neck = child;
-                }
+                view.Head = next.Head;
+                view.Neck = view.Head ? view.Head.parent : null;
                 var s = character.Style;
                 string framing = $"{s.Gender}:{s.Height}:{s.Body}";
                 // Clothing and idle bounds are not a camera pivot. Keep the established body
@@ -299,7 +304,10 @@ namespace FFOne.Integration
             // Clearing here would erase the player's portrait for an unsupported equipment model.
             catch (OperationCanceledException) { }
             catch (Exception e) { if (this && revision == view.Revision) { view.Error = e.Message; frontend.ShowError(e.Message); } }
-            finally { if (revision == view.Revision) view.PendingKey = null; }
+            finally
+            {
+                if (revision == view.Revision) view.PendingKey = null;
+            }
         }
         public void Rotate(float degrees) { if (main != null) main.Avatar.Rotate(degrees); }
         public void Zoom(float delta)
@@ -351,6 +359,7 @@ namespace FFOne.Integration
         }
         void LateUpdate()
         {
+            if (voiceSample && voiceSample.clip && !voiceSample.isPlaying) StopVoiceSample();
             if (main == null) return;
             SetTarget(main, gameplayAvatar ?? creatorTarget ?? frontend.PreviewImage);
             Bind(main);
@@ -440,6 +449,7 @@ namespace FFOne.Integration
         public static Vector2Int PreviewResolution(Vector2 physicalSize) => PreviewRenderQuality.Resolution(physicalSize);
         void OnDestroy()
         {
+            StopVoiceSample();
             lifetime.Cancel(); lifetime.Dispose();
             if (voiceSample) Release(voiceSample);
             RenderPipelineManager.endCameraRendering -= PresentedCamera;

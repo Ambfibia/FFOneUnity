@@ -135,3 +135,17 @@
 .guide-close:hover,
 .guide-close:focus,
 .guide-close:active { background-image: url("../Artwork/en/Controls/close_over.png"); }
+
+.database-tabs { position:absolute; left:181px; top:12px; height:28px; flex-direction:row; }
+.database-tab {
+    width:129px; height:27px; padding:0 4px 2px; margin-right:3px; font-size:11px;
+    color:rgb(204,255,255); -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+    background-image:url("../Artwork/en/character/selection/controls/blue_button_normal.png");
+}
+.database-tab:hover, .database-tab:focus, .database-tab.selected {
+    color:rgb(3,30,57);
+    background-image:url("../Artwork/en/character/selection/controls/blue_button_over.png");
+}
+.database-lessons { position:absolute; left:0; top:0; right:0; bottom:0; }
+.database-lessons.ui-suppressed { display:none; }

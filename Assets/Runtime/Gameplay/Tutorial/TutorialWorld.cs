@@ -43,7 +43,8 @@ namespace FFOne.Tutorial
 
         public static async Task PreloadResourcesAsync(CharacterInfo character, CancellationToken cancellation = default)
         {
-            var contentRequest = ContentAssets.GetAsync<TutorialContent>("Tutorial/Content", cancellation);
+            var assets = ContentAssets.Gameplay;
+            var contentRequest = assets.GetAsync<TutorialContent>("Tutorial/Content", cancellation);
             var minimap = new[] { "fusionmeter/regular", "fusionmeter/regular_right", "fusionmatter_us",
                 "map_icon_02", "camera", "map_icon_00", "line_minimap" }
                 .Select(image => ContentAssets.GetAsync<Texture2D>(TutorialMinimapArt + image, cancellation));
@@ -58,24 +59,24 @@ namespace FFOne.Tutorial
                 TutorialEffectAssets.PreloadAsync(767, cancellation),
                 TutorialEffectAssets.PreloadAsync(750, cancellation),
                 TutorialCinematicEffects.PreloadAllAsync(cancellation),
-                ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", cancellation),
-                ContentAssets.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", cancellation),
+                assets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", cancellation),
+                assets.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", cancellation),
                 ContentAssets.GetAsync<Texture2D>(GameplayTargetHud.Art + "nano_skill_target", cancellation),
-                NativeAvatarPreview.PreloadAsync(character, cancellation),
+                NativeAvatarPreview.PreloadAsync(character, cancellation, scope: assets),
                 ContentAssets.GetAsync<NativeModelCatalog>(NativeModelAssets.EditableRoot + "/Index", cancellation),
                 ContentAssets.GetAsync<NpcAnimationCues>(NpcAnimationCues.Catalog, cancellation),
-                NativeModelAssets.PreloadAsync("characters/nanos/nano_buttercup/nano_buttercup", cancellation),
-                NativeModelAssets.PreloadAsync("characters/player/items/weapon/rifle_electricgun/models/rifle_electricgun/model", cancellation),
-                ContentAssets.GetAsync<Texture2D>("characters/player/items/weapon/rifle_electricgun/textures/rifle_electricgun", cancellation));
+                NativeModelAssets.PreloadAsync("characters/nanos/nano_buttercup/nano_buttercup", cancellation, assets),
+                NativeModelAssets.PreloadAsync("characters/player/items/weapon/rifle_electricgun/models/rifle_electricgun/model", cancellation, assets),
+                assets.GetAsync<Texture2D>("characters/player/items/weapon/rifle_electricgun/textures/rifle_electricgun", cancellation));
             if (!contentRequest.Result) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
             var companions = contentRequest.Result.Actors.Select(actor => actor.CompanionNanoId)
                 .Where(id => id > 0).Distinct()
-                .Select(id => NativeModelAssets.PreloadAsync(GameplayUiCatalog.Load().Nano(id).NanoModelResource, cancellation));
+                .Select(id => NativeModelAssets.PreloadAsync(GameplayUiCatalog.Load().Nano(id).NanoModelResource, cancellation, assets));
             await Task.WhenAll(PreloadTutorialHudAsync(contentRequest.Result, cancellation),
                 Task.WhenAll(companions),
                 PreloadTutorialWeaponPresentationAsync(contentRequest.Result, cancellation),
                 Task.WhenAll(Enumerable.Range(1, TutorialPanPlayer.FrameCount).Select(i =>
-                    ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + i, cancellation))),
+                    assets.GetAsync<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + i, cancellation))),
                 ContentAssets.GetAsync<UnityEngine.TextCore.Text.FontAsset>("fonts/jeffe-sdf", cancellation),
                 ContentAssets.GetAsync<UnityEngine.TextCore.Text.FontAsset>("fonts/chaletbook-regular-sdf", cancellation),
                 LocalizationCatalog.PreloadAsync("en", cancellation), LocalizationCatalog.PreloadAsync("ru", cancellation));
@@ -91,7 +92,7 @@ namespace FFOne.Tutorial
                 string path = ContentPaths.Legacy(UnityEditor.AssetDatabase.GetAssetPath(actor.Model));
                 const string prefix = "Assets/Resources/";
                 if (path.StartsWith(prefix, StringComparison.Ordinal) && path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
-                    await NativeModelAssets.PreloadAsync(path.Substring(prefix.Length), cancellation);
+                    await NativeModelAssets.PreloadAsync(path.Substring(prefix.Length), cancellation, assets);
             }
 #endif
         }
@@ -116,7 +117,7 @@ namespace FFOne.Tutorial
                 .Select(NativeCombatEffect.CombatAudioAddress).Where(address => address != null).Append(FusionMatterCue).Distinct()
                 .Select(async address =>
                 {
-                    var clip = await ContentAssets.GetAsync<AudioClip>(address, token);
+                    var clip = await ContentAssets.Gameplay.GetAsync<AudioClip>(address, token);
                     if (clip) await PrepareAudioAsync(clip, token);
                 });
             await Task.WhenAll(visuals.Concat(audio));
@@ -158,7 +159,8 @@ namespace FFOne.Tutorial
         }
 
         public async Task BeginAsync(WorldStreamer stream, CharacterInfo character, bool russian, Action onCompleted, Action onCancelled,
-            bool? voiceRussian = null, CancellationToken cancellation = default)
+            bool? voiceRussian = null, CancellationToken cancellation = default,
+            Camera lobbyCamera = null, AudioListener lobbyListener = null)
         {
             if (IsReady || worldRoot || starting) throw new InvalidOperationException("Tutorial is already running.");
             starting = true; ending = false; LastError = null;
@@ -169,25 +171,21 @@ namespace FFOne.Tutorial
             try
             {
                 await PreloadResourcesAsync(character, token);
-                content = await ContentAssets.GetAsync<TutorialContent>("Tutorial/Content", token);
+                content = await ContentAssets.Gameplay.GetAsync<TutorialContent>("Tutorial/Content", token);
                 if (!content) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
                 warpSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/dexbot_warp");
                 poisonSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/sfx_poisondamage");
                 tutorialWeapon = WorldWeaponCatalog.Load().Find(TutorialPlayerEquipment.ItemId);
                 playerHp = 1000;
                 infectionTime = regenerationTime = 0;
-                outdoorLoop = await ContentAssets.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", token);
-                lairLoop = await ContentAssets.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", token);
+                outdoorLoop = await ContentAssets.Gameplay.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", token);
+                lairLoop = await ContentAssets.Gameplay.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", token);
                 token.ThrowIfCancellationRequested();
 
                 oldAmbient = RenderSettings.ambientLight; ambientCaptured = true;
                 worldRoot = new GameObject("Tutorial world");
-                foreach (var camera in FindObjectsByType<Camera>())
-                    if (camera.enabled) { previousCameras.Add(camera); camera.enabled = false; }
-                foreach (var listener in FindObjectsByType<AudioListener>())
-                    if (listener.enabled) { previousListeners.Add(listener); listener.enabled = false; }
-                cameraRoot = new GameObject("Tutorial camera"); cameraRoot.tag = "MainCamera";
-                ViewCamera = cameraRoot.AddComponent<Camera>(); cameraRoot.AddComponent<AudioListener>();
+                ViewCamera = WorldCameraHandoff.Create("Tutorial camera", transform, lobbyCamera, lobbyListener);
+                cameraRoot = ViewCamera.gameObject;
                 damagePulse = PlayerDamagePulse.Attach(ViewCamera);
                 ViewCamera.nearClipPlane = .15f;
                 ViewCamera.farClipPlane = WorldObjectRange.DefaultHorizon;
@@ -230,10 +228,12 @@ namespace FFOne.Tutorial
                 playerShadow.enabled = useContactShadows;
                 NativePlayerMotor.Configure(motor);
                 avatar = playerRoot.AddComponent<NativeAvatarPreview>(); avatar.Apply(character);
+                avatar.AdaptFeet = UseFootIk;
+                avatar.FixSkirt = fixSkirt;
                 avatar.MotionVoiceSettings = () => (AvatarVoiceLocale, avatarVoiceGain, sound.volume);
                 if (!avatar.IsReady) throw new InvalidOperationException(avatar.LastError);
-                if (cameraInput.Secret) projection.SetSilhouette(avatar.PlayerAnimation.transform);
                 companion = playerRoot.AddComponent<WorldNanoCompanion>();
+                if (cameraInput.Secret) projection.SetSilhouette(avatar.PlayerAnimation.transform);
                 companion.Initialize(ViewCamera, false, message => Debug.LogError(message, this), () => Player,
                     () => AvatarVoiceLocale, isVoice => isVoice ? avatarVoiceGain : sound.volume);
                 companion.SetSummonedScale(summonedNanoScale);

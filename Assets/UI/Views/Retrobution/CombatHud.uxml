@@ -1,0 +1,17 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/WorldAnnotations.uss" />
+  <ui:VisualElement class="ff-combat-hud" picking-mode="Ignore">
+    <ui:Image class="ff-combat-frame" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; left:0; top:0; width:100%; height:100%; display:none;" />
+    <ui:Image class="ff-combat-danger" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; display:none;" />
+    <ui:VisualElement class="ff-active-nano-info" picking-mode="Ignore" style=" width:154px; height:29px; transform-origin:0 0; display:none; background-image:url('../../Artwork/en/gameplay/nano/active/nano_info.png'); -unity-background-scale-mode:stretch-to-fill;">
+      <ui:Label class="ff-active-nano-name ff-label" picking-mode="Ignore" enable-rich-text="false" style="position:absolute; left:20px; top:0; width:100px; height:20px; font-size:12px; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset'); -unity-text-align:middle-left;" />
+      <ui:VisualElement class="ff-active-nano-track" picking-mode="Ignore">
+        <ui:VisualElement class="ff-active-nano-stamina ff-stamina-fill" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Image class="ff-active-nano-skill" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; left:125px; top:2px; width:26px; height:26px;" />
+<ui:VisualElement class="ff-nano-cooldown ff-nano-cooldown-active" picking-mode="Ignore" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

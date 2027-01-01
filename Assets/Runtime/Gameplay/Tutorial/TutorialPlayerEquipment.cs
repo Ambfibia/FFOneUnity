@@ -25,8 +25,9 @@ namespace FFOne.Tutorial
         void Attach()
         {
             if (weapon) { weapon.SetActive(true); return; }
-            var prefab = FFOne.Content.NativeModelAssets.Load(Model);
-            var texture = FFOne.Content.ContentAssets.Load<Texture2D>(Texture);
+            var assets = FFOne.Content.ContentAssets.Gameplay;
+            var prefab = FFOne.Content.NativeModelAssets.Load(Model, assets);
+            var texture = assets.Load<Texture2D>(Texture);
             if (!prefab || !texture) throw new InvalidOperationException("Tutorial weapon 328 has not been imported.");
             // The assembled avatar retains duplicate joints in its skin parts.
             // Only the animation-owning shared skeleton may own the attachment.

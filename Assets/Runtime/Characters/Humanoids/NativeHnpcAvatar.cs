@@ -46,8 +46,8 @@ namespace FFOne.Content
             int type = (int?)weapon.Definition["equipType"] ?? LegacyWeaponType();
             int LegacyWeaponType()
             {
-                items ??= Read("data/character_creation/avatar_items");
-                var item = items["items"].FirstOrDefault(i => (string)i["category"] == "weapon" &&
+                items ??= IndexItems(Read("data/character_creation/avatar_items"));
+                var item = items.Values.FirstOrDefault(i => (string)i["category"] == "weapon" &&
                     (string)i[appearance.Gender]?["models"]?.First?["nativeAsset"]?["path"] == weapon.ModelPath);
                 return (int?)item?["equipType"] ?? 0;
             }
@@ -111,16 +111,16 @@ namespace FFOne.Content
             hnpcCatalog = catalog.Result; hnpcPalette = palette.Result;
         }
 
-        internal static async Task<HnpcAppearance> PrepareHnpcAsync(int index, CancellationToken token)
+        internal static async Task<HnpcAppearance> PrepareHnpcAsync(int index, CancellationToken token, ContentAssets.Scope scope)
         {
             token.ThrowIfCancellationRequested();
             if (hnpcCatalogWarmup == null || hnpcCatalogWarmup.IsFaulted || hnpcCatalogWarmup.IsCanceled)
                 hnpcCatalogWarmup = PrepareHnpcCatalogsAsync(preloadLifetime.Token);
             await ContentAssets.AwaitSharedAsync(hnpcCatalogWarmup, token);
             var result = DescribeHnpc(index);
-            var skeleton = NativeModelAssets.PreloadAsync(result.SkeletonPath, token);
-            var skin = LoadTextureAsync(result.SkinPath, token);
-            var closedEyes = LoadHnpcTextureAsync(result.BlinkPath, token, true);
+            var skeleton = NativeModelAssets.PreloadAsync(result.SkeletonPath, token, scope);
+            var skin = LoadTextureAsync(result.SkinPath, token, scope);
+            var closedEyes = LoadHnpcTextureAsync(result.BlinkPath, token, true, scope);
             var profile = ContentAssets.GetAsync<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(result.Gender), token);
             var pending = new List<Task> { skeleton, skin, closedEyes, profile };
             foreach (var part in result.Parts) pending.Add(LoadPart(part));
@@ -132,9 +132,9 @@ namespace FFOne.Content
 
             async Task LoadPart(HnpcPart part)
             {
-                var model = NativeModelAssets.PreloadAsync(part.ModelPath, token);
-                var texture = LoadHnpcTextureAsync(part.TextureName, token, part.DirectTextures);
-                var secondary = LoadHnpcTextureAsync(part.SecondaryTextureName, token, part.DirectTextures);
+                var model = NativeModelAssets.PreloadAsync(part.ModelPath, token, scope);
+                var texture = LoadHnpcTextureAsync(part.TextureName, token, part.DirectTextures, scope);
+                var secondary = LoadHnpcTextureAsync(part.SecondaryTextureName, token, part.DirectTextures, scope);
                 await Task.WhenAll(model, texture, secondary);
                 part.Model = model.Result; part.Texture = texture.Result; part.SecondaryTexture = secondary.Result;
             }
@@ -146,30 +146,33 @@ namespace FFOne.Content
         // The editor previews a draft without replacing the shared appearance catalog.
         internal void ApplyHnpc(int appearanceIndex, JToken draft)
         {
+            var scope = new ContentAssets.Scope();
             try
             {
                 rigCatalog ??= Read("characters/player/shared/player_rig_contract");
-                textureCatalog ??= Read("data/character_creation/runtime_textures"); customization ??= Read("data/character_creation/customization");
+                texturePaths ??= IndexTextures(Read("data/character_creation/runtime_textures"));
+                customization ??= Read("data/character_creation/customization");
                 hnpcCatalog ??= Read("data/hnpc/catalog");
                 var appearance = DescribeHnpc(appearanceIndex, draft);
-                appearance.Skeleton = Load<GameObject>(appearance.SkeletonPath);
-                appearance.Skin = Load<Texture2D>(appearance.SkinPath);
-                if (appearance.BlinkPath != null) appearance.ClosedEyes = Load<Texture2D>(appearance.BlinkPath);
+                appearance.Skeleton = Load<GameObject>(appearance.SkeletonPath, scope);
+                appearance.Skin = Load<Texture2D>(appearance.SkinPath, scope);
+                if (appearance.BlinkPath != null) appearance.ClosedEyes = Load<Texture2D>(appearance.BlinkPath, scope);
                 appearance.Profile = ContentAssets.Load<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(appearance.Gender));
                 foreach (var part in appearance.Parts)
                 {
-                    part.Model = Load<GameObject>(part.ModelPath);
+                    part.Model = Load<GameObject>(part.ModelPath, scope);
                     Texture2D Texture(string name) => string.IsNullOrEmpty(name) ? null :
-                        part.DirectTextures ? Load<Texture2D>(name) : ResolveHnpcTexture(name);
+                        part.DirectTextures ? Load<Texture2D>(name, scope) : ResolveHnpcTexture(name, scope);
                     part.Texture = Texture(part.TextureName);
                     part.SecondaryTexture = Texture(part.SecondaryTextureName);
                 }
-                ApplyHnpc(appearance);
+                ApplyHnpc(appearance, ref scope);
             }
             catch (Exception error) { ReportHnpcError(error); }
+            finally { scope?.Dispose(); }
         }
 
-        internal void ApplyHnpc(HnpcAppearance appearance)
+        internal void ApplyHnpc(HnpcAppearance appearance, ref ContentAssets.Scope scope)
         {
             GameObject candidate = null; var parts = new List<GameObject>(); var materials = new List<Material>();
             try
@@ -181,6 +184,7 @@ namespace FFOne.Content
                 var bones = candidate.GetComponentsInChildren<Transform>(true).ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
                 var nextWaist = new NativeAvatarMaterials.WaistLayers(bones, actorRoot);
                 GameObject hair = null;
+                float nextHeelHeight = 0;
                 FaceBlink nextBlink = null;
                 foreach (var loaded in appearance.Parts)
                 {
@@ -189,6 +193,7 @@ namespace FFOne.Content
                     if (!loaded.Model) throw new FileNotFoundException("Missing HNPC part " + kind, loaded.ModelPath);
                     var part = Instantiate(loaded.Model, candidate.transform, false); parts.Add(part);
                     if (kind == "hair") hair = part;
+                    if (kind == "shoes") nextHeelHeight = GroundLegPose.HeelHeight(part);
                     // HNPC catalog clothes indices identify ActorSkinCombiner parts.
                     // Rigid attachments can contain their own skin (back_plumber's
                     // Box/Bone hierarchy); keep those joints on the attached model.
@@ -229,11 +234,15 @@ namespace FFOne.Content
                 hairPose = nextHair;
                 blink = nextBlink;
                 HnpcWeaponIdle = idle;
+                heelHeight = nextHeelHeight;
+                skirtPose = SkirtPose.FromRig(bones);
+                skirtPose?.BindGarment(parts);
                 BindStance();
-                displayedParts.AddRange(parts); ownedMaterials.AddRange(materials);
+                displayedParts.AddRange(parts); hnpcMaterials.AddRange(materials);
                 FinishPose();
                 foreach (var node in actor.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
                 ready = actor.GetComponentsInChildren<Renderer>(true).Length > 0; LastError = null;
+                TakeAppearanceAssets(ref scope);
             }
             catch (Exception error)
             {
@@ -276,25 +285,25 @@ namespace FFOne.Content
             return row == null ? TexturePath(trueName) : (string)row["path"];
         }
 
-        static Texture2D ResolveHnpcTexture(string trueName)
+        static Texture2D ResolveHnpcTexture(string trueName, ContentAssets.Scope scope)
         {
             string path = DeclaredHnpcTexturePath(trueName);
-            if (path != null) return Load<Texture2D>(path);
+            if (path != null) return Load<Texture2D>(path, scope);
             // FFOneClient's HNPC runtime library retains literal true names, including spaces.
-            var runtime = ContentAssets.Load<Texture2D>(HnpcTextureAddress(trueName));
+            var runtime = scope.Load<Texture2D>(HnpcTextureAddress(trueName));
             if (runtime) return runtime;
             npcTextureCatalog ??= Read("data/tables/npc_texture_overrides");
-            return Load<Texture2D>(FallbackHnpcTexturePath(trueName));
+            return Load<Texture2D>(FallbackHnpcTexturePath(trueName), scope);
         }
 
-        static async Task<Texture2D> LoadHnpcTextureAsync(string trueName, CancellationToken token, bool direct)
+        static async Task<Texture2D> LoadHnpcTextureAsync(string trueName, CancellationToken token, bool direct, ContentAssets.Scope scope)
         {
             if (string.IsNullOrEmpty(trueName)) return null;
-            if (direct) return await LoadTextureAsync(trueName, token);
+            if (direct) return await LoadTextureAsync(trueName, token, scope);
             string path = DeclaredHnpcTexturePath(trueName);
             if (path == null)
             {
-                var runtime = await ContentAssets.GetAsync<Texture2D>(HnpcTextureAddress(trueName), token);
+                var runtime = await scope.GetAsync<Texture2D>(HnpcTextureAddress(trueName), token);
                 if (runtime) return runtime;
                 if (npcTextureCatalog == null)
                 {
@@ -306,13 +315,13 @@ namespace FFOne.Content
                 }
                 path = FallbackHnpcTexturePath(trueName);
             }
-            return await LoadTextureAsync(path, token);
+            return await LoadTextureAsync(path, token, scope);
         }
 
-        static async Task<Texture2D> LoadTextureAsync(string path, CancellationToken token)
+        static async Task<Texture2D> LoadTextureAsync(string path, CancellationToken token, ContentAssets.Scope scope)
         {
-            var texture = await ContentAssets.GetAsync<Texture2D>(path.Substring(0, path.LastIndexOf('.')), token);
-            return texture ? texture : throw new FileNotFoundException("Missing HNPC texture", path);
+            var texture = await scope.GetAsync<Texture2D>(path.Substring(0, path.LastIndexOf('.')), token);
+            return texture ? texture : throw new FileNotFoundException("Missing avatar texture", path);
         }
 
         internal static string EquippedTexturePath(JToken visual, string field)
@@ -323,48 +332,15 @@ namespace FFOne.Content
                 ? (string)candidates[0]["path"] : null;
         }
 
-        static int AddEquippedParts(FFOne.Network.CharacterInfo character, string gender, GameObject candidate,
-            IReadOnlyDictionary<string, Transform> bones, string actorRoot, List<GameObject> parts, List<Material> materials, Color hairTint, bool showGlasses)
-        {
-            int weaponType = 0;
-            foreach (var (slot, category, kind) in new[] { (4, "hat", "hat"), (5, "glasses", "glasses"), (6, "back", "back"), (0, "weapon", "rightWeapon") })
-            {
-                int id = AppearanceItem(character, slot);
-                if (id == 0 || category == "glasses" && !showGlasses) continue;
-                var item = items["items"].SingleOrDefault(i => (string)i["category"] == category && (int)i["itemNumber"] == id);
-                var visual = item?[gender]; var models = visual?["models"] as JArray;
-                // The equipped weapon still determines the stance when its mesh is absent.
-                if (category == "weapon" && item != null) weaponType = (int)item["equipType"];
-                if (UnavailableAppearance(visual)) continue;
-                if ((string)visual?["modelStatus"] != "verified_unique" || models?.Count != 1)
-                    throw new InvalidDataException($"Equipment {category}:{id} lacks one accepted {gender} model.");
-                var part = Instantiate(Load<GameObject>((string)models[0]["nativeAsset"]["path"]), candidate.transform, false);
-                part.SetActive(false); parts.Add(part);
-                if (category == "back" && (int)item["equipType"] == 1) BindSharedRig(part, bones, actorRoot);
-                else AttachRigid(part, kind, bones, actorRoot);
-                string primaryPath = EquippedTexturePath(visual, "primaryTexture");
-                string secondaryPath = EquippedTexturePath(visual, "secondaryTexture");
-                var primary = primaryPath == null ? null : Load<Texture2D>(primaryPath);
-                var secondary = secondaryPath == null ? null : Load<Texture2D>(secondaryPath);
-                foreach (var renderer in part.GetComponentsInChildren<Renderer>(true))
-                    renderer.sharedMaterials = renderer.sharedMaterials.Select(source => {
-                        var material = new Material(source); materials.Add(material);
-                        NativeAvatarMaterials.Bind(material, category, primary, secondary, null, Color.white, hairTint);
-                        return material;
-                    }).ToArray();
-            }
-            return weaponType;
-        }
-
         /// <summary>Match the complete original hierarchy below the model root, never a first bone-name hit.</summary>
         public static void BindSharedRig(GameObject part, IReadOnlyDictionary<string, Transform> bones, string actorRoot)
         {
             foreach (var renderer in part.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                var remapped = new Transform[renderer.bones.Length];
+                var remapped = renderer.bones;
                 for (int i = 0; i < remapped.Length; i++)
                 {
-                    string source = RelativePath(renderer.bones[i], part.transform); int slash = source.IndexOf('/');
+                    string source = RelativePath(remapped[i], part.transform); int slash = source.IndexOf('/');
                     if (slash < 0) throw new InvalidDataException("Skin joint lacks an exact shared hierarchy: " + source);
                     string destination = actorRoot + source.Substring(slash);
                     if (!bones.TryGetValue(destination, out remapped[i]))

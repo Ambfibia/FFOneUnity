@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
@@ -121,14 +122,8 @@ namespace FFOne.UI
 
         VisualElement BuildServiceView()
         {
-            TemplateContainer vendor = null;
-            var root = FFView.Instantiate("ui/views/Retrobution/Inventory", tree =>
-            {
-                if (!serviceBank) vendor = FFView.RequireClass<TemplateContainer>(tree, "vendor-template");
-                return FFView.RequireClass<VisualElement>(tree, "inventory-screen");
-            });
+            var root = FFView.InstantiateRoot("ui/views/Retrobution/InventoryService");
             BindInventory(root, false, () => _ = CloseService());
-            FFView.RequireClass<VisualElement>(root, "inventory-character").RemoveFromHierarchy();
             FFView.RequireClass<Button>(root, "inventory-nanos-tab").SetEnabled(false);
             var shell = FFView.RequireClass<VisualElement>(root, "inventory-window");
             if (serviceBank)
@@ -139,28 +134,25 @@ namespace FFOne.UI
                 info.AddToClassList("ff-bank-info"); panel.Add(info);
                 var frame = new VisualElement { pickingMode = PickingMode.Ignore };
                 frame.AddToClassList("ff-bank-dialog"); panel.Add(frame);
-                var search = FFView.OptionalClass("ui/views/Retrobution/Inventory", "ff-bank-search");
-                if (search != null)
-                {
-                    panel.Add(search);
-                    var tab = search.Q<Label>(className: "ff-bank-tab");
-                    if (tab != null) tab.text = LocalizationCatalog.Lookup("ui.bank.tab.vault", language);
-                    var query = FFView.RequireClass<TextField>(search, "ff-bank-query");
-                    query.textEdition.placeholder = LocalizationCatalog.Lookup("ui.bank.search.placeholder", language);
-                    query.RegisterValueChangedCallback(_ => {
-                        RefreshService();
-                        var viewport = panel.Q<ScrollView>(className: "ff-bank-viewport");
-                        if (viewport != null) viewport.scrollOffset = Vector2.zero;
-                    });
-                }
+                var search = FFView.InstantiateRoot("ui/views/Retrobution/BankSearch");
+                panel.Add(search);
+                var tab = FFView.RequireClass<Label>(search, "ff-bank-tab");
+                tab.text = LocalizationCatalog.Lookup("ui.bank.tab.vault", language);
+                var query = FFView.RequireClass<TextField>(search, "ff-bank-query");
+                query.textEdition.placeholder = LocalizationCatalog.Lookup("ui.bank.search.placeholder", language);
                 shell.Add(panel);
                 FFWidgets.Label(panel, "service-title", LocalizationCatalog.Lookup("ui.bank.title", language), 17, 19, 420, 24, true, 16, false);
                 FFWidgets.Label(panel, "service-status", "", 18, 42, 450, 44, true, 12, false);
                 var list = new ScrollView { name = "service-list", horizontalScrollerVisibility = ScrollerVisibility.Hidden };
                 list.AddToClassList("ff-bank-viewport");
                 panel.Add(list);
+                query.RegisterValueChangedCallback(_ =>
+                {
+                    RefreshService();
+                    list.scrollOffset = Vector2.zero;
+                });
             }
-            else BindVendor(root, shell, vendor);
+            else BindVendor(root, shell);
             for (int i = 0; i < 50; i++)
             {
                 int slot = i; InventoryBagSlot(root, slot).clicked += () => ServiceInventoryClick(slot);
@@ -221,7 +213,6 @@ namespace FFOne.UI
             FFWidgets.Rect(image, 8, 2, 48, 48); button.Add(image);
             if (item.Quantity > 1) FFWidgets.Label(button, "count", item.Quantity.ToString(), 32, 32, 40, 20, false, 12);
         }
-        int FreeSlot() => session.Snapshot.Inventory.Where(item => item.IsEmpty).Select(item => item.Slot).DefaultIfEmpty(-1).First();
         bool ServiceCanAct => ServiceActive && !disposed && !interactionSuspended && !serviceFaulted && !serviceClosing && servicePending == 0 && !inventoryPending && session.Snapshot.Hp > 0;
         void PromptBuy(VendorListing row, GameplayItemPresentation content)
         {
@@ -246,7 +237,7 @@ namespace FFOne.UI
             }
             ShowVendorItem(content, VendorAction.Buy, row.Price, Math.Max(1, content.MaxStack), async quantity =>
             {
-                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("ui.services.inventory_is_full"));
+                int slot = session.Inventory.FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("ui.services.inventory_is_full"));
                 var item = row.Item; item.Option = quantity; item.TimeLimit = 0; servicePendingItem = item; servicePendingSlot = slot;
                 await BeginService(ProtocolServices.Bought, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, row.SourceSlot, item, slot, token: serviceToken));
             });
@@ -256,13 +247,13 @@ namespace FFOne.UI
             if (!ServiceCanAct || prompt != null) return;
             if (serviceBank)
             {
-                int destination = session.Snapshot.Bank.Where(item => item.IsEmpty).Select(item => item.Slot).DefaultIfEmpty(-1).First();
+                int destination = session.Inventory.FreeSlot(ItemContainer.Bank);
                 if (destination >= 0) _ = RequestItemMove(ItemContainer.Inventory, slot, ItemContainer.Bank, destination);
                 return;
             }
             var item = session.Snapshot.Inventory[slot]; if (item.IsEmpty) return;
             var content = GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language);
-            if (!VendorAcceptsSale(item, content, quickSale)) return;
+            if (!InventoryActions.VendorAcceptsSale(item, content?.Sellable, quickSale)) return;
             Task Sell(int quantity) => item.Equals(session.Snapshot.Inventory[slot])
                 ? BeginService(ProtocolServices.Sold, () => serviceClient.SellVendorItemAsync(slot, quantity, serviceToken))
                 : Task.CompletedTask;
@@ -271,11 +262,12 @@ namespace FFOne.UI
             else ShowVendorItem(content, VendorAction.Sell, content.SellPrice, item.Quantity, Sell);
         }
 
-        internal static bool VendorAcceptsSale(GameplayItemState item, GameplayItemPresentation content, bool quickSale) =>
-            !item.IsEmpty && content?.Sellable == true && (item.Option & unchecked((int)0xffff0000)) == 0 &&
-            (!quickSale || item.MetadataComplete && item.Quantity > 0 && item.ItemType is not (8 or 9));
         async Task WithdrawBank(int slot)
-        { if (!ServiceCanAct) return; int destination = FreeSlot(); if (destination >= 0) await RequestItemMove(ItemContainer.Bank, slot, ItemContainer.Inventory, destination); }
+        {
+            if (!ServiceCanAct) return;
+            int destination = session.Inventory.FreeSlot();
+            if (destination >= 0) await RequestItemMove(ItemContainer.Bank, slot, ItemContainer.Inventory, destination);
+        }
         void PromptRestore(int index)
         {
             if (!ServiceCanAct) return; var item = buyback[index];
@@ -284,7 +276,7 @@ namespace FFOne.UI
             int count = item.ItemType == 7 ? Math.Max(1, item.Option & 0xffff) : 1;
             ShowVendorItem(content, VendorAction.Buyback, content.SellPrice * count, 1, async _ =>
             {
-                int slot = FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("ui.services.inventory_is_full"));
+                int slot = session.Inventory.FreeSlot(); if (slot < 0) throw new InvalidOperationException(T("ui.services.inventory_is_full"));
                 servicePendingItem = item; servicePendingSlot = slot;
                 await BeginService(ProtocolServices.Restored, () => serviceClient.BuyVendorItemAsync(serviceNpc.Id, serviceNpc.NpcType, index + 1, item, slot, true, serviceToken));
             });

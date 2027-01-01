@@ -65,6 +65,32 @@ use the original pivot. Keep a single mesh for solid objects such as logs.
 Move, rotate or scale the root to edit the entire tree. A moving platform
 references that root once.
 
+Cell preparation enables wind on the `Foliage` renderer separately from the
+trunk, including when both parts share a material. For shrubs and standalone
+leaf meshes, set **Foliage wind response** on the leaf material. Leave it at
+zero for rigid parts. Alpha cutout is independent of wind.
+
+## Gameplay triggers
+
+Edit a jump pad, launcher, zipline or race ring with **Edit Collider** on
+its trigger object. Keep **Is Trigger** enabled and assign that collider
+to **Volume** on the same GameObject. The collider owns the local centre
+and dimensions. Unity applies the transform scale. The published volumes
+are spheres. Box and capsule triggers are also supported.
+
+The local player's CharacterController receives trigger events in the
+physics loop. A teleport clears contacts immediately. Allow the next
+physics steps to establish contacts at the destination. Race rings
+enable their triggers with their renderers. E.G.G. variants inherit the
+pickup volume from the root of `shineni_Item.prefab`.
+
+Keep the solid contact surface of a jump pad under one of its **Models**
+transforms. Entering the volume gives the player three seconds to touch
+that surface once. The launcher camera uses the barrel pivot. Zipline
+**From** and **To** are local to the route object. Keep these anchors
+independent of the trigger offset. When relocating an attraction, move
+its linked models, surface and trigger together.
+
 ## Mesh collision history
 
 The 170 authored world scenes own their physics. At migration, 59,636 standard

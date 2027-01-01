@@ -117,6 +117,7 @@ half4 GroundFragment(Varyings input) : SV_Target
     {
         InitializeBakedGIData(input, data);
         color = UniversalFragmentPBR(data, surface.rgb, metallic, half3(0,0,0), surface.a, 1, half3(0,0,0), coverage);
+        color.rgb = WorldNightLight(color.rgb, surface.rgb, input.positionWS, input.clipPos, data.normalWS);
     }
     // Sample the camera's district and immersion fog just like NativeWorld.
     // Each additive pass contributes only its share of the fog colour.

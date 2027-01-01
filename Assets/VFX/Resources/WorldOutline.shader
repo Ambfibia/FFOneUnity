@@ -40,13 +40,19 @@ Shader "Hidden/FFOne/WorldOutline"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
-                float2 stepUV = _BlitTexture_TexelSize.xy;
+                // Depth may be a RenderGraph alias without a material texel
+                // size. Use the actual scaled viewport, including upscalers.
+                float2 size = GetScaledScreenParams().xy;
+                float stroke = clamp(round(size.y / 600.0), 1, 4);
+                float2 stepUV = stroke / size;
                 float z = EyeDepth(uv);
                 float pixel = 2 * (unity_OrthoParams.w > .5 ? 1 : z) * stepUV.y / abs(UNITY_MATRIX_P._m11);
                 float x = Ridge(z, EyeDepth(uv - float2(stepUV.x, 0)), EyeDepth(uv + float2(stepUV.x, 0)), pixel);
                 float y = Ridge(z, EyeDepth(uv - float2(0, stepUV.y)), EyeDepth(uv + float2(0, stepUV.y)), pixel);
                 float fog = _FFWorldFog.a * z;
-                return half4(0, 0, 0, max(x, y) * exp(-fog * fog));
+                // Preserve black ink in the player's immediate surroundings.
+                // Only fade the outline as the surface enters distance fog.
+                return half4(0, 0, 0, max(x, y) * (1 - smoothstep(.5, 1.9, fog)));
             }
             ENDHLSL
         }

@@ -13,6 +13,7 @@ namespace FFOne.Network
     {
         public long Uid { get; internal set; }
         public int Slot { get; internal set; }
+        public int Guide { get; internal set; } = 5;
         public int Level { get; internal set; }
         public string FirstName { get; internal set; } = "";
         public string LastName { get; internal set; } = "";
@@ -86,7 +87,9 @@ namespace FFOne.Network
     {
         const int MillisecondsPerMinute = 5_000;
         const int MinutesPerDay = 24 * 60;
-        readonly int phase;
+        int phase;
+        double rate = 1;
+        internal bool ControlsDaylight { get; private set; }
         readonly Stopwatch elapsed = Stopwatch.StartNew();
 
         internal WorldClock(int millisecondsSinceMidnight)
@@ -97,9 +100,31 @@ namespace FFOne.Network
         }
 
         // Anchor at network receipt so load screens and timeScale do not pause the clock.
-        internal int MinuteOfDay => MinuteAfter(elapsed.ElapsedMilliseconds);
-        internal int MinuteAfter(long elapsedMilliseconds) =>
-            (int)((phase + elapsedMilliseconds) / MillisecondsPerMinute % MinutesPerDay);
+        internal void Synchronize(byte[] payload)
+        {
+            if (payload.Length != 8) throw new ProtocolException("Invalid world rate size.");
+            int sample = Protocol0104.Read32(payload, 0);
+            float minutes = BitConverter.Int32BitsToSingle(Protocol0104.Read32(payload, 4));
+            if (sample < 0 || sample >= MinutesPerDay * MillisecondsPerMinute ||
+                !float.IsFinite(minutes) || minutes < 0)
+                throw new ProtocolException("Invalid world rate.");
+            lock (elapsed)
+            {
+                phase = sample;
+                rate = (double)minutes * 5;
+                elapsed.Restart();
+                ControlsDaylight = true;
+            }
+        }
+
+        internal int MinuteOfDay => (int)Minutes;
+        internal float Hour => (float)(Minutes / 60);
+        double Minutes
+        {
+            get { lock (elapsed) return MinutesAfter(elapsed.ElapsedMilliseconds); }
+        }
+        internal int MinuteAfter(long elapsedMilliseconds) => (int)MinutesAfter(elapsedMilliseconds);
+        double MinutesAfter(long ms) => (phase + ms * rate) / MillisecondsPerMinute % MinutesPerDay;
     }
 
     public sealed class WorldEntry

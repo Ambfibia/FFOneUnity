@@ -382,13 +382,13 @@ namespace FFOne.Tests
                 var skills = WorldSkillCatalog.Load();
                 var stun = skills.Find(1);
                 actor.transform.position = Vector3.forward * (stun.Range + 1);
-                Assert.False(FrontendController.CanTargetEnemy(stun, actor, Vector3.zero));
+                Assert.False(Gameplay.NanoActions.CanTargetEnemy(stun, actor, Vector3.zero));
                 actor.transform.position -= Vector3.forward * .1f;
-                Assert.True(FrontendController.CanTargetEnemy(stun, actor, Vector3.zero));
-                Assert.False(FrontendController.CanTargetEnemy(skills.Find(25), actor, Vector3.zero));
-                Assert.False(FrontendController.CanTargetEnemy(skills.Find(40), actor, Vector3.zero));
+                Assert.True(Gameplay.NanoActions.CanTargetEnemy(stun, actor, Vector3.zero));
+                Assert.False(Gameplay.NanoActions.CanTargetEnemy(skills.Find(25), actor, Vector3.zero));
+                Assert.False(Gameplay.NanoActions.CanTargetEnemy(skills.Find(40), actor, Vector3.zero));
                 actor.Entity.Hp = 0;
-                Assert.False(FrontendController.CanTargetEnemy(stun, actor, Vector3.zero));
+                Assert.False(Gameplay.NanoActions.CanTargetEnemy(stun, actor, Vector3.zero));
             }
             finally { UnityEngine.Object.DestroyImmediate(actor.gameObject); }
         }

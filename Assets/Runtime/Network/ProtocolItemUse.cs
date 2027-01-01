@@ -19,7 +19,26 @@ namespace FFOne.Network
     public static class ProtocolItemUse
     {
         internal const int NanoSummonerId = 183;
+        internal const int NanoConverterId = 184;
+        internal const uint ConvertNano = 0x130000b2, NanoConverted = 0x31000156, ConversionFailed = 0x31000157;
         internal const uint SummonPreset = 0x130000b1, PresetApplied = 0x31000154, PresetFailed = 0x31000155;
+
+        internal static byte[] ConversionPayload(int slot, int id, int style)
+        {
+            ProtocolInventory.ValidateSlot(ItemContainer.Inventory, slot);
+            if (id is < 1 or > short.MaxValue || style is < 0 or > 2)
+                throw new ArgumentOutOfRangeException();
+            return ProtocolTravel.Words(slot, id, style);
+        }
+
+        internal static (ItemUseUpdate item, int id, int style) ReadConversion(byte[] p)
+        {
+            Protocol0104.RequireSize(p, 24);
+            int id = ProtocolGameplay.I(p, 16), style = ProtocolGameplay.I(p, 20);
+            if (id is < 1 or > short.MaxValue || style is < 0 or > 2)
+                throw new ProtocolException("Invalid Nano conversion.");
+            return (ReadNanoItem(p, NanoConverterId, 3), id, style);
+        }
 
         internal static bool ValidPreset(IReadOnlyList<int> ids)
         {
@@ -43,16 +62,21 @@ namespace FFOne.Network
         internal static (ItemUseUpdate item, int[] ids, int active) ReadPreset(byte[] p)
         {
             Protocol0104.RequireSize(p, 32);
+            var ids = new[] { ProtocolGameplay.I(p, 16), ProtocolGameplay.I(p, 20), ProtocolGameplay.I(p, 24) };
+            if (!ValidPreset(ids)) throw new ProtocolException("Invalid Nano Summoner post-state.");
+            return (ReadNanoItem(p, NanoSummonerId, 10), ids, ProtocolGameplay.I(p, 28));
+        }
+
+        static ItemUseUpdate ReadNanoItem(byte[] p, int itemId, int stackLimit)
+        {
             int slot = ProtocolGameplay.I(p, 0);
             var remaining = ProtocolInventory.ReadItem(p, 4);
-            var ids = new[] { ProtocolGameplay.I(p, 16), ProtocolGameplay.I(p, 20), ProtocolGameplay.I(p, 24) };
-            if (slot < 0 || slot >= 50 || !ValidPreset(ids) || remaining.TimeLimit != 0 ||
+            if (slot < 0 || slot >= 50 || remaining.TimeLimit != 0 ||
                 (remaining.ItemId == 0 ? remaining.ItemType != 0 || remaining.Option != 0 :
-                    remaining.ItemType != 7 || remaining.ItemId != NanoSummonerId || remaining.Option is < 1 or > 9))
-                throw new ProtocolException("Invalid Nano Summoner post-state.");
-            var item = new ItemUseUpdate { Own = true, Slot = slot,
+                    remaining.ItemType != 7 || remaining.ItemId != itemId || remaining.Option < 1 || remaining.Option >= stackLimit))
+                throw new ProtocolException("Invalid Nano item post-state.");
+            return new ItemUseUpdate { Own = true, Slot = slot,
                 Remaining = new GameplayUsedItem(remaining.ItemType, remaining.ItemId, remaining.Option, remaining.TimeLimit) };
-            return (item, ids, ProtocolGameplay.I(p, 28));
         }
 
         public const uint ChestOpen = 0x13000047, ChestOpened = 0x3100007d, ChestFailed = 0x3100007e;
@@ -88,6 +112,9 @@ namespace FFOne.Network
     }
     public sealed partial class FusionClient
     {
+        internal Task ConvertNanoAsync(int slot, int id, int style, CancellationToken token) =>
+            SendGameplayAsync(ProtocolItemUse.ConvertNano, ProtocolItemUse.ConversionPayload(slot, id, style), token);
+
         internal Task SummonPresetAsync(int slot, IReadOnlyList<int> ids, CancellationToken token) =>
             SendGameplayAsync(ProtocolItemUse.SummonPreset, ProtocolItemUse.PresetPayload(slot, ids), token);
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -53,9 +54,9 @@ namespace FFOne.Tests
             }
             Assert.IsTrue(rules.Find(236).IsFirst);
             Assert.IsTrue(rules.Find(237).IsFirst);
-            Assert.IsFalse(GameplayMissionProgression.ArrivedAtMissionMap(rules.Find(5238), rules, 152));
-            Assert.IsTrue(GameplayMissionProgression.ArrivedAtMissionMap(rules.Find(5238), rules, 151));
-            Assert.IsTrue(GameplayMissionProgression.ArrivedAtMissionMap(rules.Find(5134), rules, 3));
+            Assert.IsFalse(MissionRules.ArrivedAtMissionMap(rules.Find(5238), rules, 152));
+            Assert.IsTrue(MissionRules.ArrivedAtMissionMap(rules.Find(5238), rules, 151));
+            Assert.IsTrue(MissionRules.ArrivedAtMissionMap(rules.Find(5134), rules, 3));
         }
 
         [Test] public void EveryAuthoredTaskUsesItsObjectiveAndNpcCompletionContract()
@@ -66,7 +67,7 @@ namespace FFOne.Tests
                 var npcs = new List<WorldEntity>();
                 if (rule.EndNpc > 0) npcs.Add(Npc(100, rule.EndNpc));
                 if (rule.EscortNpc > 0) npcs.Add(Npc(101, rule.EscortNpc));
-                var intent = GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, npcs,
+                var intent = MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, npcs,
                     type => WorldNpcCatalog.Load().Find(type)?.SightRange ?? 0);
                 if (intent != null)
                 {
@@ -76,9 +77,9 @@ namespace FFOne.Tests
                     Assert.AreEqual(rule.RewardId > 0, intent.RequiresRewardConfirmation);
                 }
                 if (rule.KillCounts.Any(count => count > 0))
-                    Assert.IsNull(GameplayMissionProgression.Automatic(rule, Quest(rule, 1), Items(rule), Vector3.zero, npcs, _ => 1500), "unfinished kills: " + rule.TaskId);
+                    Assert.IsNull(MissionRules.Automatic(rule, Quest(rule, 1), Items(rule), Vector3.zero, npcs, _ => 1500), "unfinished kills: " + rule.TaskId);
                 if (rule.ItemCounts.Any(count => count > 0))
-                    Assert.IsNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Array.Empty<GameplayItemState>(), Vector3.zero, npcs, _ => 1500), "missing quest items: " + rule.TaskId);
+                    Assert.IsNull(MissionRules.Automatic(rule, Quest(rule), Array.Empty<GameplayItemState>(), Vector3.zero, npcs, _ => 1500), "missing quest items: " + rule.TaskId);
             }
             Assert.AreEqual(2891, rules.Length);
             Assert.AreEqual(672, counts.GetValueOrDefault(2), "every authored goto stage has a usable sight trigger");
@@ -91,13 +92,13 @@ namespace FFOne.Tests
         [Test] public void TriggerRemainsInsideBothAuthoredSightAndServerRangeAndRequiresLivingEscort()
         {
             var rule = new WorldMissionDefinition { TaskId = 10, Type = 2, EndNpc = 20, KillTypes = new int[3], KillCounts = new int[3], ItemIds = new int[3], ItemCounts = new int[3] };
-            Assert.IsNotNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20, 1499) }, _ => 1500));
-            Assert.IsNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20, 1501) }, _ => 1500));
-            Assert.IsNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20, 1700) }, _ => 5000));
+            Assert.IsNotNull(MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20, 1499) }, _ => 1500));
+            Assert.IsNull(MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20, 1501) }, _ => 1500));
+            Assert.IsNull(MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20, 1700) }, _ => 5000));
             rule.Type = 6; rule.EscortNpc = 21;
-            Assert.IsNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20), Npc(101, 21, 0, 0) }, _ => 1500));
-            Assert.IsNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20), Npc(101, 21, 501) }, _ => 1500));
-            Assert.IsNotNull(GameplayMissionProgression.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20), Npc(101, 21, 499) }, _ => 1500));
+            Assert.IsNull(MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20), Npc(101, 21, 0, 0) }, _ => 1500));
+            Assert.IsNull(MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20), Npc(101, 21, 501) }, _ => 1500));
+            Assert.IsNotNull(MissionRules.Automatic(rule, Quest(rule), Items(rule), Vector3.zero, new[] { Npc(100, 20), Npc(101, 21, 499) }, _ => 1500));
         }
         [Test] public void DialogueAndJournalCopyUsesExactTableStringsRatherThanObjectiveFallback()
         {
@@ -134,8 +135,9 @@ namespace FFOne.Tests
                 Assert.That(root.Q(className: "ff-journal-empty-slot"), Is.Null, "Archives have no free slots.");
                 Assert.AreEqual(1, root.Query<Button>("select-mission").ToList().Count);
                 Submit(root.Q<Button>("select-mission"));
-                Assert.AreEqual(GameplayUiCatalog.Load().Mission(rule.TaskId).CompletionDescription,
-                    root.Q<Label>("mission-description-label").text);
+                var mission = GameplayUiCatalog.Load().Mission(rule.TaskId);
+                Assert.That(mission.CompletedSummary, Is.Not.Empty.And.Not.EqualTo(mission.CompletionDescription));
+                Assert.AreEqual(mission.CompletedSummary, root.Q<Label>("mission-description-label").text);
                 Assert.AreEqual(DisplayStyle.None, root.Q<Button>(className: "mission-primary").style.display.value,
                     "completed missions cannot pay rewards again");
                 Assert.AreEqual(DisplayStyle.None, root.Q<Button>(className: "ff-mission-abandon").style.display.value,

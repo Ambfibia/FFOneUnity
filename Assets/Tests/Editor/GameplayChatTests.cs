@@ -123,11 +123,11 @@ namespace FFOne.Tests
             Assert.That(english.Select(c => c.Name), Is.Unique);
             Assert.That(russian.Select(c => c.Name), Is.EqualTo(english.Select(c => c.Name)));
             Assert.That(english.Where(c => c.Available('!', 1)).Select(c => c.Name), Is.EquivalentTo(
-                "help ping about redeem refresh registerall unregisterall perms level levelx whois startquest deletequest user followme unfollowme queryai changeai reload ban_a ban_i unban".Split(' ')));
+                "help ping about redeem refresh registerall unregisterall perms level levelx whois startquest deletequest timescale user followme unfollowme queryai changeai reload ban_a ban_i unban".Split(' ')));
             Assert.That(english.Where(c => c.Available('/', 99)).Select(c => c.Name), Is.EquivalentTo(
                 "help ping about cashmall redeem refresh registerall unregisterall perms".Split(' ')));
             Assert.That(english.Where(c => c.Available('/', 50) && !c.Available('/', 51)).Select(c => c.Name), Is.EquivalentTo(
-                ("level levelx whois startquest deletequest admin viewloc viweloc viewid viewcol viewnetinfo hideui qinven tasklog rule " +
+                ("level levelx whois startquest deletequest admin wind timescale viewloc viweloc viewid viewcol viewnetinfo hideui qinven tasklog rule " +
                  "fly speed jump batteryW batteryN taro taros fm fusionmatter hp health warp goto item itemN itemQ nano " +
                  "nanoArr nanoskill nano_active nano_equip nano_unequip task mission equipitem chnum chinfo chwarp").Split(' ')));
             Assert.That(english.Count(c => c.Kind == ChatCommandKind.Server && c.Available('/', 30) && !c.Available('/', 31)), Is.EqualTo(9));
@@ -298,13 +298,15 @@ namespace FFOne.Tests
         {
             var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.InputSystem.InputActionAsset>(
                 "Assets/InputSystem_Actions.inputactions");
+            Assert.IsNull(asset.FindActionMap("Player"));
             foreach (string action in new[] { "Navigate", "Submit", "Cancel" })
             {
                 var input = asset.FindAction("UI/" + action, true);
+                Assert.That(input.bindings.Count, Is.Positive);
                 foreach (var binding in input.bindings)
                 {
                     if (binding.isComposite) continue;
-                    Assert.That(binding.path, Does.StartWith("<Gamepad>/").Or.StartWith("<Joystick>/"), action);
+                    Assert.That(binding.path, Does.StartWith("<Joystick>/"), action);
                 }
             }
         }
@@ -325,7 +327,7 @@ namespace FFOne.Tests
             Assert.That(view.Q<Label>(className: "ff-world-welcome-body").enableRichText, Is.False);
             Assert.That(view.Q<Button>(className: "ff-world-welcome-dismiss"), Is.Not.Null);
             Assert.That(view.pickingMode, Is.EqualTo(PickingMode.Ignore));
-            var speech = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-speech");
+            var speech = FFView.InstantiateRoot("ui/views/Retrobution/WorldSpeech");
             foreach (var label in new[] { speech.Q<Label>(), view.Q<Label>(className: "ff-world-welcome-body") })
             {
                 Assert.That(label.ClassListContains("ff-label"), Is.True);

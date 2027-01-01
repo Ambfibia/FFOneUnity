@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using UnityEngine;
 using CharacterInfo = FFOne.Network.CharacterInfo;
@@ -10,14 +11,16 @@ using CharacterInfo = FFOne.Network.CharacterInfo;
 namespace FFOne.UI
 {
     /// <summary>
-    /// Main-thread UI adapter for the accepted server 0104 entry snapshot. No command is sent and no
-    /// shared NetworkEvent queue is drained. The gameplay owner must supply subsequent state changes.
+    /// Main-thread state for the accepted server 0104 entry. The world owner supplies each
+    /// subsequent frame once, including replies to requests issued without a visible HUD.
     /// </summary>
     public sealed partial class GameplayUiSession
     {
         readonly Func<int, GameplayLevelLimits?> levelLimits;
         Dictionary<int, GameplayLevelLimits> cachedLevelLimits;
         TradeUpdate appliedTradeReceipt;
+        InventoryActions inventory;
+        internal InventoryActions Inventory => inventory ??= new InventoryActions(this);
         public GameplayUiState Snapshot { get; private set; } = GameplayUiState.Empty;
         internal WorldClock Clock { get; private set; }
         internal World.WorldCombatState Combat { get; private set; } = new();
@@ -58,9 +61,12 @@ namespace FFOne.UI
                 foreach (var frame in entry.BootstrapPackets)
                     if (frame.PacketType == MissionPage) next = ReadMissionPage(next, frame.Payload);
             appliedTradeReceipt = null;
+            inventory?.Reset();
+            vehicle?.Reset();
             Clock = entry.Clock;
             Combat = new World.WorldCombatState();
-            Publish(next.WithMissionFlags(entry.RawLoadData).WithCondition(ProtocolGameplay.I(entry.RawLoadData, 1676)));
+            Buffs = ProtocolBuff.FromEntry(entry, Time.unscaledTimeAsDouble);
+            Publish(next.WithMissionFlags(entry.RawLoadData).WithCondition(Buffs.Condition));
             completionBranches.Clear(); pendingMissionEnds.Clear();
             pendingMissionSelections.Clear();
             if (entry.BootstrapPackets != null)
@@ -71,10 +77,13 @@ namespace FFOne.UI
         public void Clear()
         {
             Clock = null;
+            Buffs = new BuffState();
             Combat = new World.WorldCombatState();
             pendingMissionEnds.Clear();
             pendingMissionSelections.Clear();
             appliedTradeReceipt = null;
+            inventory?.Disconnect();
+            vehicle?.Reset();
             if (Snapshot.IsActive) Publish(GameplayUiState.Empty);
         }
 
@@ -157,7 +166,10 @@ namespace FFOne.UI
             }
             if (ApplyVehicleFrame(frame)) return true;
             if (ProtocolCroc.TryDecode(frame, out var croc))
-            { if (!croc.Failed) Publish(Snapshot.WithCroc(croc)); return true; }
+            {
+                Inventory.ApplyCombination(croc, Publish);
+                return true;
+            }
             if (ProtocolTravel.TryDecode(frame, out var travel))
             { if (!travel.Failed) Publish(Snapshot.WithTravel(travel)); return true; }
             if (frame.PacketType == 0x310000c5) { Publish(Snapshot.WithOperatorValue(frame.Payload)); return true; }
@@ -169,16 +181,31 @@ namespace FFOne.UI
             }
             if (ProtocolServices.TryDecode(frame, out var service))
             { if (!service.Failed) Publish(Snapshot.WithService(service)); return true; }
-            if (ApplyGameplayFrame(frame)) return true;
-            if (!ProtocolInventory.TryDecode(frame, out var update)) return false;
+            if (frame.PacketType is ProtocolItemUse.ChestOpened or ProtocolItemUse.ChestFailed)
+            {
+                Inventory.FinishChest(frame);
+                return true;
+            }
+            if (!ProtocolInventory.TryDecode(frame, out var update)) return ApplyGameplayFrame(frame);
             if (update.Kind == InventoryUpdateKind.EquipmentChanged && update.PlayerId != Snapshot.PlayerId) return false;
-            Publish(Snapshot.WithItems(update));
+            var before = Snapshot;
+            var next = update.Kind == InventoryUpdateKind.Delete
+                ? before.WithoutItem((int)update.FromContainer, update.FromSlot)
+                : before.WithItems(update);
+            Inventory.Accept(update);
+            Publish(next);
+            Inventory.ReportEquipmentChange(update, before, next);
             return true;
         }
 
         public bool CanMoveItem(ItemContainer from, int fromSlot, ItemContainer to, int toSlot)
         {
             if (!Snapshot.IsActive || (from == to && fromSlot == toSlot)) return false;
+            // The shard dismounts a rider on either side of a vehicle-slot swap.
+            if (Snapshot.VehicleMounted &&
+                (from == ItemContainer.Equipment && fromSlot == ProtocolVehicle.EquipmentSlot ||
+                 to == ItemContainer.Equipment && toSlot == ProtocolVehicle.EquipmentSlot) && !Vehicle.CanDismount)
+                return false;
             try { ProtocolInventory.ValidateSlot(from, fromSlot); ProtocolInventory.ValidateSlot(to, toSlot); }
             catch (ArgumentException) { return false; }
             if ((from == ItemContainer.Bank || to == ItemContainer.Bank) && Snapshot.BankNumber < 0) return false;
@@ -208,7 +235,14 @@ namespace FFOne.UI
 
         void RequireWorld() { if (!Snapshot.IsActive) throw new InvalidOperationException("A world entry is required before changing gameplay UI state."); }
         static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-        void Publish(GameplayUiState state) { Snapshot = state; ContentChanged?.Invoke(state); Changed?.Invoke(state); }
+        void Publish(GameplayUiState state)
+        {
+            if (Buffs.Condition != state.ConditionFlags) Buffs.SetCondition(state.ConditionFlags);
+            if (Snapshot.VehicleMounted != state.VehicleMounted) Vehicle.Observe(Snapshot, state);
+            Snapshot = state;
+            ContentChanged?.Invoke(state);
+            Changed?.Invoke(state);
+        }
 
         // Server schema: FFOneClient/ffone-protocol PcLoadData0104; RustyFusion Player.get_load_data.
         // This is the existing FusionClient 2688-byte server layout, not Retrobution's 2552-byte client struct.
@@ -255,8 +289,11 @@ namespace FFOne.UI
 
         static int[] Three(byte[] bytes, int offset) => new[] {
             Protocol0104.Read32(bytes, offset), Protocol0104.Read32(bytes, offset + 4), Protocol0104.Read32(bytes, offset + 8) };
-        static GameplayNanoState ReadNano(byte[] bytes, int offset, int index) => new GameplayNanoState(index,
-            Protocol0104.Read16(bytes, offset), Protocol0104.Read16(bytes, offset + 2), Protocol0104.Read16(bytes, offset + 4));
+        static GameplayNanoState ReadNano(byte[] bytes, int offset, int index)
+        {
+            var nano = ProtocolGameplay.ReadNanoAppearance(bytes, offset);
+            return new GameplayNanoState(index, nano.id, nano.skill, nano.stamina, nano.style);
+        }
 
         GameplayLevelLimits? ContentLevelLimits(int level)
         {

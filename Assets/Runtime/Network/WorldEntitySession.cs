@@ -59,7 +59,8 @@ namespace FFOne.Network
                 (nanoId.HasValue && owner.NanoId != nanoId) || (!deactivated && owner.NanoStamina == stamina)) return;
             Apply(new WorldUpdate { Kind = WorldUpdateKind.Nano, NanoExhausted = deactivated, Entity = new WorldEntity {
                 Kind = WorldEntityKind.Player, Id = playerId, NanoId = deactivated ? 0 : owner.NanoId,
-                NanoSkill = deactivated ? 0 : owner.NanoSkill, NanoStamina = deactivated ? 0 : stamina } });
+                NanoSkill = deactivated ? 0 : owner.NanoSkill, NanoStamina = deactivated ? 0 : stamina,
+                NanoStyleOverride = deactivated ? null : owner.NanoStyleOverride } });
         }
 
         void Apply(WorldUpdate update)
@@ -121,9 +122,21 @@ namespace FFOne.Network
                     }
                     break;
                 case WorldUpdateKind.SpecialState: next.SpecialStateFlags = value.SpecialStateFlags; break;
+                case WorldUpdateKind.Pose: next.Pose = value.Pose; break;
                 case WorldUpdateKind.Condition: next.ConditionFlags = value.ConditionFlags; break;
-                case WorldUpdateKind.Nano: next.NanoId = value.NanoId; next.NanoSkill = value.NanoSkill; next.NanoStamina = value.NanoStamina; break;
-                case WorldUpdateKind.Settings: next.Hidden = value.Hidden; next.Interactable = value.Interactable; next.MapIcon = value.MapIcon; next.Scale = value.Scale; break;
+                case WorldUpdateKind.Nano:
+                    next.NanoId = value.NanoId;
+                    next.NanoSkill = value.NanoSkill;
+                    next.NanoStamina = value.NanoStamina;
+                    next.NanoStyleOverride = value.NanoStyleOverride;
+                    break;
+                case WorldUpdateKind.Settings:
+                    next.Hidden = value.Hidden;
+                    next.Interactable = value.Interactable;
+                    next.Scenery = value.Scenery;
+                    next.MapIcon = value.MapIcon;
+                    next.Scale = value.Scale;
+                    break;
                 case WorldUpdateKind.Appearance:
                     if (next.Character.Uid != value.Character.Uid) return;
                     var style = value.Character.Style;

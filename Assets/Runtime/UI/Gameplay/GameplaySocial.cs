@@ -15,6 +15,8 @@ namespace FFOne.UI
         CancellationToken socialToken;
         Func<IEnumerable<WorldEntity>> socialPeers;
         readonly SocialSession social = new();
+        readonly HashSet<long> receivedWhispers = new();
+        readonly Dictionary<long, long> unreadWhispers = new();
         FriendInfo whisperTarget;
         bool socialSending;
         string socialStatus = "";
@@ -24,12 +26,15 @@ namespace FFOne.UI
         public void ConfigureSocial(FusionClient client, CancellationToken token, Func<IEnumerable<WorldEntity>> peers, IEnumerable<ProtocolFrame> bootstrap)
         {
             socialClient = client; socialToken = token; socialPeers = peers;
+            RequestSendMail = client == null ? null : (uid, subject, body, taros, items) =>
+                client.SendMailAsync(uid, subject, body, taros, items, token);
             SendEditorCommand = client == null ? null : bytes => client.EditWorldAsync(bytes, token);
             buddyMore?.SetEnabled(SocialAvailable);
             foreach (var frame in bootstrap ?? Array.Empty<ProtocolFrame>())
             {
                 // Mission overrides can arrive in the same read as the loading acknowledgement.
                 if (frame.PacketType == ProtocolAdministration.MissionEdit) ApplyAdminMissionEdit(frame.Payload);
+                else if (frame.PacketType == ProtocolAdministration.NpcDialogueEdit) ApplyAdminDialogue(frame.Payload);
                 else ReceiveSocial(frame);
             }
             nextMailCheck = Time.unscaledTime + 60;
@@ -49,7 +54,17 @@ namespace FFOne.UI
         }
         void TickSocial()
         {
-            if (warpBuddyUid != 0 && Time.unscaledTime >= buddyWarpDeadline) { warpBuddyUid = 0; RefreshBuddy(); }
+            if (warpBuddyUid != 0 && Time.unscaledTime >= buddyWarpDeadline)
+            {
+                warpBuddyUid = 0;
+                Error?.Invoke(T("ui.buddy.unable_to_warp_to_this_buddy"));
+                RefreshBuddy();
+            }
+            if (nextBuddyWarp > 0 && Time.unscaledTime >= nextBuddyWarp)
+            {
+                nextBuddyWarp = 0;
+                RefreshBuddy();
+            }
             if (selectedPeer != null && Windows.Current == GameplayWindow.Contacts && !IsPresent(selectedPeer)) Windows.Close();
             if (socialClient != null && (Windows.Current == GameplayWindow.Contacts && selectedPeer == null || BuddyVisible) && Time.unscaledTime >= socialRefreshAt)
             { socialRefreshAt = Time.unscaledTime + 10; _ = SocialSend(() => socialClient.RefreshFriendsAsync(socialToken)); RefreshSocial(); }
@@ -80,6 +95,8 @@ namespace FFOne.UI
             social.Apply(u);
             if(u.Members!=null || u.Npcs!=null)RefreshGroupHud();
             if (u.Failed) socialStatus = T("ui.social.server_rejected_the_social_action") + u.Error;
+            if (u.Type is ProtocolSocial.WhisperFailed or ProtocolSocial.WhisperMenuFailed)
+                Error?.Invoke(socialStatus);
             if (u.Type == 0x310000f0 || u.Type == 0x310000f2) travelStatus = socialStatus;
             if (u.Type == ProtocolSocial.Request || u.Type == ProtocolSocial.NamedRequest || u.Type == ProtocolSocial.Invite)
             {
@@ -98,7 +115,17 @@ namespace FFOne.UI
             if (u.Type == ProtocolSocial.Join) socialStatus = T("ui.social.group_joined");
             if (u.Type == 0x31000088) socialStatus = T("ui.social.group_invitation_declined");
             bool groupChat = u.Type == ProtocolSocial.GroupChatOk || u.Type == ProtocolSocial.GroupMenuOk;
-            if (groupChat || u.Type == ProtocolSocial.WhisperOk || u.Type == ProtocolSocial.WhisperMenuOk)
+            if (u.Type == ProtocolSocial.QueuedWhisper)
+            {
+                if (u.ToUid != session.Snapshot.CharacterUid) return;
+                if (!social.Friends.Any(f => f?.Uid == u.Uid && !f.Blocked)) return;
+                if (!receivedWhispers.Add(u.MessageId))
+                {
+                    if (!unreadWhispers.ContainsValue(u.MessageId)) _ = AcknowledgeWhisper(u.MessageId);
+                    return;
+                }
+            }
+            if (groupChat || u.Type is ProtocolSocial.WhisperOk or ProtocolSocial.WhisperMenuOk or ProtocolSocial.QueuedWhisper)
             {
                 if (social.Friends.Any(f => f != null && f.Blocked && (groupChat ? f.PlayerId == u.Id : f.Uid == u.Uid || f.Uid == u.ToUid))) return;
                 string name = groupChat ? social.Members.FirstOrDefault(m => m.Id == u.Id)?.Name ?? u.Id.ToString()
@@ -107,14 +134,24 @@ namespace FFOne.UI
                 bool own = groupChat ? u.Id == session.Snapshot.PlayerId : u.Uid == session.Snapshot.CharacterUid;
                 long buddy = groupChat ? 0 : own ? u.ToUid : u.Uid;
                 AppendChat(channel, FormatChat("direct", name, u.Text), buddy: buddy, source: channel);
+                if (u.MessageId != 0) unreadWhispers.Add(chatSequence, u.MessageId);
                 if (!own && !showChatInGame) chatPreview.Reveal();
-                if (!own && chatChannel != channel)
+                if (!own && (DisplayedChannel != channel || !groupChat &&
+                    (!BuddyVisible || SelectedChatFriend is { } selected && selected.Uid != buddy)))
                     (groupChat ? groupTab : buddyTab).AddToClassList("ff-chat-unread");
                 AppendChat(ChatChannel.All, FormatChat(groupChat ? "group" : "buddy", name, u.Text), source: channel);
                 if (!groupChat || u.Id == session.Snapshot.PlayerId)
                     playSound?.Invoke(groupChat || u.Uid == session.Snapshot.CharacterUid ? "outgoing_chat" : "incoming_tell");
             }
             RefreshChat(chatView); RefreshSocial(); RefreshTravel();
+        }
+
+        async Task AcknowledgeWhisper(long id)
+        {
+            if (socialClient == null || disposed) return;
+            try { await socialClient.AcknowledgeWhisperAsync(id, socialToken); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { if (!disposed) Error?.Invoke(error.Message); }
         }
         const string SocialViewAddress = "ui/views/Retrobution/Chat";
         VisualTreeAsset socialRowTemplates;

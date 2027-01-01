@@ -41,6 +41,8 @@ namespace FFOne.UI
                 (entry, amount) => _ = Execute(() => GiveAdminItem(entry, amount)),
                 (entry, amount) => _ = Execute(() => SummonAdminNpc(entry, amount)));
             var persist = Find<Button>("persist");
+            var dialogue = Find<Button>("dialogues");
+            BindAdminDialogues(root, dialogue);
             persist.text = T("ui.admin.make_last_summon_permanent");
             persist.clicked += () => _ = Execute(async () =>
             {
@@ -64,9 +66,12 @@ namespace FFOne.UI
             var questPanel = Find<VisualElement>("quest-panel");
             var motion = Find<Button>("motion");
             var motionPanel = Find<VisualElement>("motion-panel");
+            var routes = Find<Button>("routes");
+            var routePanel = Find<VisualElement>("route-panel");
+            var refreshRoutes = BindAdminRoutes(routePanel, Execute, Status);
             Action showMotion = null;
             int waypointFilter = 0;
-            var pages = new[] { items, nanos, character, npcs, teleport, labels, nearby, quests, motion };
+            var pages = new[] { items, nanos, character, npcs, teleport, labels, nearby, quests, motion, routes };
             var refreshNearby = BindAdminNearby(nearPanel, Execute, Status, () => waypointFilter, () => waypointFilter = 0);
             Action refreshQuests = null;
             refreshQuests = BindAdminQuests(questPanel, Execute, Status, type =>
@@ -85,13 +90,16 @@ namespace FFOne.UI
             else nearby.AddToClassList("ff-admin-hidden");
             Tab(quests, T("ui.admin.quest"));
             Tab(motion, T("ui.motion.tab"));
+            Tab(routes, T("ui.routes.tab"));
             int lastTab = PlayerPrefs.GetInt("FFOne.Admin.Tab", 0);
             Select((uint)lastTab < pages.Length && !pages[lastTab].ClassListContains("ff-admin-hidden") ? pages[lastTab] : items);
             root.RegisterCallback<DetachFromPanelEvent>(_ => PlayerPrefs.Save());
 
             void Tab(Button button, string text)
             {
-                FFView.RequireClass<Label>(button, "ff-admin-tab-label").SetCopy(text);
+                var caption = FFView.RequireClass<Label>(button, "ff-admin-tab-label");
+                caption.SetCopy(text);
+                FFWidgets.AutoFit(caption);
                 button.clicked += () =>
                 {
                     if (button.ClassListContains("ff-admin-current")) return;
@@ -107,14 +115,18 @@ namespace FFOne.UI
                 nearPanel.EnableInClassList("ff-admin-hidden", active != nearby);
                 questPanel.EnableInClassList("ff-admin-hidden", active != quests);
                 motionPanel.EnableInClassList("ff-admin-hidden", active != motion);
+                routePanel.EnableInClassList("ff-admin-hidden", active != routes);
                 foreach (var button in tabs.Children())
                     button.EnableInClassList("ff-admin-current", button == active);
                 catalog.EnableInClassList("ff-admin-hidden", active != items && active != nanos && active != npcs);
                 stats.EnableInClassList("ff-admin-hidden", active != character);
                 persist.EnableInClassList("ff-admin-hidden", active != npcs);
+                dialogue.EnableInClassList("ff-admin-hidden", active != npcs);
                 mapPanel.EnableInClassList("ff-admin-hidden", active != teleport);
                 switches.EnableInClassList("ff-admin-hidden", active != labels);
-                if (active == motion)
+                if (active == routes)
+                    Activate(refreshRoutes);
+                else if (active == motion)
                 {
                     showMotion ??= BindAdminMotion(motionPanel, Status);
                     showMotion();

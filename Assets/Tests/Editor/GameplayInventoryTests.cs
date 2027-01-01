@@ -47,6 +47,49 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void NanoConverterValidatesReplyAndKeepsStyleAfterStaminaUpdatesAndLogin()
+        {
+            var entry = GameplayUiValidationData.Entry();
+            var load = entry.RawLoadData;
+            Protocol0104.Write16(load, 1672, 0);
+            Protocol0104.Write16(load, 244, 7);
+            Protocol0104.Write16(load, 246, 184);
+            Protocol0104.Write32(load, 248, 3);
+            var session = GameplayUiValidationData.Session();
+            session.SetWorld(entry);
+            var item = GameplayUiCatalog.Load().Item(7, 184, "ru");
+            Assert.AreEqual("Нано-конвертер", item.Name);
+            Assert.That(item.IconAddress, Does.EndWith("generalitemicon_06"));
+            Assert.AreEqual(3, item.MaxStack);
+            Assert.AreEqual(200000, item.BuyPrice);
+            Assert.AreEqual(1, session.Snapshot.NanoStyle(1));
+            Assert.AreEqual(0x130000b2u, ProtocolItemUse.ConvertNano);
+            CollectionAssert.AreEqual(ProtocolTravel.Words(0, 1, 2), ProtocolItemUse.ConversionPayload(0, 1, 2));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProtocolItemUse.ConversionPayload(0, 1, 3));
+            int stack = 7 | (184 << 16);
+            foreach (var bad in new[]
+            {
+                new byte[23], ProtocolTravel.Words(0, stack, 3, 0, 1, 2), ProtocolTravel.Words(0, stack, 2, 0, 1, 3),
+                ProtocolTravel.Words(0, stack, 2, 0, 50, 2), ProtocolTravel.Words(50, stack, 2, 0, 1, 2)
+            })
+                Assert.Throws<ProtocolException>(() => session.ApplyFrame(new ProtocolFrame(0x31000156, bad)));
+            Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000157, ProtocolTravel.Words(1))));
+            Assert.AreEqual(3, session.Snapshot.Inventory[0].Quantity);
+            Assert.AreEqual(1, session.Snapshot.NanoStyle(1));
+            Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000156, ProtocolTravel.Words(0, stack, 2, 0, 1, 2))));
+            Assert.AreEqual(2, session.Snapshot.Inventory[0].Quantity);
+            Assert.AreEqual(2, session.Snapshot.NanoStyle(1));
+            Assert.AreEqual(1, GameplayUiCatalog.Load().NanoStyle(1), "Other owners keep their original type.");
+            var update = session.Snapshot.WithNanos(new[] { new GameplayNanoState(1, 1, 1, 15) });
+            Assert.AreEqual(2, update.NanoStyle(1));
+            Assert.AreEqual(15, update.Nanos[1].Stamina);
+            Protocol0104.Write16(load, 1448 + 6, (3 << 8) | 15);
+            session.SetWorld(entry);
+            Assert.AreEqual(2, session.Snapshot.NanoStyle(1));
+            Assert.AreEqual(15, session.Snapshot.Nanos[1].Stamina);
+        }
+
+        [Test]
         public void NanoCollectionUpdatesOwnershipWithoutReplacingButtons()
         {
             var session = GameplayUiValidationData.Session();
@@ -80,7 +123,7 @@ namespace FFOne.Tests
             var sounds = new List<string>();
             using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null, sounds.Add);
             var moves = new List<(ItemContainer, int, ItemContainer, int)>();
-            ui.SetItemMover((from, slot, to, target) =>
+            session.Inventory.SetItemMover((from, slot, to, target) =>
             {
                 moves.Add((from, slot, to, target));
                 return Task.CompletedTask;
@@ -103,7 +146,7 @@ namespace FFOne.Tests
             Assert.That(sounds, Is.Empty);
             var reply = MoveReply();
             Protocol0104.Write32(reply, 4, 0);
-            ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.MoveSuccess, reply));
+            session.ApplyFrame(new ProtocolFrame(ProtocolInventory.MoveSuccess, reply));
             ui.QuickUsePadItem(shirt);
             Assert.That(moves.Count, Is.EqualTo(2));
             Assert.That(moves[1], Is.EqualTo((ItemContainer.Equipment, 1, ItemContainer.Inventory, 1)));
@@ -115,7 +158,7 @@ namespace FFOne.Tests
             var session = GameplayUiValidationData.Session();
             var sounds = new List<string>();
             using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null, sounds.Add);
-            ui.SetItemMover((from, source, to, target) => Task.CompletedTask);
+            session.Inventory.SetItemMover((from, source, to, target) => Task.CompletedTask);
             await ui.RequestItemMove(ItemContainer.Inventory, 0, ItemContainer.Equipment, 1);
             Assert.That(sounds, Is.Empty);
 
@@ -127,19 +170,20 @@ namespace FFOne.Tests
                 Protocol0104.Write32(payload, 20, (int)to);
                 Protocol0104.Write32(payload, 24, target);
                 Item(payload, 28, type, 1, 1);
-                ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.MoveSuccess, payload));
+                session.ApplyFrame(new ProtocolFrame(ProtocolInventory.MoveSuccess, payload));
             }
 
             Move(ItemContainer.Inventory, 0, ItemContainer.Equipment, 1, 1);
             Move(ItemContainer.Equipment, 1, ItemContainer.Inventory, 0, 1);
             Move(ItemContainer.Inventory, 0, ItemContainer.Inventory, 1, 1);
+            Move(ItemContainer.Inventory, 3, ItemContainer.Equipment, 8, 10);
             Move(ItemContainer.Inventory, 2, ItemContainer.Equipment, 7, 0);
             Move(ItemContainer.Equipment, 7, ItemContainer.Equipment, 0, 0);
             Move(ItemContainer.Equipment, 0, ItemContainer.Inventory, 2, 0);
             var broadcast = new byte[20];
             Protocol0104.Write32(broadcast, 0, session.Snapshot.PlayerId);
-            ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.EquipmentChanged, broadcast));
-            CollectionAssert.AreEqual(new[] { "clothing_equipped", "clothing_unequipped", "weapon_equipped", "weapon_unequipped" }, sounds);
+            session.ApplyFrame(new ProtocolFrame(ProtocolInventory.EquipmentChanged, broadcast));
+            CollectionAssert.AreEqual(new[] { "clothing_equipped", "clothing_unequipped", "clothing_equipped", "weapon_equipped", "weapon_unequipped" }, sounds);
         }
 
         [Test]
@@ -254,7 +298,7 @@ namespace FFOne.Tests
             session.SetWorld(entry);
             var sounds = new List<string>();
             using var ui = new GameplayUiController(new VisualElement(), session, "ru", null, null, sounds.Add);
-            ui.ConfigureServices(client, default);
+            session.Inventory.Connect(client, default);
             Assert.That(ui.Windows.Open(GameplayWindow.Inventory), Is.True);
             var root = ui.Windows.View;
             var slot = FFView.Require<Button>(root, "inventory-slot-0");
@@ -265,11 +309,11 @@ namespace FFOne.Tests
             sounds.Clear();
             await ui.OpenInventoryChest(0, detail);
             Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 2).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
-            ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestFailed, new byte[8]));
+            session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.ChestFailed, new byte[8]));
             Assert.That(ui.ActiveInventoryDetail, Is.SameAs(detail));
             await ui.OpenInventoryChest(0, detail);
             Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 3).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
-            ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
+            session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
             var reward = new byte[56];
             reward[16] = 1;
             GameplayInventoryTests.Item(reward, 36, 0, 1, 1);
@@ -279,8 +323,8 @@ namespace FFOne.Tests
             Assert.That(ui.TakeDetailFocus(root), Is.Null);
             Assert.That(sounds, Is.Empty);
             var success = new ProtocolFrame(ProtocolItemUse.ChestOpened, new byte[4]);
-            ui.ReceiveItemUse(success);
-            ui.ReceiveItemUse(success);
+            session.ApplyFrame(success);
+            session.ApplyFrame(success);
             CollectionAssert.AreEqual(new[] { "treasure_chest_open" }, sounds);
             Assert.That(ui.ActiveInventoryDetail, Is.Null);
             Assert.That(ui.TakeDetailFocus(root), Is.SameAs(slot));
@@ -293,7 +337,7 @@ namespace FFOne.Tests
             Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 4).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
             Assert.That(ui.CloseWindow(), Is.True);
             Assert.That(ui.ShowInventoryItem(slot, ItemContainer.Inventory, 0), Is.True);
-            ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
+            session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
             Assert.That(ui.ActiveInventoryDetail, Is.SameAs(detail), "An earlier reply dismissed a different item on the reused card.");
             Assert.That(ui.CloseWindow(), Is.True);
             Assert.That(ui.TakeDetailFocus(root), Is.SameAs(slot));
@@ -302,7 +346,7 @@ namespace FFOne.Tests
             Assert.That(Protocol0104.DecodeFrame(await ReadFrame(stream), ShardKey, 5).PacketType, Is.EqualTo(ProtocolItemUse.ChestOpen));
             Assert.That(ui.ActiveInventoryDetail, Is.Null);
             Assert.That(sounds, Is.Empty);
-            ui.ReceiveItemUse(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
+            session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.ChestOpened, ProtocolTravel.Words(1)));
             CollectionAssert.AreEqual(new[] { "treasure_chest_open" }, sounds);
         }
 

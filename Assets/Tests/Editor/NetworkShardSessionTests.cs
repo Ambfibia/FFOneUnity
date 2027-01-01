@@ -15,6 +15,41 @@ namespace FFOne.Tests
         private static ulong ShardKey => Protocol0104.DeriveKey(ShardTime, 43, 988);
 
         [Test]
+        public void RateUpdatesPreservePhaseAndHandlePauseAndMidnight()
+        {
+            var clock = new WorldClock(0);
+            clock.Synchronize(ProtocolTravel.Words(7_195_000, BitConverter.SingleToInt32Bits(2.5f)));
+            Assert.AreEqual(1439, clock.MinuteAfter(399));
+            Assert.AreEqual(0, clock.MinuteAfter(400));
+            Assert.AreEqual(4, clock.MinuteAfter(2000));
+            clock.Synchronize(ProtocolTravel.Words(60_000, 0));
+            Assert.AreEqual(12, clock.MinuteAfter(900000));
+            foreach (float invalid in new[] { -1, float.NaN, float.PositiveInfinity })
+                Assert.Throws<ProtocolException>(() => clock.Synchronize(ProtocolTravel.Words(0, BitConverter.SingleToInt32Bits(invalid))));
+            Assert.AreEqual(12, clock.MinuteAfter(0));
+        }
+
+        [Test]
+        public void PlayerPoseMatchesShardLayoutAndRejectsBadAnglesAndScale()
+        {
+            byte[] data = { 1, 0, 0, 0, 67, 3, 238, 79 };
+            Assert.IsTrue(ProtocolWorld.TryDecode(new ProtocolFrame(ProtocolWorld.PeerPose, data), out var updates));
+            var entity = updates.Single().Entity;
+            Assert.AreEqual(1, entity.Id);
+            Assert.IsTrue(entity.Pose.Holstered && entity.Pose.Tracking);
+            Assert.AreEqual(-18, entity.Pose.Pitch);
+            Assert.AreEqual(79, entity.Pose.Yaw);
+            Assert.AreEqual(67, entity.Pose.NanoPercent);
+            CollectionAssert.AreEqual(data[4..], entity.Pose.Encode());
+            Assert.Throws<ProtocolException>(() => PlayerPose.Read(data[..7]));
+            data[7] = 85;
+            Assert.Throws<ProtocolException>(() => PlayerPose.Read(data));
+            data[7] = 0;
+            data[4] = 49;
+            Assert.Throws<ProtocolException>(() => PlayerPose.Read(data));
+        }
+
+        [Test]
         public void WorldTimePreservesPartialMinutesAndRejectsInvalidSnapshots()
         {
             var clock = Protocol0104.DecodeWorldTime(ProtocolTravel.Words(3_604_999));

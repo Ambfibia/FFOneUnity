@@ -84,9 +84,23 @@ namespace FFOne.Tests
             Assert.That(bindings, Is.Not.Empty);
             foreach (var binding in bindings)
             {
-                string key = binding.PreviousModelAddress ?? ContentPaths.Resource(binding.old);
+                string key = binding.PreviousGuidAddress ?? ContentPaths.Resource(binding.old);
                 Assert.That(ContentPaths.ResourcePath(key), Is.EqualTo(binding.path));
                 Assert.That(settings.FindAssetEntry(binding.guid).labels, Does.Contain(key));
+            }
+        }
+
+        [Test]
+        public void ChowderHasPlayableIdleAndWalkingClips()
+        {
+            var model = FFOne.World.WorldNpcCatalog.Load().Find(3148).Model;
+            var rig = NativeModelAssets.Load(model).GetComponentInChildren<NativeNpcAnimator>(true);
+            foreach (string motion in new[] { "stand1", "walk", "run" })
+            {
+                var clip = rig.GetClip(motion, true);
+                Assert.IsNotNull(clip, motion);
+                Assert.True(clip.isLooping && !clip.legacy && clip.length > 0, motion);
+                Assert.That(AssetDatabase.GetAssetPath(clip), Does.EndWith("/Models/npc_chowder.glb"));
             }
         }
 
@@ -276,6 +290,18 @@ namespace FFOne.Tests
                     Assert.That(document.Identity, Is.EqualTo(old.Substring("Assets/Resources/".Length)));
                     Assert.That(AssetDatabase.AssetPathToGUID(path), Is.EqualTo(entry.guid));
                     Assert.That(ContentPaths.ResourcePath(NativeData.Resource(document.Identity)), Is.EqualTo(path));
+                }
+                else if (entry.addressAlias && old.StartsWith("Assets/Generated/WorldModelTextures/", System.StringComparison.Ordinal))
+                {
+                    // The plan hashes a serialized Texture2D. Its editable PNG has its own identity.
+                    Assert.That(entry.previousGuid, Is.EqualTo((string)move["guid"]), old);
+                    Assert.That(File.Exists(path), Is.False, old);
+                    path = ContentPaths.CurrentPath(entry);
+                    var owner = published[ContentPaths.Legacy(path)];
+                    Assert.That(owner.addressAlias, Is.False, old);
+                    Assert.That(owner.guid, Is.EqualTo(entry.guid), old);
+                    Assert.That(owner.sha256, Is.EqualTo(entry.sha256), old);
+                    Assert.That(AssetDatabase.AssetPathToGUID(path), Is.EqualTo(entry.guid), old);
                 }
                 else if (entry.addressAlias)
                 {

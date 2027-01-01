@@ -551,9 +551,16 @@ namespace FFOne.UI
             await Wait(() => received.Contains(ProtocolTrade.Confirmed), "local participant signs the trade");
             await peer.SendTradeConfirmAsync(other, local);
             await Wait(() => received.Contains(ProtocolTrade.Completed) && frontend.LiveState.Snapshot.Taros == taros + 1 &&
-                !ui.InputBlocked, "exchange settles once and returns to gameplay");
-            Check(cues.Contains("audio/sfx/ui/action_sucess") && cues.Contains("audio/sfx/ui/yes_button"),
-                "trade confirmation and settlement play their UI sounds");
+                frontend.Root.Q(className: "gameplay-prompt") != null, "exchange settles once and shows the receipt");
+            await Frames(4);
+            Check(!string.IsNullOrWhiteSpace(FFView.RequireClass<Label>(frontend.Root, "gameplay-prompt-body").text) &&
+                FFView.RequireClass<Button>(frontend.Root, "gameplay-prompt-cancel").resolvedStyle.display == DisplayStyle.None,
+                "the receipt shows a message with a single acknowledgement");
+            Check(cues.Contains("audio/sfx/ui/action_sucess") && cues.Contains("audio/sfx/ui/yes_button") &&
+                cues.Contains("audio/sfx/ui/affirmation_screen_popup"), "trade confirmation, settlement and receipt play their UI sounds");
+            Capture(uiTexture, "peer-trade-success", worldTexture);
+            Submit(FFView.RequireClass<Button>(frontend.Root, "gameplay-prompt-confirm"));
+            await Wait(() => !ui.InputBlocked, "acknowledging the receipt returns to gameplay");
         }
 
         async Task InspectGroup(NetworkEntityView remote, List<string> cues)

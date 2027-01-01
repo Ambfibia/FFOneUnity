@@ -27,7 +27,7 @@ namespace FFOne.UI
         int warpFlags, looksSlot = -1, statsSlot = -1, selectedRecallPoint;
         long skyway0, skyway1;
         string travelStatus = "";
-        public bool TravelBusy => travelPending != 0 || travelFaulted || travelRiding || crocWaiting;
+        public bool TravelBusy => travelPending != 0 || travelFaulted || travelRiding || CrocBusy;
         internal bool AwaitingTransport => travelPending == ProtocolTravel.TripOk;
         internal Func<int, NetworkEntityView> ResolveServiceNpc;
         internal Func<WorldEntity, string, Task> ServiceVoice;
@@ -36,6 +36,7 @@ namespace FFOne.UI
         public void ConfigureTravel(FusionClient client, CancellationToken token, WorldEntry entry)
         {
             travelClient = client; travelToken = token; travelCatalog = WorldTravelCatalog.Load();
+            RequestNanoSlot = (slot, id) => id == 0 ? client.UnequipNanoAsync(slot, token) : client.EquipNanoAsync(id, slot, token);
             RequestMentor = mentor => client.ChangeMentorAsync(mentor, token);
             LoadMapPreferences();
             travelCharacter = client.Characters.FirstOrDefault(c => c.Slot == client.SelectedSlot);
@@ -43,7 +44,7 @@ namespace FFOne.UI
             if (entry.RawLoadData?.Length >= 2524)
             { warpFlags = Protocol0104.Read32(entry.RawLoadData, 2504); skyway0 = Protocol0104.Read64(entry.RawLoadData, 2508); skyway1 = Protocol0104.Read64(entry.RawLoadData, 2516); }
         }
-        bool TravelAvailable => travelClient != null && !disposed && !interactionSuspended && !TravelBusy && !MailBusy && !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive &&
+        bool TravelAvailable => travelClient != null && !disposed && !interactionSuspended && !ApplyingNanoPreset && !TravelBusy && !MailBusy && !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive &&
             trade?.Snapshot.Phase != GameplayTradePhase.OutgoingOffer && trade?.Snapshot.Phase != GameplayTradePhase.IncomingOffer && session.Snapshot.Hp > 0;
         bool InFuture(GameplayUiState state) => timeLab != null && state.IsActive && !state.IsTutorial &&
             state.MapNumber == 0 && CurrentMapZone() == RetrobutionMapLayout.Future;
@@ -239,7 +240,6 @@ namespace FFOne.UI
                 }
                 else UpdateWarpCountdown(remaining);
             }
-            if(stationReply!=0 && Time.unscaledTime>=stationDeadline)StationFailure(T("ui.travel.no_nano_station_acknowledgement"));
             if (mentorPending != 0 && !travelFaulted && Time.unscaledTime >= mentorReplyDeadline)
                 FaultTravel(T("ui.travel.no_guide_change_acknowledgement"));
             if (travelPending != 0 && Time.unscaledTime >= travelDeadline) FaultTravel(T("ui.travel.no_acknowledgement"));
@@ -324,7 +324,6 @@ namespace FFOne.UI
                 }
                 else RefreshTravel();
             }
-            if (ProtocolCroc.TryDecode(f, out var croc)) ReceiveCroc(f, croc);
         }
         internal bool Unlocked(int type, int id) => id > 0 && (type == 1 ? id <= 31 && ((uint)warpFlags & (1u << (id - 1))) != 0 : id <= 128 &&
             ((unchecked((ulong)(id <= 64 ? skyway0 : skyway1)) >> ((id - 1) % 64)) & 1) != 0);

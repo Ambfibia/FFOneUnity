@@ -48,11 +48,11 @@ namespace FFOne.Editor
             camera.tag = "MainCamera";
             camera.GetComponent<Camera>().clearFlags = CameraClearFlags.SolidColor;
             camera.GetComponent<Camera>().backgroundColor = Color.black;
-            camera.GetComponent<Camera>().cullingMask = ~(1 << 31);
-            var light = new GameObject("Directional Light", typeof(Light));
-            light.transform.rotation = Quaternion.LookRotation(new Vector3(.89370085f, -.30901706f, -.32528046f));
-            light.GetComponent<Light>().type = LightType.Directional;
-            light.GetComponent<Light>().intensity = 1;
+            camera.GetComponent<Camera>().cullingMask = CameraLayers.WorldMask;
+            var previewLight = new GameObject("Preview Light").AddComponent<Light>();
+            previewLight.transform.rotation = Quaternion.LookRotation(new Vector3(.89370085f, -.30901706f, -.32528046f));
+            previewLight.type = LightType.Directional;
+            previewLight.cullingMask = CameraLayers.PreviewMask;
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(.65f, .65f, .65f);
             var client = new GameObject("FFOne Client");
@@ -66,7 +66,11 @@ namespace FFOne.Editor
             world.SetActive(false);
             var stream = world.AddComponent<WorldStreamer>();
             stream.terrainMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
-            stream.sun = light.GetComponent<Light>();
+            stream.sun = new GameObject("World Sun").AddComponent<Light>();
+            stream.sun.transform.SetParent(world.transform, false);
+            stream.sun.transform.rotation = previewLight.transform.rotation;
+            stream.sun.type = LightType.Directional;
+            stream.sun.cullingMask = CameraLayers.WorldMask;
             stream.sun.shadowStrength = .65f;
             world.GetComponent<WorldNeighborWater>().Stream = stream;
             var cliffWind = world.AddComponent<WorldCliffWind>();
@@ -78,6 +82,8 @@ namespace FFOne.Editor
                 serialized.FindProperty("document").objectReferenceValue = document;
                 serialized.FindProperty("rosterPreview").objectReferenceValue = preview;
                 serialized.FindProperty("worldStreamer").objectReferenceValue = stream;
+                serialized.FindProperty("lobbyCamera").objectReferenceValue = camera.GetComponent<Camera>();
+                serialized.FindProperty("lobbyListener").objectReferenceValue = camera.GetComponent<AudioListener>();
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
             using (var serialized = new SerializedObject(preview))

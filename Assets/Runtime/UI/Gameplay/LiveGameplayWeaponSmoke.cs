@@ -26,13 +26,13 @@ namespace FFOne.UI
             await EnterLiveFixtureWorld();
         }
         internal bool LiveFireWeapon(NetworkEntityView target, WeaponSelection selection = default) =>
-            TryFireWeapon(target, selection, directProjectile: true);
-        internal bool LiveWeaponCooldownReady => WeaponAttackReady;
+            networkWorld.Weapons.TryFireWeapon(target, selection, worldTransition, directProjectile: true);
+        internal bool LiveWeaponCooldownReady => networkWorld.Weapons.WeaponAttackReady(worldTransition);
         internal bool LiveWeaponIntentReady(NetworkEntityView target)
         {
             var weapon = WorldWeaponCatalog.Load().Find(gameplayState.Snapshot.Equipment[0].ItemId);
             float extent = Mathf.Max(target.Definition?.Radius ?? .5f, (target.Definition?.Height ?? 2) * .5f);
-            return characterAttackPermission && LiveWeaponCooldownReady &&
+            return networkWorld.Weapons.CanAttackPlayers && LiveWeaponCooldownReady &&
                 Vector3.Distance(networkWorld.Player.position, target.transform.position) <= (weapon?.Range ?? 2) + extent;
         }
         internal string LiveWeaponIntentDiagnostics(NetworkEntityView target)
@@ -42,8 +42,8 @@ namespace FFOne.UI
             return "player=" + WorldCoordinates.ToServer(networkWorld.Player.position) + " targetRendered=" + WorldCoordinates.ToServer(target.transform.position) +
                 " targetServer=" + new Vector3Int(target.Entity.X, target.Entity.Y, target.Entity.Z) + " item=" + gameplayState.Snapshot.Equipment[0].ItemId +
                 " range=" + (weapon?.Range ?? 2) + " extent=" + extent + " actualDistance=" + Vector3.Distance(networkWorld.Player.position, target.transform.position) +
-                " permission=" + characterAttackPermission + " now=" + Time.realtimeSinceStartupAsDouble + " nextAttack=" + weaponCooldown.ReadyAt +
-                " combatUnavailable=" + CombatUnavailable + " worldReady=" + networkWorld.IsReady;
+                " permission=" + networkWorld.Weapons.CanAttackPlayers + " now=" + Time.realtimeSinceStartupAsDouble + " nextAttack=" + networkWorld.Weapons.WeaponReadyAt +
+                " combatUnavailable=" + PlayerCombat.IsUnavailable(networkWorld, gameplayState.Snapshot, worldTransition) + " worldReady=" + networkWorld.IsReady;
         }
     }
 

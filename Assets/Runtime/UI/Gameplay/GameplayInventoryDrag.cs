@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using FFOne.Gameplay;
 using FFOne.Network;
-using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -11,38 +11,21 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         readonly Dictionary<VisualElement, (ItemContainer container, int slot)> itemSlots = new();
-        Func<ItemContainer, int, ItemContainer, int, Task> moveItem;
-        public Func<int, Task> DeleteItem { private get; set; }
-        sealed class InventoryDeletion
-        {
-            public long Owner;
-            public GameplayItemState Item;
-        }
-
-        // 0104 echoes only the slot. Keep an independent snapshot for each outstanding click.
-        readonly Dictionary<int, InventoryDeletion> pendingDeletes = new();
         int deletePromptFrame = -1;
         (ItemContainer container, int slot)? dragSource;
         Button dragOwner;
         int dragPointer;
         Vector2 dragStart;
         Image dragImage;
-        bool inventoryPending;
-        float inventoryDeadline;
-        (ItemContainer from, int fromSlot, ItemContainer to, int toSlot)? pendingMove;
-        internal bool WeaponChangePending => pendingMove is { } move &&
-            (move.from == ItemContainer.Equipment && move.fromSlot == 0 || move.to == ItemContainer.Equipment && move.toSlot == 0);
-
-        public void SetItemMover(Func<ItemContainer, int, ItemContainer, int, Task> mover) => moveItem = mover;
+        bool inventoryPending => session.Inventory.Pending;
+        internal bool WeaponChangePending => session.Inventory.WeaponChangePending;
 
         bool CanStartDrag(ItemContainer container, int index)
         {
             if (InventoryDeleteMode) return container == ItemContainer.Inventory && CanDeleteInMode(index);
             if (dragOwner != null || disposed || interactionSuspended || prompt != null || MailBusy || TravelBusy ||
                 VehicleBusy || itemUsePending || inventoryPending || servicePending != 0 || serviceClosing || ItemAt(container, index).IsEmpty) return false;
-            // Trade sends an offer and leaves the inventory untouched until settlement.
-            if (Windows.Current == GameplayWindow.Trade) return CanOfferItem(container, index);
-            return moveItem != null;
+            return session.Inventory.CanMove;
         }
 
         void BindItemDrag(Button slot, ItemContainer container, int index, Image icon = null)
@@ -96,7 +79,6 @@ namespace FFOne.UI
                     return;
                 }
                 if (!dragged) { ShowInventoryItem(slot, container, index); return; }
-                if (TryTradeDrop(target, from.container, from.slot)) return;
                 var trash = Windows.View?.Q<Button>(className: "inventory-trash");
                 if (from.container == ItemContainer.Inventory && trash?.enabledInHierarchy == true && (target == trash || (target != null && trash.Contains(target))))
                 { ConfirmInventoryDelete(from.slot); return; }
@@ -122,19 +104,17 @@ namespace FFOne.UI
 
         bool CanEditInventory => InventoryReady && !inventoryPending;
 
-        bool CanDeleteItem => DeleteItem != null && CanEditInventory &&
+        bool CanDeleteItem => session.Inventory.CanDelete && CanEditInventory &&
             (PersonalInventoryOpen || Windows.Current == GameplayWindow.Service);
 
         bool InventoryDeleteMode => PersonalInventoryOpen && Windows.View.userData is InventorySlots { DeleteOwner: not null };
 
         bool CanDeleteInMode(int index)
         {
-            if (!InventoryReady || DeleteItem == null || WindowChangedThisFrame || dragOwner != null ||
-                prompt != null || gameGuide != null || ActiveInventoryDetail != null || pendingDeletes.ContainsKey(index) ||
-                inventoryPending && (pendingDeletes.Count == 0 || float.IsPositiveInfinity(inventoryDeadline)) ||
-                ((InventorySlots)Windows.View.userData).DeleteOwner != session.Snapshot.CharacterUid) return false;
-            var item = ItemAt(ItemContainer.Inventory, index);
-            return !item.IsEmpty && item.MetadataComplete;
+            return InventoryReady && !WindowChangedThisFrame && dragOwner == null &&
+                prompt == null && gameGuide == null && ActiveInventoryDetail == null &&
+                ((InventorySlots)Windows.View.userData).DeleteOwner == session.Snapshot.CharacterUid &&
+                session.Inventory.CanDeleteSlot(index);
         }
 
         void SetInventoryDeleteMode(VisualElement root, InventorySlots slots, long? owner)
@@ -200,90 +180,64 @@ namespace FFOne.UI
             TrackDeletePrompt();
         }
 
-        async Task RequestInventoryDelete(GameplayItemState item)
+        Task RequestInventoryDelete(GameplayItemState item)
         {
-            var request = new InventoryDeletion { Owner = session.Snapshot.CharacterUid, Item = item };
-            pendingDeletes.Add(item.Slot, request);
-            inventoryDeadline = Time.unscaledTime + 10;
-            inventoryPending = true;
-            FindInventorySlots(Windows.View)?.Bag[item.Slot].Button.AddToClassList("inventory-delete-pending");
-            try { await DeleteItem(item.Slot); }
+            var command = session.Inventory.DeleteAsync(item);
+            FindInventorySlots(Windows.View)?.Bag[item.Slot].Button.EnableInClassList(
+                "inventory-delete-pending", session.Inventory.Deleting(item.Slot));
+            return RunInventoryAction(command);
+        }
+
+        internal bool CanRequestItemMove => !disposed && !interactionSuspended && prompt == null &&
+            !MailBusy && !TravelBusy && !VehicleBusy && servicePending == 0 &&
+            !serviceClosing && !serviceFaulted && !TradeWindowActive;
+
+        public Task RequestItemMove(ItemContainer from, int fromSlot, ItemContainer to, int toSlot)
+        {
+            if (!CanRequestItemMove || !serviceBank && (from == ItemContainer.Bank || to == ItemContainer.Bank))
+                return Task.CompletedTask;
+            return RunInventoryAction(session.Inventory.MoveAsync(from, fromSlot, to, toSlot));
+        }
+
+        internal async Task RunInventoryAction(Task command)
+        {
+            try { await command; }
             catch (Exception error)
             {
-                if (disposed || !pendingDeletes.TryGetValue(item.Slot, out var live) || live != request) return;
-                pendingDeletes.Remove(item.Slot);
-                inventoryPending = pendingDeletes.Count != 0;
-                FindInventorySlots(Windows.View)?.Bag[item.Slot].Button.RemoveFromClassList("inventory-delete-pending");
+                if (disposed) return;
+                RefreshInventoryItems();
                 Error?.Invoke(error.Message);
             }
         }
 
-        public async Task RequestItemMove(ItemContainer from, int fromSlot, ItemContainer to, int toSlot)
+        void OnInventoryResult(InventoryResult result)
         {
-            if (disposed || interactionSuspended || prompt != null || MailBusy || TravelBusy || VehicleBusy || moveItem == null || inventoryPending || servicePending != 0 || serviceClosing || serviceFaulted || TradeWindowActive || from == to && fromSlot == toSlot) return;
-            if ((from == ItemContainer.Bank || to == ItemContainer.Bank) && (!serviceBank || session.Snapshot.BankNumber < 0)) return;
-            ProtocolInventory.ValidateSlot(from, fromSlot); ProtocolInventory.ValidateSlot(to, toSlot);
-            var first = ItemAt(from, fromSlot); var second = ItemAt(to, toSlot);
-            if (first.IsEmpty || !ProtocolInventory.Fits(to, toSlot, first.ItemType, first.ItemId) ||
-                !ProtocolInventory.Fits(from, fromSlot, second.ItemType, second.ItemId)) return;
-            bool Blocked(ItemContainer destination, GameplayItemState item) => destination == ItemContainer.Equipment &&
-                item.AppearanceId != 0 && GameplayUiCatalog.Load().Item(item, language)?.UnavailableTo(session.Snapshot) != false;
-            if (Blocked(to, first) || Blocked(from, second)) return;
-            inventoryPending = true;
-            pendingMove = (from, fromSlot, to, toSlot);
-            inventoryDeadline = Time.unscaledTime + 10;
-            try { await moveItem(from, fromSlot, to, toSlot); }
-            catch (Exception error)
+            switch (result)
             {
-                inventoryPending = false; pendingMove = null;
-                if (!disposed) Error?.Invoke(error.Message);
+                case InventoryResult.WeaponEquipped: playSound?.Invoke("weapon_equipped"); break;
+                case InventoryResult.WeaponUnequipped: playSound?.Invoke("weapon_unequipped"); break;
+                case InventoryResult.ClothingEquipped: playSound?.Invoke("clothing_equipped"); break;
+                case InventoryResult.ClothingUnequipped: playSound?.Invoke("clothing_unequipped"); break;
+                case InventoryResult.NanoChanged: playSound?.Invoke("nano_equipped"); break;
+                case InventoryResult.ChestOpened:
+                    if (chestDetail != null && ReferenceEquals(ActiveInventoryDetail, chestDetail))
+                        CloseInventoryDetail(cancelled: false);
+                    chestDetail = null;
+                    playSound?.Invoke("treasure_chest_open");
+                    break;
+                case InventoryResult.ChestFailed:
+                    chestDetail = null;
+                    Error?.Invoke(T("ui.item_use.unable_to_open_this_crate"));
+                    break;
+                case InventoryResult.InvalidPreset: Error?.Invoke(T("ui.preset.invalid")); break;
+                case InventoryResult.MissingNano: Error?.Invoke(T("ui.nano_converter.summon")); break;
+                case InventoryResult.UseFailed: Error?.Invoke(T("ui.item_use.this_item_cannot_be_used_now")); break;
+                case InventoryResult.UseTimeout: Error?.Invoke(T("ui.item_use.the_server_did_not_confirm_item_use")); break;
+                case InventoryResult.DeleteTimeout: Error?.Invoke(T("ui.inventory_drag.item_deletion_is_awaiting_the_server_re")); break;
+                case InventoryResult.ChestTimeout: Error?.Invoke(T("ui.inventory_drag.crate_opening_is_awaiting_the_server_re")); break;
+                case InventoryResult.CombinationTimeout: FaultTravel(T("ui.travel.no_acknowledgement")); break;
+                case InventoryResult.MoveTimeout: Error?.Invoke(T("ui.inventory_drag.the_server_did_not_confirm_the_item")); break;
             }
-        }
-
-        public void ReceiveInventory(ProtocolFrame frame)
-        {
-            if (!ProtocolInventory.TryDecode(frame, out var update)) return;
-            // TASK_STOP can clear several quest counters with the same reply ID.
-            // These packets never settle a player's pending inventory deletion.
-            if (update.Kind == InventoryUpdateKind.Delete && update.FromContainer == ItemContainer.Quest)
-            {
-                session.ApplyFrame(frame);
-                return;
-            }
-            if (update.Kind == InventoryUpdateKind.Delete)
-            {
-                if (!pendingDeletes.TryGetValue(update.FromSlot, out var request) ||
-                    request.Owner != session.Snapshot.CharacterUid ||
-                    !request.Item.Equals(ItemAt(ItemContainer.Inventory, update.FromSlot)))
-                    throw new ProtocolException("Item deletion reply does not match the requested item.");
-                pendingDeletes.Remove(update.FromSlot);
-                inventoryPending = pendingDeletes.Count != 0;
-            }
-            var before = session.Snapshot;
-            if (!session.ApplyFrame(frame)) return;
-            if (update.Kind == InventoryUpdateKind.Delete) RefreshService();
-            if (update.Kind != InventoryUpdateKind.Move) return;
-            if (pendingMove.HasValue)
-            {
-                var pending = pendingMove.Value;
-                if (update.FromContainer == pending.from && update.FromSlot == pending.fromSlot &&
-                    update.ToContainer == pending.to && update.ToSlot == pending.toSlot)
-                { pendingMove = null; inventoryPending = false; RefreshService(); }
-            }
-
-            // A rejected equip can echo both unchanged slots in the normal move reply.
-            if (update.FromContainer == ItemContainer.Equipment || update.ToContainer == ItemContainer.Equipment)
-            {
-                int equipped = update.FromContainer == ItemContainer.Equipment ? update.FromSlot : update.ToSlot;
-                if (before.Equipment[equipped].Equals(session.Snapshot.Equipment[equipped])) return;
-            }
-
-            // GameFrame.ReceivePacket uses the equipment slot on the move reply, including
-            // the reserve weapon. Equipping a vehicle has no cue until mounting it.
-            if (update.FromContainer == ItemContainer.Inventory && update.ToContainer == ItemContainer.Equipment && update.ToSlot != 8)
-                playSound?.Invoke(update.ToSlot is 0 or 7 ? "weapon_equipped" : "clothing_equipped");
-            else if (update.FromContainer == ItemContainer.Equipment && update.ToContainer == ItemContainer.Inventory)
-                playSound?.Invoke(update.FromSlot is 0 or 7 ? "weapon_unequipped" : "clothing_unequipped");
         }
 
         void TickInventory()
@@ -295,21 +249,6 @@ namespace FFOne.UI
                 submit.target = prompt.View;
                 prompt.View.SendEvent(submit);
             }
-            if (!inventoryPending || Time.unscaledTime < inventoryDeadline) return;
-            if (openingChest >= 0)
-            {
-                inventoryDeadline = float.PositiveInfinity;
-                Error?.Invoke(T("ui.inventory_drag.crate_opening_is_awaiting_the_server_re"));
-                return;
-            }
-            if (pendingDeletes.Count != 0)
-            {
-                inventoryDeadline = float.PositiveInfinity;
-                Error?.Invoke(T("ui.inventory_drag.item_deletion_is_awaiting_the_server_re"));
-                return;
-            }
-            inventoryPending = false; pendingMove = null;
-            Error?.Invoke(LocalizationCatalog.Lookup("ui.inventory_drag.the_server_did_not_confirm_the_item", language));
         }
 
         void UpdateItemDragPreview(Button slot, Image icon, Vector2 position)
@@ -349,7 +288,6 @@ namespace FFOne.UI
         void SetItemDragFeedback(Button source, GameplayItemState item)
         {
             source.AddToClassList("inventory-drag-source");
-            if (Windows.Current == GameplayWindow.Trade) return;
             foreach (var pair in itemSlots)
             {
                 var (container, index) = pair.Value;
@@ -380,8 +318,11 @@ namespace FFOne.UI
             var slots = FindInventorySlots(root);
             if (slots == null) return;
             var catalog = GameplayUiCatalog.Load();
-            foreach (var item in session.Snapshot.Inventory) BindItem(slots.Bag[item.Slot], item, catalog, ItemContainer.Inventory, true);
-            foreach (var item in session.Snapshot.Equipment) BindItem(slots.Equipment[item.Slot], item, catalog, ItemContainer.Equipment, true);
+            foreach (var item in session.Snapshot.Inventory)
+                BindItem(slots.Bag[item.Slot], item, catalog, ItemContainer.Inventory, Windows.Current != GameplayWindow.Trade);
+            if (slots.Equipment.Length > 0)
+                foreach (var item in session.Snapshot.Equipment)
+                    BindItem(slots.Equipment[item.Slot], item, catalog, ItemContainer.Equipment, true);
             RefreshService();
         }
     }

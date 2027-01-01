@@ -7,6 +7,12 @@ using FFOne.World;
 
 namespace FFOne.UI
 {
+    public sealed class GameplayMissionCompletion
+    {
+        public int Task, Npc, Escort;
+        public bool RequiresRewardConfirmation;
+    }
+
     public sealed partial class GameplayUiState
     {
         public int Guide { get; private set; }
@@ -104,6 +110,19 @@ namespace FFOne.UI
         bool MissionIsRunning(int id) => id > 0 && Snapshot.RunningQuests.Any(
             quest => quest.TaskId > 0 && MissionDefinition(quest.TaskId)?.MissionId == id);
 
+        internal GameplayQuestState TrackedQuest()
+        {
+            var state = Snapshot;
+            if (state.CurrentMissionId <= 0) return null;
+            for (int i = 0; i < state.RunningQuests.Count; i++)
+            {
+                var quest = state.RunningQuests[i];
+                if (quest.TaskId > 0 && MissionDefinition(quest.TaskId)?.MissionId == state.CurrentMissionId)
+                    return quest;
+            }
+            return null;
+        }
+
         internal int NextJournalMission()
         {
             // The journal puts Nano before Guide, then follows XDT category order.
@@ -157,6 +176,20 @@ namespace FFOne.UI
         internal bool BeginMissionEnd(int task, bool automatic) => task > 0 &&
             Snapshot.RunningQuests.Any(q => q.TaskId == task) && pendingMissionEnds.TryAdd(task, automatic);
         internal void CancelMissionEnd(int task) => pendingMissionEnds.Remove(task);
+
+        internal async Task SubmitMissionEndAsync(int task, bool automatic, Func<Task> send)
+        {
+            if (!BeginMissionEnd(task, automatic)) return;
+            try
+            {
+                await send();
+            }
+            catch
+            {
+                CancelMissionEnd(task);
+                throw;
+            }
+        }
 
         void PublishTaskRemoval(IEnumerable<GameplayQuestState> remaining, WorldMissionDefinition removed,
             bool completed = false, bool continues = false)
@@ -228,7 +261,9 @@ namespace FFOne.UI
                     int slot = 0;
                     while (occupied.Contains(slot)) slot++;
                     quests.Add(new GameplayQuestState(slot, task, start.KillTypes, start.KillCounts, start.ItemIds, start.ItemCounts, ProtocolGameplay.I(p, 4)));
-                    bool resume = Snapshot.ResumeMissionTracking && !start.IsTechnical;
+                    bool resume = !start.IsTechnical && (Snapshot.ResumeMissionTracking ||
+                        Snapshot.CurrentMissionId != start.MissionId && !Snapshot.RunningQuests.Any(q =>
+                            q.TaskId > 0 && MissionDefinition(q.TaskId) is { IsTechnical: false }));
                     Publish(Snapshot.WithQuests(quests, resume ? start.MissionId : null, started: start.MissionId));
                     if (resume) AutomaticMissionSelection?.Invoke(start.MissionId);
                     MissionEdge?.Invoke(task, GameplayMissionEdge.Start); return true;
@@ -266,8 +301,6 @@ namespace FFOne.UI
                     Protocol0104.RequireSize(p, 4);
                     ApplyMissionSelection(ProtocolGameplay.I(p, 0));
                     return true;
-                case 0x31000039:
-                    Protocol0104.RequireSize(p, 8); Publish(Snapshot.WithoutItem(ProtocolGameplay.I(p, 0), ProtocolGameplay.I(p, 4))); return true;
                 case 0x3100001f: // TASK_END_FAIL: terminal failures commit their authored failure edge.
                     Protocol0104.RequireSize(p, 8);
                     int failed = ProtocolGameplay.I(p, 0), reason = ProtocolGameplay.I(p, 4);

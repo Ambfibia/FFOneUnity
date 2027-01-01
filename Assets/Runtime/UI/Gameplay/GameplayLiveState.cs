@@ -47,6 +47,14 @@ namespace FFOne.UI
             next.MapNumber = map;
             return next;
         }
+        internal int? NanoStyle(int id)
+        {
+            if (id <= 0) return null;
+            for (int i = 0; i < Nanos.Count; i++)
+                if (Nanos[i].Id == id && Nanos[i].StyleOverride is int style) return style;
+            return GameplayUiCatalog.Load().NanoStyle(id);
+        }
+
         internal GameplayUiState WithNanos(IEnumerable<GameplayNanoState> changes, int[] slots = null, int? active = null, int? battery = null)
         {
             var bank = Nanos.ToArray();
@@ -59,7 +67,8 @@ namespace FFOne.UI
                     // IDs are not bank indices. Native Nano additions can extend the original 37-entry bank.
                     index = bank.Length; Array.Resize(ref bank, index + 1);
                 }
-                bank[index] = new GameplayNanoState(index, nano.Id, nano.SkillId, nano.Stamina);
+                bank[index] = new GameplayNanoState(index, nano.Id, nano.SkillId, nano.Stamina,
+                    nano.StyleOverride ?? bank[index].StyleOverride);
             }
             var next = (GameplayUiState)MemberwiseClone(); next.Nanos = Array.AsReadOnly(bank);
             if (slots != null) next.NanoSlots = Array.AsReadOnly((int[])slots.Clone());
@@ -134,11 +143,13 @@ namespace FFOne.UI
             if (ProtocolNanoSkill.TryDecode(frame, out var skill))
             {
                 var next = Snapshot;
+                bool revived = false;
                 if (skill.CasterId == next.PlayerId)
                     next = next.WithNanos(new[] { new GameplayNanoState(-1, skill.NanoId, skill.SkillId, skill.Stamina) }, active: skill.Deactivated ? -1 : null);
                 foreach (var effect in skill.Effects)
                     if (effect.Kind == WorldEntityKind.Player && effect.Id == next.PlayerId)
                     {
+                        revived |= effect.Resurrected;
                         if (effect.Hp.HasValue && !effect.Resurrected) next = next.WithHealth(effect.Hp.Value);
                         next = next.WithBuffEffect(effect);
                         if (effect.NanoId > 0 && effect.NanoStamina.HasValue)
@@ -148,7 +159,15 @@ namespace FFOne.UI
                         }
                         if (effect.Map.HasValue) next = next.WithServerLocation(effect.Map.Value, effect.X, effect.Y, effect.Z);
                     }
-                Publish(next); return true;
+                Publish(next);
+                // A group revive grants permission. Only the subsequent regeneration
+                // response can restore local HP, even when the skill lists it twice.
+                if (revived && next.Hp == 0) GroupRevivalRequested?.Invoke();
+                if (NanoRelocation != null)
+                    foreach (var effect in skill.Effects)
+                        if (effect.Kind == WorldEntityKind.Player && effect.Id == next.PlayerId && effect.Map is int map)
+                            NanoRelocation?.Invoke(map, effect.X, effect.Y, effect.Z);
+                return true;
             }
             if (ProtocolGameplay.TryCombat(frame, out var combat))
             {

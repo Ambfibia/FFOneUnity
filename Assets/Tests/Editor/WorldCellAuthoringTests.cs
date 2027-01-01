@@ -115,7 +115,18 @@ namespace FFOne.Tests
                 var client = scene.GetComponentsInChildren<FrontendController>(true).Single();
                 using var frontend = new SerializedObject(client);
                 Assert.AreSame(stream, frontend.FindProperty("worldStreamer").objectReferenceValue);
-                Assert.AreEqual(0, stream.transform.childCount);
+                var lobby = scene.GetComponentsInChildren<Camera>(true).Single();
+                Assert.AreSame(lobby, frontend.FindProperty("lobbyCamera").objectReferenceValue);
+                var listener = lobby.GetComponent<AudioListener>();
+                Assert.IsNotNull(listener);
+                Assert.AreSame(listener, frontend.FindProperty("lobbyListener").objectReferenceValue);
+                Assert.AreEqual(1, stream.transform.childCount);
+                Assert.IsNotNull(stream.sun);
+                Assert.AreSame(stream.sun.transform, stream.transform.GetChild(0));
+                Assert.AreEqual(0, stream.sun.transform.childCount);
+                Assert.AreEqual(LightType.Directional, stream.sun.type);
+                Assert.AreEqual(CameraLayers.WorldMask, stream.sun.cullingMask);
+                Assert.IsFalse(stream.sun.isActiveAndEnabled);
                 Assert.IsEmpty(scene.GetComponentsInChildren<VisualEffect>(true));
                 Assert.IsEmpty(scene.GetComponentsInChildren<WorldAmbientEffect>(true));
             }

@@ -8,6 +8,7 @@ using FFOne.UI;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
@@ -102,6 +103,69 @@ namespace FFOne.Tests
             Assert.That(PreviewRenderQuality.Resolution(new Vector2(64, 80), 1.5f), Is.EqualTo(new Vector2Int(192, 240)), "Panel density must be included once in addition to element transforms.");
             Assert.That(PreviewRenderQuality.Resolution(new Vector2(float.NaN, 80)), Is.EqualTo(Vector2Int.one));
         }
+        [TestCase(CameraLayers.Avatar)]
+        [TestCase(CameraLayers.Nano)]
+        public void PreviewRendersMultisampledColorAndDepthBeforeResolvingForUi(int layer)
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Requires a graphics device.");
+            var owner = new GameObject("Preview MSAA test");
+            var camera = owner.AddComponent<Camera>();
+            camera.enabled = false;
+            camera.cullingMask = 1 << layer;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.clear;
+            PreviewRenderQuality.Configure(camera);
+            // An opaque, tilted edge must cover a fraction of the samples in some pixels.
+            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.layer = layer;
+            quad.transform.SetParent(owner.transform, false);
+            quad.transform.localPosition = Vector3.forward * 2;
+            quad.transform.localRotation = Quaternion.Euler(0, 0, 23);
+            var material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            quad.GetComponent<Renderer>().sharedMaterial = material;
+            var target = PreviewRenderQuality.Create(new Vector2Int(128, 128), owner.name);
+            Texture2D image = null;
+            var previous = RenderTexture.active;
+            var probe = new PreviewSamplesPass();
+            RenderPipelineManager.beginCameraRendering += probe.Enqueue;
+            try
+            {
+                Assert.True(target.Create());
+                camera.targetTexture = target;
+                if (layer == CameraLayers.Nano)
+                    RenderPipeline.SubmitRenderRequest(camera, new UniversalRenderPipeline.SingleCameraRequest { destination = target });
+                else
+                    camera.Render();
+
+                var descriptor = target.descriptor;
+                descriptor.msaaSamples = 4;
+                int expected = SystemInfo.GetRenderTextureSupportedMSAASampleCount(descriptor);
+                var samples = probe.Read(target);
+                image = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                int edges = image.GetPixels32().Count(pixel => pixel.a > 0 && pixel.a < 255);
+                TestContext.WriteLine($"MSAA color={samples.Color}, depth={samples.Depth}, UI={target.antiAliasing}, supported={expected}, partial pixels={edges}");
+                Assert.True(camera.allowMSAA);
+                Assert.AreEqual(CameraType.Preview, camera.cameraType);
+                Assert.That(samples.Color, Is.EqualTo(expected));
+                Assert.That(samples.Depth, Is.EqualTo(expected));
+                Assert.That(target.antiAliasing, Is.EqualTo(1));
+                if (expected > 1) Assert.That(edges, Is.Positive);
+            }
+            finally
+            {
+                RenderPipelineManager.beginCameraRendering -= probe.Enqueue;
+                RenderTexture.active = previous;
+                camera.targetTexture = null;
+                target.Release();
+                UnityEngine.Object.DestroyImmediate(image);
+                UnityEngine.Object.DestroyImmediate(material);
+                UnityEngine.Object.DestroyImmediate(target);
+                UnityEngine.Object.DestroyImmediate(owner);
+            }
+        }
+
         [Test]
         public void PreviewKeepsItsRenderedTextureThroughPixelJitterAndUnsettledLayout()
         {

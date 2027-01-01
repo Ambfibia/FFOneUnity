@@ -1,154 +1,71 @@
 using System;
-using System.Threading;
 using System.Threading.Tasks;
-using FFOne.Content;
-using FFOne.Network;
-using FFOne.World;
-using UnityEngine;
+using FFOne.Gameplay;
 
 namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        Func<bool, CancellationToken, Task> sendVehicle;
-        CancellationToken vehicleToken;
-        Func<bool> vehicleWorldGate;
-        uint vehiclePending;
         Action afterDismount;
-        Action reconcileImpact;
-        internal bool DismountingOnImpact => reconcileImpact != null;
-        float vehicleDeadline;
-        internal const float VehicleCooldown = 5;
-        double vehicleReadyAt;
-        internal float VehicleRemaining => Mathf.Max(0, (float)(vehicleReadyAt - Time.unscaledTimeAsDouble));
         string vehicleStatus = "";
-        public bool VehicleBusy => vehiclePending != 0;
-        public void ConfigureVehicle(Func<bool, CancellationToken, Task> send, CancellationToken token, Func<bool> worldGate)
-        {
-            sendVehicle = send; vehicleToken = token; vehicleWorldGate = worldGate;
-            RefreshVehicle();
-        }
-        bool CanToggleVehicle => CanUseVehicle && (session.Snapshot.VehicleMounted || VehicleRemaining == 0);
-        bool CanUseVehicle => sendVehicle != null && !disposed && !interactionSuspended && !VehicleBusy && !TravelBusy && !MailBusy &&
+        public bool VehicleBusy => session.Vehicle.Busy;
+        bool VehicleInputAllowed => !disposed && !interactionSuspended && !TravelBusy && !MailBusy &&
             !ServiceActive && !serviceFaulted && !inventoryPending && !TradeWindowActive && prompt == null &&
-            trade?.Snapshot.Phase != GameplayTradePhase.OutgoingOffer && trade?.Snapshot.Phase != GameplayTradePhase.IncomingOffer &&
-            session.Snapshot.Hp > 0 && vehicleWorldGate?.Invoke() == true;
-        public async Task ToggleVehicle(Action onDismounted = null)
+            trade?.Snapshot.Phase != GameplayTradePhase.OutgoingOffer && trade?.Snapshot.Phase != GameplayTradePhase.IncomingOffer;
+
+        public Task ToggleVehicle(Action onDismounted = null)
         {
-            if (Windows.IsOpen || !CanToggleVehicle) return;
-            var state = session.Snapshot; bool mounted = !state.VehicleMounted;
-            var item = state.Equipment[ProtocolVehicle.EquipmentSlot];
-            if (mounted && (state.MapNumber != 0 || state.IsTutorial || item.IsEmpty || item.ItemType != 10))
-            {
-                playSound?.Invoke("action_failure01");
-                vehicleStatus = T("ui.vehicle.equip_a_vehicle_in_the_overworld_first");
-                RefreshVehicle();
-                return;
-            }
-            await RequestVehicle(mounted, onDismounted);
+            if (Windows.IsOpen || !VehicleInputAllowed || !session.Vehicle.CanToggle) return Task.CompletedTask;
+            afterDismount = session.Snapshot.VehicleMounted ? onDismounted : null;
+            return session.Vehicle.ToggleAsync();
         }
 
-        internal Task DismountOnImpact(Action refresh)
+        void VehicleResolved(VehicleResult result, int code, string message)
         {
-            // A collision during coasting can happen with a menu open. It can only
-            // request OFF, and must never turn a stale collision into a new mount.
-            if (disposed || sendVehicle == null || vehicleToken.IsCancellationRequested ||
-                !session.Snapshot.VehicleMounted || vehicleWorldGate?.Invoke() != true)
-                return Task.CompletedTask;
-            if (VehicleBusy && vehiclePending != ProtocolVehicle.OffSuccess) return Task.CompletedTask;
-            reconcileImpact = refresh;
-            refresh();
-            return VehicleBusy ? Task.CompletedTask : RequestVehicle(false, null);
-        }
-
-        async Task RequestVehicle(bool mounted, Action onDismounted)
-        {
-            vehiclePending = mounted ? ProtocolVehicle.OnSuccess : ProtocolVehicle.OffSuccess;
-            afterDismount = mounted ? null : onDismounted;
-            vehicleDeadline = Time.unscaledTime + 3; vehicleStatus = T("ui.vehicle.waiting_for_server"); RefreshVehicle();
-            try { await sendVehicle(mounted, vehicleToken); }
-            catch (Exception e) { if (!disposed) { ClearVehicleRequest(); vehicleStatus = e.Message; RefreshVehicle(); Error?.Invoke(e.Message); } }
-        }
-        void ClearVehicleRequest()
-        {
-            vehiclePending = 0;
+            var resume = afterDismount;
             afterDismount = null;
-            var refresh = reconcileImpact;
-            reconcileImpact = null;
-            refresh?.Invoke();
-        }
-        public void ReceiveVehicle(ProtocolFrame frame)
-        {
-            if (!ProtocolVehicle.TryDecode(frame, out var v)) { if (frame.PacketType == ProtocolVehicle.ExpiredItems) RefreshVehicle(); return; }
-            bool broadcast = v.Type == ProtocolVehicle.StateChanged;
-            if (broadcast && v.PlayerId != session.Snapshot.PlayerId) return;
-            // Either the direct reply or our own state broadcast can arrive first.
-            bool complete = broadcast ? vehiclePending == (v.Mounted ? ProtocolVehicle.OnSuccess : ProtocolVehicle.OffSuccess)
-                : VehicleBusy && (v.Type == vehiclePending || v.Type == vehiclePending + 1 || v.Type == ProtocolVehicle.OffSuccess);
-            Action resume = null;
-            if (complete)
+            if (result is VehicleResult.MissingVehicle or VehicleResult.Rejected) playSound?.Invoke("action_failure01");
+            vehicleStatus = result switch
             {
-                if (v.Failed) playSound?.Invoke("action_failure01");
-                else if (!v.Mounted && !session.Snapshot.VehicleMounted && Time.unscaledTime < vehicleDeadline)
-                    resume = afterDismount;
-                ClearVehicleRequest();
-            }
-            vehicleStatus = v.Failed ? T("ui.vehicle.server_rejected_vehicle_toggle") + v.Error : "";
+                VehicleResult.MissingVehicle => T("ui.vehicle.equip_a_vehicle_in_the_overworld_first"),
+                VehicleResult.Rejected => T("ui.vehicle.server_rejected_vehicle_toggle") + code,
+                VehicleResult.TimedOut => T("ui.vehicle.no_vehicle_acknowledgement_confirmed_state_retained"),
+                _ => message ?? ""
+            };
             RefreshVehicle();
-            if (resume != null && !vehicleToken.IsCancellationRequested && !Windows.IsOpen && CanUseVehicle) resume();
+            if (message != null) Error?.Invoke(message);
+            if (result == VehicleResult.Dismounted && !Windows.IsOpen && VehicleInputAllowed && session.Vehicle.CanUse)
+                resume?.Invoke();
         }
+
         void BindVehicle(GameplayUiState previous, GameplayUiState current)
         {
-            if (!current.IsActive || previous.PlayerId != current.PlayerId || previous.CharacterUid != current.CharacterUid ||
-                current.VehicleMounted)
-            {
-                vehicleReadyAt = 0;
-                Hud.UpdateVehicleCooldown(0);
-                return;
-            }
-            // A reply, a state broadcast, expiry or a warp can confirm the same dismount.
-            if (!previous.VehicleMounted) return;
-            vehicleReadyAt = Time.unscaledTimeAsDouble + VehicleCooldown;
-            var equipment = previous.Equipment;
-            int id = equipment.Count > ProtocolVehicle.EquipmentSlot ? equipment[ProtocolVehicle.EquipmentSlot].ItemId : 0;
-            Hud.StartVehicleCooldown(GameplayUiCatalog.Load().Item(10, id)?.IconAddress);
+            if (previous.VehicleMounted != current.VehicleMounted || !current.IsActive || previous.CharacterUid != current.CharacterUid)
+                vehicleStatus = "";
+            var vehicle = session.Vehicle;
+            if (vehicle.Remaining <= 0) Hud.UpdateVehicleCooldown(0);
+            else if (previous.VehicleMounted || !previous.IsActive)
+                Hud.StartVehicleCooldown(GameplayUiCatalog.Load().Item(10, vehicle.DismountedItemId)?.IconAddress);
         }
+
         void TickVehicle()
         {
-            Hud.UpdateVehicleCooldown(VehicleRemaining);
-            if (afterDismount != null && (interactionSuspended || InputBlocked || vehicleWorldGate?.Invoke() != true)) afterDismount = null;
-            if (vehiclePending != 0 && Time.unscaledTime >= vehicleDeadline)
-            { ClearVehicleRequest(); vehicleStatus = T("ui.vehicle.no_vehicle_acknowledgement_confirmed_state_retained"); }
+            Hud.UpdateVehicleCooldown(session.Vehicle.Remaining);
+            if (afterDismount != null && (interactionSuspended || InputBlocked || !session.Vehicle.WorldReady))
+                afterDismount = null;
             RefreshVehicle();
         }
+
         void RefreshVehicle()
         {
             if (Windows.Current != GameplayWindow.NanoCom || menuVehicle == null) return;
-            var state = session.Snapshot;
-            var item = state.Equipment.Count > ProtocolVehicle.EquipmentSlot ? state.Equipment[ProtocolVehicle.EquipmentSlot] : default;
-            bool equipped = state.VehicleMounted || state.MapNumber == 0 && !item.IsEmpty && item.ItemType == 10;
-            menuVehicle.SetEnabled(CanToggleVehicle && equipped);
-            menuVehicle.tooltip = vehicleStatus.Length > 0 ? vehicleStatus : T("ui.vehicle.vehicle_toggle") + " (V)";
-            string caption = state.VehicleMounted ? T("ui.vehicle.hop_off_vehicle") : T("ui.nanocom.action.vehicle");
+            var vehicle = session.Vehicle;
+            bool mounted = session.Snapshot.VehicleMounted;
+            menuVehicle.SetEnabled(VehicleInputAllowed && vehicle.CanToggle && (mounted || vehicle.EquippedForMount));
+            menuVehicle.tooltip = vehicle.Busy ? T("ui.vehicle.waiting_for_server") :
+                vehicleStatus.Length > 0 ? vehicleStatus : T("ui.vehicle.vehicle_toggle") + " (V)";
+            string caption = mounted ? T("ui.vehicle.hop_off_vehicle") : T("ui.nanocom.action.vehicle");
             if (menuVehicleCaption.text != caption) menuVehicleCaption.SetCopy(caption);
-        }
-        void DisposeVehicle() { sendVehicle = null; vehicleWorldGate = null; reconcileImpact = null; ClearVehicleRequest(); }
-    }
-    public sealed partial class FrontendController
-    {
-        void OnVehicleImpact()
-        {
-            if (gameplayUi != null) _ = gameplayUi.DismountOnImpact(RefreshPersonalVehicle);
-        }
-
-        void RefreshPersonalVehicle()
-        {
-            if (!networkWorld || gameplayState == null) return;
-            var state = gameplayState.Snapshot;
-            int id = state.VehicleMounted && gameplayUi?.DismountingOnImpact != true &&
-                state.MapNumber == 0 && state.Hp > 0 && !networkWorld.Riding && networkWorld.SliderId == 0
-                ? state.Equipment[ProtocolVehicle.EquipmentSlot].ItemId : 0;
-            networkWorld.SetPersonalVehicle(id);
         }
     }
 }

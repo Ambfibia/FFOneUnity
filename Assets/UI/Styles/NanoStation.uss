@@ -206,3 +206,10 @@
 .nano-preset-dialog .ff-button:hover, .nano-preset-dialog .ff-button:focus,
 .nano-presets .ff-button:hover, .nano-presets .ff-button:focus { color:rgb(0,36,65); }
 .nano-preset-cancel { width:144px; height:34px; margin-top:13px; align-self:center; }
+.nano-converter-options, .nano-converting .nano-preset-row { display:none; }
+.nano-converting .nano-converter-options { display:flex; align-items:center; }
+.nano-converter-option { width:240px; height:42px; margin-top:8px; flex-direction:row; align-items:center; justify-content:center; }
+.nano-converter-option .nano-style-name { font-size:14px; color:white; }
+.nano-converter-option:hover:enabled .nano-style-name,
+.nano-converter-option:focus .nano-style-name { color:rgb(0,36,65); }
+.nano-converter-option:disabled { opacity:0.45; }

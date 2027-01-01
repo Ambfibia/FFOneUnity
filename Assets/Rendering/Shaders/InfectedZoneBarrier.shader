@@ -87,13 +87,17 @@ Shader "FFOne/InfectedZoneBarrier"
             // survives magnification without projecting the 128x128 block edges.
             half3 Rings(float radius, float footprint, float light)
             {
-                UNITY_BRANCH if (radius >= 1) return 0;
-                float mip = log2(max(1, footprint * _MainTex_TexelSize.z * 0.5));
-                half4 tex = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_TrilinearClamp,
-                    float2(0.5 + radius * 0.5, 0.5), mip);
-                // Source fixed function: texture * primary DOUBLE, texture alpha.
-                // Fold the two coincident planes into the same additive pass.
-                return SRGBToLinear(saturate(LinearToSRGB(tex.rgb) * (2 * light))) * (2 * tex.a);
+                half3 result = 0;
+                UNITY_BRANCH if (radius < 1)
+                {
+                    float mip = log2(max(1, footprint * _MainTex_TexelSize.z * 0.5));
+                    half4 tex = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_TrilinearClamp,
+                        float2(0.5 + radius * 0.5, 0.5), mip);
+                    // Source fixed function: texture * primary DOUBLE, texture alpha.
+                    // Fold the two coincident planes into the same additive pass.
+                    result = SRGBToLinear(saturate(LinearToSRGB(tex.rgb) * (2 * light))) * (2 * tex.a);
+                }
+                return result;
             }
 
             half3 Layer(float3 radii, float3 footprint, float light)
@@ -104,14 +108,16 @@ Shader "FFOne/InfectedZoneBarrier"
 
             half3 Wave(float3 radii, float3 footprint, float age, float emission)
             {
-                UNITY_BRANCH if (age < 0 || age >= 1) return 0;
-                // The clip starts at 1/80 scale and eases at both ends.
-                float scale = lerp(1.0 / 80.5, 1, lerp(smoothstep(0, 1, age), age, 0.25));
-                // Use the same diffuse level on both faces and across corners.
-                float light = 0.5 * (1 - age) + emission * (1 - smoothstep(0, 1, age));
-                radii /= scale;
-                footprint /= scale;
-                return Layer(radii, footprint, light);
+                half3 result = 0;
+                UNITY_BRANCH if (age >= 0 && age < 1)
+                {
+                    // The clip starts at 1/80 scale and eases at both ends.
+                    float scale = lerp(1.0 / 80.5, 1, lerp(smoothstep(0, 1, age), age, 0.25));
+                    // Use the same diffuse level on both faces and across corners.
+                    float light = 0.5 * (1 - age) + emission * (1 - smoothstep(0, 1, age));
+                    result = Layer(radii / scale, footprint / scale, light);
+                }
+                return result;
             }
 
             half4 Frag(Varyings input) : SV_Target

@@ -47975,12 +47975,28 @@ MonoBehaviour:
   Speed: 11
   From: {x: -60.6947746, y: 0.349999994, z: -0.544095099}
   To: {x: 76.4453888, y: 0.400000036, z: -0.560256004}
-  Shape: 0
-  Center: {x: -61.0951614, y: 1.15483999e-07, z: -0.380357295}
-  Radius: 1.43523335
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000000041}
+--- !u!135 &3910000000041
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000000039}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1.43523335
+  m_Center: {x: -61.0951614, y: 1.15483999e-07, z: -0.380357295}
 --- !u!114 &3900000000044
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -47994,13 +48010,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 139000001
-  Center: {x: 0.0500000007, y: 1.70000029, z: 9.31322588e-11}
-  Radius: 1.9253732
+  volume: {fileID: 3910000000044}
   Power: 30
   Models:
   - {fileID: 1953970441}
   - {fileID: 680951815}
   - {fileID: 504072423}
+--- !u!135 &3910000000044
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000000042}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1.9253732
+  m_Center: {x: 0.0500000007, y: 1.70000029, z: 9.31322588e-11}
 --- !u!1 &3900000000001
 GameObject:
   m_ObjectHideFlags: 0
@@ -48468,6 +48504,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000000040}
   - component: {fileID: 3900000000041}
+  - component: {fileID: 3910000000041}
   m_Layer: 0
   m_Name: Zipline 139000000
   m_TagString: Untagged
@@ -48500,6 +48537,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000000043}
   - component: {fileID: 3900000000044}
+  - component: {fileID: 3910000000044}
   m_Layer: 0
   m_Name: Jump Pad 139000001
   m_TagString: Untagged

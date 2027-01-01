@@ -26,6 +26,7 @@ namespace FFOne.UI
         public event Action<int> UnignoreRequested;
         int blockedSelection = -1;
         bool modalOpen;
+        internal bool BlocksTabNavigation => Visible && (modalOpen || CapturingBinding);
 
         public SettingsWindow(VisualElement host, SettingsPreferences preferences, Action<string> playSound = null)
         {
@@ -59,7 +60,7 @@ namespace FFOne.UI
             cameraBack.clicked += () => ShowCamera(false);
             B("settings-apply").clicked += () => Execute(() => { Preferences.Apply(); Refresh(); });
             B("settings-save").clicked += () => Execute(() => { Preferences.Apply(); Hide(); });
-            foreach (string group in new[] { "graphics", "sound", "display", "gameplay", "colors", "social", "input", "camera", "admin-camera" })
+            foreach (string group in new[] { "graphics", "sound", "display", "gameplay", "colors", "social", "input", "camera", "admin-camera", "trials" })
             { string captured = group; B("default-" + group).clicked += () => Execute(() => { Preferences.Reset(captured); Refresh(); }); }
             window.Query<Button>(className: "option-radio").ForEach(BindRadio);
             window.Query<Slider>(className: "option-slider").ForEach(BindSlider);
@@ -104,6 +105,14 @@ namespace FFOne.UI
                     });
             }
             BindResolution(); BindPalettes(); BindMappings(); BindSpeedEffects(); BindUpscaler();
+            B("default-light").clicked += () => { Preferences.Set("input.light_bar", 100); Refresh(); };
+            BindChoice("shadow-refresh", new[]
+            {
+                ("ui.option.shadow.never", "Never"), ("ui.option.shadow.h12", "12 hours"),
+                ("ui.option.shadow.h6", "6 hours"), ("ui.option.shadow.h3", "3 hours"),
+                ("ui.option.shadow.h1", "1 hour"), ("ui.option.shadow.m30", "30 minutes"),
+                ("ui.option.shadow.m10", "10 minutes"), ("ui.option.shadow.live", "Real time")
+            }, () => Preferences.Get<int>("graphics.shadow_refresh"), i => Preferences.Set("graphics.shadow_refresh", i));
             BindChoice("nvidia-latency", new[]
             {
                 ("ui.option.common.off", "Off"), ("ui.option.common.on", "On"),
@@ -152,9 +161,8 @@ namespace FFOne.UI
             if (!(width > 0 && height > 0)) return;
             // cnOptionMode.OnGUI uses the shared center pivot. Keep the entire dialog reachable on narrow screens.
             float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / 1020, height / 638);
-            var uiScale = new Scale(new Vector3(scale, scale, 1));
-            window.style.scale = uiScale;
-            messageBox.style.scale = uiScale;
+            window.style.scale = new Scale(new Vector3(scale, scale, 1));
+            FFWidgets.LayoutPrompt(messageBox, width, height);
             window.style.left = (width - 1020 * scale) / 2; window.style.top = (height - 638 * scale) / 2;
         }
         void SelectTab(int selectedTab)
@@ -193,6 +201,7 @@ namespace FFOne.UI
         }
         void BindSlider(Slider slider)
         {
+            BindSliderInput(slider);
             bool nanoScale = slider.ClassListContains("option-nano-scale");
             if (slider.ClassListContains("option-speed-slider") || slider.ClassListContains("option-camera-fov") ||
                 slider.ClassListContains("option-volume-slider") || nanoScale)
@@ -209,16 +218,22 @@ namespace FFOne.UI
             if (slider.ClassListContains("option-scale-factor"))
             {
                 const string scaleKey = "display.ui_scale_factor";
+                var label = FFView.RequireClass<Label>(slider.parent, "option-scale-value");
                 slider.RegisterValueChangedCallback(e => Execute(() =>
                 {
                     Preferences.Set(scaleKey, e.newValue);
+                    label.text = Mathf.RoundToInt(e.newValue * 100) + "%";
                     B("settings-apply").SetEnabled(!Preferences.Clean);
                 }));
-                refreshers.Add(() => slider.SetValueWithoutNotify(Preferences.Get<float>(scaleKey)));
+                refreshers.Add(() =>
+                {
+                    slider.SetValueWithoutNotify(Preferences.Get<float>(scaleKey));
+                    label.text = Mathf.RoundToInt(slider.value * 100) + "%";
+                });
                 return;
             }
             string key = nanoScale ? "display.nano_scale" : slider.name;
-            if (nanoScale)
+            if (nanoScale || slider.ClassListContains("option-percent"))
             {
                 var percent = FFView.RequireClass<Label>(slider.parent, "option-nano-percent");
                 refreshers.Add(() => percent.text = Preferences.Get<int>(key) + "%");
@@ -226,7 +241,7 @@ namespace FFOne.UI
             slider.RegisterValueChangedCallback(e => Execute(() =>
             {
                 int step = Mathf.RoundToInt(e.newValue);
-                if (key.StartsWith("graphics.")) SetGraphics(key, step); else Preferences.Set(key, step);
+                if (key is "graphics.visibility" or "graphics.particles") SetGraphics(key, step); else Preferences.Set(key, step);
                 Refresh();
             }));
             refreshers.Add(() => slider.SetValueWithoutNotify(Preferences.Get<float>(key)));
@@ -276,7 +291,7 @@ namespace FFOne.UI
             const string generationKey = "graphics.frame_generation";
             string GeneratorLabel(int index) => index switch
             {
-                1 => "AMD FSR", 2 => "NVIDIA DLSS", _ => T("ui.option.common.off", "Off")
+                1 => "AMD FSR 3", 2 => "NVIDIA DLSS", _ => T("ui.option.common.off", "Off")
             };
             var generators = new List<int>();
             refreshers.Add(() =>
@@ -286,8 +301,9 @@ namespace FFOne.UI
                 int active = windowed && generators.Contains(selected) ? selected : 0;
                 generator.SetEnabled(generators.Count > 1 && windowed);
                 generator.SetCopy(GeneratorLabel(active));
-                generator.parent.tooltip = T("ui.option.graphics.frame_generation_hint",
-                    "Requires DirectX 12 and a windowed or borderless display.");
+                generator.parent.tooltip = Application.isEditor
+                    ? T("ui.option.graphics.frame_generation_editor", "Frame generation requires the Windows player.")
+                    : T("ui.option.graphics.frame_generation_hint", "Requires DirectX 12 and a windowed or borderless display.");
                 latency.SetEnabled(active != 2);
             });
             generator.clicked += () => Choose(generator, generators.Select(GeneratorLabel).ToArray(),

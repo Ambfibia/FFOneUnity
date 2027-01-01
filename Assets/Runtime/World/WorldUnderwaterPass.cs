@@ -21,7 +21,7 @@ namespace FFOne.World
             requiresIntermediateTexture = true;
         }
 
-        internal void Enqueue(Camera camera, Immersion sample)
+        internal void Enqueue(ScriptableRenderer renderer, Camera camera, Immersion sample)
         {
             if (!material) return;
             // Signed distances to the water plane are affine over the near plane.
@@ -35,7 +35,7 @@ namespace FFOne.World
             material.SetVector(Waterline, new Vector4(start, dx, dy, camera.nearClipPlane));
             material.SetVector(Parameters, new Vector4(sample.Strength, sample.Infected ? 1 : 0,
                 Mathf.Clamp01(sample.Depth / sample.Visibility), sample.Distortion));
-            camera.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(this);
+            renderer.EnqueuePass(this);
         }
 
         public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)

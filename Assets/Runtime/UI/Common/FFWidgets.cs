@@ -249,6 +249,15 @@ namespace FFOne.UI
             element.style.scale = new Scale(new Vector3(scale, scale, 1));
         }
 
+        internal static void LayoutPrompt(VisualElement panel, float width, float height)
+        {
+            if (!(width > 0 && height > 0)) return;
+            const int PanelWidth = 600, PanelHeight = 164;
+            var rect = new UnityEngine.Rect(((int)width - PanelWidth) / 2, ((int)height - PanelHeight) / 2, PanelWidth, PanelHeight);
+            float scale = Mathf.Min(RetrobutionLayout.Scale(height), width / PanelWidth);
+            ScaledRect(panel, rect, scale, new Vector2((int)width / 2, (int)height / 2));
+        }
+
         internal static void Skin(Button button, string normal, string hover)
         {
             FFStyle.Button(button, normal, hover);

@@ -46,6 +46,8 @@ namespace FFOne.UI
         {
             if (frame.PacketType == ProtocolAdministration.MissionEdit)
                 ApplyAdminMissionEdit(frame.Payload);
+            if (frame.PacketType == ProtocolAdministration.NpcDialogueEdit)
+                ApplyAdminDialogue(frame.Payload);
             pendingChatReply?.Invoke(frame);
         }
 
@@ -80,6 +82,8 @@ namespace FFOne.UI
         {
             if (socialClient?.World == null || socialClient.World.UserLevel > command.MaxUserLevel)
                 throw new InvalidOperationException(T("ui.chat_gameplay_actions.access_denied"));
+            if (stationRequest != null && command.Name is "nano_equip" or "nano_unequip" or "nanoArr" or "nanoskill")
+                throw new InvalidOperationException(T("ui.chat_gameplay_actions.chat_unavailable"));
             ArgumentException Usage() => new ArgumentException(command.Usage('/') +
                 T("ui.chat_gameplay_actions.example") + command.Example);
             int count = command.Name is "nano_equip" or "nanoskill" ? 2 : 1;
@@ -129,10 +133,11 @@ namespace FFOne.UI
                 case "equipitem" when id >= 0 && id < state.Inventory.Count:
                     var item = state.Inventory[id];
                     int slot = item.ItemType;
-                    if (slot is < 0 or > 6 || !session.CanMoveItem(ItemContainer.Inventory, id, ItemContainer.Equipment, slot) ||
+                    if (slot is < 0 or > 6 || !CanRequestItemMove ||
+                        !session.Inventory.CanMoveTo(ItemContainer.Inventory, id, ItemContainer.Equipment, slot) ||
                         GameplayUiCatalog.Load().Item(slot, item.ItemId, language)?.UnavailableTo(state) != false)
                         throw new InvalidOperationException(T("ui.chat_gameplay_actions.cannot_equip_this_item"));
-                    await AwaitChatReply(() => socialClient.SendItemMoveAsync(ItemContainer.Inventory, id, ItemContainer.Equipment, slot, socialToken),
+                    await AwaitChatReply(() => session.Inventory.MoveAsync(ItemContainer.Inventory, id, ItemContainer.Equipment, slot),
                         ProtocolInventory.MoveSuccess, p => p.Length == 40 && Protocol0104.Read32(p, 0) == (int)ItemContainer.Inventory &&
                             Protocol0104.Read32(p, 4) == id && Protocol0104.Read32(p, 20) == (int)ItemContainer.Equipment &&
                             Protocol0104.Read32(p, 24) == slot && Protocol0104.Read16(p, 30) == item.ItemId);

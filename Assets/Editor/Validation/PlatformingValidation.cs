@@ -6,7 +6,7 @@ namespace FFOne.Editor
         // The controller and both avatar overrides must be published in the same catalog.
         public static void Build()
         {
-            PlayerAnimatorSetup.Rebuild();
+            PlayerAnimatorSetup.Validate();
             NativeUiValidationBuild.BuildWithUpdatedContent();
         }
     }

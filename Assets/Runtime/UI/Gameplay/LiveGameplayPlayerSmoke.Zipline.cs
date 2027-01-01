@@ -28,7 +28,7 @@ namespace FFOne.UI
             await Wait(() => state.Snapshot.ActiveNanoSlot == 0 && world.LocalNano.Model, "Nano is visibly carried before entering the zipline");
             await frontend.LiveMoveTo(x, y, z);
             await Wait(() => Application.isFocused && world.IsReady && world.MovementEnabled && !world.InputBlocked &&
-                WorldZipline.Find(world.View, world.Player.position) != null, "authored overworld zipline trigger is under the focused gameplay player");
+                world.HasZiplineTarget, "authored overworld zipline trigger is under the focused gameplay player");
 
             worldTexture = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
             worldTexture.Create();
@@ -79,7 +79,7 @@ namespace FFOne.UI
                 Check(UpperEmpty(), "dismount does not resume the interrupted attack");
 
                 await frontend.LiveMoveTo(x, y, z);
-                await Wait(() => world.IsReady && WorldZipline.Find(world.View, world.Player.position) != null,
+                await Wait(() => world.IsReady && world.HasZiplineTarget,
                     "the same authored zipline remains usable after a detach");
                 await PressZiplineInput(keyboard, Key.Z);
                 Check(world.Ziplining, "authoritative player is riding before the gamepad jump");
@@ -92,7 +92,7 @@ namespace FFOne.UI
                     "gamepad A detaches the rider and the observer receives the detach packet");
                 Capture(worldTexture, "zipline-gamepad-detached");
                 await frontend.LiveMoveTo(x, y, z);
-                await Wait(() => world.IsReady && WorldZipline.Find(world.View, world.Player.position) != null,
+                await Wait(() => world.IsReady && world.HasZiplineTarget,
                     "the trigger remains usable after the gamepad detach");
                 firstBroadcast = peerFrames.Count;
                 await PressZiplineInput(keyboard, Key.Z);

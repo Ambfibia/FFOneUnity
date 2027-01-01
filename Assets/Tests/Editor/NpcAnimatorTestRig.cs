@@ -32,7 +32,7 @@ namespace FFOne.Tests
                 AssetDatabase.AddObjectToAsset(clip, controller);
                 clips.Add(clip);
             }
-            var extra = NpcAnimatorPublication.Bind(controller, clips, clips[0], new Dictionary<string, AnimationClip>());
+            var extra = NpcAnimatorPublication.Bind(controller, clips, clips[0]);
             AssetDatabase.SaveAssetIfDirty(controller);
             Animation = root.AddComponent<NativeNpcAnimator>();
             using var serialized = new SerializedObject(Animation);

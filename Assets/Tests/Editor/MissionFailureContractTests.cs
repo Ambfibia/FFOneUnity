@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -37,11 +38,11 @@ namespace FFOne.Tests
             var session = GameplayUiValidationData.Session();
             var catalog = WorldMissionCatalog.Load();
             var rule = catalog.Find(task);
-            Assert.False(GameplayUiController.CanHandInDirectly(rule, npc, session.Snapshot));
+            Assert.False(MissionRules.CanHandInDirectly(rule, npc, session.Snapshot));
             session.ApplyFrame(Frame(0x3100001c, task));
-            Assert.True(GameplayUiController.HasNpcMissions(npc, catalog, session.Snapshot));
-            Assert.AreEqual(direct, GameplayUiController.CanHandInDirectly(rule, npc, session.Snapshot));
-            Assert.False(GameplayUiController.CanHandInDirectly(rule, npc + 1, session.Snapshot));
+            Assert.True(MissionRules.HasNpcMissions(npc, catalog, session.Snapshot));
+            Assert.AreEqual(direct, MissionRules.CanHandInDirectly(rule, npc, session.Snapshot));
+            Assert.False(MissionRules.CanHandInDirectly(rule, npc + 1, session.Snapshot));
         }
 
         [Test]

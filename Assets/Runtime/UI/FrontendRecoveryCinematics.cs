@@ -150,10 +150,13 @@ namespace FFOne.UI
                 Require(Mathf.Abs(tutorial.ViewCamera.farClipPlane - 340) < .01f, "Tutorial camera lost the accepted native horizon.");
                 Vector4 renderedFog = Vector4.zero;
                 void ObserveFog(ScriptableRenderContext context, Camera view)
-                { if (view == tutorial.ViewCamera) renderedFog = Shader.GetGlobalVector("_FFWorldFog"); }
-                RenderPipelineManager.beginCameraRendering += ObserveFog;
+                {
+                    if (view == tutorial.ViewCamera && view.TryGetComponent<WorldCameraProjection>(out var projection))
+                        renderedFog = projection.RenderedFog;
+                }
+                RenderPipelineManager.endCameraRendering += ObserveFog;
                 try { await Frames(3); }
-                finally { RenderPipelineManager.beginCameraRendering -= ObserveFog; }
+                finally { RenderPipelineManager.endCameraRendering -= ObserveFog; }
                 Require(renderedFog.w >= Mathf.Sqrt(-Mathf.Log(.02f)) / tutorial.ViewCamera.farClipPlane - .00001f,
                     "The actual tutorial world render has no distance fog.");
                 Debug.Log($"TUTORIAL ENVIRONMENT PASSED: neighbor water={tutorial.WorldStream.NeighborWaterVisuals}; rendered fog={renderedFog}; far={tutorial.ViewCamera.farClipPlane}.");
@@ -661,12 +664,12 @@ namespace FFOne.UI
             Require(muzzle.GetComponentsInParent<Transform>().Any(t => t.name == "Bip01 Rweapon01" && t.localScale == Vector3.one),
                 "The animated tutorial hand rewrote the training weapon scale.");
             // The muzzle flash is immediate. The authored rifle sound fires at .25 s.
-            var attackCues = weapon.AttackSounds.Concat(weapon.ChargedAttackSounds).Distinct().ToArray();
-            await Wait(() => attackCues.Any(cue =>
-            {
-                var shot = combat.transform.Find("Native weapon sound " + cue)?.GetComponent<AudioSource>();
-                return shot && shot.clip && shot.pitch >= .9f && shot.pitch <= 1.1f;
-            }), "training weapon animation plays its authored attack cue within the original pitch range");
+            var attackClips = weapon.AttackSounds.Concat(weapon.ChargedAttackSounds)
+                .Select(NativeCombatEffect.CombatAudioAddress).Where(address => address != null).Distinct()
+                .Select(ContentAssets.Gameplay.Load<AudioClip>).ToArray();
+            await Wait(() => combat.GetComponentsInChildren<AudioSource>().Any(shot =>
+                shot.isPlaying && shot.clip && attackClips.Contains(shot.clip) && shot.pitch >= .9f && shot.pitch <= 1.1f),
+                "training weapon animation plays its authored attack cue within the original pitch range");
             Require(frontend.Root.Q("tutorial-gameplay-ui").enabledInHierarchy,
                 "Input-only blocking applied the disabled tint to the rendered tutorial HUD.");
             var tutorialHud = frontend.Root.Q("tutorial-gameplay-ui");

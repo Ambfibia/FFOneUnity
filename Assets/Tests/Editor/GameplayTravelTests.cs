@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using FFOne.UI;
@@ -363,12 +365,12 @@ namespace FFOne.Tests
         {
             var catalog = GameplayUiCatalog.Load();
             var combined = new GameplayItemState(2, 1, 67, (68 << 16) | 1, 0);
-            var appearance = GameplayUiController.CrocAppearance(catalog, combined, language);
+            var appearance = CrocRecipe.Appearance(catalog, combined, language);
             var stats = catalog.Item(combined.ItemType, combined.ItemId, language);
             Assert.AreEqual(68, appearance.ItemId);
             Assert.AreNotEqual(appearance.DefenseRating, stats.DefenseRating);
 
-            var root = FFView.InstantiateClass("ui/views/Retrobution/Inventory", "inventory-screen");
+            var root = FFView.LoadTemplate("ui/views/Retrobution/CrocWorkshop").Instantiate();
             FFView.RequireClass<Image>(root, "looks-preview-icon");
             FFView.RequireClass<Label>(root, "croc-result-level");
             foreach (string role in new[] { "croc-panel", "croc-success" })
@@ -395,8 +397,58 @@ namespace FFOne.Tests
             }
         }
 
-        static GameplayUiController.CrocRecipe Recipe(GameplayItemState looks, GameplayItemState stats, int gender = 1) =>
-            GameplayUiController.EvaluateCroc(looks, stats, gender, GameplayUiCatalog.Load(), WorldTravelCatalog.Load());
+        static CrocRecipe Recipe(GameplayItemState looks, GameplayItemState stats, int gender = 1) =>
+            CrocRecipe.Evaluate(looks, stats, gender, GameplayUiCatalog.Load(), WorldTravelCatalog.Load());
+
+        [Test]
+        public async Task CrocRequiresTheOutstandingPairBeforeCommittingEitherInventoryOrTaros()
+        {
+            var entry = GameplayUiValidationData.Entry();
+            entry.RawLoadData[66] = 1;
+            GameplayInventoryTests.Item(entry.RawLoadData, 244, 1, 67, 1);
+            GameplayInventoryTests.Item(entry.RawLoadData, 256, 1, 67, 1);
+            var session = GameplayUiValidationData.Session();
+            session.SetWorld(entry);
+            var before = session.Snapshot;
+            var recipe = Recipe(before.Inventory[0], before.Inventory[1]);
+            var inventory = session.Inventory;
+            int sent = 0, replies = 0;
+            inventory.CombineItems = (looks, stats) =>
+            {
+                Assert.AreEqual((0, 1), (looks, stats));
+                sent++;
+                return Task.CompletedTask;
+            };
+            inventory.Combined += _ => replies++;
+            ProtocolFrame Receipt(int stats) => new ProtocolFrame(ProtocolCroc.Ok,
+                ProtocolTravel.Words(0, 1 | (67 << 16), 67 << 16, 0, stats, 0, 0, 77, 1));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Receipt(1)));
+            Assert.True(await inventory.CombineAsync(recipe));
+            Assert.False(await inventory.CombineAsync(recipe));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Receipt(2)));
+            Assert.True(inventory.Combining);
+            Assert.AreSame(before, session.Snapshot);
+            var rejected = new ProtocolFrame(ProtocolCroc.Fail, ProtocolTravel.Words(2, 0, 1, 0, 0));
+            session.ApplyFrame(rejected);
+            Assert.AreSame(before, session.Snapshot);
+            Assert.False(inventory.Combining);
+            Assert.True(await inventory.CombineAsync(recipe));
+            session.ApplyFrame(Receipt(1));
+            Assert.AreEqual(77, session.Snapshot.Taros);
+            Assert.True(session.Snapshot.Inventory[1].IsEmpty);
+            Assert.False(await inventory.CombineAsync(recipe));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Receipt(1)));
+            Assert.AreEqual(2, sent);
+            Assert.AreEqual(2, replies);
+
+            session.SetWorld(entry);
+            Assert.True(await inventory.CombineAsync(recipe));
+            inventory.Tick(UnityEngine.Time.unscaledTime + 13);
+            Assert.False(inventory.Combining);
+            Assert.False(await inventory.CombineAsync(recipe));
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(Receipt(1)));
+            Assert.AreEqual(before.Taros, session.Snapshot.Taros);
+        }
 
         [Test]
         public void CrocRecombinationUsesVisibleStyleAndDonorStatsIndependently()

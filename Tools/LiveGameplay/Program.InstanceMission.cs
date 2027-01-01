@@ -5,8 +5,16 @@ static partial class Program
 {
     sealed class InstanceMissionAction
     {
-        public string kind;
-        public int task, npcType, npcX, npcY, npcZ, escortType, nextTask, item, slot;
+        public string kind { get; set; }
+        public int task { get; set; }
+        public int npcType { get; set; }
+        public int npcX { get; set; }
+        public int npcY { get; set; }
+        public int npcZ { get; set; }
+        public int escortType { get; set; }
+        public int nextTask { get; set; }
+        public int item { get; set; }
+        public int slot { get; set; }
     }
 
     static Task BeforeInstanceWarp(Probe p, InstanceCase item, InstanceEdge edge)

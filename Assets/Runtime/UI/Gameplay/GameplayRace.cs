@@ -192,9 +192,7 @@ namespace FFOne.UI
                 bool available=!raceTaken.Contains(id) && !raceInFlight.Contains(id);
                 ring.Show(available);
                 if (!available || racePending != 0 || RaceExitPending) continue;
-                var pos=state.WorldPosition;
-                pos.y = Mathf.Clamp(ring.WorldCenter.y, pos.y + .35f, pos.y + 1.45f);
-                if ((pos - ring.WorldCenter).sqrMagnitude <= Mathf.Pow(ring.Radius + .35f, 2)) _ = CollectRing(id);
+                if (cameraWorld && cameraWorld.Touching(ring)) _ = CollectRing(id);
             }
         }
 
@@ -232,7 +230,7 @@ namespace FFOne.UI
 
         VisualElement BuildRaceResult()
         {
-            var view = FFView.InstantiateClass(RaceHudView, "ff-race-finish");
+            var view = FFView.InstantiateRoot("ui/views/Retrobution/RaceFinish");
             int Read(int offset) => Protocol0104.Read32(raceResult, offset);
             string Copy(string key) => LocalizationCatalog.Lookup("ui.race.mode." + key, language);
             void SetLabel(VisualElement owner, string role, string text)

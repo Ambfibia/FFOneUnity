@@ -76,7 +76,7 @@ namespace FFOne.UI
             {
                 case ProtocolTrade.Accepted:
                     tradeChatHistory.Clear();
-                    RefreshTradeChat();
+                    tradeChatList?.Clear();
                     break;
                 // cnTrade.ReceivePacket uses the same cue for both participants.
                 // The registered clip address retains the original "Sucess" spelling.
@@ -143,8 +143,19 @@ namespace FFOne.UI
 
         void TradeCompleted(GameplayTradeState state)
         {
-            if (session.ApplyTradeReceipt(state.Receipt, state.OwnItems))
-                playSound?.Invoke("action_sucess");
+            if (!session.ApplyTradeReceipt(state.Receipt, state.OwnItems) || disposed) return;
+            playSound?.Invoke("action_sucess");
+            const string key = "content.tabledata.message.message.160.sz_string";
+            // A late settlement must not dismiss a newer offer.
+            if (prompt != null || TradeWindowActive)
+            {
+                ShowSystemChat(ChatLine.Localized(key));
+                return;
+            }
+            string message = T(key);
+            ShowPrompt(message.MessagePart(0), message.MessagePart(1), null, _ => Task.CompletedTask,
+                null, "ui/en/gameplay/system/messicon_trade", acknowledgementOnly: true);
+            playSound?.Invoke("affirmation_screen_popup");
         }
 
         void ShowPrompt(string title, string body, string value, Func<string, Task> yes, Func<Task> no,
@@ -190,24 +201,29 @@ namespace FFOne.UI
             int peerId = trade.Snapshot.PeerId;
             var portrait = FFView.RequireClass<Image>(root, "trade-other-portrait");
             GameplayNpcPortrait.ForPlayer(portrait, () => worldAnnotations?.FindActor(WorldEntityKind.Player, peerId));
-            var bag = FFView.InstantiateClass("ui/views/Retrobution/Inventory", "inventory-screen");
-            BindInventory(bag, false, () => _ = CancelTrade());
-            bag.AddToClassList("inventory-trade");
+            var bag = FFView.InstantiateRoot("ui/views/Retrobution/InventoryBag");
+            // The shard keeps items in their original bag slots until both players confirm.
+            BindInventory(bag, false, () => _ = CancelTrade(), readOnly: true);
             FFView.RequireClass<Button>(bag, "inventory-nanos-tab").SetEnabled(false);
             FFView.RequireClass<Button>(bag, "inventory-redeem").SetEnabled(false);
             FFView.RequireClass<Button>(bag, "inventory-trash").SetEnabled(false);
-            var destinations = new Button[ProtocolTrade.OfferSlots];
-            root.userData = destinations;
+            var own = FFView.RequireClass<VisualElement>(root, "ff-trade-offer--own");
+            var destinations = own.Query<Button>(className: "ff-trade-slot").ToList();
+            var inventory = FindInventorySlots(bag);
+            var bagPanel = FFView.RequireClass<VisualElement>(bag, "inventory-window");
+            for (int i = 0; i < session.Snapshot.Inventory.Count; i++)
+            {
+                int slot = i;
+                var cell = inventory.Bag[slot];
+                BindTradeTransfer(cell.Button, cell.Icon, () => ItemAt(ItemContainer.Inventory, slot),
+                    own, target => OfferTradeItem(slot, destinations.IndexOf(target)));
+            }
             for (int i = 0; i < ProtocolTrade.OfferSlots; i++)
             {
                 int slot = i;
-                destinations[i] = FFView.Require<Button>(root, "trade-own-slot-" + i);
-                destinations[i].clicked += () => {
-                    var state = trade?.Snapshot;
-                    if (state == null || state.OwnItems[slot].IsEmpty || state.Phase != GameplayTradePhase.Active) return;
-                    playSound?.Invoke("button");
-                    _ = RunTrade(() => tradeActions.RemoveItem(state.FromId, state.ToId, state.OwnItems[slot]));
-                };
+                var cell = destinations[i];
+                BindTradeTransfer(cell, FFView.RequireClass<Image>(cell, "ff-trade-item"),
+                    () => trade.Snapshot.OwnItems[slot], bagPanel, _ => RemoveTradeItem(slot));
                 FFView.Require<Button>(root, "trade-other-slot-" + i).SetEnabled(false);
             }
             FFView.Require<Button>(root, "trade-submit").clicked += () => {
@@ -227,7 +243,7 @@ namespace FFOne.UI
                         throw new ArgumentException(T("ui.trade_controller.invalid_amount_or_insufficient_taros"));
                     await tradeActions.Cash(state.FromId, state.ToId, amount);
                 }, () => Task.CompletedTask);
-                prompt.EnableQuantityInput(session.Snapshot.Taros, minimum: 0);
+                prompt.EnableTradeTaros(session.Snapshot.Taros, language);
             };
             BindTradeChat(root);
             FFView.Require<Label>(root, "trade-add-taros-label").SetCopy(T("ui.trade_controller.add_taros"));
@@ -248,6 +264,10 @@ namespace FFOne.UI
             FFView.Require<Label>(root, "trade-status-detail-label").text = state.OwnConfirmed ? T("ui.trade_controller.waiting_for_trade") : "";
             FFView.Require<Label>(root, "trade-submit-label").SetCopy(state.OtherConfirmed ? T("ui.trade_controller.accept") : T("ui.trade_controller.submit"));
             bool active = state.Phase == GameplayTradePhase.Active && !tradeSending;
+            var inventory = FindInventorySlots(root);
+            foreach (var cell in inventory.Bag) cell.Button.RemoveFromClassList("inventory-trade-offered");
+            foreach (var item in state.OwnItems)
+                if (!item.IsEmpty) inventory.Bag[item.InventorySlot].Button.AddToClassList("inventory-trade-offered");
             FFView.Require<Button>(root, "trade-submit").SetEnabled(active && !state.OwnConfirmed && tradeActions?.Confirm != null);
             FFView.Require<Button>(root, "trade-add-taros").SetEnabled(active && tradeActions?.Cash != null);
             var catalog = GameplayUiCatalog.Load();
@@ -278,28 +298,89 @@ namespace FFOne.UI
             return true;
         }
 
-        bool CanOfferItem(ItemContainer from, int sourceSlot)
+        void BindTradeTransfer<T>(Button cell, Image icon, Func<T> current, VisualElement destination, Action<Button> transfer)
+            where T : struct
         {
-            if (from != ItemContainer.Inventory || trade?.Snapshot.Phase != GameplayTradePhase.Active ||
-                tradeSending || tradeActions?.AddItem == null || interactionSuspended || prompt != null) return false;
-            foreach (var offered in trade.Snapshot.OwnItems)
-                if (!offered.IsEmpty && offered.InventorySlot == sourceSlot) return false;
-            return true;
+            T pressed = default;
+            int button = -1;
+            bool Ready() => Windows.Current == GameplayWindow.Trade && Windows.View.Contains(cell) &&
+                trade?.Snapshot.Phase == GameplayTradePhase.Active && !tradeSending && !inventoryPending &&
+                !interactionSuspended && !disposed && prompt == null && !cell.ClassListContains("inventory-trade-offered");
+            cell.RegisterCallback<NavigationSubmitEvent>(evt =>
+            {
+                evt.StopImmediatePropagation();
+                if (dragOwner == null && Ready()) transfer(null);
+            }, TrickleDown.TrickleDown);
+            cell.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button is not (0 or 1) || dragOwner != null || !Ready()) return;
+                evt.StopImmediatePropagation();
+                pressed = current();
+                button = evt.button;
+                dragOwner = cell;
+                dragPointer = evt.pointerId;
+                dragStart = evt.position;
+                cell.CapturePointer(evt.pointerId);
+            }, TrickleDown.TrickleDown);
+            cell.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (dragOwner != cell || evt.pointerId != dragPointer || icon.image == null ||
+                    dragImage == null && Vector2.Distance(dragStart, evt.position) < 4) return;
+                cell.AddToClassList("inventory-drag-source");
+                UpdateItemDragPreview(cell, icon, evt.position);
+            }, TrickleDown.TrickleDown);
+            cell.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (dragOwner != cell || evt.pointerId != dragPointer || evt.button != button) return;
+                evt.StopImmediatePropagation();
+                bool dragged = dragImage != null || Vector2.Distance(dragStart, evt.position) >= 4;
+                CancelItemDrag();
+                if (!Ready() || !pressed.Equals(current())) return;
+                if (!dragged)
+                {
+                    if (cell.worldBound.Contains(evt.position)) transfer(null);
+                    return;
+                }
+                var target = parent.panel?.Pick(evt.position);
+                if (target == null || target != destination && !destination.Contains(target)) return;
+                var targetButton = target as Button ?? target.GetFirstAncestorOfType<Button>();
+                if (targetButton == null || targetButton.ClassListContains("ff-trade-slot") ||
+                    targetButton.ClassListContains("inventory-bag-slot")) transfer(targetButton);
+            }, TrickleDown.TrickleDown);
+            cell.RegisterCallback<PointerCancelEvent>(evt =>
+            {
+                if (dragOwner == cell && evt.pointerId == dragPointer) CancelItemDrag();
+            });
+            cell.RegisterCallback<PointerCaptureOutEvent>(evt =>
+            {
+                if (dragOwner == cell && evt.pointerId == dragPointer) CancelItemDrag();
+            });
         }
 
-        bool TryTradeDrop(VisualElement target, ItemContainer from, int sourceSlot)
+        void RemoveTradeItem(int slot)
         {
-            if (Windows.Current != GameplayWindow.Trade) return false;
-            if (!CanOfferItem(from, sourceSlot) || Windows.View.userData is not Button[] destinations) return true;
-            var button = target as Button ?? target?.GetFirstAncestorOfType<Button>();
-            int slot = Array.IndexOf(destinations, button);
-            if (slot < 0 || !button.enabledInHierarchy) return true;
-            var state = trade.Snapshot; var item = session.Snapshot.Inventory[sourceSlot];
-            if (!state.OwnItems[slot].IsEmpty || item.IsEmpty) return true;
-            if (RejectCombinedTransfer(item, false)) return true;
+            var state = trade.Snapshot;
+            if (tradeActions?.RemoveItem == null || state.OwnItems[slot].IsEmpty) return;
+            playSound?.Invoke("button");
+            _ = RunTrade(() => tradeActions.RemoveItem(state.FromId, state.ToId, state.OwnItems[slot]));
+        }
+
+        void OfferTradeItem(int sourceSlot, int slot)
+        {
+            var state = trade.Snapshot;
+            var item = session.Snapshot.Inventory[sourceSlot];
+            if (tradeActions?.AddItem == null || item.IsEmpty) return;
+            if (slot < 0)
+            {
+                slot = 0;
+                while (slot < state.OwnItems.Count && !state.OwnItems[slot].IsEmpty) slot++;
+            }
+            if (slot >= state.OwnItems.Count || !state.OwnItems[slot].IsEmpty ||
+                state.OwnItems.Any(offered => !offered.IsEmpty && offered.InventorySlot == sourceSlot) ||
+                RejectCombinedTransfer(item, false)) return;
             var offer = new TradeItem(item.ItemType, item.ItemId, item.Quantity, sourceSlot, slot);
+            playSound?.Invoke("button");
             _ = RunTrade(() => tradeActions.AddItem(state.FromId, state.ToId, offer));
-            return true;
         }
 
         void DisposeTrade()

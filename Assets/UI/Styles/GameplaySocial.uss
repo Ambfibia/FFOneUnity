@@ -129,9 +129,10 @@
 .buddy-add-window { position:absolute; left:0px; top:0px; width:526px; height:164px; background-image:url("../Artwork/en/character/selection/controls/CSDeleteWindow.png"); -unity-background-scale-mode:stretch-to-fill; }
 .buddy-add-dialog { position:absolute; left:0; top:0; right:0; bottom:0; background-image:url("../Artwork/en/character/selection/controls/CSDeleteBG.png"); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:rgba(0,0,0,.75); }
 .player-name { position:absolute; left:14px; top:14px; width:180px; height:28px; font-size:12px; -unity-text-align:middle-left; }
-.player-menu { position:absolute; left:58%; top:27%; width:240px; height:326px; transform-origin:0 0; background-image:url("../Artwork/en/gameplay/interaction/player/window.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:14; -unity-slice-bottom:14; -unity-slice-right:14; -unity-slice-top:14; }
+/* The close-button socket belongs to the fixed upper right corner of the artwork. */
+.player-menu { position:absolute; left:58%; top:27%; width:240px; height:326px; transform-origin:0 0; background-image:url("../Artwork/en/gameplay/mission/journal/window.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:10; -unity-slice-bottom:10; -unity-slice-right:10; -unity-slice-top:10; }
 .player-interaction { position:absolute; left:0; top:0; right:0; bottom:0; }
-.player-menu-dismiss { position:absolute; left:206px; top:6px; width:26px; height:26px; background-image:url("../Artwork/en/Controls/close_normal.png"); -unity-background-scale-mode:stretch-to-fill; }
+.player-menu-dismiss { position:absolute; left:207px; top:0; width:30px; height:30px; background-image:url("../Artwork/en/Controls/close_normal.png"); -unity-background-scale-mode:stretch-to-fill; }
 .player-menu-dismiss:hover, .player-menu-dismiss:focus, .player-menu-dismiss:active { -unity-background-image-tint-color:yellow; }
 .player-menu-action:disabled { opacity:.5; }
 .player-action-icon { position:absolute; left:8px; top:8px; width:32px; height:32px; }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq;
 using FFOne.Content;
+using FFOne.World;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -75,15 +76,14 @@ namespace FFOne.UI
             redeem.SetEnabled(!readOnly);
             if (!readOnly) redeem.clicked += OpenRedeemCode;
 
-            Label LabelFor(string role) => FFView.RequireClass<Label>(root, role);
-            LabelFor("boost-caption").text = T("ui.inventory_presentation.boosts");
-            LabelFor("potion-caption").text = T("ui.inventory_presentation.potions");
+            var character = root.Q(className: "inventory-character");
+            if (character == null) return;
+            Label LabelFor(string role) => FFView.RequireClass<Label>(character, role);
             LabelFor("inventory-vehicle-heading").text = T("ui.inventory_presentation.vehicle");
             LabelFor("inventory-guide-heading").text = T("ui.inventory_presentation.guide");
             LabelFor("inventory-health-caption").text = T("ui.inventory_presentation.health");
             LabelFor("inventory-fusion-caption").text = T("ui.inventory_presentation.fusion_matter");
 
-            var character = FFView.RequireClass<VisualElement>(root, "inventory-character");
             var preview = new InventoryPreview(character);
             character.userData = preview;
             character.RegisterCallback<AttachToPanelEvent>(_ =>
@@ -127,12 +127,17 @@ namespace FFOne.UI
             readonly Image icon;
             public readonly Button Button;
             public int Id => content.ItemId;
+            public int Style = -1;
+            public readonly int[] Powers;
 
             public InventoryNanoSlot(VisualTreeAsset template, GameplayItemPresentation content)
             {
                 this.content = content;
-                Button = FFView.RequireClass<Button>(template.Instantiate(), "inventory-nano-collection-slot");
-                Button.RemoveFromHierarchy();
+                var skills = WorldSkillCatalog.Load();
+                Powers = GameplayUiCatalog.Load().Tunes(Id)
+                    .Select(tune => NanoPowerFamily(skills.Find(tune.Skill)?.Type ?? 0))
+                    .Where(power => power > 0).Distinct().ToArray();
+                Button = FFView.InstantiateRoot<Button>(template);
                 Button.name = "inventory-nano-" + Id;
                 icon = FFView.RequireClass<Image>(Button, "nano-slot-image");
             }
@@ -146,23 +151,73 @@ namespace FFOne.UI
             }
         }
 
+        // Target shapes share m_iSkillType. Revive and Recall also have separate group type IDs.
+        internal static int NanoPowerFamily(int type) => type switch { 26 => 16, 28 => 27, _ => type };
+
+        void BindNanoCollection(VisualElement root, InventorySlots slots)
+        {
+            var template = FFView.LoadTemplate("ui/views/Retrobution/NanoInventorySlot");
+            foreach (var content in GameplayUiCatalog.Load().Nanos(language))
+            {
+                var slot = new InventoryNanoSlot(template, content);
+                slot.Button.clicked += () => { playSound?.Invoke("button"); ShowNanoCard(root, slot.Id); };
+                slots.Nanos.Add(slot);
+            }
+            var groups = slots.NanoContainer.Query<VisualElement>(className: "nano-style-group").ToList();
+            var grids = groups.Select(group => FFView.RequireClass<VisualElement>(group, "nano-style-slots")).ToArray();
+            for (int i = 0; i < groups.Count; i++)
+                FFView.RequireClass<Label>(groups[i], "nano-style-name").text = T("ui.nano_style." + i);
+            var scroll = FFView.RequireClass<ScrollView>(root, "nano-inventory-grid");
+            var filter = FFView.RequireClass<DropdownField>(root, "nano-power-filter");
+            var powers = slots.Nanos.SelectMany(slot => slot.Powers).Distinct()
+                .OrderBy(power => T("ui.nano_filter." + power)).Prepend(0).ToArray();
+            filter.label = T("ui.nano_filter.label");
+            filter.choices = powers.Select(power => T("ui.nano_filter." + power)).ToList();
+            filter.SetValueWithoutNotify(filter.choices[0]);
+            filter.RegisterValueChangedCallback(_ =>
+            {
+                ApplyFilter();
+                scroll.scrollOffset = Vector2.zero;
+            });
+            slots.RebuildNanoGroups = () =>
+            {
+                foreach (var grid in grids) grid.Clear();
+                foreach (var slot in slots.Nanos) grids[slot.Style].Add(slot.Button);
+                ApplyFilter();
+            };
+
+            void ApplyFilter()
+            {
+                int family = filter.index >= 0 ? powers[filter.index] : 0;
+                var visible = new bool[groups.Count];
+                foreach (var slot in slots.Nanos)
+                {
+                    bool match = family == 0 || slot.Powers.Contains(family);
+                    slot.Button.EnableInClassList("nano-filtered", !match);
+                    if (match) visible[slot.Style] = true;
+                }
+                for (int i = 0; i < groups.Count; i++) groups[i].EnableInClassList("nano-filtered", !visible[i]);
+            }
+        }
+
         void RefreshNanoCollection(VisualElement root)
         {
             if (!root.ClassListContains("inventory-show-nanos") || root.userData is not InventorySlots slots) return;
             // Stamina updates don't change collection order, icons, focus or scroll position.
-            if (slots.Nanos.Count == 0)
-            {
-                foreach (var content in GameplayUiCatalog.Load().Nanos(language))
-                {
-                    var slot = new InventoryNanoSlot(slots.NanoTemplate, content);
-                    slot.Button.clicked += () => { playSound?.Invoke("button"); ShowNanoCard(root, slot.Id); };
-                    slots.NanoContainer.Add(slot.Button);
-                    slots.Nanos.Add(slot);
-                }
-            }
-            var owned = session.Snapshot.Nanos.Where(nano => nano.IsOwned).Select(nano => nano.Id).ToHashSet();
+            if (slots.Nanos.Count == 0) BindNanoCollection(root, slots);
+            var owned = session.Snapshot.Nanos.Where(n => n.IsOwned).ToDictionary(n => n.Id);
             string lockedSuffix = T("ui.inventory_presentation.not_acquired");
-            foreach (var slot in slots.Nanos) slot.Bind(owned.Contains(slot.Id), lockedSuffix);
+            bool regroup = false;
+            var catalog = GameplayUiCatalog.Load();
+            foreach (var slot in slots.Nanos)
+            {
+                slot.Bind(owned.TryGetValue(slot.Id, out var nano), lockedSuffix);
+                int style = nano.StyleOverride ?? catalog.NanoStyle(slot.Id) ?? 0;
+                if (style == slot.Style) continue;
+                slot.Style = style;
+                regroup = true;
+            }
+            if (regroup) slots.RebuildNanoGroups();
         }
 
         void RefreshInventoryPresentation(VisualElement root)

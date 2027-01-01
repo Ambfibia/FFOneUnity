@@ -1,0 +1,21 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/GameplayMail.uss" />
+  <Style src="../../Styles/GameplayInventory.uss" />
+  <Style src="../../Styles/GameplayVendor.uss" />
+  <Style src="../../Styles/GameplayCroc.uss" />
+  <Style src="../../Styles/StatefulControls.uss" />
+  <Style src="../../Styles/NanoStation.uss" />
+  <ui:Template name="Cabinet" src="InventoryCabinet.uxml" />
+  <ui:Template name="Equipment" src="InventoryEquipment.uxml" />
+  <ui:VisualElement name="inventory-root" class="retro-screen inventory-screen" picking-mode="Ignore">
+    <ui:VisualElement name="inventory-backdrop" class="ff-artwork inventory-backdrop" picking-mode="Ignore" />
+    <ui:VisualElement name="inventory-window" class="retro-control inventory-window retro-scrollbar">
+      <ui:VisualElement name="inventory-background" class="retro-control inventory-background" picking-mode="Ignore"></ui:VisualElement>
+      <ui:VisualElement name="inventory-character-background" class="retro-control inventory-character-background" picking-mode="Ignore"></ui:VisualElement>
+      <ui:Instance template="Cabinet" name="inventory-stuff" class="retro-control inventory-stuff" picking-mode="Position" />
+      <ui:Instance template="Equipment" name="equipment-panel" class="retro-control equipment-panel" picking-mode="Position" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

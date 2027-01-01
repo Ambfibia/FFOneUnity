@@ -13,6 +13,7 @@ namespace FFOne.Content
             readonly Vector3 forward;
             Vector3 lastPosition;
             Quaternion lastRotation;
+            Vector2 previousLook;
             float stillTime;
 
             internal HairPose(Transform head, Vector3 forward)
@@ -61,19 +62,22 @@ namespace FFOne.Content
                 foreach (var strand in strands) strand.initialized = false;
             }
 
-            internal void Tick(float delta, Transform avatar, bool standing)
+            internal void Tick(float delta, Transform avatar, bool standing, Vector2 look)
             {
                 // Idle breathing and foot stabilization move the head even at rest.
                 // Settle into the authored hair shape, but keep inertia on moving platforms.
                 bool still = standing && (avatar.position - lastPosition).sqrMagnitude < .000001f &&
-                    Quaternion.Angle(avatar.rotation, lastRotation) < .1f;
+                    Quaternion.Angle(avatar.rotation, lastRotation) < .1f &&
+                    (look - previousLook).sqrMagnitude <= 9f * delta * delta;
+                previousLook = look;
                 stillTime = still ? Mathf.Min(.3f, stillTime + delta) : 0;
                 lastPosition = avatar.position;
                 lastRotation = avatar.rotation;
                 float settled = Mathf.SmoothStep(0, 1, stillTime / .3f);
                 Vector3 gaze = head.TransformDirection(forward);
+                Vector3 wind = standing ? World.WorldWind.Velocity : Vector3.zero;
                 foreach (var strand in strands)
-                    if (strand.bound) strand.Step(gaze, delta, settled);
+                    if (strand.bound) strand.Step(gaze, delta, settled, wind);
             }
 
             sealed class Strand
@@ -92,7 +96,7 @@ namespace FFOne.Content
                     bindRotation = joint.localRotation;
                 }
 
-                internal void Step(Vector3 gaze, float delta, float settled)
+                internal void Step(Vector3 gaze, float delta, float settled, Vector3 wind)
                 {
                     // Discard the clip's canned swing. The head and preceding joint
                     // carry the rest direction, while the tip has world-space inertia.
@@ -101,6 +105,16 @@ namespace FFOne.Content
                     Vector3 rest = joint.TransformVector(localTip);
                     float length = rest.magnitude;
                     if (length < .0001f) return;
+                    // Bias the rest pose instead of waking the spring on every
+                    // idle frame. Wind transitions and gusts move the tail smoothly.
+                    if (wind.sqrMagnitude > .0001f)
+                    {
+                        var blown = rest + wind * (.09f * length);
+                        blown -= gaze * Mathf.Max(0, Vector3.Dot(blown, gaze));
+                        var target = Vector3.RotateTowards(rest, blown, .65f, 0).normalized * length;
+                        joint.rotation = Quaternion.FromToRotation(rest, target) * joint.rotation;
+                        rest = target;
+                    }
                     Vector3 travel = origin - lastRoot;
                     lastRoot = origin;
                     if (!initialized || settled >= 1 || delta > .1f || travel.sqrMagnitude > 1)

@@ -60,3 +60,29 @@
 
 /* Wrapping copy shared by gameplay, tutorial and frontend dialogs. */
 .ff-copy { margin:0; padding:0; white-space:normal; }
+
+/* The settings warning and in-game confirmations use the same system dialog. */
+.ff-prompt-backdrop { position:absolute; left:0; top:0; right:0; bottom:0; background-color:rgba(0,0,0,.55); }
+.ff-prompt-panel {
+    position:absolute; width:600px; height:164px; transform-origin:0 0;
+    background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
+}
+.ff-prompt-icon { position:absolute; left:60px; top:27px; width:62px; height:62px; }
+.ff-prompt-title, .ff-prompt-body {
+    position:absolute; left:140px; width:420px; -unity-text-align:upper-left; color:white; font-size:12px;
+}
+.ff-prompt-title { top:20px; height:23px; }
+.ff-prompt-body { top:48px; height:75px; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); }
+.ff-prompt-action {
+    position:absolute; top:124px; width:150px; height:25px; font-size:12px;
+    -unity-background-scale-mode:stretch-to-fill;
+    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
+}
+.ff-prompt-confirm {
+    left:414px; background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
+}
+.ff-prompt-confirm:hover, .ff-prompt-confirm:active {
+    background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
+}

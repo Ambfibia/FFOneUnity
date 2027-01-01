@@ -23,25 +23,16 @@ namespace FFOne.World
                 StopComputerLoop();
                 return;
             }
-            if (!computerLoop)
+            float gain = .7f * FrontendController.AudioGain(Preferences, "effects");
+            if (!computerLoop || !computerLoop.loop)
             {
-                computerLoop = GameAudio.AddSource(Player.gameObject, AudioBus.UI);
-                computerLoop.loop = true;
-                computerLoop.spatialBlend = 0;
-                computerLoop.clip = ContentAssets.Load<AudioClip>("audio/sfx/ui/invenlooping");
-                computerLoop.volume = .7f * FrontendController.AudioGain(Preferences, "effects");
-                computerLoop.Play();
+                var clip = ContentAssets.Load<AudioClip>("audio/sfx/ui/invenlooping");
+                if (clip) computerLoop = GameAudio.PlayLoop(Player.gameObject, computerLoop, clip, gain, AudioBus.UI);
             }
-            else computerLoop.volume = .7f * FrontendController.AudioGain(Preferences, "effects");
+            else computerLoop.volume = gain;
         }
 
-        void StopComputerLoop()
-        {
-            if (!computerLoop) return;
-            computerLoop.Stop();
-            Destroy(computerLoop);
-            computerLoop = null;
-        }
+        void StopComputerLoop() => GameAudio.StopLoop(computerLoop);
 
         void ClearComputer()
         {
@@ -80,7 +71,7 @@ namespace FFOne.Content
                 computerPose = pose;
                 computerCamera = camera;
                 ComputerId = pose switch { "board_inven" => 833, "scooter_inven" => 834, _ => 425 };
-                SetWeaponVisible(false);
+                RefreshWeaponVisibility();
                 PlayLocomotion("inven");
             }
         }
@@ -115,7 +106,7 @@ namespace FFOne.Content
             }
             computerAssets?.Dispose();
             computerAssets = null;
-            SetWeaponVisible(PersonalVehicleId == 0 && !ziplinePresentation && !launcherPresentation && skywayModel == null && !HasActiveEmote);
+            RefreshWeaponVisibility();
         }
     }
 }

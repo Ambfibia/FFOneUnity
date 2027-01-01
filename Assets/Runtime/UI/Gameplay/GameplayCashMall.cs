@@ -10,10 +10,8 @@ namespace FFOne.UI
         VisualElement BuildCashMall()
         {
             const string art = "ui/en/cashmall/", vendor = "ui/en/vendor/";
-            const string inventoryView = "ui/views/Retrobution/Inventory";
-            var root = FFView.InstantiateClass(inventoryView, "inventory-screen");
+            var root = FFView.InstantiateRoot("ui/views/Retrobution/InventoryService");
             BindInventory(root, false, () => Windows.Close(), true);
-            FFView.RequireClass<VisualElement>(root, "inventory-character").RemoveFromHierarchy();
             var shell = FFView.RequireClass<VisualElement>(root, "inventory-window");
             var panel = Group(shell, "cashmall-panel"); Rect(panel, 0, 0, 498, 653);
             string Copy(string key) => LocalizationCatalog.Lookup("ui.cashmall." + key, language);
@@ -21,7 +19,7 @@ namespace FFOne.UI
             Image(panel, "cash-info", vendor + "info", 3, 9, 481, 87);
             Label(panel, "cash-title", Copy("title"), 14, 10, 150, 20, false, 12);
             var list = Group(panel, "cash-list"); Rect(list, 11, 132, 486, 528);
-            var skin = FFView.InstantiateClass(inventoryView, "ff-cashmall-list-skin");
+            var skin = FFView.InstantiateRoot("ui/views/Retrobution/CashMallList");
             FFView.RequireClass<Label>(skin, "ff-cashmall-status").text = T("ui.cash_mall.the_shop_is_currently_unavailable");
             list.Add(skin);
             Image(list, "cash-divider", art + "back-bar", 0, 20, 486, 13);

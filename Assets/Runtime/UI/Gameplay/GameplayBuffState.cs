@@ -1,3 +1,4 @@
+using System;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
@@ -46,12 +47,32 @@ namespace FFOne.UI
     }
     public sealed partial class GameplayUiSession
     {
+        internal BuffState Buffs { get; private set; } = new();
+        internal event Action<int> PeriodicHealing;
+        internal event Action GroupRevivalRequested;
+        internal event Action<int, int, int, int> NanoRelocation;
+
         bool ApplyBuffFrame(ProtocolFrame frame)
         {
-            if (frame.PacketType == ProtocolItemUse.PresetFailed)
+            if (frame.PacketType is ProtocolItemUse.PresetFailed or ProtocolItemUse.ConversionFailed)
             {
                 Protocol0104.RequireSize(frame.Payload, 4);
+                Inventory.FinishUse(frame.PacketType == ProtocolItemUse.PresetFailed
+                    ? ProtocolItemUse.PresetApplied : ProtocolItemUse.NanoConverted, true);
                 return true;
+            }
+            if (frame.PacketType == ProtocolItemUse.NanoConverted)
+            {
+                var result = ProtocolItemUse.ReadConversion(frame.Payload);
+                foreach (var nano in Snapshot.Nanos)
+                {
+                    if (nano.Id != result.id) continue;
+                    var changed = new GameplayNanoState(nano.BankIndex, nano.Id, nano.SkillId, nano.Stamina, result.style);
+                    Publish(Snapshot.WithUsedItem(result.item).WithNanos(new[] { changed }));
+                    Inventory.FinishUse(ProtocolItemUse.NanoConverted, false, result.item.Slot);
+                    return true;
+                }
+                throw new ProtocolException("Converted Nano is absent from the book.");
             }
             if (frame.PacketType == ProtocolItemUse.PresetApplied)
             {
@@ -59,6 +80,7 @@ namespace FFOne.UI
                 ValidateActive(result.active, result.ids);
                 // Publish the bag and all three slots together, even for cyclic swaps.
                 Publish(Snapshot.WithUsedItem(result.item).WithNanos(System.Array.Empty<GameplayNanoState>(), result.ids, result.active));
+                Inventory.FinishUse(ProtocolItemUse.PresetApplied, false, result.item.Slot);
                 return true;
             }
             if (frame.PacketType == ProtocolBuff.RadarTarget)
@@ -70,22 +92,36 @@ namespace FFOne.UI
             }
             if (ProtocolItemUse.TryDecode(frame, out var item))
             {
-                if (item.Failed) return true;
+                if (item.Failed)
+                {
+                    Inventory.FinishUse(ProtocolItemUse.Success, true);
+                    return true;
+                }
                 var usedState = Snapshot;
                 if (item.Own && item.PlayerId == usedState.PlayerId) usedState = usedState.WithUsedItem(item);
                 foreach (var effect in item.Effects)
                     if (effect.Kind == WorldEntityKind.Player && effect.Id == usedState.PlayerId)
                     { usedState = usedState.WithBuffEffect(effect); if (effect.Hp.HasValue) usedState = usedState.WithHealth(effect.Hp.Value); }
-                Publish(usedState); return true;
+                Publish(usedState);
+                if (item.Own && item.PlayerId == usedState.PlayerId)
+                    Inventory.FinishUse(ProtocolItemUse.Success, false, item.Slot);
+                return true;
             }
-            if (ProtocolBuff.TryUpdate(frame, out var buff)) { Publish(Snapshot.WithCondition(buff.Condition)); return true; }
+            if (ProtocolBuff.TryUpdate(frame, out var buff))
+            {
+                Buffs.Apply(buff, Time.unscaledTimeAsDouble);
+                Publish(Snapshot.WithCondition(buff.Condition));
+                return true;
+            }
             if (ProtocolBuff.TryNanoCondition(frame, Snapshot.PlayerId, out int nanoCondition))
             { Publish(Snapshot.WithCondition(nanoCondition)); return true; }
             if (!ProtocolBuff.TryEffects(frame, out var effects)) return false;
             var next = Snapshot;
+            int healing = 0;
             foreach (var effect in effects)
                 if (effect.Kind == WorldEntityKind.Player && effect.Id == next.PlayerId)
                 {
+                    healing += effect.HealedHp;
                     if (effect.Hp.HasValue) next = next.WithHealth(effect.Hp.Value);
                     // FFOne keeps the combat interval alive on local infection ticks.
                     if (ProtocolBuff.IsInfectionTick(frame, next.PlayerId))
@@ -98,7 +134,9 @@ namespace FFOne.UI
                         { next = next.WithNanos(new[] { new GameplayNanoState(nano.BankIndex, nano.Id, nano.SkillId, effect.NanoStamina.Value) }, active: effect.NanoDeactivated ? -1 : null); break; }
                     }
                 }
-            Publish(next); return true;
+            Publish(next);
+            if (healing > 0) PeriodicHealing?.Invoke(healing);
+            return true;
         }
     }
 }

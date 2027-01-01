@@ -41,6 +41,9 @@ namespace FFOne.UI
             select.SetValueWithoutNotify(options[index]);
             source.SetValueWithoutNotify(options[(index + 1) % options.Count]);
             var rows = Find<ScrollView>("rows");
+            var tooltip = Find<Label>("tooltip");
+            rows.verticalScroller.valueChanged += _ => HideTooltip();
+            rows.RegisterCallback<PointerDownEvent>(_ => HideTooltip(), TrickleDown.TrickleDown);
             var chart = Find<VisualElement>("graph");
             var summary = Find<Label>("summary");
             var walkHint = Find<Label>("walk-hint");
@@ -68,19 +71,38 @@ namespace FFOne.UI
             select.RegisterValueChangedCallback(_ => Show(false));
             chart.generateVisualContent += context => DrawAcceleration(context.painter2D, chart.contentRect, points);
             Show(false);
-            return Hint;
+            return () =>
+            {
+                HideTooltip();
+                Hint();
+            };
 
             GameplayItemPresentation Item() => catalog[select.index];
             MotionProfile Profile() => draft.For(walking ? 0 : Item().ItemId);
             float Maximum() => Profile().Get(MotionField.TopSpeed, Item().VehicleSpeed);
-            float Default(MotionField field) => MotionProfile.Default(field, Item().VehicleSpeed, locationDebugWorld?.Preferences);
+            float Default(MotionField field) => MotionProfile.Default(field,
+                field == MotionField.DownhillBonusClasses ? Maximum() : Item().VehicleSpeed, locationDebugWorld?.Preferences);
             string Format(float value, string format = "0.0") => value == -1 ? "-1" :
                 value.ToString(format, CultureInfo.InvariantCulture).Replace('.', language == "ru" ? ',' : '.');
 
             void Hint() => status(Text(invalid.Count == 0 ? "hint" : "invalid"), invalid.Count != 0);
 
+            void HideTooltip() => tooltip.AddToClassList("ff-admin-hidden");
+
+            void ShowTooltip(string help, IPointerEvent pointer)
+            {
+                if (pointer.pressedButtons != 0) return;
+                var point = panel.WorldToLocal(pointer.position);
+                tooltip.text = help;
+                tooltip.style.left = point.x;
+                tooltip.style.top = point.y;
+                tooltip.EnableInClassList("ff-motion-tooltip-above", point.y > panel.contentRect.center.y);
+                tooltip.RemoveFromClassList("ff-admin-hidden");
+            }
+
             void Show(bool foot)
             {
+                HideTooltip();
                 invalid.Clear();
                 copy.SetEnabled(source.index != select.index);
                 if (foot == walking && refresh.Count > 0)
@@ -105,9 +127,11 @@ namespace FFOne.UI
                 }
                 else
                 {
+                    Row(MotionField.VehicleType, "vehicle_type");
+                    Row(MotionField.VehicleClass, "vehicle_class");
                     Row(MotionField.TopSpeed, "top_speed");
                     Row(MotionField.UphillPenalty, "uphill_penalty");
-                    Row(MotionField.DownhillBonus, "downhill_bonus");
+                    Row(MotionField.DownhillBonusClasses, "downhill_bonus");
                     Row(MotionField.JumpPenalty, "jump_penalty");
                     Row(MotionField.RunBonus, "run_bonus");
                     Row(MotionField.Rate0, "rate");
@@ -116,7 +140,7 @@ namespace FFOne.UI
                     Row(MotionField.Rate1500, "rate");
                     Row(MotionField.Rate1500, "seconds");
                     Row(MotionField.Brake, "brake");
-                    Row(MotionField.TurnLoss, "turn_loss");
+                    Row(MotionField.TurnLossPercent, "turn_loss");
                     Row(MotionField.FallAcceleration, "fall_acceleration");
                     Row(MotionField.AirSteering, "air_steering", true);
                     Row(MotionField.CanJump, "can_jump", true);
@@ -127,6 +151,9 @@ namespace FFOne.UI
                     Row(MotionField.Resistance, "resistance");
                     Row(MotionField.CollisionReaction, "collision_reaction");
                     Row(MotionField.CollisionPenalty, "collision_penalty");
+                    Row(MotionField.PostCollisionDuration, "post_collision_duration");
+                    Row(MotionField.PostCollisionPenalty, "post_collision_penalty");
+                    Row(MotionField.AirActivation, "air_activation", true);
                 }
                 Update();
             }
@@ -134,10 +161,14 @@ namespace FFOne.UI
             void Row(MotionField field, string key, bool checkbox = false)
             {
                 var row = FFView.InstantiateClass("ui/views/Retrobution/AdminMotionRow", "ff-motion-row");
+                string help = Text("help_" + key);
+                row.RegisterCallback<PointerEnterEvent>(e => ShowTooltip(help, e));
+                row.RegisterCallback<PointerMoveEvent>(e => ShowTooltip(help, e), TrickleDown.TrickleDown);
+                row.RegisterCallback<PointerLeaveEvent>(_ => HideTooltip());
                 var label = FFView.RequireClass<Label>(row, "ff-motion-label");
                 var number = FFView.RequireClass<TextField>(row, "ff-motion-number");
                 var toggle = FFView.RequireClass<Toggle>(row, "ff-motion-check");
-                var reaction = FFView.RequireClass<DropdownField>(row, "ff-motion-reaction");
+                var dropdown = FFView.RequireClass<DropdownField>(row, "ff-motion-option");
                 var reset = FFView.RequireClass<Button>(row, "ff-motion-reset");
                 int ordinal = refresh.Count + 1;
                 reset.text = Text("reset");
@@ -148,22 +179,25 @@ namespace FFOne.UI
                     Update();
                 };
                 toggle.EnableInClassList("ff-admin-hidden", !checkbox);
-                bool choice = field == MotionField.CollisionReaction;
+                bool choice = field is MotionField.VehicleType or MotionField.VehicleClass or MotionField.CollisionReaction;
                 number.EnableInClassList("ff-admin-hidden", checkbox || choice);
                 if (choice)
                 {
-                    reaction.choices = new List<string>
+                    var (role, keys) = field switch
                     {
-                        Text("collision_stop"), Text("collision_dismount"),
-                        Text("collision_reflect"), Text("collision_reflect_turn")
+                        MotionField.VehicleType => ("type", new[] { "type_board", "type_scooter", "type_glider", "type_car" }),
+                        MotionField.VehicleClass => ("class", new[] { "class_normal", "class_racing", "class_offroad", "class_road", "class_turbo" }),
+                        _ => ("reaction", new[] { "collision_stop", "collision_dismount", "collision_reflect", "collision_reflect_turn" })
                     };
-                    reaction.RegisterValueChangedCallback(_ =>
+                    dropdown.AddToClassList("ff-motion-" + role);
+                    dropdown.choices = keys.Select(Text).ToList();
+                    dropdown.RegisterValueChangedCallback(_ =>
                     {
-                        Profile().Set(field, reaction.index);
+                        Profile().Set(field, dropdown.index);
                         Update();
                     });
                 }
-                else reaction.RemoveFromHierarchy();
+                else dropdown.RemoveFromHierarchy();
                 toggle.RegisterValueChangedCallback(change =>
                 {
                     Profile().Set(field, change.newValue ? 1 : 0);
@@ -223,7 +257,15 @@ namespace FFOne.UI
                     label.text = ordinal + ". " + caption;
                     bool error = invalid.TryGetValue(field, out var input) && input == number;
                     if (choice)
-                        reaction.SetValueWithoutNotify(reaction.choices[(int)profile.CollisionReaction]);
+                    {
+                        int selected = field switch
+                        {
+                            MotionField.VehicleType => (int)profile.VehicleType,
+                            MotionField.VehicleClass => (int)profile.Class,
+                            _ => (int)profile.CollisionReaction
+                        };
+                        dropdown.SetValueWithoutNotify(dropdown.choices[selected]);
+                    }
                     else if (checkbox)
                         toggle.SetValueWithoutNotify(profile.Get(field, field == MotionField.InstantTurn ? 0 : 1) > 0);
                     else if (number != editing && !error)
@@ -267,6 +309,7 @@ namespace FFOne.UI
                 var donor = catalog[source.index];
                 var profile = draft.For(donor.ItemId);
                 Profile().CopyFrom(profile);
+                Profile().Set(MotionField.VehicleType, (int)profile.VehicleType);
                 Profile().Set(MotionField.TopSpeed, profile.Get(MotionField.TopSpeed, donor.VehicleSpeed));
                 invalid.Clear();
                 Update();

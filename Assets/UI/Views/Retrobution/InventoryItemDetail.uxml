@@ -1,4 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="Ratings" src="InventoryRatings.uxml" />
   <ui:VisualElement class="inventory-detail-window">
     <ui:VisualElement class="retro-style-2bc5d862fece3e93 inventory-detail-tag" picking-mode="Ignore">
       <ui:VisualElement class="retro-background" picking-mode="Ignore" />
@@ -12,7 +13,9 @@
       </ui:VisualElement>
       <ui:Label class="inventory-detail-title" picking-mode="Ignore" enable-rich-text="false" />
       <ui:Label class="inventory-detail-level" picking-mode="Ignore" />
-      <ui:VisualElement class="inventory-detail-ratings" picking-mode="Ignore" />
+      <ui:VisualElement class="inventory-detail-ratings" picking-mode="Ignore">
+        <ui:Instance template="Ratings" class="retro-control croc-details croc-result-details" picking-mode="Ignore" />
+      </ui:VisualElement>
       <ui:ScrollView class="inventory-detail-description-box retro-scrollbar retro-scrollbar-short" horizontal-scroller-visibility="Hidden" mouse-wheel-scroll-size="16">
         <ui:Label class="inventory-detail-description" enable-rich-text="false" />
       </ui:ScrollView>

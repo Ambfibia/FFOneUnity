@@ -30,10 +30,7 @@ namespace FFOne.World
         WorldAnimationPlayer player;
         WorldAnimationRig instance;
         static readonly ProfilerMarker bindAnimation = new("FFOne.World.BindAnimation");
-        WorldStreamer loadingStream;
-        int activationFrame;
-        internal bool Preparing => loadingStream;
-        internal Exception PreparationError { get; private set; }
+        WorldStreamer.CellPreparation preparation;
         internal bool Ready => player != null;
         internal int TransformChannels => player?.TransformChannels ?? 0;
         internal int MaterialCurves => player?.MaterialCurves ?? 0;
@@ -42,17 +39,12 @@ namespace FFOne.World
         {
             // Physics and always-running animations still need their authored start order.
             if (AnimateOnlyIfVisible && !AnimatePhysics)
-            {
-                var stream = WorldStreamer.ForScene(gameObject.scene);
-                if (stream && !stream.Tutorial && stream.CanMove)
-                {
-                    loadingStream = stream;
-                    activationFrame = Time.frameCount;
-                    return;
-                }
-            }
-            Bind();
+                preparation = WorldStreamer.PreparationFor(gameObject.scene);
+            if (preparation == null) Bind();
         }
+
+        void OnEnable() => preparation?.Register();
+        void OnDisable() => preparation?.Unregister();
 
         void Bind()
         {
@@ -63,12 +55,13 @@ namespace FFOne.World
 
         void Update()
         {
-            if (loadingStream)
+            if (preparation != null)
             {
-                if (Time.frameCount == activationFrame || !loadingStream.TryBeginAnimationSetup()) return;
-                loadingStream = null;
-                try { Bind(); }
-                catch (Exception error) { PreparationError = error; }
+                if (!preparation.TryBegin()) return;
+                var cell = preparation;
+                preparation = null;
+                try { Bind(); cell.Unregister(); }
+                catch (Exception error) { cell.Unregister(error); }
             }
             if (PlayAutomatically) player?.Update(Time.deltaTime);
         }

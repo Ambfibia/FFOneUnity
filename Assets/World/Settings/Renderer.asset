@@ -25,12 +25,13 @@ MonoBehaviour:
     probeSamplingDebugTexture: {fileID: 0}
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
+  - {fileID: 7147794113345933801}
   - {fileID: 7833122117494664109, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
   - {fileID: 4018071986318592954, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
   - {fileID: 810945397461483501, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
   - {fileID: 5277348260735692034}
   - {fileID: 6115199359836592268}
-  m_RendererFeatureMap: ad6b866f10d7b46cbacb77d22e0fc337edffeddb8a0e410b022d2d5548e83c498c98c1056b8ddd54
+  m_RendererFeatureMap: e9d19c1de0103263ad6b866f10d7b46cbacb77d22e0fc337edffeddb8a0e410b022d2d5548e83c498c98c1056b8ddd54
   m_UseNativeRenderPass: 0
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -100,3 +101,19 @@ MonoBehaviour:
   passIndex: 0
   bindDepthStencilAttachment: 0
   m_Version: 1
+--- !u!114 &7147794113345933801
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d713ca151b054c698869970d4d70fb38, type: 3}
+  m_Name: World rendering
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRenderFeature
+  m_Active: 1
+  characterOutlines:
+  - {fileID: 4018071986318592954, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}
+  - {fileID: 810945397461483501, guid: f288ae1f4751b564a96ac7587541f7a2, type: 2}

@@ -100716,13 +100716,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 29000000
-  Center: {x: -0.0514155701, y: 1.8999995, z: 0.0464212038}
-  Radius: 1
+  volume: {fileID: 3910000000530}
   Power: 13
   Models:
   - {fileID: 1408214987}
   - {fileID: 1160289423}
   - {fileID: 889393339}
+--- !u!135 &3910000000530
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000000528}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1
+  m_Center: {x: -0.0514155701, y: 1.8999995, z: 0.0464212038}
 --- !u!1 &3900000000001
 GameObject:
   m_ObjectHideFlags: 0
@@ -106567,6 +106587,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000000529}
   - component: {fileID: 3900000000530}
+  - component: {fileID: 3910000000530}
   m_Layer: 0
   m_Name: Jump Pad 29000000
   m_TagString: Untagged

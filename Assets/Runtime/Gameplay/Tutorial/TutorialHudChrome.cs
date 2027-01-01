@@ -56,7 +56,9 @@ namespace FFOne.Tutorial
                     new[] { catalog.NpcPortrait(actor.NpcType), catalog.NpcPortrait(actor.NpcType, "ru") }))
                 .Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal);
             await Task.WhenAll(addresses.Select(value => (Task)ContentAssets.GetAsync<Texture2D>(value, cancellation))
-                .Append(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/ChatRow", cancellation))
+                .Concat(new[] { "TutorialPresentation", "GameplayHud", "GameplayNanoHud", "GameplayBuffEffects",
+                    "GameplayMinimap", "CombatHud", "TargetHud", "TargetReticle", "WorldSpeech", "Chat", "ChatRow" }
+                    .Select(view => ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/" + view, cancellation)))
                 .Append(ContentAssets.GetAsync<AudioClip>("audio/sfx/nano/nano_creation_complete", cancellation))
                 .Concat(new[] { "mission_completed", "mission_accepted", "task_completed", "comm_slidein", "comm_slideout",
                     "open_screen", "close_screen", "tab_click01", "zoom_in", "zoom_out",
@@ -98,8 +100,6 @@ namespace FFOne.Tutorial
         bool AppendTutorialChat(string text, string tone = null)
         {
             if (!tutorialNpcMessagesInChat || tutorialChatHistory == null || string.IsNullOrWhiteSpace(text)) return false;
-            var rows = tutorialChatHistory.contentContainer;
-            if (rows.childCount >= 50) rows.RemoveAt(0);
             // Spoken guidance and NPC dialogue are transcripts, even if a subtitle has a key.
             var source = tone == "instruction" ? LocalizedText.Source(text) : null;
             var line = source != null && source.Key.StartsWith("tutorial.instruction.", StringComparison.Ordinal)
@@ -114,7 +114,9 @@ namespace FFOne.Tutorial
             if (currentTask == next) return;
             var missions = WorldMissionCatalog.Load();
             var previous = missions.Find(currentTask);
-            if (previous != null && next > 0 && !previous.IsFinal) playHudSound?.Invoke(GameplayMissionProgression.CompletionSound(false));
+            // The first mission plays its own completion cue on reward confirmation.
+            if (previous != null && (next == 0 || !previous.IsFinal))
+                playHudSound?.Invoke(GameplayMissionProgression.CompletionSound(next == 0));
             if (previous != null)
                 PublishTutorialDialogue(previous, previous.IsFinal ? GameplayMissionEdge.Complete : GameplayMissionEdge.Success);
             currentTask = next;
@@ -160,7 +162,7 @@ namespace FFOne.Tutorial
         {
             DismissTutorialBubble();
             bubbleSpeaker = speaker;
-            missionBubble = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-speech");
+            missionBubble = FFView.InstantiateRoot("ui/views/Retrobution/WorldSpeech");
             missionBubble.AddToClassList("world-speech--quest");
             missionBubbleTail = FFView.RequireClass<VisualElement>(missionBubble, "world-speech-tail");
             missionBubbleText = FFView.RequireClass<Label>(missionBubble, "world-speech-copy");

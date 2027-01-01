@@ -164,12 +164,14 @@ Shader "FFOne/NativeWater"
                 float4 arcGradients = float4(ddx(arcUV), ddy(arcUV));
                 float footprint = max(length(gradients.xy), length(gradients.zw));
                 half fine = 1 - smoothstep(.018, .09, footprint);
-                UNITY_BRANCH
-                if (fine <= 0) return float3(mass, 0, 0);
-
-                float bubbles = FusionLayer(uv - float2(0, clock * .15), gradients, a, b, c, weights).g;
-                float arcs = FusionLayer(arcUV, arcGradients, a, b, c, weights).b;
-                return float3(mass, LinearToSRGB(float2(bubbles, arcs)) * (.2 + activity) * fine);
+                float2 detail = 0;
+                UNITY_BRANCH if (fine > 0)
+                {
+                    float bubbles = FusionLayer(uv - float2(0, clock * .15), gradients, a, b, c, weights).g;
+                    float arcs = FusionLayer(arcUV, arcGradients, a, b, c, weights).b;
+                    detail = LinearToSRGB(float2(bubbles, arcs)) * (.2 + activity) * fine;
+                }
+                return float3(mass, detail);
             }
 
             half4 Fragment(Output value, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC):SV_Target

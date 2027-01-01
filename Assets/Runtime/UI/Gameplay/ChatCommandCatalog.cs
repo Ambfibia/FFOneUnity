@@ -7,7 +7,7 @@ namespace FFOne.UI
     internal enum ChatCommandKind
     {
         Server, CashMall, Admin, Location, Taros, FusionMatter, Health, Warp, Item, Nano,
-        WeaponBattery, NanoBattery, Speed, Jump, GoTo, QuestItem, Flight, Diagnostics, Gameplay, Administration
+        WeaponBattery, NanoBattery, Speed, Jump, GoTo, QuestItem, Flight, Wind, Diagnostics, Gameplay, Administration
     }
 
     internal sealed class ChatCommand
@@ -94,6 +94,10 @@ namespace FFOne.UI
             Add("deletequest", Text("ui.command.deletequest.description"),
                 Text("ui.command.deletequest.arguments"), "1", Developer);
             Add("admin", Text("ui.command.admin.description"), level: Developer, kind: ChatCommandKind.Admin);
+            Add("wind", ru ? "Задать силу ветра на одну минуту" : "Set wind strength for one minute",
+                "<0-10>", "6", Developer, ChatCommandKind.Wind);
+            Add("timescale", ru ? "Игровых минут за реальную секунду" : "Game minutes per real second",
+                ru ? "<минуты>" : "<minutes>", "0.2", Developer);
             Add("viewloc viweloc", Text("ui.command.viewloc.description"),
                 Text("ui.command.viewloc.arguments"), "npc on", Developer, ChatCommandKind.Location);
             Add("rule", Text("ui.command.rule.description"),

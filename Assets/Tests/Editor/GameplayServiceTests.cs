@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -24,6 +25,7 @@ namespace FFOne.Tests
             var s = Session(); var p = Bank(4); GameplayInventoryTests.Item(p, 199 * 12, 1, 67, 1);
             s.ApplyFrame(new ProtocolFrame(ProtocolServices.BankOpened, p));
             Assert.AreEqual(4, s.Snapshot.BankNumber); Assert.AreEqual(200, s.Snapshot.Bank.Count); Assert.AreEqual(67, s.Snapshot.Bank[199].ItemId);
+            Assert.AreEqual(0, s.Inventory.FreeSlot(ItemContainer.Bank));
             Assert.DoesNotThrow(() => ProtocolInventory.ValidateSlot(ItemContainer.Bank, 199));
             Assert.Throws<ArgumentOutOfRangeException>(() => ProtocolInventory.ValidateSlot(ItemContainer.Bank, 200));
             Assert.Throws<ProtocolException>(() => s.ApplyFrame(new ProtocolFrame(ProtocolServices.BankOpened, new byte[1432])));
@@ -42,6 +44,7 @@ namespace FFOne.Tests
             Assert.AreEqual(0, old.Bank[199].ItemId); Assert.True(s.CanMoveItem(ItemContainer.Bank, 199, ItemContainer.Inventory, 0));
             s.ApplyFrame(new ProtocolFrame(ProtocolServices.BankClosed, new byte[4]));
             Assert.False(s.CanMoveItem(ItemContainer.Bank, 199, ItemContainer.Inventory, 0)); Assert.AreEqual(-1, s.Snapshot.BankNumber);
+            Assert.AreEqual(-1, s.Inventory.FreeSlot(ItemContainer.Bank));
             var closed = s.Snapshot; Assert.Throws<ProtocolException>(() => s.ApplyFrame(new ProtocolFrame(ProtocolInventory.MoveSuccess, p))); Assert.AreSame(closed, s.Snapshot);
         }
         [TestCase(0, 1, true, true, true)]
@@ -54,10 +57,9 @@ namespace FFOne.Tests
         public void VendorQuickSaleRespectsItemRestrictions(int type, int option, bool sellable, bool complete, bool accepted)
         {
             var item = new GameplayItemState(0, type, 1, option, 0, complete);
-            var content = new GameplayItemPresentation { ItemType = type, ItemId = 1, Sellable = sellable };
-            Assert.That(GameplayUiController.VendorAcceptsSale(item, content, quickSale: true), Is.EqualTo(accepted));
-            Assert.That(GameplayUiController.VendorAcceptsSale(item, null, quickSale: true), Is.False);
-            Assert.That(GameplayUiController.VendorAcceptsSale(default, content, quickSale: true), Is.False);
+            Assert.That(InventoryActions.VendorAcceptsSale(item, sellable, quickSale: true), Is.EqualTo(accepted));
+            Assert.That(InventoryActions.VendorAcceptsSale(item, null, quickSale: true), Is.False);
+            Assert.That(InventoryActions.VendorAcceptsSale(default, sellable, quickSale: true), Is.False);
         }
 
         [Test] public void SaleUsesItemStayAndFailureDoesNotMutateTheBalance()

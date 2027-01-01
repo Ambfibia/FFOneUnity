@@ -7,6 +7,8 @@ namespace FFOne.Tutorial
     {
         Characters.PlayerContactShadow playerShadow;
         bool useContactShadows;
+        internal bool UseFootIk { get; private set; }
+        bool fixSkirt;
         bool showComputressHints = true;
         bool tutorialBalloons = true;
         bool tutorialAnimatedNanos = true, tutorialNpcMessagesInChat = true;
@@ -24,6 +26,13 @@ namespace FFOne.Tutorial
             if (worldStream) worldStream.ApplyGraphics(options["graphics"]);
             if (projection) projection.ApplyGraphics(options["graphics"]);
             useContactShadows = (int?)options["graphics"]?["shadow"] == 0;
+            UseFootIk = cameraInput.Admin && (bool?)options["display"]?["foot_ik"] == true;
+            fixSkirt = cameraInput.Admin && (bool?)options["display"]?["skirt_fix"] == true;
+            if (avatar)
+            {
+                avatar.AdaptFeet = UseFootIk;
+                avatar.FixSkirt = fixSkirt;
+            }
             if (playerShadow) playerShadow.enabled = useContactShadows;
             foreach (var actor in actors.Values)
                 if (actor && actor.ContactShadow) actor.ContactShadow.enabled = useContactShadows;

@@ -12,8 +12,18 @@
 .inventory-bag-slot .inventory-item-caption { display:none; }
 .inventory-equipment-slot { position:absolute; left:0; width:64px; height:64px; }
 .inventory-grid { left:6px; top:36px; width:366px; height:500px; }
-.inventory-slots, .nano-inventory-slots { width:345px; flex-direction:row; flex-wrap:wrap; align-content:flex-start; }
-.inventory-slot-template, .inventory-nano-template, .croc-workshop-template { display:none; }
+.inventory-slots, .nano-style-slots { width:345px; flex-direction:row; flex-wrap:wrap; align-content:flex-start; }
+.nano-power-filter { display:none; position:absolute; top:36px; right:22px; width:335px; }
+.inventory-show-nanos .nano-power-filter { display:flex; }
+.inventory-show-nanos .nano-inventory-grid { top:64px; height:472px; }
+.nano-style-group { width:345px; flex-shrink:0; }
+.nano-style-heading { height:26px; flex-direction:row; align-items:center; background-color:rgb(0,35,69); margin-bottom:3px; border-radius:4px; }
+.nano-style-heading .nano-style-name { color:cyan; font-size:12px; }
+.nano-style-icon { width:16px; height:16px; margin:0 6px; }
+.nano-style-adaptium { background-image:url("../Artwork/en/HUD/488a7d76872e8ff87f5b049a.png"); }
+.nano-style-blastons { background-image:url("../Artwork/en/HUD/a8169ecd3259d6cd47a7511e.png"); }
+.nano-style-cosmix { background-image:url("../Artwork/en/HUD/d2bd679b9a61ef68b26319b9.png"); }
+.nano-inventory-slots .nano-filtered { display:none; }
 .inventory-frame { left:0; top:0; width:380px; height:632px; }
 .inventory-frame > .retro-background {
     background-image:url("../Artwork/en/user-equip/inventory-panel.png");
@@ -286,7 +296,8 @@
 .inventory-detail-title, .inventory-detail-level, .inventory-detail-description, .inventory-detail-column > Label { -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); font-size:15px; color:white; white-space:normal; }
 .inventory-detail-title { position:absolute; left:82px; top:16px; width:170px; height:34px; font-size:12px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); -unity-text-align:middle-left; }
 .inventory-detail-slot { position:absolute; left:16px; top:16px; width:64px; height:64px; }
-.inventory-detail-level { position:absolute; left:82px; top:50px; width:170px; height:20px; font-size:12px; color:yellow; -unity-text-align:middle-left; }
+.inventory-detail-level { position:absolute; left:82px; top:50px; width:170px; height:20px; font-size:12px; -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); color:yellow; -unity-text-align:middle-left; }
+.inventory-trade-offered > .inventory-item-image, .inventory-trade-offered > .inventory-item-count { display:none; }
 .inventory-detail-ratings { position:absolute; left:2px; top:157px; width:305px; height:181px; }
 .inventory-detail-ratings .croc-result-details { left:0; top:0; height:181px; }
 .inventory-detail-ratings .croc-status-heading, .inventory-detail-ratings .inventory-rating-point-caption,

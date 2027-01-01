@@ -7,6 +7,25 @@ namespace FFOne.UI
     /// <summary>Loads an authored screen without losing styles attached to its template container.</summary>
     public static class FFView
     {
+        internal static VisualTreeAsset LoadTemplate(string address)
+        {
+            var asset = ContentAssets.Load<VisualTreeAsset>(address);
+            return asset ? asset : throw new InvalidOperationException("Missing UI view: " + address);
+        }
+
+        internal static VisualElement InstantiateRoot(string address) => InstantiateRoot<VisualElement>(address);
+
+        internal static T InstantiateRoot<T>(string address) where T : VisualElement =>
+            InstantiateRoot<T>(LoadTemplate(address));
+
+        internal static T InstantiateRoot<T>(VisualTreeAsset template) where T : VisualElement
+        {
+            var tree = template.Instantiate();
+            if (tree.childCount != 1 || tree[0] is not T root)
+                throw new InvalidOperationException($"UI view '{template.name}' requires one {typeof(T).Name} root.");
+            return Detach(tree, root);
+        }
+
         public static VisualElement Instantiate(string address, string rootName)
         {
             return Instantiate(address, tree => Require<VisualElement>(tree, rootName));
@@ -20,11 +39,13 @@ namespace FFOne.UI
 
         internal static VisualElement Instantiate(string address, Func<TemplateContainer, VisualElement> select)
         {
-            var asset = ContentAssets.Load<VisualTreeAsset>(address);
-            if (!asset) throw new InvalidOperationException("Missing UI view: " + address);
-            var tree = asset.Instantiate();
+            var tree = LoadTemplate(address).Instantiate();
             var root = select(tree);
-            if (root == null) return null;
+            return root == null ? null : Detach(tree, root);
+        }
+
+        static T Detach<T>(TemplateContainer tree, T root) where T : VisualElement
+        {
             for (int i = 0; i < tree.styleSheets.count; i++)
                 if (!root.styleSheets.Contains(tree.styleSheets[i])) root.styleSheets.Add(tree.styleSheets[i]);
             root.RemoveFromHierarchy();

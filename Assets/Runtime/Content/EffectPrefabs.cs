@@ -42,10 +42,11 @@ namespace FFOne.Content
 
         // Addressables publishes the root GameObject. A component is not a separate asset.
         public static TutorialEffectPlayback Load(string address) =>
-            Playback(ContentAssets.Load<GameObject>(address));
+            Playback(ContentAssets.Gameplay.Load<GameObject>(address));
 
-        public static async Task<TutorialEffectPlayback> GetAsync(string address, CancellationToken cancellation = default) =>
-            Playback(await ContentAssets.GetAsync<GameObject>(address, cancellation));
+        public static async Task<TutorialEffectPlayback> GetAsync(string address, CancellationToken cancellation = default,
+            ContentAssets.Scope scope = null) =>
+            Playback(await (scope ?? ContentAssets.Gameplay).GetAsync<GameObject>(address, cancellation));
 
         static TutorialEffectPlayback Playback(GameObject prefab) =>
             prefab ? prefab.GetComponent<TutorialEffectPlayback>() : null;

@@ -70,22 +70,60 @@ static partial class Program
         }, InstanceJson));
     }
 
-    static readonly JsonSerializerOptions InstanceJson = new() { IncludeFields = true, WriteIndented = true, PropertyNameCaseInsensitive = true };
-    sealed class InstancePlan { public string source; public InstanceCase[] cases; }
+    static readonly JsonSerializerOptions InstanceJson = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+
+    sealed class InstancePlan
+    {
+        public string source { get; set; }
+        public InstanceCase[] cases { get; set; }
+    }
+
     sealed class InstanceCase
     {
-        public int map, level; public string cell, account, name, disposition, reason, exitMode;
-        public int[] tasks; public InstanceEdge[] entry, exit; public InstancePoint reconnectPosition;
-        public bool sequentialMission;
-        public object[] invalidDestinationWarps;
+        public int map { get; set; }
+        public int level { get; set; }
+        public string cell { get; set; }
+        public string account { get; set; }
+        public string name { get; set; }
+        public string disposition { get; set; }
+        public string reason { get; set; }
+        public string exitMode { get; set; }
+        public int[] tasks { get; set; }
+        public InstanceEdge[] entry { get; set; }
+        public InstanceEdge[] exit { get; set; }
+        public InstancePoint reconnectPosition { get; set; }
+        public bool sequentialMission { get; set; }
+        public object[] invalidDestinationWarps { get; set; }
     }
-    sealed class InstancePoint { public int x, y, z; }
+
+    sealed class InstancePoint
+    {
+        public int x { get; set; }
+        public int y { get; set; }
+        public int z { get; set; }
+    }
+
     sealed class InstanceEdge
     {
-        public int fromMap, map, warp, npcType, npcX, npcY, npcZ, x, y, z, cost, task;
-        public int requiredType, requiredItem, requiredSlot, consumedSlot;
-        public bool instance;
-        public InstanceMissionAction[] beforeMission, afterMission;
+        public int fromMap { get; set; }
+        public int map { get; set; }
+        public int warp { get; set; }
+        public int npcType { get; set; }
+        public int npcX { get; set; }
+        public int npcY { get; set; }
+        public int npcZ { get; set; }
+        public int x { get; set; }
+        public int y { get; set; }
+        public int z { get; set; }
+        public int cost { get; set; }
+        public int task { get; set; }
+        public int requiredType { get; set; }
+        public int requiredItem { get; set; }
+        public int requiredSlot { get; set; }
+        public int consumedSlot { get; set; }
+        public bool instance { get; set; }
+        public InstanceMissionAction[] beforeMission { get; set; }
+        public InstanceMissionAction[] afterMission { get; set; }
     }
 
     static async Task<Probe> JoinInstance(InstanceCase item)

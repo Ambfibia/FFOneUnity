@@ -14,6 +14,7 @@ namespace FFOne.World
         [SerializeField] Renderer glow;
         [SerializeField, Min(1)] float distance = 55;
         [SerializeField] bool scaleWithModel = true;
+        internal Renderer Glow => glow;
         internal WorldCameraProjection CaveCamera { get; set; }
         WorldCameraProjection projection;
         Transform eye;
@@ -22,6 +23,7 @@ namespace FFOne.World
         void Awake()
         {
             if (!source) source = GetComponent<Light>();
+            source.cullingMask &= CameraLayers.WorldMask;
             float scale = scaleWithModel ? Mathf.Clamp(Mathf.Abs(transform.lossyScale.x), .55f, 1.8f) : 1;
             source.range *= scale;
             intensity = source.intensity * scale * scale;

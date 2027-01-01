@@ -37,6 +37,33 @@ namespace FFOne.Tests
         static TerrainData SceneTerrain(string tile) => EnvironmentCellBinding.Read(tile,
             scene => NativeWorldColliderTests.AssertTerrain(scene).terrainData);
 
+        [TestCase("map_06_03", 29, 193)]
+        [TestCase("map_06_03", 32, 193)]
+        [TestCase("map_06_05", 86, 80)]
+        [TestCase("map_06_05", 90, 80)]
+        [TestCase("map_04_03", 123, 56)] // Ace and Belladonna
+        [TestCase("map_04_03", 124, 63)]
+        public void FlatPlazaTilesUseTheSameSharpFilterAsRoads(string tile, int column, int row)
+        {
+            var data = SceneTerrain(tile);
+            var mask = new World.GroundControl.PaintCell[data.alphamapWidth * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, mask);
+            Assert.AreEqual(World.GroundControl.HardGround, mask[row * data.alphamapWidth + column].Surface);
+        }
+
+        [TestCase(122, 56)]
+        [TestCase(124, 64)]
+        public void GrassByAceAndBelladonnaKeepsItsPaintAtTheWalkway(int column, int row)
+        {
+            var data = SceneTerrain("map_04_03");
+            var cells = new World.GroundControl.PaintCell[data.alphamapWidth * data.alphamapHeight];
+            World.GroundControl.WriteRoadEdges(data, data.terrainLayers, cells);
+            var grass = cells[row * data.alphamapWidth + column];
+            Assert.AreEqual(0, grass.Surface);
+            Assert.True(grass.IsEdge);
+            Assert.AreEqual(255, grass.Natural);
+        }
+
         [TestCase("map_12_01", 184, 147)]
         [TestCase("map_06_06", 220, 283)]
         [TestCase("map_04_04", 256, 257)]

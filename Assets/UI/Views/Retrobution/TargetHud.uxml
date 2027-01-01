@@ -1,0 +1,31 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/WorldAnnotations.uss" />
+  <ui:VisualElement class="ff-target-hud ff-screen" picking-mode="Ignore">
+    <ui:VisualElement class="ff-target-info" picking-mode="Ignore" style="position:absolute; left:0; top:5px; width:290px; height:76px; display:none; overflow:visible; transform-origin:0 0;">
+      <ui:Image class="ff-target-frame" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:0px; top:5px; width:290px; height:66px;" />
+      <ui:VisualElement class="ff-target-hostile-disk" picking-mode="Ignore" style="position:absolute; left:1px; top:49px; width:69px; height:23px; background-image:url('../../Artwork/en/gameplay/player/DiskFront.png'); -unity-background-scale-mode:stretch-to-fill;" />
+      <ui:Image class="ff-target-affinity-back" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:6px; top:-13px; width:58px; height:72px;" />
+      <ui:Image class="ff-target-portrait" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:5px; top:-3px; width:64px; height:64px;" />
+      <ui:Image class="ff-target-affinity-front" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:6px; top:-13px; width:58px; height:72px;" />
+      <ui:Image class="ff-target-affinity-icon" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:25px; top:55px; width:21px; height:21px;" />
+      <ui:VisualElement class="ff-target-hp-damage" picking-mode="Ignore" style="position:absolute; left:58px; top:22px; width:199px; height:4px; background-image:url('../../Artwork/en/gameplay/group/hp_bar.png'); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:red;" />
+      <ui:VisualElement class="ff-target-hp" picking-mode="Ignore" style="position:absolute; left:58px; top:22px; width:199px; height:4px; background-image:url('../../Artwork/en/gameplay/group/hp_bar.png'); -unity-background-scale-mode:stretch-to-fill;" />
+      <ui:Label class="ff-target-name ff-label" picking-mode="Ignore" enable-rich-text="false" style="position:absolute; left:70px; top:4px; width:190px; height:20px; font-size:12px; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset'); -unity-text-align:middle-left;" />
+      <ui:Label class="ff-target-level ff-label" picking-mode="Ignore" enable-rich-text="false" style="position:absolute; left:90px; top:23px; width:60px; height:20px; font-size:12px; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset'); -unity-text-align:middle-left;" />
+      <ui:VisualElement class="ff-target-nano-info" picking-mode="Ignore">
+        <ui:Label class="ff-target-nano-name ff-label" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:VisualElement class="ff-active-nano-track" picking-mode="Ignore">
+          <ui:VisualElement class="ff-target-nano-damage ff-stamina-fill" picking-mode="Ignore" />
+          <ui:VisualElement class="ff-target-nano-stamina ff-stamina-fill" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:Image class="ff-target-nano-skill" picking-mode="Ignore" scale-mode="StretchToFill" />
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-target-friendly-disk" picking-mode="Ignore" style="position:absolute; left:1px; top:49px; width:69px; height:23px; background-image:url('../../Artwork/en/gameplay/player/DiskFront.png'); -unity-background-scale-mode:stretch-to-fill;" />
+      <ui:VisualElement class="ff-target-conditions" picking-mode="Ignore" />
+      <ui:Image class="ff-target-matchup" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:0px; top:0px; width:20px; height:16px;" />
+    </ui:VisualElement>
+    <ui:Image class="ff-target-nano-reticle" picking-mode="Ignore" scale-mode="StretchToFill" />
+  </ui:VisualElement>
+</ui:UXML>

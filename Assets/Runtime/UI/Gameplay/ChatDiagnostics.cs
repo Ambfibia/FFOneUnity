@@ -263,16 +263,16 @@ namespace FFOne.UI
         internal string SpeedLine(Vector3 velocity)
         {
             // Compare actual ground speed with the admin run speed, even while jumping.
-            float speed = new Vector2(velocity.x, velocity.z).magnitude;
-            return T("ui.chat_diagnostics.speed").Substitute("{speed}", speed.ToString("F2"))
-                .Substitute("{units}", Mathf.RoundToInt(speed * 100).ToString());
+            float speed = SpeedEffects.SpeedClass(velocity);
+            return T("ui.chat_diagnostics.speed").Substitute("{speed}", (speed * .01f).ToString("F2"))
+                .Substitute("{units}", Mathf.RoundToInt(speed).ToString());
         }
 
         void RefreshLocationDebug()
         {
             var cameraLocation = chatLocations.For("camera");
             bool visible = (cameraLocation.HasValue || showCollider || showTraffic || showSpeedometer) && locationDebugWorld &&
-                locationDebugWorld.IsReady && locationDebugWorld.Player;
+                locationDebugWorld.LocalReady;
             locationDebug.EnableInClassList("ff-location-debug--visible", visible);
             if (!visible) return;
             locationDebug.EnableInClassList("ff-location-debug--beside-hint", worldWelcome != null && CanShowWorldWelcome);

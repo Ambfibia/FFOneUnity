@@ -9,6 +9,68 @@ namespace FFOne.Tests
 {
     public sealed class SettingsPreferencesTests
     {
+        [Test]
+        public void OnlyLiveBindingsReserveKeysAndPadAssignmentsSwapWithinTheDraft()
+        {
+            var prefs = new SettingsPreferences();
+            var rows = prefs.Draft["input"]["bindings"];
+            rows["Skill2"] = new JObject { ["primary"] = "<Keyboard>/f" };
+            Assert.True(prefs.TryBind("CameraUp", "alternate", "<Keyboard>/f"));
+            Assert.False(prefs.TryBind("CameraDown", "primary", "<Keyboard>/f"));
+            Assert.True(prefs.TryBind("CameraDown", "alternate", "<Keyboard>/t"));
+            Assert.False(prefs.TryBind("Jump", "pad", "<Gamepad>/start"));
+            Assert.True(prefs.TryBind("Jump", "pad", "<Gamepad>/dpad/up"));
+            Assert.That((string)rows["WorldMap"]["pad"], Is.EqualTo("<Gamepad>/buttonSouth"));
+            Assert.That((string)rows["ZoomIn"]["pad"], Is.EqualTo("<Gamepad>/dpad/up"));
+            Assert.That((string)prefs.Committed["input"]["bindings"]["Jump"]["pad"], Is.EqualTo("<Gamepad>/buttonSouth"));
+            prefs.Cancel();
+            Assert.That(prefs.Get<string>("input.bindings.WorldMap.pad"), Is.EqualTo("<Gamepad>/dpad/up"));
+        }
+
+        [Test]
+        public void OldShortcutDefaultsMigrateOnceAndAnExplicitMailBindingSurvivesReload()
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var legacy = SettingsPreferences.Defaults();
+                var rows = (JObject)legacy["input"]["bindings"];
+                rows.Remove("CycleMission");
+                rows["Email"]["pad"] = "<Gamepad>/dpad/down";
+                rows["Escape"]["alternate"] = rows["Option"]["alternate"] = "";
+                File.WriteAllText(file, legacy.ToString());
+                var prefs = new SettingsPreferences(file);
+                Assert.IsNull(prefs.LoadError);
+                Assert.That(prefs.Get<string>("input.bindings.Email.pad"), Is.Empty);
+                Assert.That(prefs.Get<string>("input.bindings.Escape.alternate"), Is.EqualTo("<Keyboard>/escape"));
+                Assert.That(prefs.Get<string>("input.bindings.Option.alternate"), Is.EqualTo("<Keyboard>/f10"));
+                Assert.True(prefs.TryBind("Email", "pad", "<Gamepad>/dpad/down"));
+                prefs.Apply();
+                var reopened = new SettingsPreferences(file);
+                Assert.IsNull(reopened.LoadError);
+                Assert.That(reopened.Get<string>("input.bindings.Email.pad"), Is.EqualTo("<Gamepad>/dpad/down"));
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
+        [Test]
+        public void SliderSinglePressAndFullRateUseDisplayedUnits()
+        {
+            Assert.AreEqual(1, SettingsWindow.SliderSteps(0, 1000));
+            Assert.AreEqual(100, SettingsWindow.SliderSteps(3, 1000) - SettingsWindow.SliderSteps(2, 1000));
+            Assert.AreEqual(10, SettingsWindow.SliderSteps(3, 100) - SettingsWindow.SliderSteps(2, 100));
+        }
+
+        [Test]
+        public void ControllerUsesGuideUntilAnActiveNanoTakesPriority()
+        {
+            Assert.AreEqual(UnityEngine.Color.white, FrontendController.ControllerColor(5, null));
+            Assert.AreEqual(UnityEngine.Color.green, FrontendController.ControllerColor(4, null));
+            Assert.AreEqual(UnityEngine.Color.blue, FrontendController.ControllerColor(4, 0));
+            Assert.AreEqual(UnityEngine.Color.red, FrontendController.ControllerColor(4, 1));
+            Assert.AreEqual(UnityEngine.Color.yellow, FrontendController.ControllerColor(4, 2));
+        }
+
         [TestCase("upscale_preset", 1, 4)]
         [TestCase("frame_generation", 0, 2)]
         public void GraphicsChoicesMigrateAndRespectApplyAndReset(string name, int initial, int maximum)
@@ -124,6 +186,9 @@ namespace FFOne.Tests
                 Assert.True(prefs.Get<bool>("graphics.toon_ground"));
                 Assert.True(prefs.Get<bool>("graphics.cel_shading"));
                 prefs.Reset("graphics");
+                Assert.True(prefs.Get<bool>("graphics.toon_objects"));
+                Assert.True(prefs.Get<bool>("graphics.toon_ground"));
+                prefs.Reset("trials");
                 Assert.False(prefs.Get<bool>("graphics.toon_objects"));
                 Assert.False(prefs.Get<bool>("graphics.toon_ground"));
                 Assert.False(prefs.Get<bool>("graphics.cel_shading"));
@@ -370,7 +435,7 @@ namespace FFOne.Tests
                 Assert.That(preferences.LoadError, Is.Null);
                 Assert.That(preferences.Get<string>("input.bindings.WorldMap.pad"), Is.EqualTo(expectedMap));
                 Assert.That(preferences.Get<string>("input.bindings.FreeCamera.pad"), Is.EqualTo(expectedCamera));
-                Assert.That(preferences.Get<string>("input.bindings.Email.pad"), Is.EqualTo("<Gamepad>/dpad/down"));
+                Assert.That(preferences.Get<string>("input.bindings.Email.pad"), Is.Empty);
                 Assert.That(preferences.Get<string>("input.bindings.AutoRun.pad"), Is.EqualTo("<Gamepad>/leftStickPress"));
                 Assert.That(preferences.Get<string>("input.bindings.CameraFocus.pad"), Is.EqualTo("<Gamepad>/rightStickPress"));
                 Assert.That(preferences.Get<string>("input.bindings.CameraFocus.primary"), Is.EqualTo("<Mouse>/middleButton"));

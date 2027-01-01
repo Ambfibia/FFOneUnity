@@ -20,7 +20,11 @@ namespace FFOne.Content
         static CancellationTokenSource catalogLifetime = new();
         static bool initialized;
         static int catalogVersion;
-        static readonly Dictionary<(string,Type),AsyncOperationHandle> retained = new();
+        // Only client-wide assets (fonts, common UI, catalogs) belong to this scope.
+        // Shorter-lived consumers own a Scope or an individual acquired Request.
+        internal static Scope Shared { get; private set; } = new();
+        // The HUD, tutorial and overworld share one world session, including travel between cells.
+        internal static Scope Gameplay { get; private set; } = new();
         public static async Task InitializeAsync(CancellationToken cancellation = default)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -113,38 +117,140 @@ namespace FFOne.Content
                             if (location.PrimaryKey.StartsWith(prefix, StringComparison.Ordinal)) addresses.Add(location.PrimaryKey);
             return addresses.OrderBy(key => key, StringComparer.Ordinal).ToArray();
         }
-        public static T Load<T>(string key) where T : UnityEngine.Object
-        {
-            if (string.IsNullOrEmpty(key)) return null;
+        // UI Toolkit resolves catalog icons and map art through the same helpers as the lobby.
+        // Use the same owner for their asynchronous warmup and subsequent synchronous lookups.
+        static Scope Owner(string key) => key != null && (
+            key.StartsWith("icons/", StringComparison.Ordinal) ||
+            key.StartsWith("ui/en/world-map/", StringComparison.Ordinal) ||
+            key.StartsWith("ui/en/gameplay/minimap/", StringComparison.Ordinal))
+            ? Gameplay : Shared;
+
+        public static T Load<T>(string key) where T : UnityEngine.Object => Owner(key).Load<T>(key);
 #if UNITY_EDITOR
-            // AssetDatabase permits inspection and import without a content build.
-            if (!Application.isPlaying)
-            {
-                string path=ContentPaths.ResourcePath(key);
-                if (path != null)
-                {
-                    if (ContentPaths.TryGetEmbeddedClip(key, out long localId))
-                        return UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
-                            .SingleOrDefault(clip => UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(
-                                clip, out string _, out long id) && id == localId) as T;
-                    if (typeof(T)==typeof(Sprite)) return UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path).OfType<T>().FirstOrDefault();
-                    return UnityEditor.AssetDatabase.LoadAssetAtPath<T>(path);
-                }
-                return null;
-            }
+        // AssetDatabase permits inspection and import without a content build.
+        static T LoadEditor<T>(string key) where T : UnityEngine.Object
+        {
+            string path = ContentPaths.ResourcePath(key);
+            if (path == null) return null;
+            if (ContentPaths.TryGetEmbeddedClip(key, out long localId))
+                return UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                    .SingleOrDefault(clip => UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(
+                        clip, out string _, out long id) && id == localId) as T;
+            if (typeof(T) == typeof(Sprite)) return UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path).OfType<T>().FirstOrDefault();
+            return UnityEditor.AssetDatabase.LoadAssetAtPath<T>(path);
+        }
 #endif
-            if (!Known(key)) return null;
-            var id=(key,typeof(T));
-            if (!retained.TryGetValue(id,out var handle))
+
+        /// <summary>Holds one Addressables reference per address and type until its owner is finished.</summary>
+        public sealed class Scope : IDisposable
+        {
+            readonly Dictionary<(string, Type), Request> requests = new();
+            bool disposed;
+
+            Request GetOrStart<T>(string key) where T : UnityEngine.Object
             {
+                if (disposed) throw new ObjectDisposedException(nameof(Scope));
+                if (string.IsNullOrEmpty(key)) return null;
+                var id = (key, typeof(T));
+                if (requests.TryGetValue(id, out var existing))
+                {
+                    if (existing.Waiters != 0 || !existing.isDone || existing.asset) return existing;
+                    requests.Remove(id);
+                    existing.Dispose();
+                }
+                if (!Known(key)) return null;
                 Trace(key);
-                handle=Addressables.LoadAssetAsync<T>(key);
-                retained.Add(id,handle);
+                // Addressables shares the provider operation across independent owners.
+                var request = new Request(Addressables.LoadAssetAsync<T>(key), true);
+                requests.Add(id, request);
+                return request;
             }
-            if (!handle.IsDone) { TraceWait(key); handle.WaitForCompletion(); }
-            if (handle.Status==AsyncOperationStatus.Succeeded) return handle.Result as T;
-            retained.Remove(id); if (handle.IsValid()) Addressables.Release(handle);
-            throw new InvalidOperationException("Unable to load content address: "+key);
+
+            public T Load<T>(string key) where T : UnityEngine.Object
+            {
+#if UNITY_EDITOR
+                if (!Application.isPlaying)
+                {
+                    if (disposed) throw new ObjectDisposedException(nameof(Scope));
+                    return string.IsNullOrEmpty(key) ? null : LoadEditor<T>(key);
+                }
+#endif
+                var request = GetOrStart<T>(key);
+                if (request == null) return null;
+                if (!request.isDone) { TraceWait(key); request.Complete(); }
+                return Result<T>(key, request);
+            }
+
+            internal Request LoadAsync<T>(string key) where T : UnityEngine.Object
+            {
+                var request = GetOrStart<T>(key);
+                if (request == null) return new Request((UnityEngine.Object)null);
+                request.Published = true;
+                return request.Borrow();
+            }
+
+            public async Task<T> GetAsync<T>(string key, CancellationToken cancellation = default) where T : UnityEngine.Object
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (disposed) throw new ObjectDisposedException(nameof(Scope));
+                if (string.IsNullOrEmpty(key)) return null;
+#if UNITY_EDITOR
+                if (!Application.isPlaying) return LoadEditor<T>(key);
+#endif
+                await InitializeAsync(cancellation);
+                if (disposed) throw new OperationCanceledException("Content owner was released.");
+                var request = GetOrStart<T>(key);
+                if (request == null) return null;
+                request.Waiters++;
+                try
+                {
+                    await request.WaitAsync(cancellation);
+                    cancellation.ThrowIfCancellationRequested();
+                    return Result<T>(key, request);
+                }
+                catch (ObjectDisposedException) when (disposed) { throw new OperationCanceledException("Content owner was released."); }
+                finally
+                {
+                    // A cancelled warmup owns nothing once its last waiter leaves. A sync
+                    // lookup or another successful waiter may already be using the asset.
+                    request.Waiters--;
+                    if (!disposed && !request.Published && request.Waiters == 0) Discard<T>(key, request);
+                }
+            }
+
+            T Result<T>(string key, Request request) where T : UnityEngine.Object
+            {
+                if (disposed) throw new OperationCanceledException("Content owner was released.");
+                if (request.asset is T asset && asset)
+                {
+                    request.Published = true;
+                    return asset;
+                }
+                request.Published = false;
+                if (request.Waiters == 0) Discard<T>(key, request);
+                throw new InvalidOperationException("Unable to load content address: " + key);
+            }
+
+            void Discard<T>(string key, Request request)
+            {
+                var id = (key, typeof(T));
+                if (requests.TryGetValue(id, out var current) && current == request)
+                {
+                    requests.Remove(id);
+                    request.Dispose();
+                }
+            }
+
+            internal T Cached<T>(string key) where T : UnityEngine.Object =>
+                requests.TryGetValue((key, typeof(T)), out var request) ? request.asset as T : null;
+
+            public void Dispose()
+            {
+                if (disposed) return;
+                disposed = true;
+                foreach (var request in requests.Values) request.Dispose();
+                requests.Clear();
+            }
         }
         public static T[] LoadAll<T>(string prefix) where T : UnityEngine.Object
         {
@@ -165,41 +271,30 @@ namespace FFOne.Content
             if(typeof(T)!=typeof(Font)) throw new NotSupportedException("Enumerate typed catalog entries instead of loading an untyped address folder.");
             return Addresses<T>(prefix.TrimEnd('/')+"/").Select(Load<T>).Where(a=>a).ToArray();
         }
-        public static Request LoadAsync<T>(string key) where T : UnityEngine.Object => Start<T>(key,true);
-        // Await on the Unity context so scene activation and bundle providers can advance.
-        // A loading screen cannot animate while WaitForCompletion holds the player loop.
-        public static async Task<T> GetAsync<T>(string key, CancellationToken cancellation = default) where T : UnityEngine.Object
+        public static Request LoadAsync<T>(string key) where T : UnityEngine.Object
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(key)) return null;
 #if UNITY_EDITOR
-            if (!Application.isPlaying) return Load<T>(key);
+            if (!Application.isPlaying) return new Request(Load<T>(key));
 #endif
-            await InitializeAsync(cancellation);
-            using var request = LoadAsync<T>(key);
-            await request.WaitAsync(cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            if (request.asset is T asset) return asset;
-            if (Known(key))
-            {
-                if (retained.TryGetValue((key, typeof(T)), out var failed) && request.Matches(failed))
-                {
-                    retained.Remove((key, typeof(T)));
-                    if (failed.IsValid()) Addressables.Release(failed);
-                }
-                throw new InvalidOperationException("Unable to load content address: " + key);
-            }
-            return null;
+            return Owner(key).LoadAsync<T>(key);
         }
-        public static Request AcquireAsync<T>(string key) where T : UnityEngine.Object => Start<T>(key,false);
+        public static Task<T> GetAsync<T>(string key, CancellationToken cancellation = default) where T : UnityEngine.Object =>
+            Owner(key).GetAsync<T>(key, cancellation);
+        public static Request AcquireAsync<T>(string key) where T : UnityEngine.Object
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying) return new Request(Load<T>(key));
+#endif
+            if (!Known(key)) return new Request((UnityEngine.Object)null);
+            return new Request(Addressables.LoadAssetAsync<T>(key), true);
+        }
         public static TResult Read<T,TResult>(string key,Func<T,TResult> read) where T : UnityEngine.Object
         {
 #if UNITY_EDITOR
             if(!Application.isPlaying)return read(Load<T>(key));
 #endif
             if(!Known(key))return read(null);
-            if (retained.TryGetValue((key, typeof(T)), out var cached) && cached.IsDone && cached.Status == AsyncOperationStatus.Succeeded)
-                return read(cached.Result as T);
+            if (Owner(key).Cached<T>(key) is T cached) return read(cached);
             Trace(key);
             var handle=Addressables.LoadAssetAsync<T>(key);
             try
@@ -226,23 +321,20 @@ namespace FFOne.Content
             }
             await Task.WhenAll(batch);
         }
-        static Request Start<T>(string key,bool cache) where T : UnityEngine.Object
+        internal static void ReleaseGameplay()
         {
-#if UNITY_EDITOR
-            if (!Application.isPlaying) return new Request(Load<T>(key));
-#endif
-            if (!Known(key)) return new Request((UnityEngine.Object)null);
-            var id=(key,typeof(T));
-            if (cache && retained.TryGetValue(id,out var existing)) return new Request(existing,false);
-            AsyncOperationHandle handle=Addressables.LoadAssetAsync<T>(key);
-            if (cache) retained.Add(id,handle);
-            return new Request(handle,!cache);
+            var previous = Gameplay;
+            Gameplay = new Scope();
+            previous.Dispose();
         }
+
         /// <summary>Call only after all consumers of cached assets have been destroyed.</summary>
         public static void ReleaseCached()
         {
-            foreach(var handle in retained.Values) if(handle.IsValid()) Addressables.Release(handle);
-            retained.Clear();
+            ReleaseGameplay();
+            var previous = Shared;
+            Shared = new Scope();
+            previous.Dispose();
         }
         [System.Diagnostics.Conditional("DEBUG")]
         [System.Diagnostics.Conditional("UNITY_EDITOR")]
@@ -275,18 +367,23 @@ namespace FFOne.Content
             AsyncOperationHandle handle;
             UnityEngine.Object immediate;
             bool owns, disposed;
+            internal int Waiters;
+            internal bool Published;
+            Request owner;
             TaskCompletionSource<bool> disposedSignal;
             internal Request(AsyncOperationHandle value,bool ownership) { handle=value; owns=ownership; }
             internal Request(UnityEngine.Object value) { immediate=value; }
-            public bool isDone => disposed || !handle.IsValid() || handle.IsDone;
-            public UnityEngine.Object asset => disposed ? null : handle.IsValid() ? handle.IsDone && handle.Status==AsyncOperationStatus.Succeeded ? handle.Result as UnityEngine.Object : null : immediate;
+            bool Ended => disposed || owner?.disposed == true;
+            public bool isDone => Ended || !handle.IsValid() || handle.IsDone;
+            public UnityEngine.Object asset => Ended ? null : handle.IsValid() ? handle.IsDone && handle.Status==AsyncOperationStatus.Succeeded ? handle.Result as UnityEngine.Object : null : immediate;
             public override bool keepWaiting => !isDone;
-            internal bool Matches(AsyncOperationHandle value) => handle.Equals(value);
+            internal Request Borrow() => new(handle, false) { owner = this };
+            internal void Complete() => handle.WaitForCompletion();
             /// <summary>One completion subscription per waiter; cancellation never releases another consumer's cached load.</summary>
             public async Task WaitAsync(CancellationToken cancellation = default)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (disposed) throw new ObjectDisposedException(nameof(Request));
+                if (Ended) throw new ObjectDisposedException(nameof(Request));
                 if (isDone) return;
                 // Resume consumers outside the provider callback. A synchronous
                 // compatibility load in their continuation must not reenter ResourceManager.Update.
@@ -301,8 +398,13 @@ namespace FFOne.Content
                 using var registration = cancellation.Register(() => ready.TrySetCanceled(cancellation));
                 try
                 {
-                    await Task.WhenAny(ready.Task, ended);
-                    if (disposed) throw new ObjectDisposedException(nameof(Request));
+                    if (owner == null) await Task.WhenAny(ready.Task, ended);
+                    else
+                    {
+                        owner.disposedSignal ??= new TaskCompletionSource<bool>();
+                        await Task.WhenAny(ready.Task, ended, owner.disposedSignal.Task);
+                    }
+                    if (Ended) throw new ObjectDisposedException(nameof(Request));
                     await ready.Task;
                 }
                 finally

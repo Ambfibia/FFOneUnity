@@ -3,9 +3,21 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using FFOne.Content;
+using UnityEngine;
 
 namespace FFOne.World
 {
+    [Serializable]
+    internal sealed class NpcDialogue
+    {
+        public int ty;
+        public bool airborne;
+        public string en = "What do you think you are doing?";
+        public string ru = "Ты чего это делаешь?";
+
+        internal string Reply(string language) => language == "ru" ? ru : en;
+    }
+
     public sealed class WorldNpcDefinition
     {
         public int Type, MaxHp, Team, Category, AiType, Effect, SightRange, Style;
@@ -42,7 +54,31 @@ namespace FFOne.World
         };
         internal (int Id, int Motion)[] SkillMotions = Array.Empty<(int, int)>();
         public bool IsGroupNpc => Team == 1 && (Category == 6 || AiType > 0 && AiType < 11);
-        internal bool BlocksPlayer => Type == 3450; // Wisdom Tooth
+        internal NpcDialogue Dialogue { get; set; }
+        internal const int BodyLayer = 2; // Ignore Raycast. Physics.IgnoreRaycastLayer is a bitmask.
+        internal bool BlocksPlayer => Team == 1 && !HiddenMarker &&
+            (HnpcAppearance >= 0 || !string.IsNullOrEmpty(Model));
+
+        internal bool AllowsConversation(bool airborne, bool onHead) =>
+            !onHead && (!airborne || Dialogue?.airborne == true);
+
+        internal string HeadReply(string language) => (Dialogue ?? new NpcDialogue()).Reply(language);
+
+        internal BoxCollider CreateBody(Transform root, Transform head)
+        {
+            if (!BlocksPlayer) return null;
+            // Keep the large interaction trigger independent. A flat top supports
+            // the player without sliding down the interaction capsule's dome.
+            var body = new GameObject("NPC body") { layer = BodyLayer };
+            body.transform.SetParent(root, false);
+            float height = head ? root.InverseTransformPoint(head.position).y + Mathf.Clamp(Height * .15f, .12f, .42f) : Height;
+            if (height <= .1f) height = Mathf.Max(.2f, Height);
+            float radius = Mathf.Clamp(Radius, .15f, height * .32f);
+            var collider = body.AddComponent<BoxCollider>();
+            collider.size = new Vector3(2 * radius, height, 2 * radius);
+            collider.center = Vector3.up * (.5f * height);
+            return collider;
+        }
         // XDT has one legacy bank probe among the category 111 mission locations.
         const int BankLocation = 686;
         public bool IsBank => Category is 12 or 50 || Category == 111 && Type == BankLocation;
@@ -162,6 +198,10 @@ namespace FFOne.World
                 if (voiceOwner.Length == 0 && comment != name && name >= 0 && name < strings.Count)
                     voiceOwner = Text(d, strings[name], "m_strComment2").Trim();
                 string logical = mesh >= 0 && mesh < meshes.Count ? Text(d, meshes[mesh], "m_pstrMMeshModelString") : "";
+                // Fusion voice folders follow the mesh name without separators. Their XDT
+                // comment is often blank, including the tutorial's first boss.
+                if (voiceOwner.Length == 0 && logical.StartsWith("fusion_", StringComparison.OrdinalIgnoreCase))
+                    voiceOwner = logical.Replace("_", "");
                 routes.TryGetValue(logical, out var model);
                 var sets = new List<int>();
                 void AddSet(int set)

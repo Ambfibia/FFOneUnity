@@ -8,7 +8,7 @@ namespace FFOne.UI
     // At a diagonal heading the two adjacent cardinals mark the ends of the strip.
     internal sealed class GameplayCompass
     {
-        const float HalfAngle = 45, Center = 115, Radius = 114, IconWidth = 16;
+        const float HalfAngle = 45, Center = 115, Radius = 114, Spacing = 7;
         readonly VisualElement root;
         readonly List<Label> directions;
         readonly List<Image> markers;
@@ -62,7 +62,8 @@ namespace FFOne.UI
 
         internal static float Bearing(Vector3 delta) => Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
         internal static float Project(float heading, float bearing) => Center + Mathf.DeltaAngle(heading, bearing) * (Radius / HalfAngle);
-        internal static bool InRange(float distanceSquared, bool quest) => quest || distanceSquared <= 70 * 70;
+        internal static bool InRange(float distanceSquared, bool quest, bool offer = false) =>
+            offer ? distanceSquared <= 150 * 150 : quest || distanceSquared <= 70 * 70;
 
         internal void Begin(float heading, string locale)
         {
@@ -82,10 +83,10 @@ namespace FFOne.UI
             "ui.hud.compass.north", "ui.hud.compass.east", "ui.hud.compass.south", "ui.hud.compass.west"
         };
 
-        internal void Add(Vector3 delta, Texture2D icon, bool quest, bool secondary = false)
+        internal void Add(Vector3 delta, Texture2D icon, bool quest, bool secondary = false, bool offer = false)
         {
             float square = delta.x * delta.x + delta.z * delta.z;
-            if (!Visible || !icon || !InRange(square, quest)) return;
+            if (!Visible || !icon || !InRange(square, quest, offer)) return;
             float angle = Bearing(delta);
             if (Mathf.Abs(Mathf.DeltaAngle(yaw, angle)) <= HalfAngle)
                 candidates.Add((angle, square, icon, quest, secondary));
@@ -96,42 +97,55 @@ namespace FFOne.UI
         {
             if (!Visible) return;
             if (goal.HasValue) Place(Bearing(goal.Value), target, pinToEdge: true);
-            int afterGoal = occupied.Count;
             if (recall.HasValue) Place(Bearing(recall.Value), revive, priority: true);
             if (radar.HasValue) Place(Bearing(radar.Value), radarIcon, priority: true, pinToEdge: true);
             candidates.Sort((a, b) => a.secondary != b.secondary ? b.secondary.CompareTo(a.secondary) :
                 a.quest == b.quest ? a.distance.CompareTo(b.distance) : b.quest.CompareTo(a.quest));
             foreach (var item in candidates)
-                Place(item.angle, item.texture, overlapStart: item.quest ? afterGoal : 0, secondary: item.secondary);
-            for (int i = occupied.Count; i < markers.Count; i++) markers[i].style.display = DisplayStyle.None;
+                Place(item.angle, item.texture, secondary: item.secondary);
+            for (int i = occupied.Count; i < markers.Count; i++)
+            {
+                markers[i].RemoveFromClassList("ff-compass-active");
+                markers[i].RemoveFromClassList("ff-compass-secondary");
+                markers[i].style.display = DisplayStyle.None;
+            }
         }
 
         void Place(float bearing, Texture2D texture, bool priority = false, bool pinToEdge = false,
-            int overlapStart = 0, bool secondary = false)
+            bool secondary = false)
         {
             if (!texture || !pinToEdge && Mathf.Abs(Mathf.DeltaAngle(yaw, bearing)) > HalfAngle) return;
             float x = Mathf.Clamp(Project(yaw, bearing), Center - Radius, Center + Radius);
             int slot = occupied.Count;
-            if (slot >= markers.Count) return;
-            // The objective, recall point and radar may all share one bearing.
-            float step = x < Center ? IconWidth : -IconWidth;
-            while (Overlaps(x, overlapStart))
+            if (slot == markers.Count)
             {
-                if (!priority) return;
-                x += step;
+                var extra = new Image { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.ScaleToFit };
+                extra.AddToClassList("ff-compass-icon");
+                markers[0].parent.Insert(0, extra);
+                markers.Add(extra);
+            }
+            // Share crowded bearings without dropping lower-priority markers.
+            if (Overlaps(x))
+            {
+                for (float distance = Spacing; distance <= Radius * 2; distance += Spacing)
+                {
+                    if (x + distance <= Center + Radius && !Overlaps(x + distance)) { x += distance; break; }
+                    if (x - distance >= Center - Radius && !Overlaps(x - distance)) { x -= distance; break; }
+                }
             }
             occupied.Add(x);
             var marker = markers[slot];
             marker.EnableInClassList("ff-compass-secondary", secondary);
+            marker.EnableInClassList("ff-compass-active", pinToEdge && !priority);
             marker.image = texture;
             marker.style.display = DisplayStyle.Flex;
             marker.style.translate = new Translate(x, 0);
         }
 
-        bool Overlaps(float x, int start)
+        bool Overlaps(float x)
         {
-            for (int i = start; i < occupied.Count; i++)
-                if (Mathf.Abs(occupied[i] - x) < IconWidth) return true;
+            for (int i = 0; i < occupied.Count; i++)
+                if (Mathf.Abs(occupied[i] - x) < Spacing) return true;
             return false;
         }
     }

@@ -5,169 +5,25 @@
   <Style src="../../Styles/TutorialPresentation.uss" />
   <Style src="../../Styles/GameplayBuffEffects.uss" />
   <Style src="../../Styles/RetrobutionScrollbars.uss" />
-  <ui:Template name="TutorialPresentation" src="TutorialPresentation.uxml" />
-  <ui:Template name="GameplayBuffEffects" src="GameplayBuffEffects.uxml" />
-  <ui:Instance template="TutorialPresentation" class="ui-suppressed" picking-mode="Ignore" />
-  <ui:Instance template="GameplayBuffEffects" class="ui-suppressed" picking-mode="Ignore" />
-  <ui:VisualElement class="ff-minimap-face" picking-mode="Ignore" />
-  <ui:VisualElement class="ff-current-objective" picking-mode="Ignore">
-    <ui:Label class="ff-objective-title" picking-mode="Ignore" enable-rich-text="false" />
-    <ui:Label class="ff-objective-body" picking-mode="Ignore" enable-rich-text="false" />
-  </ui:VisualElement>
-  <ui:VisualElement class="ff-fusion-meter-track" picking-mode="Ignore">
-    <ui:VisualElement class="ff-fusion-meter-right" picking-mode="Ignore" />
-  </ui:VisualElement>
-  <ui:VisualElement class="ff-minimap-clock" picking-mode="Ignore">
-    <ui:VisualElement class="ff-clock-rail" picking-mode="Ignore">
-      <ui:VisualElement class="ff-clock-signal" picking-mode="Ignore">
-        <ui:VisualElement class="ff-clock-bars" picking-mode="Ignore" />
-      </ui:VisualElement>
-    </ui:VisualElement>
-    <ui:Label class="ff-label ff-clock-time" picking-mode="Ignore" />
-  </ui:VisualElement>
-  <ui:VisualElement name="race-hud" class="ff-race-hud" picking-mode="Ignore">
-    <ui:Image name="race-pod" class="ff-race-hud-pod" picking-mode="Ignore" scale-mode="StretchToFill" />
-    <ui:Label name="race-pods" class="ff-label ff-race-hud-copy ff-race-hud-count" picking-mode="Ignore" enable-rich-text="false" />
-    <ui:Label class="ff-label ff-race-hud-copy ff-race-clock-prefix" picking-mode="Ignore" enable-rich-text="false" />
-    <ui:Label name="race-clock" class="ff-label ff-race-hud-copy ff-race-hud-clock" picking-mode="Ignore" />
-    <ui:Label name="race-limit" class="ff-label ff-race-hud-copy ff-race-hud-limit" picking-mode="Ignore" enable-rich-text="false" />
-  </ui:VisualElement>
-  <ui:Label name="race-countdown" class="ff-label ff-race-countdown" picking-mode="Ignore" />
-  <ui:VisualElement name="race-root" class="ff-race-finish">
-    <ui:VisualElement class="ff-race-letterbox" picking-mode="Ignore" />
-    <ui:VisualElement name="race-result" class="ff-race-result" picking-mode="Ignore">
-      <ui:VisualElement class="ff-race-stars" picking-mode="Ignore">
-        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
-        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
-        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
-        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
-        <ui:VisualElement class="ff-race-star" picking-mode="Ignore"><ui:VisualElement class="ff-race-star-fill" picking-mode="Ignore" /></ui:VisualElement>
-      </ui:VisualElement>
-      <ui:Label name="race-rating" class="ff-label ff-race-rating" picking-mode="Ignore" />
-      <ui:Label name="race-best" class="ff-label ff-race-result-best" picking-mode="Ignore" />
-      <ui:VisualElement class="ff-race-stats ff-race-current" picking-mode="Ignore">
-        <ui:Label class="ff-label ff-race-key ff-race-time" picking-mode="Ignore" />
-        <ui:Label class="ff-label ff-race-key ff-race-pods" picking-mode="Ignore" />
-        <ui:Label class="ff-label ff-race-key ff-race-score" picking-mode="Ignore" />
-        <ui:Label name="time-value-20" class="ff-label ff-race-value ff-race-elapsed" picking-mode="Ignore" />
-        <ui:Label name="pods-value-20" class="ff-label ff-race-value ff-race-collected" picking-mode="Ignore" />
-        <ui:Label name="score-value-20" class="ff-label ff-race-value ff-race-points" picking-mode="Ignore" />
-      </ui:VisualElement>
-      <ui:VisualElement class="ff-race-stats ff-race-personal" picking-mode="Ignore">
-        <ui:Label class="ff-label ff-race-key ff-race-time" picking-mode="Ignore" />
-        <ui:Label class="ff-label ff-race-key ff-race-pods" picking-mode="Ignore" />
-        <ui:Label class="ff-label ff-race-key ff-race-score" picking-mode="Ignore" />
-        <ui:Label name="time-value-210" class="ff-label ff-race-value ff-race-elapsed" picking-mode="Ignore" />
-        <ui:Label name="pods-value-210" class="ff-label ff-race-value ff-race-collected" picking-mode="Ignore" />
-        <ui:Label name="score-value-210" class="ff-label ff-race-value ff-race-points" picking-mode="Ignore" />
-      </ui:VisualElement>
-      <ui:Label name="reward" class="ff-label ff-race-result-reward" picking-mode="Ignore" />
-      <ui:VisualElement class="ff-race-awards" picking-mode="Ignore">
-        <ui:VisualElement name="reward-item-bar" class="ff-race-award ff-race-item" picking-mode="Ignore">
-          <ui:Image name="reward-item" class="ff-race-award-icon" picking-mode="Ignore" />
-          <ui:Label name="reward-name" class="ff-label ff-race-item-name" picking-mode="Ignore" enable-rich-text="false" />
-          <ui:Label class="ff-label ff-race-item-level" picking-mode="Ignore" />
-          <ui:Label class="ff-label ff-race-inventory-full" picking-mode="Ignore" />
-        </ui:VisualElement>
-        <ui:VisualElement name="reward-fm-bar" class="ff-race-award ff-race-matter" picking-mode="Ignore">
-          <ui:Image name="reward-fm" class="ff-race-award-icon" picking-mode="Ignore" />
-          <ui:Label name="reward-fm-copy" class="ff-label ff-race-amount" picking-mode="Ignore" />
-        </ui:VisualElement>
-      </ui:VisualElement>
-      <ui:Button name="race-accept" class="ff-button ff-race-accept" />
-    </ui:VisualElement>
-    <ui:VisualElement class="ff-race-letterbox" picking-mode="Ignore" />
-  </ui:VisualElement>
-  <ui:VisualElement class="world-annotations" picking-mode="Ignore" />
-  <ui:VisualElement class="world-warp-bars" picking-mode="Ignore">
-    <ui:VisualElement class="world-warp-bar world-warp-top" picking-mode="Ignore" />
-    <ui:VisualElement class="world-warp-bar world-warp-bottom" picking-mode="Ignore" />
-  </ui:VisualElement>
-  <ui:Image class="world-use-trigger" picking-mode="Ignore" scale-mode="StretchToFill" />
-  <ui:Label class="world-location-caption" picking-mode="Ignore" enable-rich-text="false" />
-  <ui:VisualElement class="world-launcher" picking-mode="Ignore">
-    <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
-    <ui:VisualElement class="world-launcher-band" picking-mode="Ignore">
-      <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
-      <ui:VisualElement class="world-launcher-cross" picking-mode="Ignore">
-        <ui:VisualElement class="world-launcher-gauge" picking-mode="Ignore">
-          <ui:Label class="ff-label world-launcher-title" picking-mode="Ignore" enable-rich-text="false" />
-          <ui:VisualElement class="world-launcher-power" picking-mode="Ignore" />
-          <ui:Label class="ff-label world-launcher-tip" picking-mode="Ignore" enable-rich-text="false" />
-        </ui:VisualElement>
-      </ui:VisualElement>
-      <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
-    </ui:VisualElement>
-    <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
-  </ui:VisualElement>
-  <ui:VisualElement class="world-nameplate world-annotation" picking-mode="Ignore">
-    <ui:Label class="world-nameplate-location" picking-mode="Ignore" enable-rich-text="false" />
-    <ui:Label class="world-nameplate-copy" picking-mode="Ignore" enable-rich-text="false" />
-  </ui:VisualElement>
-  <ui:VisualElement class="world-damage world-annotation" picking-mode="Ignore">
-    <ui:Label class="world-damage-copy" picking-mode="Ignore" enable-rich-text="false" />
-  </ui:VisualElement>
-  <ui:VisualElement class="world-speech world-annotation" picking-mode="Ignore">
-    <ui:Label class="ff-label ff-bubble-copy world-speech-copy" picking-mode="Ignore" enable-rich-text="false" />
-    <ui:VisualElement class="world-speech-tail" picking-mode="Ignore" />
-  </ui:VisualElement>
-  <ui:VisualElement class="ff-combat-hud" picking-mode="Ignore">
-    <ui:Image class="ff-combat-frame" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; left:0; top:0; width:100%; height:100%; display:none;" />
-    <ui:Image class="ff-combat-danger" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; display:none;" />
-    <ui:VisualElement class="ff-active-nano-info" picking-mode="Ignore" style=" width:154px; height:29px; transform-origin:0 0; display:none; background-image:url('../../Artwork/en/gameplay/nano/active/nano_info.png'); -unity-background-scale-mode:stretch-to-fill;">
-      <ui:Label class="ff-active-nano-name ff-label" picking-mode="Ignore" enable-rich-text="false" style="position:absolute; left:20px; top:0; width:100px; height:20px; font-size:12px; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset'); -unity-text-align:middle-left;" />
-      <ui:VisualElement class="ff-active-nano-track" picking-mode="Ignore">
-        <ui:VisualElement class="ff-active-nano-stamina ff-stamina-fill" picking-mode="Ignore" />
-      </ui:VisualElement>
-      <ui:Image class="ff-active-nano-skill" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; left:125px; top:2px; width:26px; height:26px;" />
-<ui:VisualElement class="ff-nano-cooldown ff-nano-cooldown-active" picking-mode="Ignore" />
-    </ui:VisualElement>
-  </ui:VisualElement>
-  <ui:VisualElement class="ff-target-hud ff-screen" picking-mode="Ignore">
-    <ui:VisualElement class="ff-target-info" picking-mode="Ignore" style="position:absolute; left:0; top:5px; width:290px; height:76px; display:none; overflow:visible; transform-origin:0 0;">
-      <ui:Image class="ff-target-frame" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:0px; top:5px; width:290px; height:66px;" />
-      <ui:VisualElement class="ff-target-hostile-disk" picking-mode="Ignore" style="position:absolute; left:1px; top:49px; width:69px; height:23px; background-image:url('../../Artwork/en/gameplay/player/DiskFront.png'); -unity-background-scale-mode:stretch-to-fill;" />
-      <ui:Image class="ff-target-affinity-back" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:6px; top:-13px; width:58px; height:72px;" />
-      <ui:Image class="ff-target-portrait" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:5px; top:-3px; width:64px; height:64px;" />
-      <ui:Image class="ff-target-affinity-front" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:6px; top:-13px; width:58px; height:72px;" />
-      <ui:Image class="ff-target-affinity-icon" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:25px; top:55px; width:21px; height:21px;" />
-      <ui:VisualElement class="ff-target-hp-damage" picking-mode="Ignore" style="position:absolute; left:58px; top:22px; width:199px; height:4px; background-image:url('../../Artwork/en/gameplay/group/hp_bar.png'); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:red;" />
-      <ui:VisualElement class="ff-target-hp" picking-mode="Ignore" style="position:absolute; left:58px; top:22px; width:199px; height:4px; background-image:url('../../Artwork/en/gameplay/group/hp_bar.png'); -unity-background-scale-mode:stretch-to-fill;" />
-      <ui:Label class="ff-target-name ff-label" picking-mode="Ignore" enable-rich-text="false" style="position:absolute; left:70px; top:4px; width:190px; height:20px; font-size:12px; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset'); -unity-text-align:middle-left;" />
-      <ui:Label class="ff-target-level ff-label" picking-mode="Ignore" enable-rich-text="false" style="position:absolute; left:90px; top:23px; width:60px; height:20px; font-size:12px; -unity-font-definition:url('../../../Fonts/chaletbook-regular-sdf.asset'); -unity-text-align:middle-left;" />
-      <ui:VisualElement class="ff-target-nano-info" picking-mode="Ignore">
-        <ui:Label class="ff-target-nano-name ff-label" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:VisualElement class="ff-active-nano-track" picking-mode="Ignore">
-          <ui:VisualElement class="ff-target-nano-damage ff-stamina-fill" picking-mode="Ignore" />
-          <ui:VisualElement class="ff-target-nano-stamina ff-stamina-fill" picking-mode="Ignore" />
-        </ui:VisualElement>
-        <ui:Image class="ff-target-nano-skill" picking-mode="Ignore" scale-mode="StretchToFill" />
-      </ui:VisualElement>
-      <ui:VisualElement class="ff-target-friendly-disk" picking-mode="Ignore" style="position:absolute; left:1px; top:49px; width:69px; height:23px; background-image:url('../../Artwork/en/gameplay/player/DiskFront.png'); -unity-background-scale-mode:stretch-to-fill;" />
-      <ui:VisualElement class="ff-target-conditions" picking-mode="Ignore" />
-      <ui:Image class="ff-target-matchup" scale-mode="StretchToFill" picking-mode="Ignore" style="position:absolute; left:0px; top:0px; width:20px; height:16px;" />
-    </ui:VisualElement>
-    <ui:Image class="ff-target-nano-reticle" picking-mode="Ignore" scale-mode="StretchToFill" />
-    <ui:Image class="ff-target-reticle" picking-mode="Ignore" scale-mode="StretchToFill" style="position:absolute; display:none;" />
-  </ui:VisualElement>
   <ui:VisualElement name="hud-root" class="retro-screen" picking-mode="Ignore">
     <ui:VisualElement name="hud-top-left" class="retro-control ff-player-status" picking-mode="Ignore" style="left:0; top:0; width:100%; height:100%; transform-origin:0 0; overflow:visible;">
-      <ui:VisualElement name="hud-exp-frame" class="retro-control retro-style-3c493cbb81552741" picking-mode="Ignore" style="left:0; top:0; height:7px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /></ui:VisualElement>
+      <ui:VisualElement name="hud-exp-frame" class="retro-control retro-style-3c493cbb81552741 hud-exp-frame" picking-mode="Ignore" style="left:0; top:0; height:7px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /></ui:VisualElement>
       <ui:VisualElement name="hud-exp-bonus" class="retro-control" picking-mode="Ignore" style="left:7px; top:1px; width:0px; height:3px;background-image:url('../../Artwork/en/HUD/a3a122b8d303b4ed20753a30.png'); -unity-background-scale-mode:stretch-to-fill; display:none;" />
-      <ui:VisualElement name="hud-exp-fill" class="retro-control" picking-mode="Ignore" style="left:7px; top:1px; width:0px; height:3px;background-image:url('../../Artwork/en/HUD/634026cbba30002918e4fdf1.png'); -unity-background-scale-mode:stretch-to-fill; " />
+      <ui:VisualElement name="hud-exp-fill" class="retro-control hud-exp-fill" picking-mode="Ignore" style="left:7px; top:1px; width:0px; height:3px;background-image:url('../../Artwork/en/HUD/634026cbba30002918e4fdf1.png'); -unity-background-scale-mode:stretch-to-fill; " />
       <ui:VisualElement name="hud-exp-bonus-fill" class="retro-control" picking-mode="Ignore" style="left:7px; top:1px; width:0px; height:3px;background-image:url('../../Artwork/en/HUD/9556aa7734a5b735d5ee65c8.png'); -unity-background-scale-mode:stretch-to-fill; display:none;" />
       <ui:VisualElement name="hud-exp-cursor" class="retro-control" picking-mode="Ignore" style="left:7px; top:0px; width:3px; height:5px;background-image:url('../../Artwork/en/HUD/fcc607b4e7390722496f8684.png'); -unity-background-scale-mode:stretch-to-fill; display:none;" />
       <ui:VisualElement class="ff-status-stack" picking-mode="Ignore">
         <ui:VisualElement class="ff-status-card" picking-mode="Ignore">
           <ui:VisualElement class="ff-status-details" picking-mode="Ignore">
-            <ui:VisualElement name="hud-player-background" class="retro-control" picking-mode="Ignore" style="left:0px; top:6px; width:255px; height:66px;background-image:url('../../Artwork/en/HUD/77354fd73ed283f1e63c01df.png'); -unity-background-scale-mode:stretch-to-fill; " />
-            <ui:VisualElement name="hud-name-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:60px; top:5px; width:190px; height:20px;"><ui:Label name="hud-name" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
-            <ui:VisualElement name="hud-level-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:90px; top:24px; width:60px; height:20px;"><ui:Label name="hud-level" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
-            <ui:VisualElement name="hud-hp-damage" class="retro-control" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:red;" />
-            <ui:VisualElement name="hud-hp" class="retro-control" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; " />
+            <ui:VisualElement name="hud-player-background" class="retro-control hud-player-background" picking-mode="Ignore" style="left:0px; top:6px; width:255px; height:66px;background-image:url('../../Artwork/en/HUD/77354fd73ed283f1e63c01df.png'); -unity-background-scale-mode:stretch-to-fill; " />
+            <ui:VisualElement name="hud-name-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:60px; top:5px; width:190px; height:20px;"><ui:Label name="hud-name" class="retro-text hud-name" text="" picking-mode="Ignore" /></ui:VisualElement>
+            <ui:VisualElement name="hud-level-box" class="retro-control retro-style-b28a1a7b9b732c99" picking-mode="Ignore" style="left:90px; top:24px; width:60px; height:20px;"><ui:Label name="hud-level" class="retro-text hud-level" text="" picking-mode="Ignore" /></ui:VisualElement>
+            <ui:VisualElement name="hud-hp-damage" class="retro-control hud-hp-damage" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:red;" />
+            <ui:VisualElement name="hud-hp" class="retro-control hud-hp" picking-mode="Ignore" style="left:58px; top:23px; width:186px; height:4px;background-image:url('../../Artwork/en/shared/6bcd6fbcf9f4012cdac1d416.png'); -unity-background-scale-mode:stretch-to-fill; " />
             <ui:Image scale-mode="StretchToFill" name="hud-portrait" class="retro-control hud-portrait" picking-mode="Ignore" />
             <ui:VisualElement name="hud-disk-front" class="retro-control" picking-mode="Ignore" style="left:1px; top:49px; width:69px; height:23px;background-image:url('../../Artwork/en/shared/4b53f9a6c4878a875ce4563c.png'); -unity-background-scale-mode:stretch-to-fill; " />
           </ui:VisualElement>
+          <ui:VisualElement name="gameplay-buffs" class="gameplay-buffs" picking-mode="Ignore" />
         </ui:VisualElement>
         <ui:VisualElement class="ff-compass ui-suppressed" picking-mode="Ignore">
           <ui:VisualElement class="ff-compass-axis" picking-mode="Ignore" />

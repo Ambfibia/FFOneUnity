@@ -8,6 +8,7 @@ namespace FFOne.Content
         public string SourceHash;
         public string Id;
         public ParticleSystem Prefab;
+        [Min(0)] public float WindDrift;
         public MeshRenderer Billboard;
         public NativeEffectKey[] Keys = Array.Empty<NativeEffectKey>();
 

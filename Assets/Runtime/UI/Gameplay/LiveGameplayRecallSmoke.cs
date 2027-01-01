@@ -12,7 +12,7 @@ namespace FFOne.UI
 {
     public sealed partial class FrontendController
     {
-        internal void LiveUseRecallNanoSkill() => UseActiveNanoSkill();
+        internal void LiveUseRecallNanoSkill() => _ = networkWorld.Nanos.UseSkillAsync(worldTransition);
     }
 
     public sealed partial class LiveGameplayPlayerSmoke

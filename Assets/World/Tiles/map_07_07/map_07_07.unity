@@ -230892,8 +230892,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneLauncher
   ObjectId: 119000027
-  Center: {x: -0.12524797, y: 0.950000346, z: -0.332277596}
-  Radius: 1.77999926
+  volume: {fileID: 3910000001749}
   InitialRotation: {x: 0, y: 10, z: 0}
   AimLimits: {x: 50, y: 30}
   MinimumPower: 8
@@ -230906,6 +230905,27 @@ MonoBehaviour:
   - {fileID: 264756819}
   - {fileID: 207397712}
   - {fileID: 2030180941}
+--- !u!135 &3910000001749
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001747}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1.77999926
+  m_Center: {x: -0.12524797, y: 0.950000346, z: -0.332277596}
 --- !u!114 &3900000001752
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -230919,8 +230939,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneLauncher
   ObjectId: 119000029
-  Center: {x: 0.224452943, y: 1.19999993, z: -0.159905374}
-  Radius: 1.66999996
+  volume: {fileID: 3910000001752}
   InitialRotation: {x: 0, y: 10, z: 0}
   AimLimits: {x: 50, y: 30}
   MinimumPower: 8
@@ -230933,6 +230952,27 @@ MonoBehaviour:
   - {fileID: 414462019}
   - {fileID: 11915546}
   - {fileID: 2050395860}
+--- !u!135 &3910000001752
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001750}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1.66999986
+  m_Center: {x: 0.224452943, y: 1.19999993, z: -0.159905374}
 --- !u!114 &3900000001755
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231343,12 +231383,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_001
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001821}
   Models:
   - {fileID: 1981076713}
   - {fileID: 1941139663}
   - {fileID: 401729939}
+--- !u!135 &3910000001821
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001819}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001824
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231362,12 +231422,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_002
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001824}
   Models:
   - {fileID: 942752068}
   - {fileID: 1465994369}
   - {fileID: 327566104}
+--- !u!135 &3910000001824
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001822}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001827
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231381,12 +231461,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_003
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001827}
   Models:
   - {fileID: 602200265}
   - {fileID: 1571999589}
   - {fileID: 289077189}
+--- !u!135 &3910000001827
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001825}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001830
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231400,12 +231500,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_004
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001830}
   Models:
   - {fileID: 398397448}
   - {fileID: 775641414}
   - {fileID: 1571641938}
+--- !u!135 &3910000001830
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001828}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001833
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231419,12 +231539,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_005
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001833}
   Models:
   - {fileID: 814339135}
   - {fileID: 1905752607}
   - {fileID: 1361750831}
+--- !u!135 &3910000001833
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001831}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001836
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231438,12 +231578,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_006
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001836}
   Models:
   - {fileID: 263635301}
   - {fileID: 139644878}
   - {fileID: 1308223741}
+--- !u!135 &3910000001836
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001834}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001839
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231457,12 +231617,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_007
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001839}
   Models:
   - {fileID: 1709475710}
   - {fileID: 1605647738}
   - {fileID: 1618314702}
+--- !u!135 &3910000001839
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001837}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001842
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231476,12 +231656,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_008
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001842}
   Models:
   - {fileID: 801445072}
   - {fileID: 1977816836}
   - {fileID: 2031001771}
+--- !u!135 &3910000001842
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001840}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001845
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231495,12 +231695,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_009
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001845}
   Models:
   - {fileID: 577962810}
   - {fileID: 623551860}
   - {fileID: 988075385}
+--- !u!135 &3910000001845
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001843}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001848
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231514,12 +231734,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_010
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001848}
   Models:
   - {fileID: 2100619538}
   - {fileID: 87711668}
   - {fileID: 954382464}
+--- !u!135 &3910000001848
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001846}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001851
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231533,12 +231773,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_011
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001851}
   Models:
   - {fileID: 1358619796}
   - {fileID: 942415186}
   - {fileID: 681978015}
+--- !u!135 &3910000001851
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001849}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001854
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231552,12 +231812,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_012
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001854}
   Models:
   - {fileID: 2075162838}
   - {fileID: 1592884380}
   - {fileID: 1555292998}
+--- !u!135 &3910000001854
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001852}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001857
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231571,12 +231851,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_013
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001857}
   Models:
   - {fileID: 461269016}
   - {fileID: 1798643032}
   - {fileID: 951539302}
+--- !u!135 &3910000001857
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001855}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001860
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231590,12 +231890,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_014
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001860}
   Models:
   - {fileID: 1551840124}
   - {fileID: 1554197823}
   - {fileID: 2145251621}
+--- !u!135 &3910000001860
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001858}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001863
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231609,12 +231929,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_015
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001863}
   Models:
   - {fileID: 1399094262}
   - {fileID: 1207828604}
   - {fileID: 116281853}
+--- !u!135 &3910000001863
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001861}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001866
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231628,12 +231968,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_016
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001866}
   Models:
   - {fileID: 546572569}
   - {fileID: 1739398308}
   - {fileID: 1601659637}
+--- !u!135 &3910000001866
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001864}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001869
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231647,12 +232007,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_017
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001869}
   Models:
   - {fileID: 619060493}
   - {fileID: 860526818}
   - {fileID: 1615129904}
+--- !u!135 &3910000001869
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001867}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001872
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231666,12 +232046,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_018
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001872}
   Models:
   - {fileID: 2055716666}
   - {fileID: 1214344495}
   - {fileID: 827921008}
+--- !u!135 &3910000001872
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001870}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001875
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231685,12 +232085,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_019
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001875}
   Models:
   - {fileID: 1711163565}
   - {fileID: 1096879269}
   - {fileID: 2038700175}
+--- !u!135 &3910000001875
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001873}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001878
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231704,12 +232124,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_020
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001878}
   Models:
   - {fileID: 1470934805}
   - {fileID: 1894497079}
   - {fileID: 687009757}
+--- !u!135 &3910000001878
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001876}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001881
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231723,12 +232163,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_021
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001881}
   Models:
   - {fileID: 189136836}
   - {fileID: 1678658232}
   - {fileID: 1130513887}
+--- !u!135 &3910000001881
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001879}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001884
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231742,12 +232202,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_022
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001884}
   Models:
   - {fileID: 368460502}
   - {fileID: 1888581774}
   - {fileID: 1414760658}
+--- !u!135 &3910000001884
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001882}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001887
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231761,12 +232241,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_023
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001887}
   Models:
   - {fileID: 835440121}
   - {fileID: 1322777568}
   - {fileID: 760192282}
+--- !u!135 &3910000001887
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001885}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001890
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231780,12 +232280,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_024
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001890}
   Models:
   - {fileID: 1806816893}
   - {fileID: 89692277}
   - {fileID: 2096292152}
+--- !u!135 &3910000001890
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001888}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001893
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231799,12 +232319,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_025
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001893}
   Models:
   - {fileID: 1765987362}
   - {fileID: 1943716647}
   - {fileID: 2033041765}
+--- !u!135 &3910000001893
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001891}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001896
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231818,12 +232358,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_026
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001896}
   Models:
   - {fileID: 784865771}
   - {fileID: 793278427}
   - {fileID: 935970181}
+--- !u!135 &3910000001896
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001894}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001899
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231837,12 +232397,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_027
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001899}
   Models:
   - {fileID: 1394156392}
   - {fileID: 546285590}
   - {fileID: 2052421440}
+--- !u!135 &3910000001899
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001897}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001902
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231856,12 +232436,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_028
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001902}
   Models:
   - {fileID: 110158372}
   - {fileID: 1484036910}
   - {fileID: 372403460}
+--- !u!135 &3910000001902
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001900}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001905
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231875,12 +232475,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_029
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001905}
   Models:
   - {fileID: 2062627482}
   - {fileID: 216357768}
   - {fileID: 397094946}
+--- !u!135 &3910000001905
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001903}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001908
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231894,12 +232514,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_030
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001908}
   Models:
   - {fileID: 511182921}
   - {fileID: 1617451500}
   - {fileID: 1702171790}
+--- !u!135 &3910000001908
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001906}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001911
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231913,12 +232553,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_031
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001911}
   Models:
   - {fileID: 1144408713}
   - {fileID: 464594912}
   - {fileID: 1783683946}
+--- !u!135 &3910000001911
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001909}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001914
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231932,12 +232592,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_032
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001914}
   Models:
   - {fileID: 1756552094}
   - {fileID: 913461525}
   - {fileID: 597972865}
+--- !u!135 &3910000001914
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001912}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001917
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231951,12 +232631,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_033
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001917}
   Models:
   - {fileID: 992779912}
   - {fileID: 113162694}
   - {fileID: 864560279}
+--- !u!135 &3910000001917
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001915}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001920
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231970,12 +232670,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_034
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001920}
   Models:
   - {fileID: 533215958}
   - {fileID: 1254683502}
   - {fileID: 1835817159}
+--- !u!135 &3910000001920
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001918}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001923
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -231989,12 +232709,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_035
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001923}
   Models:
   - {fileID: 1722511502}
   - {fileID: 588730135}
   - {fileID: 1779721529}
+--- !u!135 &3910000001923
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001921}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001926
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232008,12 +232748,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_036
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001926}
   Models:
   - {fileID: 8041973}
   - {fileID: 1326217318}
   - {fileID: 493992367}
+--- !u!135 &3910000001926
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001924}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001929
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232027,12 +232787,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_037
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001929}
   Models:
   - {fileID: 27822636}
   - {fileID: 1680407770}
   - {fileID: 1701276583}
+--- !u!135 &3910000001929
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001927}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001932
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232046,12 +232826,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_038
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001932}
   Models:
   - {fileID: 1133610270}
   - {fileID: 577601764}
   - {fileID: 625235828}
+--- !u!135 &3910000001932
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001930}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001935
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232065,12 +232865,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_039
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001935}
   Models:
   - {fileID: 320786297}
   - {fileID: 572565466}
   - {fileID: 473785846}
+--- !u!135 &3910000001935
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001933}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001938
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232084,12 +232904,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_040
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001938}
   Models:
   - {fileID: 649655488}
   - {fileID: 2021209976}
   - {fileID: 686424197}
+--- !u!135 &3910000001938
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001936}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001941
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232103,12 +232943,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_041
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001941}
   Models:
   - {fileID: 194462487}
   - {fileID: 415472635}
   - {fileID: 398129975}
+--- !u!135 &3910000001941
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001939}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001944
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232122,12 +232982,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_042
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001944}
   Models:
   - {fileID: 1090778005}
   - {fileID: 572141820}
   - {fileID: 1649107297}
+--- !u!135 &3910000001944
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001942}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001947
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232141,12 +233021,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_043
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001947}
   Models:
   - {fileID: 362859769}
   - {fileID: 1594933560}
   - {fileID: 1471966208}
+--- !u!135 &3910000001947
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001945}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001950
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232160,12 +233060,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_044
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001950}
   Models:
   - {fileID: 1926374658}
   - {fileID: 697549781}
   - {fileID: 1939447492}
+--- !u!135 &3910000001950
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001948}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001953
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232179,12 +233099,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_045
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001953}
   Models:
   - {fileID: 232322130}
   - {fileID: 260328810}
   - {fileID: 1926298254}
+--- !u!135 &3910000001953
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001951}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001956
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232198,12 +233138,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_046
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001956}
   Models:
   - {fileID: 1800804751}
   - {fileID: 601940456}
   - {fileID: 693338683}
+--- !u!135 &3910000001956
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001954}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001959
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232217,12 +233177,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_047
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001959}
   Models:
   - {fileID: 2129630767}
   - {fileID: 189661027}
   - {fileID: 34914982}
+--- !u!135 &3910000001959
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001957}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001962
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232236,12 +233216,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_048
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001962}
   Models:
   - {fileID: 489335432}
   - {fileID: 1728535231}
   - {fileID: 1767707319}
+--- !u!135 &3910000001962
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001960}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001965
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232255,12 +233255,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_049
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001965}
   Models:
   - {fileID: 782987163}
   - {fileID: 1720586232}
   - {fileID: 1357997369}
+--- !u!135 &3910000001965
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001963}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001968
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232274,12 +233294,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_050
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001968}
   Models:
   - {fileID: 520924003}
   - {fileID: 180909477}
   - {fileID: 1448064098}
+--- !u!135 &3910000001968
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001966}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001971
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232293,12 +233333,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_051
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001971}
   Models:
   - {fileID: 1864694062}
   - {fileID: 228498601}
   - {fileID: 697845576}
+--- !u!135 &3910000001971
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001969}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001974
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232312,12 +233372,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_052
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001974}
   Models:
   - {fileID: 434214402}
   - {fileID: 806006902}
   - {fileID: 684865769}
+--- !u!135 &3910000001974
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001972}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001977
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232331,12 +233411,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_053
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001977}
   Models:
   - {fileID: 557345803}
   - {fileID: 1387842152}
   - {fileID: 1038576612}
+--- !u!135 &3910000001977
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001975}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001980
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232350,12 +233450,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_054
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001980}
   Models:
   - {fileID: 1066588696}
   - {fileID: 1715397540}
   - {fileID: 186549964}
+--- !u!135 &3910000001980
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001978}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001983
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232369,12 +233489,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_055
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001983}
   Models:
   - {fileID: 810055526}
   - {fileID: 1665253587}
   - {fileID: 969347461}
+--- !u!135 &3910000001983
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001981}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001986
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232388,12 +233528,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_056
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001986}
   Models:
   - {fileID: 2067023908}
   - {fileID: 1752685310}
   - {fileID: 642149572}
+--- !u!135 &3910000001986
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001984}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001989
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232407,12 +233567,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_057
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001989}
   Models:
   - {fileID: 1272123711}
   - {fileID: 1753088638}
   - {fileID: 366240617}
+--- !u!135 &3910000001989
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001987}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001992
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232426,12 +233606,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_058
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001992}
   Models:
   - {fileID: 1390950176}
   - {fileID: 1185723757}
   - {fileID: 707992333}
+--- !u!135 &3910000001992
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001990}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001995
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232445,12 +233645,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_059
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001995}
   Models:
   - {fileID: 1686692045}
   - {fileID: 297104173}
   - {fileID: 849717097}
+--- !u!135 &3910000001995
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001993}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000001998
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232464,12 +233684,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_060
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000001998}
   Models:
   - {fileID: 763833069}
   - {fileID: 1878634479}
   - {fileID: 830493742}
+--- !u!135 &3910000001998
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001996}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002001
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232483,12 +233723,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_061
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002001}
   Models:
   - {fileID: 1883283728}
   - {fileID: 1713066675}
   - {fileID: 531893656}
+--- !u!135 &3910000002001
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001999}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002004
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232502,12 +233762,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_062
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002004}
   Models:
   - {fileID: 291142858}
   - {fileID: 961863248}
   - {fileID: 1286247557}
+--- !u!135 &3910000002004
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002002}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002007
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232521,12 +233801,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_063
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002007}
   Models:
   - {fileID: 1222365901}
   - {fileID: 1432635979}
   - {fileID: 2084565815}
+--- !u!135 &3910000002007
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002005}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002010
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232540,12 +233840,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_064
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002010}
   Models:
   - {fileID: 2012998592}
   - {fileID: 1516598132}
   - {fileID: 2073735197}
+--- !u!135 &3910000002010
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002008}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002013
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232559,12 +233879,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_065
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002013}
   Models:
   - {fileID: 774267035}
   - {fileID: 1278071321}
   - {fileID: 1877448012}
+--- !u!135 &3910000002013
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002011}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002016
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232578,12 +233918,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_066
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002016}
   Models:
   - {fileID: 481697953}
   - {fileID: 775639453}
   - {fileID: 1145998713}
+--- !u!135 &3910000002016
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002014}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002019
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232597,12 +233957,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_067
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002019}
   Models:
   - {fileID: 1027340886}
   - {fileID: 740264581}
   - {fileID: 487802408}
+--- !u!135 &3910000002019
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002017}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002022
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232616,12 +233996,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_068
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002022}
   Models:
   - {fileID: 610454449}
   - {fileID: 2058172370}
   - {fileID: 6459755}
+--- !u!135 &3910000002022
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002020}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002025
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232635,12 +234035,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_069
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002025}
   Models:
   - {fileID: 1068879891}
   - {fileID: 603283481}
   - {fileID: 353878713}
+--- !u!135 &3910000002025
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002023}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002028
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232654,12 +234074,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_070
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002028}
   Models:
   - {fileID: 1686590167}
   - {fileID: 1790307609}
   - {fileID: 1470219442}
+--- !u!135 &3910000002028
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002026}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002031
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232673,12 +234113,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_071
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002031}
   Models:
   - {fileID: 2023524381}
   - {fileID: 439071686}
   - {fileID: 641170283}
+--- !u!135 &3910000002031
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002029}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002034
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232692,12 +234152,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_072
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002034}
   Models:
   - {fileID: 1263058583}
   - {fileID: 422666567}
   - {fileID: 1613674946}
+--- !u!135 &3910000002034
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002032}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002037
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232711,12 +234191,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_073
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002037}
   Models:
   - {fileID: 838497762}
   - {fileID: 1191364125}
   - {fileID: 1148240022}
+--- !u!135 &3910000002037
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002035}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002040
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232730,12 +234230,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_074
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002040}
   Models:
   - {fileID: 1230204690}
   - {fileID: 1236023786}
   - {fileID: 2143409346}
+--- !u!135 &3910000002040
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002038}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002043
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232749,12 +234269,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_075
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002043}
   Models:
   - {fileID: 1294431529}
   - {fileID: 665136969}
   - {fileID: 1427274160}
+--- !u!135 &3910000002043
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002041}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002046
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232768,12 +234308,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_076
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002046}
   Models:
   - {fileID: 1648121982}
   - {fileID: 1973301808}
   - {fileID: 618660690}
+--- !u!135 &3910000002046
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002044}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002049
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232787,12 +234347,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_077
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002049}
   Models:
   - {fileID: 131970739}
   - {fileID: 1361223622}
   - {fileID: 4680110}
+--- !u!135 &3910000002049
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002047}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002052
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232806,12 +234386,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_078
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002052}
   Models:
   - {fileID: 1371066801}
   - {fileID: 190787028}
   - {fileID: 1611222547}
+--- !u!135 &3910000002052
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002050}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002055
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232825,12 +234425,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_079
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002055}
   Models:
   - {fileID: 750731994}
   - {fileID: 1903050397}
   - {fileID: 699077904}
+--- !u!135 &3910000002055
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002053}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002058
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232844,12 +234464,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_080
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002058}
   Models:
   - {fileID: 45813977}
   - {fileID: 1378794785}
   - {fileID: 2014023950}
+--- !u!135 &3910000002058
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002056}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002061
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232863,12 +234503,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_081
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002061}
   Models:
   - {fileID: 998034967}
   - {fileID: 1629638812}
   - {fileID: 2051231148}
+--- !u!135 &3910000002061
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002059}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002064
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232882,12 +234542,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_082
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002064}
   Models:
   - {fileID: 1276353248}
   - {fileID: 1992556311}
   - {fileID: 2005388686}
+--- !u!135 &3910000002064
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002062}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002067
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232901,12 +234581,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_083
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002067}
   Models:
   - {fileID: 1903521344}
   - {fileID: 765462410}
   - {fileID: 1625699066}
+--- !u!135 &3910000002067
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002065}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002070
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232920,12 +234620,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_084
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002070}
   Models:
   - {fileID: 778207505}
   - {fileID: 612660922}
   - {fileID: 188817784}
+--- !u!135 &3910000002070
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002068}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002073
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232939,12 +234659,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_085
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002073}
   Models:
   - {fileID: 1860587000}
   - {fileID: 143747592}
   - {fileID: 599117714}
+--- !u!135 &3910000002073
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002071}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002076
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232958,12 +234698,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_086
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002076}
   Models:
   - {fileID: 655736631}
   - {fileID: 223936013}
   - {fileID: 2015231358}
+--- !u!135 &3910000002076
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002074}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002079
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232977,12 +234737,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_087
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002079}
   Models:
   - {fileID: 988516166}
   - {fileID: 1522442938}
   - {fileID: 666476217}
+--- !u!135 &3910000002079
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002077}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002082
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -232996,12 +234776,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_088
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002082}
   Models:
   - {fileID: 1516115767}
   - {fileID: 160944759}
   - {fileID: 1089279543}
+--- !u!135 &3910000002082
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002080}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002085
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233015,12 +234815,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_089
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002085}
   Models:
   - {fileID: 573064105}
   - {fileID: 1052187}
   - {fileID: 1766213282}
+--- !u!135 &3910000002085
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002083}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002088
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233034,12 +234854,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_090
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002088}
   Models:
   - {fileID: 174800429}
   - {fileID: 1830343067}
   - {fileID: 681503919}
+--- !u!135 &3910000002088
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002086}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002091
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233053,12 +234893,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_091
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002091}
   Models:
   - {fileID: 157642728}
   - {fileID: 246454332}
   - {fileID: 313435057}
+--- !u!135 &3910000002091
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002089}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002094
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233072,12 +234932,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_092
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002094}
   Models:
   - {fileID: 1483210356}
   - {fileID: 812293752}
   - {fileID: 1677283185}
+--- !u!135 &3910000002094
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002092}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002097
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233181,12 +235061,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_093
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002112}
   Models:
   - {fileID: 736394625}
   - {fileID: 1852334842}
   - {fileID: 103347771}
+--- !u!135 &3910000002112
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002110}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002115
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233200,12 +235100,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_094
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002115}
   Models:
   - {fileID: 1281042241}
   - {fileID: 1568372991}
   - {fileID: 800241437}
+--- !u!135 &3910000002115
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002113}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002118
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233219,12 +235139,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_095
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002118}
   Models:
   - {fileID: 1951802352}
   - {fileID: 1396585984}
   - {fileID: 1574280810}
+--- !u!135 &3910000002118
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002116}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002121
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233238,12 +235178,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_096
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002121}
   Models:
   - {fileID: 1134187877}
   - {fileID: 1569620299}
   - {fileID: 31235331}
+--- !u!135 &3910000002121
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002119}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002124
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233257,12 +235217,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_097
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002124}
   Models:
   - {fileID: 349598501}
   - {fileID: 458321061}
   - {fileID: 1607393208}
+--- !u!135 &3910000002124
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002122}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002127
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233276,12 +235256,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_098
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002127}
   Models:
   - {fileID: 513807707}
   - {fileID: 131717382}
   - {fileID: 556427241}
+--- !u!135 &3910000002127
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002125}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002130
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233295,12 +235295,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_099
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002130}
   Models:
   - {fileID: 1882187007}
   - {fileID: 142716581}
   - {fileID: 1407313543}
+--- !u!135 &3910000002130
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002128}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002133
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233314,12 +235334,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_100
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002133}
   Models:
   - {fileID: 1040514201}
   - {fileID: 1838367325}
   - {fileID: 1277320666}
+--- !u!135 &3910000002133
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002131}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002136
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233333,12 +235373,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_101
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002136}
   Models:
   - {fileID: 494708056}
   - {fileID: 252126859}
   - {fileID: 472663773}
+--- !u!135 &3910000002136
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002134}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002139
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233352,12 +235412,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_102
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002139}
   Models:
   - {fileID: 884797202}
   - {fileID: 1476723552}
   - {fileID: 321659569}
+--- !u!135 &3910000002139
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002137}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002142
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233371,12 +235451,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldRaceRing
   Key: Ring_103
-  Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
-  Radius: 0.380000234
+  volume: {fileID: 3910000002142}
   Models:
   - {fileID: 145967943}
   - {fileID: 1840957268}
   - {fileID: 1432966822}
+--- !u!135 &3910000002142
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002140}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.380000234
+  m_Center: {x: 0.00080980733, y: 0.950000226, z: 0.0124411471}
 --- !u!114 &3900000002145
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233390,13 +235490,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000014
-  Center: {x: -0.0514155701, y: 1.8999995, z: 0.0464212038}
-  Radius: 1
+  volume: {fileID: 3910000002145}
   Power: 13
   Models:
   - {fileID: 1014199054}
   - {fileID: 80413324}
   - {fileID: 1504340984}
+--- !u!135 &3910000002145
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002143}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1
+  m_Center: {x: -0.0514155701, y: 1.8999995, z: 0.0464212038}
 --- !u!114 &3900000002148
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233410,13 +235530,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000015
-  Center: {x: -0.0514155701, y: 1.8999995, z: 0.0464212038}
-  Radius: 1
+  volume: {fileID: 3910000002148}
   Power: 13
   Models:
   - {fileID: 939563212}
   - {fileID: 729968373}
   - {fileID: 1048590889}
+--- !u!135 &3910000002148
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002146}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1
+  m_Center: {x: -0.0514155701, y: 1.8999995, z: 0.0464212038}
 --- !u!114 &3900000002151
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233430,13 +235570,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000016
-  Center: {x: -0.0585573949, y: 1.74999988, z: 0.0622007437}
-  Radius: 1.1099999
+  volume: {fileID: 3910000002151}
   Power: 20
   Models:
   - {fileID: 1506433453}
   - {fileID: 512255640}
   - {fileID: 717951530}
+--- !u!135 &3910000002151
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002149}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 1.1099999
+  m_Center: {x: -0.0585573949, y: 1.74999988, z: 0.0622007437}
 --- !u!114 &3900000002154
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233450,12 +235610,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000021
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.77173591
+  volume: {fileID: 3910000002154}
   Power: 25
   Models:
   - {fileID: 1490017706}
   - {fileID: 1359854090}
+--- !u!135 &3910000002154
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002152}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.77173591
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002157
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233469,12 +235649,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000022
-  Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
-  Radius: 2.88505554
+  volume: {fileID: 3910000002157}
   Power: 10
   Models:
   - {fileID: 1467853200}
   - {fileID: 282338863}
+--- !u!135 &3910000002157
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002155}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.88505554
+  m_Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
 --- !u!114 &3900000002160
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233488,12 +235688,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000023
-  Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
-  Radius: 2.58762884
+  volume: {fileID: 3910000002160}
   Power: 10
   Models:
   - {fileID: 1547774487}
   - {fileID: 1542896294}
+--- !u!135 &3910000002160
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002158}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.58762884
+  m_Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
 --- !u!114 &3900000002163
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233507,12 +235727,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000024
-  Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
-  Radius: 3.34666562
+  volume: {fileID: 3910000002163}
   Power: 10
   Models:
   - {fileID: 775864679}
   - {fileID: 120921037}
+--- !u!135 &3910000002163
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002161}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.34666562
+  m_Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
 --- !u!114 &3900000002166
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233530,12 +235770,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 3.54320765
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002166}
+--- !u!135 &3910000002166
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002164}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.54320765
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002169
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233553,12 +235809,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 5.41509151
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002169}
+--- !u!135 &3910000002169
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002167}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 5.41509151
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002172
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233572,13 +235844,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000032
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.7471261
+  volume: {fileID: 3910000002172}
   Power: 15
   Models:
   - {fileID: 1046836646}
   - {fileID: 2054164790}
   - {fileID: 352319990}
+--- !u!135 &3910000002172
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002170}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.7471261
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002175
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233596,12 +235888,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 11.0384388
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002175}
+--- !u!135 &3910000002175
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002173}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 11.0384388
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002178
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233615,13 +235923,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000038
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.65555406
+  volume: {fileID: 3910000002178}
   Power: 15
   Models:
   - {fileID: 317615299}
   - {fileID: 1824508597}
   - {fileID: 1437599791}
+--- !u!135 &3910000002178
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002176}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.65555406
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002181
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233635,13 +235963,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000039
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.62637162
+  volume: {fileID: 3910000002181}
   Power: 15
   Models:
   - {fileID: 618885940}
   - {fileID: 1112217543}
   - {fileID: 1856610997}
+--- !u!135 &3910000002181
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002179}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.62637162
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002184
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233655,13 +236003,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000040
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.77906942
+  volume: {fileID: 3910000002184}
   Power: 15
   Models:
   - {fileID: 1072464838}
   - {fileID: 440696387}
   - {fileID: 36875227}
+--- !u!135 &3910000002184
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002182}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.77906942
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002187
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233675,13 +236043,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000042
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.65555382
+  volume: {fileID: 3910000002187}
   Power: 15
   Models:
   - {fileID: 1493027022}
   - {fileID: 548050537}
   - {fileID: 275846118}
+--- !u!135 &3910000002187
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002185}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.65555382
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002190
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233695,13 +236083,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000043
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.68539262
+  volume: {fileID: 3910000002190}
   Power: 15
   Models:
   - {fileID: 1175167977}
   - {fileID: 92115912}
   - {fileID: 1152511242}
+--- !u!135 &3910000002190
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002188}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.68539262
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002193
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233715,13 +236123,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000048
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 3.02531505
+  volume: {fileID: 3910000002193}
   Power: 15
   Models:
   - {fileID: 1781150020}
   - {fileID: 763936559}
   - {fileID: 1651710349}
+--- !u!135 &3910000002193
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002191}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.02531505
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002196
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233735,13 +236163,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000049
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.65555406
+  volume: {fileID: 3910000002196}
   Power: 15
   Models:
   - {fileID: 1179397272}
   - {fileID: 996279362}
   - {fileID: 151855942}
+--- !u!135 &3910000002196
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002194}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.65555406
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002199
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233759,12 +236207,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 2.29599929
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002199}
+--- !u!135 &3910000002199
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002197}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.29599929
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002202
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233782,12 +236246,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 3.22471714
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002202}
+--- !u!135 &3910000002202
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002200}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.22471714
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002205
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233801,12 +236281,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000155
-  Center: {x: 0.000876650214, y: 2.9000001, z: 0.0311709736}
-  Radius: 2.56999946
+  volume: {fileID: 3910000002205}
   Power: 15
   Models:
   - {fileID: 420389837}
   - {fileID: 1031226559}
+--- !u!135 &3910000002205
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002203}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.56999946
+  m_Center: {x: 0.000876650214, y: 2.9000001, z: 0.0311709736}
 --- !u!114 &3900000002208
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233820,12 +236320,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000157
-  Center: {x: 0.000876650214, y: 2.9000001, z: 0.0311709736}
-  Radius: 2.56999946
+  volume: {fileID: 3910000002208}
   Power: 15
   Models:
   - {fileID: 1058312965}
   - {fileID: 108905243}
+--- !u!135 &3910000002208
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002206}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.56999946
+  m_Center: {x: 0.000876650214, y: 2.9000001, z: 0.0311709736}
 --- !u!114 &3900000002211
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233839,12 +236359,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000158
-  Center: {x: 0.000876650214, y: 2.9000001, z: 0.0311709736}
-  Radius: 2.56999946
+  volume: {fileID: 3910000002211}
   Power: 15
   Models:
   - {fileID: 17886187}
   - {fileID: 1165565227}
+--- !u!135 &3910000002211
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002209}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.56999946
+  m_Center: {x: 0.000876650214, y: 2.9000001, z: 0.0311709736}
 --- !u!114 &3900000002214
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233858,13 +236398,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000159
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.02542329
+  volume: {fileID: 3910000002214}
   Power: 15
   Models:
   - {fileID: 1147201890}
   - {fileID: 1919354822}
   - {fileID: 1800623979}
+--- !u!135 &3910000002214
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002212}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.02542329
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002217
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233882,12 +236442,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 11.479991
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002217}
+--- !u!135 &3910000002217
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002215}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 11.479991
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002220
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233901,12 +236477,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000161
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002220}
   Power: 25
   Models:
   - {fileID: 995875224}
   - {fileID: 2037698510}
+--- !u!135 &3910000002220
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002218}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002223
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233920,12 +236516,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000162
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002223}
   Power: 25
   Models:
   - {fileID: 1336816271}
   - {fileID: 1554707727}
+--- !u!135 &3910000002223
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002221}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002226
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233939,13 +236555,33 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000163
-  Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
-  Radius: 2.38999915
+  volume: {fileID: 3910000002226}
   Power: 15
   Models:
   - {fileID: 46722985}
   - {fileID: 157995435}
   - {fileID: 1810078560}
+--- !u!135 &3910000002226
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002224}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.38999915
+  m_Center: {x: -0.0425146781, y: 3.14999986, z: -0.0813277811}
 --- !u!114 &3900000002229
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233959,12 +236595,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000164
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002229}
   Power: 25
   Models:
   - {fileID: 601592831}
   - {fileID: 2091596301}
+--- !u!135 &3910000002229
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002227}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002232
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233978,12 +236634,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000165
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002232}
   Power: 25
   Models:
   - {fileID: 953785104}
   - {fileID: 1926555690}
+--- !u!135 &3910000002232
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002230}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002235
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -233997,12 +236673,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000166
-  Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
-  Radius: 3.4861095
+  volume: {fileID: 3910000002235}
   Power: 10
   Models:
   - {fileID: 282832410}
   - {fileID: 843715638}
+--- !u!135 &3910000002235
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002233}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.4861095
+  m_Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
 --- !u!114 &3900000002238
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234020,12 +236716,28 @@ MonoBehaviour:
   Speed: 15
   From: {x: 32.6839638, y: -0.0499999784, z: -0.0220089853}
   To: {x: -34.0514221, y: -0.0500000082, z: -0.0331643187}
-  Shape: 0
-  Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
-  Radius: 3.72727036
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002238}
+--- !u!135 &3910000002238
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002236}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.72727036
+  m_Center: {x: 34.4458618, y: -0.050000038, z: 0.0802983418}
 --- !u!114 &3900000002241
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234039,12 +236751,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000171
-  Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
-  Radius: 3.4861095
+  volume: {fileID: 3910000002241}
   Power: 10
   Models:
   - {fileID: 1399698728}
   - {fileID: 1109204860}
+--- !u!135 &3910000002241
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002239}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.4861095
+  m_Center: {x: -0.0177841336, y: 2.75000024, z: 0.0895717442}
 --- !u!114 &3900000002244
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234058,12 +236790,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000172
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002244}
   Power: 25
   Models:
   - {fileID: 376311919}
   - {fileID: 502835779}
+--- !u!135 &3910000002244
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002242}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002247
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234077,12 +236829,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000173
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002247}
   Power: 25
   Models:
   - {fileID: 312266757}
   - {fileID: 360238353}
+--- !u!135 &3910000002247
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002245}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002250
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234096,12 +236868,32 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 119000174
-  Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
-  Radius: 2.549999
+  volume: {fileID: 3910000002250}
   Power: 25
   Models:
   - {fileID: 1188373177}
   - {fileID: 942280519}
+--- !u!135 &3910000002250
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002248}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.549999
+  m_Center: {x: -0.00575052388, y: 2.79999995, z: 0.0952557325}
 --- !u!114 &3900000002253
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234119,12 +236911,28 @@ MonoBehaviour:
   Speed: 6
   From: {x: 1.34912086, y: 2.29999924, z: 0.0156783909}
   To: {x: 20.4186859, y: 2.34999919, z: -0.000513937324}
-  Shape: 0
-  Center: {x: -0.0432227403, y: 0.450000256, z: 0.263201177}
-  Radius: 2.68292594
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002253}
+--- !u!135 &3910000002253
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002251}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.68292594
+  m_Center: {x: -0.0432227403, y: 0.450000256, z: 0.263201177}
 --- !u!114 &3900000002256
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -234142,12 +236950,28 @@ MonoBehaviour:
   Speed: 6
   From: {x: 1.46896708, y: 0.700000107, z: 0.00416427292}
   To: {x: 20.1051445, y: 0.700000048, z: -0.0011247173}
-  Shape: 0
-  Center: {x: 0.0988115519, y: -0.200000003, z: -0.0326185152}
-  Radius: 2.93406463
-  Size: {x: 0, y: 0, z: 0}
-  Height: 0
-  Direction: 1
+  volume: {fileID: 3910000002256}
+--- !u!135 &3910000002256
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000002254}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 2.93406463
+  m_Center: {x: 0.0988115519, y: -0.200000003, z: -0.0326185152}
 --- !u!1 &3900000000001
 GameObject:
   m_ObjectHideFlags: 0
@@ -253740,6 +256564,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001748}
   - component: {fileID: 3900000001749}
+  - component: {fileID: 3910000001749}
   m_Layer: 0
   m_Name: Launcher 119000027
   m_TagString: Untagged
@@ -253772,6 +256597,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001751}
   - component: {fileID: 3900000001752}
+  - component: {fileID: 3910000001752}
   m_Layer: 0
   m_Name: Launcher 119000029
   m_TagString: Untagged
@@ -254508,6 +257334,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001820}
   - component: {fileID: 3900000001821}
+  - component: {fileID: 3910000001821}
   m_Layer: 0
   m_Name: Ring 119000063
   m_TagString: Untagged
@@ -254540,6 +257367,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001823}
   - component: {fileID: 3900000001824}
+  - component: {fileID: 3910000001824}
   m_Layer: 0
   m_Name: Ring 119000064
   m_TagString: Untagged
@@ -254572,6 +257400,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001826}
   - component: {fileID: 3900000001827}
+  - component: {fileID: 3910000001827}
   m_Layer: 0
   m_Name: Ring 119000065
   m_TagString: Untagged
@@ -254604,6 +257433,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001829}
   - component: {fileID: 3900000001830}
+  - component: {fileID: 3910000001830}
   m_Layer: 0
   m_Name: Ring 119000066
   m_TagString: Untagged
@@ -254636,6 +257466,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001832}
   - component: {fileID: 3900000001833}
+  - component: {fileID: 3910000001833}
   m_Layer: 0
   m_Name: Ring 119000067
   m_TagString: Untagged
@@ -254668,6 +257499,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001835}
   - component: {fileID: 3900000001836}
+  - component: {fileID: 3910000001836}
   m_Layer: 0
   m_Name: Ring 119000068
   m_TagString: Untagged
@@ -254700,6 +257532,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001838}
   - component: {fileID: 3900000001839}
+  - component: {fileID: 3910000001839}
   m_Layer: 0
   m_Name: Ring 119000069
   m_TagString: Untagged
@@ -254732,6 +257565,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001841}
   - component: {fileID: 3900000001842}
+  - component: {fileID: 3910000001842}
   m_Layer: 0
   m_Name: Ring 119000070
   m_TagString: Untagged
@@ -254764,6 +257598,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001844}
   - component: {fileID: 3900000001845}
+  - component: {fileID: 3910000001845}
   m_Layer: 0
   m_Name: Ring 119000071
   m_TagString: Untagged
@@ -254796,6 +257631,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001847}
   - component: {fileID: 3900000001848}
+  - component: {fileID: 3910000001848}
   m_Layer: 0
   m_Name: Ring 119000072
   m_TagString: Untagged
@@ -254828,6 +257664,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001850}
   - component: {fileID: 3900000001851}
+  - component: {fileID: 3910000001851}
   m_Layer: 0
   m_Name: Ring 119000073
   m_TagString: Untagged
@@ -254860,6 +257697,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001853}
   - component: {fileID: 3900000001854}
+  - component: {fileID: 3910000001854}
   m_Layer: 0
   m_Name: Ring 119000074
   m_TagString: Untagged
@@ -254892,6 +257730,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001856}
   - component: {fileID: 3900000001857}
+  - component: {fileID: 3910000001857}
   m_Layer: 0
   m_Name: Ring 119000075
   m_TagString: Untagged
@@ -254924,6 +257763,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001859}
   - component: {fileID: 3900000001860}
+  - component: {fileID: 3910000001860}
   m_Layer: 0
   m_Name: Ring 119000076
   m_TagString: Untagged
@@ -254956,6 +257796,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001862}
   - component: {fileID: 3900000001863}
+  - component: {fileID: 3910000001863}
   m_Layer: 0
   m_Name: Ring 119000077
   m_TagString: Untagged
@@ -254988,6 +257829,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001865}
   - component: {fileID: 3900000001866}
+  - component: {fileID: 3910000001866}
   m_Layer: 0
   m_Name: Ring 119000078
   m_TagString: Untagged
@@ -255020,6 +257862,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001868}
   - component: {fileID: 3900000001869}
+  - component: {fileID: 3910000001869}
   m_Layer: 0
   m_Name: Ring 119000079
   m_TagString: Untagged
@@ -255052,6 +257895,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001871}
   - component: {fileID: 3900000001872}
+  - component: {fileID: 3910000001872}
   m_Layer: 0
   m_Name: Ring 119000080
   m_TagString: Untagged
@@ -255084,6 +257928,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001874}
   - component: {fileID: 3900000001875}
+  - component: {fileID: 3910000001875}
   m_Layer: 0
   m_Name: Ring 119000081
   m_TagString: Untagged
@@ -255116,6 +257961,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001877}
   - component: {fileID: 3900000001878}
+  - component: {fileID: 3910000001878}
   m_Layer: 0
   m_Name: Ring 119000082
   m_TagString: Untagged
@@ -255148,6 +257994,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001880}
   - component: {fileID: 3900000001881}
+  - component: {fileID: 3910000001881}
   m_Layer: 0
   m_Name: Ring 119000083
   m_TagString: Untagged
@@ -255180,6 +258027,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001883}
   - component: {fileID: 3900000001884}
+  - component: {fileID: 3910000001884}
   m_Layer: 0
   m_Name: Ring 119000084
   m_TagString: Untagged
@@ -255212,6 +258060,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001886}
   - component: {fileID: 3900000001887}
+  - component: {fileID: 3910000001887}
   m_Layer: 0
   m_Name: Ring 119000085
   m_TagString: Untagged
@@ -255244,6 +258093,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001889}
   - component: {fileID: 3900000001890}
+  - component: {fileID: 3910000001890}
   m_Layer: 0
   m_Name: Ring 119000086
   m_TagString: Untagged
@@ -255276,6 +258126,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001892}
   - component: {fileID: 3900000001893}
+  - component: {fileID: 3910000001893}
   m_Layer: 0
   m_Name: Ring 119000087
   m_TagString: Untagged
@@ -255308,6 +258159,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001895}
   - component: {fileID: 3900000001896}
+  - component: {fileID: 3910000001896}
   m_Layer: 0
   m_Name: Ring 119000088
   m_TagString: Untagged
@@ -255340,6 +258192,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001898}
   - component: {fileID: 3900000001899}
+  - component: {fileID: 3910000001899}
   m_Layer: 0
   m_Name: Ring 119000089
   m_TagString: Untagged
@@ -255372,6 +258225,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001901}
   - component: {fileID: 3900000001902}
+  - component: {fileID: 3910000001902}
   m_Layer: 0
   m_Name: Ring 119000090
   m_TagString: Untagged
@@ -255404,6 +258258,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001904}
   - component: {fileID: 3900000001905}
+  - component: {fileID: 3910000001905}
   m_Layer: 0
   m_Name: Ring 119000091
   m_TagString: Untagged
@@ -255436,6 +258291,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001907}
   - component: {fileID: 3900000001908}
+  - component: {fileID: 3910000001908}
   m_Layer: 0
   m_Name: Ring 119000092
   m_TagString: Untagged
@@ -255468,6 +258324,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001910}
   - component: {fileID: 3900000001911}
+  - component: {fileID: 3910000001911}
   m_Layer: 0
   m_Name: Ring 119000093
   m_TagString: Untagged
@@ -255500,6 +258357,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001913}
   - component: {fileID: 3900000001914}
+  - component: {fileID: 3910000001914}
   m_Layer: 0
   m_Name: Ring 119000094
   m_TagString: Untagged
@@ -255532,6 +258390,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001916}
   - component: {fileID: 3900000001917}
+  - component: {fileID: 3910000001917}
   m_Layer: 0
   m_Name: Ring 119000095
   m_TagString: Untagged
@@ -255564,6 +258423,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001919}
   - component: {fileID: 3900000001920}
+  - component: {fileID: 3910000001920}
   m_Layer: 0
   m_Name: Ring 119000096
   m_TagString: Untagged
@@ -255596,6 +258456,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001922}
   - component: {fileID: 3900000001923}
+  - component: {fileID: 3910000001923}
   m_Layer: 0
   m_Name: Ring 119000097
   m_TagString: Untagged
@@ -255628,6 +258489,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001925}
   - component: {fileID: 3900000001926}
+  - component: {fileID: 3910000001926}
   m_Layer: 0
   m_Name: Ring 119000098
   m_TagString: Untagged
@@ -255660,6 +258522,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001928}
   - component: {fileID: 3900000001929}
+  - component: {fileID: 3910000001929}
   m_Layer: 0
   m_Name: Ring 119000099
   m_TagString: Untagged
@@ -255692,6 +258555,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001931}
   - component: {fileID: 3900000001932}
+  - component: {fileID: 3910000001932}
   m_Layer: 0
   m_Name: Ring 119000100
   m_TagString: Untagged
@@ -255724,6 +258588,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001934}
   - component: {fileID: 3900000001935}
+  - component: {fileID: 3910000001935}
   m_Layer: 0
   m_Name: Ring 119000101
   m_TagString: Untagged
@@ -255756,6 +258621,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001937}
   - component: {fileID: 3900000001938}
+  - component: {fileID: 3910000001938}
   m_Layer: 0
   m_Name: Ring 119000102
   m_TagString: Untagged
@@ -255788,6 +258654,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001940}
   - component: {fileID: 3900000001941}
+  - component: {fileID: 3910000001941}
   m_Layer: 0
   m_Name: Ring 119000103
   m_TagString: Untagged
@@ -255820,6 +258687,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001943}
   - component: {fileID: 3900000001944}
+  - component: {fileID: 3910000001944}
   m_Layer: 0
   m_Name: Ring 119000104
   m_TagString: Untagged
@@ -255852,6 +258720,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001946}
   - component: {fileID: 3900000001947}
+  - component: {fileID: 3910000001947}
   m_Layer: 0
   m_Name: Ring 119000105
   m_TagString: Untagged
@@ -255884,6 +258753,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001949}
   - component: {fileID: 3900000001950}
+  - component: {fileID: 3910000001950}
   m_Layer: 0
   m_Name: Ring 119000106
   m_TagString: Untagged
@@ -255916,6 +258786,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001952}
   - component: {fileID: 3900000001953}
+  - component: {fileID: 3910000001953}
   m_Layer: 0
   m_Name: Ring 119000107
   m_TagString: Untagged
@@ -255948,6 +258819,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001955}
   - component: {fileID: 3900000001956}
+  - component: {fileID: 3910000001956}
   m_Layer: 0
   m_Name: Ring 119000108
   m_TagString: Untagged
@@ -255980,6 +258852,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001958}
   - component: {fileID: 3900000001959}
+  - component: {fileID: 3910000001959}
   m_Layer: 0
   m_Name: Ring 119000109
   m_TagString: Untagged
@@ -256012,6 +258885,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001961}
   - component: {fileID: 3900000001962}
+  - component: {fileID: 3910000001962}
   m_Layer: 0
   m_Name: Ring 119000110
   m_TagString: Untagged
@@ -256044,6 +258918,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001964}
   - component: {fileID: 3900000001965}
+  - component: {fileID: 3910000001965}
   m_Layer: 0
   m_Name: Ring 119000111
   m_TagString: Untagged
@@ -256076,6 +258951,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001967}
   - component: {fileID: 3900000001968}
+  - component: {fileID: 3910000001968}
   m_Layer: 0
   m_Name: Ring 119000112
   m_TagString: Untagged
@@ -256108,6 +258984,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001970}
   - component: {fileID: 3900000001971}
+  - component: {fileID: 3910000001971}
   m_Layer: 0
   m_Name: Ring 119000113
   m_TagString: Untagged
@@ -256140,6 +259017,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001973}
   - component: {fileID: 3900000001974}
+  - component: {fileID: 3910000001974}
   m_Layer: 0
   m_Name: Ring 119000114
   m_TagString: Untagged
@@ -256172,6 +259050,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001976}
   - component: {fileID: 3900000001977}
+  - component: {fileID: 3910000001977}
   m_Layer: 0
   m_Name: Ring 119000115
   m_TagString: Untagged
@@ -256204,6 +259083,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001979}
   - component: {fileID: 3900000001980}
+  - component: {fileID: 3910000001980}
   m_Layer: 0
   m_Name: Ring 119000116
   m_TagString: Untagged
@@ -256236,6 +259116,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001982}
   - component: {fileID: 3900000001983}
+  - component: {fileID: 3910000001983}
   m_Layer: 0
   m_Name: Ring 119000117
   m_TagString: Untagged
@@ -256268,6 +259149,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001985}
   - component: {fileID: 3900000001986}
+  - component: {fileID: 3910000001986}
   m_Layer: 0
   m_Name: Ring 119000118
   m_TagString: Untagged
@@ -256300,6 +259182,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001988}
   - component: {fileID: 3900000001989}
+  - component: {fileID: 3910000001989}
   m_Layer: 0
   m_Name: Ring 119000119
   m_TagString: Untagged
@@ -256332,6 +259215,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001991}
   - component: {fileID: 3900000001992}
+  - component: {fileID: 3910000001992}
   m_Layer: 0
   m_Name: Ring 119000120
   m_TagString: Untagged
@@ -256364,6 +259248,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001994}
   - component: {fileID: 3900000001995}
+  - component: {fileID: 3910000001995}
   m_Layer: 0
   m_Name: Ring 119000121
   m_TagString: Untagged
@@ -256396,6 +259281,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001997}
   - component: {fileID: 3900000001998}
+  - component: {fileID: 3910000001998}
   m_Layer: 0
   m_Name: Ring 119000122
   m_TagString: Untagged
@@ -256428,6 +259314,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002000}
   - component: {fileID: 3900000002001}
+  - component: {fileID: 3910000002001}
   m_Layer: 0
   m_Name: Ring 119000123
   m_TagString: Untagged
@@ -256460,6 +259347,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002003}
   - component: {fileID: 3900000002004}
+  - component: {fileID: 3910000002004}
   m_Layer: 0
   m_Name: Ring 119000124
   m_TagString: Untagged
@@ -256492,6 +259380,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002006}
   - component: {fileID: 3900000002007}
+  - component: {fileID: 3910000002007}
   m_Layer: 0
   m_Name: Ring 119000125
   m_TagString: Untagged
@@ -256524,6 +259413,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002009}
   - component: {fileID: 3900000002010}
+  - component: {fileID: 3910000002010}
   m_Layer: 0
   m_Name: Ring 119000126
   m_TagString: Untagged
@@ -256556,6 +259446,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002012}
   - component: {fileID: 3900000002013}
+  - component: {fileID: 3910000002013}
   m_Layer: 0
   m_Name: Ring 119000127
   m_TagString: Untagged
@@ -256588,6 +259479,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002015}
   - component: {fileID: 3900000002016}
+  - component: {fileID: 3910000002016}
   m_Layer: 0
   m_Name: Ring 119000128
   m_TagString: Untagged
@@ -256620,6 +259512,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002018}
   - component: {fileID: 3900000002019}
+  - component: {fileID: 3910000002019}
   m_Layer: 0
   m_Name: Ring 119000129
   m_TagString: Untagged
@@ -256652,6 +259545,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002021}
   - component: {fileID: 3900000002022}
+  - component: {fileID: 3910000002022}
   m_Layer: 0
   m_Name: Ring 119000130
   m_TagString: Untagged
@@ -256684,6 +259578,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002024}
   - component: {fileID: 3900000002025}
+  - component: {fileID: 3910000002025}
   m_Layer: 0
   m_Name: Ring 119000131
   m_TagString: Untagged
@@ -256716,6 +259611,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002027}
   - component: {fileID: 3900000002028}
+  - component: {fileID: 3910000002028}
   m_Layer: 0
   m_Name: Ring 119000132
   m_TagString: Untagged
@@ -256748,6 +259644,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002030}
   - component: {fileID: 3900000002031}
+  - component: {fileID: 3910000002031}
   m_Layer: 0
   m_Name: Ring 119000133
   m_TagString: Untagged
@@ -256780,6 +259677,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002033}
   - component: {fileID: 3900000002034}
+  - component: {fileID: 3910000002034}
   m_Layer: 0
   m_Name: Ring 119000134
   m_TagString: Untagged
@@ -256812,6 +259710,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002036}
   - component: {fileID: 3900000002037}
+  - component: {fileID: 3910000002037}
   m_Layer: 0
   m_Name: Ring 119000135
   m_TagString: Untagged
@@ -256844,6 +259743,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002039}
   - component: {fileID: 3900000002040}
+  - component: {fileID: 3910000002040}
   m_Layer: 0
   m_Name: Ring 119000136
   m_TagString: Untagged
@@ -256876,6 +259776,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002042}
   - component: {fileID: 3900000002043}
+  - component: {fileID: 3910000002043}
   m_Layer: 0
   m_Name: Ring 119000137
   m_TagString: Untagged
@@ -256908,6 +259809,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002045}
   - component: {fileID: 3900000002046}
+  - component: {fileID: 3910000002046}
   m_Layer: 0
   m_Name: Ring 119000138
   m_TagString: Untagged
@@ -256940,6 +259842,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002048}
   - component: {fileID: 3900000002049}
+  - component: {fileID: 3910000002049}
   m_Layer: 0
   m_Name: Ring 119000139
   m_TagString: Untagged
@@ -256972,6 +259875,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002051}
   - component: {fileID: 3900000002052}
+  - component: {fileID: 3910000002052}
   m_Layer: 0
   m_Name: Ring 119000140
   m_TagString: Untagged
@@ -257004,6 +259908,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002054}
   - component: {fileID: 3900000002055}
+  - component: {fileID: 3910000002055}
   m_Layer: 0
   m_Name: Ring 119000141
   m_TagString: Untagged
@@ -257036,6 +259941,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002057}
   - component: {fileID: 3900000002058}
+  - component: {fileID: 3910000002058}
   m_Layer: 0
   m_Name: Ring 119000142
   m_TagString: Untagged
@@ -257068,6 +259974,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002060}
   - component: {fileID: 3900000002061}
+  - component: {fileID: 3910000002061}
   m_Layer: 0
   m_Name: Ring 119000143
   m_TagString: Untagged
@@ -257100,6 +260007,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002063}
   - component: {fileID: 3900000002064}
+  - component: {fileID: 3910000002064}
   m_Layer: 0
   m_Name: Ring 119000144
   m_TagString: Untagged
@@ -257132,6 +260040,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002066}
   - component: {fileID: 3900000002067}
+  - component: {fileID: 3910000002067}
   m_Layer: 0
   m_Name: Ring 119000145
   m_TagString: Untagged
@@ -257164,6 +260073,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002069}
   - component: {fileID: 3900000002070}
+  - component: {fileID: 3910000002070}
   m_Layer: 0
   m_Name: Ring 119000146
   m_TagString: Untagged
@@ -257196,6 +260106,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002072}
   - component: {fileID: 3900000002073}
+  - component: {fileID: 3910000002073}
   m_Layer: 0
   m_Name: Ring 119000147
   m_TagString: Untagged
@@ -257228,6 +260139,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002075}
   - component: {fileID: 3900000002076}
+  - component: {fileID: 3910000002076}
   m_Layer: 0
   m_Name: Ring 119000148
   m_TagString: Untagged
@@ -257260,6 +260172,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002078}
   - component: {fileID: 3900000002079}
+  - component: {fileID: 3910000002079}
   m_Layer: 0
   m_Name: Ring 119000149
   m_TagString: Untagged
@@ -257292,6 +260205,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002081}
   - component: {fileID: 3900000002082}
+  - component: {fileID: 3910000002082}
   m_Layer: 0
   m_Name: Ring 119000150
   m_TagString: Untagged
@@ -257324,6 +260238,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002084}
   - component: {fileID: 3900000002085}
+  - component: {fileID: 3910000002085}
   m_Layer: 0
   m_Name: Ring 119000151
   m_TagString: Untagged
@@ -257356,6 +260271,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002087}
   - component: {fileID: 3900000002088}
+  - component: {fileID: 3910000002088}
   m_Layer: 0
   m_Name: Ring 119000152
   m_TagString: Untagged
@@ -257388,6 +260304,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002090}
   - component: {fileID: 3900000002091}
+  - component: {fileID: 3910000002091}
   m_Layer: 0
   m_Name: Ring 119000153
   m_TagString: Untagged
@@ -257420,6 +260337,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002093}
   - component: {fileID: 3900000002094}
+  - component: {fileID: 3910000002094}
   m_Layer: 0
   m_Name: Ring 119000154
   m_TagString: Untagged
@@ -257612,6 +260530,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002111}
   - component: {fileID: 3900000002112}
+  - component: {fileID: 3910000002112}
   m_Layer: 0
   m_Name: Ring 119000176
   m_TagString: Untagged
@@ -257644,6 +260563,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002114}
   - component: {fileID: 3900000002115}
+  - component: {fileID: 3910000002115}
   m_Layer: 0
   m_Name: Ring 119000177
   m_TagString: Untagged
@@ -257676,6 +260596,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002117}
   - component: {fileID: 3900000002118}
+  - component: {fileID: 3910000002118}
   m_Layer: 0
   m_Name: Ring 119000178
   m_TagString: Untagged
@@ -257708,6 +260629,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002120}
   - component: {fileID: 3900000002121}
+  - component: {fileID: 3910000002121}
   m_Layer: 0
   m_Name: Ring 119000179
   m_TagString: Untagged
@@ -257740,6 +260662,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002123}
   - component: {fileID: 3900000002124}
+  - component: {fileID: 3910000002124}
   m_Layer: 0
   m_Name: Ring 119000180
   m_TagString: Untagged
@@ -257772,6 +260695,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002126}
   - component: {fileID: 3900000002127}
+  - component: {fileID: 3910000002127}
   m_Layer: 0
   m_Name: Ring 119000181
   m_TagString: Untagged
@@ -257804,6 +260728,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002129}
   - component: {fileID: 3900000002130}
+  - component: {fileID: 3910000002130}
   m_Layer: 0
   m_Name: Ring 119000182
   m_TagString: Untagged
@@ -257836,6 +260761,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002132}
   - component: {fileID: 3900000002133}
+  - component: {fileID: 3910000002133}
   m_Layer: 0
   m_Name: Ring 119000183
   m_TagString: Untagged
@@ -257868,6 +260794,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002135}
   - component: {fileID: 3900000002136}
+  - component: {fileID: 3910000002136}
   m_Layer: 0
   m_Name: Ring 119000184
   m_TagString: Untagged
@@ -257900,6 +260827,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002138}
   - component: {fileID: 3900000002139}
+  - component: {fileID: 3910000002139}
   m_Layer: 0
   m_Name: Ring 119000185
   m_TagString: Untagged
@@ -257932,6 +260860,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002141}
   - component: {fileID: 3900000002142}
+  - component: {fileID: 3910000002142}
   m_Layer: 0
   m_Name: Ring 119000186
   m_TagString: Untagged
@@ -257964,6 +260893,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002144}
   - component: {fileID: 3900000002145}
+  - component: {fileID: 3910000002145}
   m_Layer: 0
   m_Name: Jump Pad 119000014
   m_TagString: Untagged
@@ -257996,6 +260926,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002147}
   - component: {fileID: 3900000002148}
+  - component: {fileID: 3910000002148}
   m_Layer: 0
   m_Name: Jump Pad 119000015
   m_TagString: Untagged
@@ -258028,6 +260959,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002150}
   - component: {fileID: 3900000002151}
+  - component: {fileID: 3910000002151}
   m_Layer: 0
   m_Name: Jump Pad 119000016
   m_TagString: Untagged
@@ -258060,6 +260992,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002153}
   - component: {fileID: 3900000002154}
+  - component: {fileID: 3910000002154}
   m_Layer: 0
   m_Name: Jump Pad 119000021
   m_TagString: Untagged
@@ -258092,6 +261025,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002156}
   - component: {fileID: 3900000002157}
+  - component: {fileID: 3910000002157}
   m_Layer: 0
   m_Name: Jump Pad 119000022
   m_TagString: Untagged
@@ -258124,6 +261058,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002159}
   - component: {fileID: 3900000002160}
+  - component: {fileID: 3910000002160}
   m_Layer: 0
   m_Name: Jump Pad 119000023
   m_TagString: Untagged
@@ -258156,6 +261091,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002162}
   - component: {fileID: 3900000002163}
+  - component: {fileID: 3910000002163}
   m_Layer: 0
   m_Name: Jump Pad 119000024
   m_TagString: Untagged
@@ -258188,6 +261124,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002165}
   - component: {fileID: 3900000002166}
+  - component: {fileID: 3910000002166}
   m_Layer: 0
   m_Name: Zipline 119000025
   m_TagString: Untagged
@@ -258220,6 +261157,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002168}
   - component: {fileID: 3900000002169}
+  - component: {fileID: 3910000002169}
   m_Layer: 0
   m_Name: Zipline 119000028
   m_TagString: Untagged
@@ -258252,6 +261190,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002171}
   - component: {fileID: 3900000002172}
+  - component: {fileID: 3910000002172}
   m_Layer: 0
   m_Name: Jump Pad 119000032
   m_TagString: Untagged
@@ -258284,6 +261223,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002174}
   - component: {fileID: 3900000002175}
+  - component: {fileID: 3910000002175}
   m_Layer: 0
   m_Name: Zipline 119000037
   m_TagString: Untagged
@@ -258316,6 +261256,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002177}
   - component: {fileID: 3900000002178}
+  - component: {fileID: 3910000002178}
   m_Layer: 0
   m_Name: Jump Pad 119000038
   m_TagString: Untagged
@@ -258348,6 +261289,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002180}
   - component: {fileID: 3900000002181}
+  - component: {fileID: 3910000002181}
   m_Layer: 0
   m_Name: Jump Pad 119000039
   m_TagString: Untagged
@@ -258380,6 +261322,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002183}
   - component: {fileID: 3900000002184}
+  - component: {fileID: 3910000002184}
   m_Layer: 0
   m_Name: Jump Pad 119000040
   m_TagString: Untagged
@@ -258412,6 +261355,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002186}
   - component: {fileID: 3900000002187}
+  - component: {fileID: 3910000002187}
   m_Layer: 0
   m_Name: Jump Pad 119000042
   m_TagString: Untagged
@@ -258444,6 +261388,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002189}
   - component: {fileID: 3900000002190}
+  - component: {fileID: 3910000002190}
   m_Layer: 0
   m_Name: Jump Pad 119000043
   m_TagString: Untagged
@@ -258476,6 +261421,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002192}
   - component: {fileID: 3900000002193}
+  - component: {fileID: 3910000002193}
   m_Layer: 0
   m_Name: Jump Pad 119000048
   m_TagString: Untagged
@@ -258508,6 +261454,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002195}
   - component: {fileID: 3900000002196}
+  - component: {fileID: 3910000002196}
   m_Layer: 0
   m_Name: Jump Pad 119000049
   m_TagString: Untagged
@@ -258540,6 +261487,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002198}
   - component: {fileID: 3900000002199}
+  - component: {fileID: 3910000002199}
   m_Layer: 0
   m_Name: Zipline 119000054
   m_TagString: Untagged
@@ -258572,6 +261520,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002201}
   - component: {fileID: 3900000002202}
+  - component: {fileID: 3910000002202}
   m_Layer: 0
   m_Name: Zipline 119000062
   m_TagString: Untagged
@@ -258604,6 +261553,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002204}
   - component: {fileID: 3900000002205}
+  - component: {fileID: 3910000002205}
   m_Layer: 0
   m_Name: Jump Pad 119000155
   m_TagString: Untagged
@@ -258636,6 +261586,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002207}
   - component: {fileID: 3900000002208}
+  - component: {fileID: 3910000002208}
   m_Layer: 0
   m_Name: Jump Pad 119000157
   m_TagString: Untagged
@@ -258668,6 +261619,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002210}
   - component: {fileID: 3900000002211}
+  - component: {fileID: 3910000002211}
   m_Layer: 0
   m_Name: Jump Pad 119000158
   m_TagString: Untagged
@@ -258700,6 +261652,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002213}
   - component: {fileID: 3900000002214}
+  - component: {fileID: 3910000002214}
   m_Layer: 0
   m_Name: Jump Pad 119000159
   m_TagString: Untagged
@@ -258732,6 +261685,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002216}
   - component: {fileID: 3900000002217}
+  - component: {fileID: 3910000002217}
   m_Layer: 0
   m_Name: Zipline 119000160
   m_TagString: Untagged
@@ -258764,6 +261718,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002219}
   - component: {fileID: 3900000002220}
+  - component: {fileID: 3910000002220}
   m_Layer: 0
   m_Name: Jump Pad 119000161
   m_TagString: Untagged
@@ -258796,6 +261751,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002222}
   - component: {fileID: 3900000002223}
+  - component: {fileID: 3910000002223}
   m_Layer: 0
   m_Name: Jump Pad 119000162
   m_TagString: Untagged
@@ -258828,6 +261784,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002225}
   - component: {fileID: 3900000002226}
+  - component: {fileID: 3910000002226}
   m_Layer: 0
   m_Name: Jump Pad 119000163
   m_TagString: Untagged
@@ -258860,6 +261817,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002228}
   - component: {fileID: 3900000002229}
+  - component: {fileID: 3910000002229}
   m_Layer: 0
   m_Name: Jump Pad 119000164
   m_TagString: Untagged
@@ -258892,6 +261850,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002231}
   - component: {fileID: 3900000002232}
+  - component: {fileID: 3910000002232}
   m_Layer: 0
   m_Name: Jump Pad 119000165
   m_TagString: Untagged
@@ -258924,6 +261883,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002234}
   - component: {fileID: 3900000002235}
+  - component: {fileID: 3910000002235}
   m_Layer: 0
   m_Name: Jump Pad 119000166
   m_TagString: Untagged
@@ -258956,6 +261916,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002237}
   - component: {fileID: 3900000002238}
+  - component: {fileID: 3910000002238}
   m_Layer: 0
   m_Name: Zipline 119000170
   m_TagString: Untagged
@@ -258988,6 +261949,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002240}
   - component: {fileID: 3900000002241}
+  - component: {fileID: 3910000002241}
   m_Layer: 0
   m_Name: Jump Pad 119000171
   m_TagString: Untagged
@@ -259020,6 +261982,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002243}
   - component: {fileID: 3900000002244}
+  - component: {fileID: 3910000002244}
   m_Layer: 0
   m_Name: Jump Pad 119000172
   m_TagString: Untagged
@@ -259052,6 +262015,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002246}
   - component: {fileID: 3900000002247}
+  - component: {fileID: 3910000002247}
   m_Layer: 0
   m_Name: Jump Pad 119000173
   m_TagString: Untagged
@@ -259084,6 +262048,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002249}
   - component: {fileID: 3900000002250}
+  - component: {fileID: 3910000002250}
   m_Layer: 0
   m_Name: Jump Pad 119000174
   m_TagString: Untagged
@@ -259116,6 +262081,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002252}
   - component: {fileID: 3900000002253}
+  - component: {fileID: 3910000002253}
   m_Layer: 0
   m_Name: Zipline 119000187
   m_TagString: Untagged
@@ -259148,6 +262114,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000002255}
   - component: {fileID: 3900000002256}
+  - component: {fileID: 3910000002256}
   m_Layer: 0
   m_Name: Zipline 119000188
   m_TagString: Untagged

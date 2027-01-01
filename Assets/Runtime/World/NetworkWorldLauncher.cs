@@ -59,8 +59,8 @@ namespace FFOne.World
         internal bool HasLauncherTarget => LauncherTarget() != null;
 
         WorldLauncher LauncherTarget() =>
-            Player && motor && IsReady && MovementEnabled && !InputBlocked && !playerDead && !BuffMovementBlocked &&
-            !Riding && !Ziplining && !PersonalVehicleMounted && !UsingLauncher ? WorldLauncher.Find(View, motor) : null;
+            motor && LocalReady && MovementEnabled && !InputBlocked && !playerDead && !BuffMovementBlocked &&
+            !Riding && !Ziplining && !PersonalVehicleMounted && !UsingLauncher ? contacts.Nearest<WorldSceneLauncher>(Stream)?.Launcher : null;
 
         internal bool TryStartLauncher()
         {
@@ -133,12 +133,11 @@ namespace FFOne.World
             }
             if (launcherFlight)
             {
-                if (IsReady) TickLauncherFlight();
-                else cameraPending = true;
+                TickLauncherFlight();
                 return true;
             }
-            if (!InputBlocked && Application.isFocused && (Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
-                GameplayInput.Pressed(GameplayAction.Escape) || Gamepad.current?.buttonEast.wasPressedThisFrame == true))
+            if (!InputBlocked && Application.isFocused &&
+                (GameplayInput.Pressed(GameplayAction.Escape) || Gamepad.current?.buttonEast.wasPressedThisFrame == true))
             {
                 StopLauncher();
                 UpdateCamera();
@@ -146,7 +145,7 @@ namespace FFOne.World
             }
             // South also boards the launcher. Its first release must never fire the shot.
             if (Time.frameCount == launcherEntryFrame) return true;
-            if (!IsReady || InputBlocked || BuffMovementBlocked || !Application.isFocused)
+            if (!LocalReady || InputBlocked || BuffMovementBlocked || !Application.isFocused)
             {
                 launcherCharge = default;
                 return true;
@@ -181,7 +180,10 @@ namespace FFOne.World
             var start = launcher.CameraPosition + forward * 5;
             var launchVelocity = forward * Mathf.Lerp(launcher.MinPower, launcher.MaxPower, LauncherGauge);
             StopLauncher();
-            if (!HasCoverage(MapNumber, start)) return;
+            // The barrel can end inside the collision margin. Commit the launch
+            // in a presented cell and let flight wait there for the next step.
+            var grid = WorldTileReference.Grid(start);
+            if (!Stream.Includes(grid.x, grid.y) || !Stream.TilePresented(WorldTileReference.IdAt(grid.x, grid.y))) return;
             launcherFlight = true;
             NativePlayerMotor.Teleport(motor, start);
             Player.rotation = Quaternion.Euler(0, yaw, 0);
@@ -199,8 +201,14 @@ namespace FFOne.World
         void TickLauncherFlight()
         {
             float dt = Mathf.Min(.1f, Time.deltaTime);
-            Velocity = AdvanceLauncherFlight(Velocity, dt);
             var before = Player.position;
+            var nextVelocity = AdvanceLauncherFlight(Velocity, dt);
+            if (!CanAdvanceRoute(before + nextVelocity * dt))
+            {
+                cameraPending = true;
+                return;
+            }
+            Velocity = nextVelocity;
             var flags = motor.Move(Velocity * dt);
             if (RevertUncoveredStep(before)) flags = CollisionFlags.Sides;
             if ((flags & (CollisionFlags.Sides | CollisionFlags.Below)) != 0)

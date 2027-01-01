@@ -67,7 +67,7 @@ namespace FFOne.World
         {
             var pad = GameplayInput.ActivePad;
             bool turning = pad?.leftShoulder.isPressed == true;
-            var right = pad?.rightStick.ReadValue() ?? Vector2.zero;
+            var (pixels, right) = GameplayInput.CameraAxes(true, isometric: true);
             float axis = turning ? pad.leftStick.ReadValue().x : 0;
             if (turning && Mathf.Abs(right.x) > Mathf.Abs(axis)) axis = right.x;
             Turn((GameplayInput.Pressed(GameplayAction.RightTurn) ? 1 : 0) -
@@ -76,7 +76,7 @@ namespace FFOne.World
                 GameplayInput.CameraDistance(zoom, delta, allowWheel, focusLocked));
             if (!rotate) return;
             var mouse = Mouse.current;
-            bool mouseMoved = mouse != null && mouse.delta.ReadValue() != Vector2.zero;
+            bool mouseMoved = pixels != Vector2.zero;
             bool stickAim = !turning && right.sqrMagnitude > .04f;
             if (stickAim || !mouseMoved && movement != Vector2.zero)
             {
@@ -185,7 +185,7 @@ namespace FFOne.World
                 {
                     if (locked || squared > nearestSquared || !actor.CanInteract || actor.Definition.Team != 1 ||
                         actor.Definition.HiddenMarker && !actor.Definition.HasLocationService &&
-                        CanInteractWithMissionMarker?.Invoke(actor.Entity.NpcType) != true) continue;
+                        Missions?.CanInteractWithMissionMarker(actor.Entity.NpcType) != true) continue;
                     nearest = actor;
                     nearestSquared = squared;
                     continue;

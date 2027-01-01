@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
+using FFOne.UI;
 using UnityEngine;
 
 namespace FFOne.World
@@ -22,16 +23,40 @@ namespace FFOne.World
         {
             internal ShinyInterest Interest;
             internal Definition Definition;
+            internal readonly ContentAssets.Scope Assets = new();
             internal GameObject Root;
+            internal WorldTrigger Trigger;
             internal bool Touched, Loading;
+
+            internal void ReleaseModel()
+            {
+                if (Root)
+                {
+                    Root.SetActive(false);
+                    Destroy(Root);
+                    Root = null;
+                }
+                Trigger = null;
+                Assets.Dispose();
+            }
         }
         static Dictionary<int, Definition> definitions;
+        // The detector follows server interest even while photo mode freezes
+        // model changes or a definition has no published mesh.
+        readonly Dictionary<int, ShinyInterest> interests = new();
         readonly Dictionary<int, Egg> eggs = new();
         readonly Dictionary<int, ShinyInterest> photoChanges = new();
+        readonly ContentAssets.Scope pickupAssets = new();
         NetworkWorldController world;
+        GameplayUiSession session;
+        FusionClient client;
+        CancellationToken lifetime;
         NativeBuffPresentation playerBuffs;
         Egg pending;
-        bool treasureSight;
+
+        internal IReadOnlyCollection<ShinyInterest> Interests => interests.Values;
+        internal event Action<int> PickupSound;
+        internal event Action<int, int> PickedUp;
 
         internal bool ModelsPending
         {
@@ -44,10 +69,18 @@ namespace FFOne.World
             }
         }
 
-        internal void Initialize(NetworkWorldController owner)
+        internal static NativeWorldShinies Create(NetworkWorldController owner, GameplayUiSession session,
+            FusionClient client, CancellationToken lifetime)
         {
-            world = owner;
-            playerBuffs = owner.Player.GetComponent<NativeBuffPresentation>();
+            var holder = new GameObject("Network E.G.G. interests");
+            holder.transform.SetParent(owner.transform, false);
+            var shinies = holder.AddComponent<NativeWorldShinies>();
+            shinies.world = owner;
+            shinies.session = session;
+            shinies.client = client;
+            shinies.lifetime = lifetime;
+            shinies.playerBuffs = owner.Player.GetComponent<NativeBuffPresentation>();
+            return shinies;
         }
 
         static Dictionary<int, Definition> Read(NativeDataDocument d)
@@ -90,7 +123,34 @@ namespace FFOne.World
             return result;
         }
 
-        internal void Apply(ShinyInterest value)
+        internal void Receive(ProtocolFrame frame)
+        {
+            switch (frame.PacketType)
+            {
+                case ProtocolTravel.WarpOk:
+                    Clear();
+                    break;
+                case ProtocolShiny.PickupOk:
+                case ProtocolShiny.PickupFail:
+                    Acknowledged(frame, PickupSound, PickedUp);
+                    break;
+                case ProtocolShiny.Enter:
+                case ProtocolShiny.Leave:
+                case ProtocolShiny.New:
+                case ProtocolShiny.Around:
+                case ProtocolShiny.RemoveAround:
+                    if (!ProtocolShiny.TryDecode(frame, out var changes)) return;
+                    foreach (var value in changes)
+                    {
+                        if (value.Removed) interests.Remove(value.Id);
+                        else interests[value.Id] = value;
+                        Apply(value);
+                    }
+                    break;
+            }
+        }
+
+        void Apply(ShinyInterest value)
         {
             if (world && world.PhotoMode)
             {
@@ -98,22 +158,20 @@ namespace FFOne.World
                 else photoChanges[value.Id] = value;
                 return;
             }
-            eggs.TryGetValue(value.Id, out var previous);
-            if (value.Removed)
+            if (eggs.TryGetValue(value.Id, out var previous))
             {
-                if (previous != null) { eggs.Remove(value.Id); if (previous.Root) Destroy(previous.Root); }
-                return;
+                if (!value.Removed && previous.Interest.Type == value.Type)
+                {
+                    previous.Interest = value;
+                    if (previous.Root) previous.Root.transform.position = WorldCoordinates.FromServer(value.X, value.Y, value.Z);
+                    return;
+                }
+                eggs.Remove(value.Id);
+                previous.ReleaseModel();
             }
-            var at = WorldCoordinates.FromServer(value.X, value.Y, value.Z);
-            if (previous != null && previous.Interest.Type == value.Type)
-            {
-                previous.Interest = value;
-                if (previous.Root) previous.Root.transform.position = at;
-                return;
-            }
-            if (previous?.Root) Destroy(previous.Root);
+            if (value.Removed) return;
             definitions ??= ContentAssets.Read<NativeDataDocument, Dictionary<int, Definition>>(NativeData.Resource("data/tables/xdt"), Read);
-            if (!definitions.TryGetValue(value.Type, out var definition)) { eggs.Remove(value.Id); return; }
+            if (!definitions.TryGetValue(value.Type, out var definition)) return;
             var egg = new Egg { Interest = value, Definition = definition };
             eggs[value.Id] = egg;
             _ = LoadModel(egg, destroyCancellationToken);
@@ -121,13 +179,21 @@ namespace FFOne.World
 
         async Task LoadModel(Egg egg, CancellationToken cancellation)
         {
+            bool Current() => !cancellation.IsCancellationRequested && !lifetime.IsCancellationRequested && world &&
+                eggs.TryGetValue(egg.Interest.Id, out var current) && current == egg;
             egg.Loading = true;
             try
             {
-                var prefab = await NativeModelAssets.PreloadAsync(egg.Definition.Resource, cancellation);
-                if (cancellation.IsCancellationRequested || !world || !eggs.TryGetValue(egg.Interest.Id, out var current) || current != egg) return;
+                var prefab = await NativeModelAssets.PreloadAsync(egg.Definition.Resource, cancellation, egg.Assets);
+                if (!Current()) return;
                 if (!prefab) { world.Replicas?.ContentFailure("Missing published E.G.G. model " + egg.Definition.Resource); return; }
                 egg.Root = Instantiate(prefab, transform);
+                if (!egg.Root.TryGetComponent(out egg.Trigger))
+                {
+                    egg.ReleaseModel();
+                    world.Replicas?.ContentFailure("Missing E.G.G. trigger on " + egg.Definition.Resource);
+                    return;
+                }
                 egg.Root.name = "E.G.G. " + egg.Interest.Id;
                 egg.Root.transform.SetPositionAndRotation(WorldCoordinates.FromServer(egg.Interest.X, egg.Interest.Y, egg.Interest.Z), Quaternion.identity);
                 var animation = egg.Root.GetComponentInChildren<Animation>(true);
@@ -135,41 +201,58 @@ namespace FFOne.World
                 Show(egg);
             }
             catch (OperationCanceledException) { }
-            catch (Exception error) { if (world) world.Replicas?.ContentFailure("E.G.G. model: " + error.Message); }
-            finally { egg.Loading = false; }
+            catch (Exception error) { if (Current()) world.Replicas?.ContentFailure("E.G.G. model: " + error.Message); }
+            finally
+            {
+                egg.Loading = false;
+                if (!egg.Root) egg.Assets.Dispose();
+            }
         }
 
         void Show(Egg egg)
         {
-            bool visible = egg.Interest.Map == world.MapNumber && (!egg.Definition.TreasureOnly || treasureSight);
+            bool visible = isActiveAndEnabled && egg.Interest.Map == world.MapNumber && (!egg.Definition.TreasureOnly || session.Buffs.Has(14));
             if (egg.Root && egg.Root.activeSelf != visible) egg.Root.SetActive(visible);
         }
 
-        internal void Tick(bool alive, bool searching, Func<int, Task> send)
+        void OnEnable()
         {
-            if (!world || !world.Player || world.PhotoMode) return;
+            if (!world) return;
+            foreach (var egg in eggs.Values) Show(egg);
+        }
+
+        void OnDisable()
+        {
+            foreach (var egg in eggs.Values)
+                if (egg.Root) egg.Root.SetActive(false);
+        }
+
+        void Update()
+        {
+            if (!world || !world.Player || world.PhotoMode || lifetime.IsCancellationRequested) return;
             if (photoChanges.Count != 0)
             {
                 foreach (var value in photoChanges.Values) Apply(value);
                 photoChanges.Clear();
             }
-            treasureSight = searching;
+            bool alive = session.Snapshot.Hp > 0;
             foreach (var egg in eggs.Values)
             {
                 if (!egg.Root) continue;
                 Show(egg);
-                bool contact = egg.Root.activeInHierarchy && (egg.Root.transform.position - world.Player.position).sqrMagnitude <= 1f;
+                bool contact = world.Touching(egg.Trigger);
                 if (!contact) egg.Touched = false;
-                if (!contact || egg.Touched || pending != null || !alive || !world.IsReady || !world.MovementEnabled || world.Riding || world.Ziplining) continue;
+                if (!contact || egg.Touched || pending != null || !alive || !world.LocalReady || !world.MovementEnabled || world.Riding || world.Ziplining) continue;
                 egg.Touched = true;
                 pending = egg;
-                _ = Send(egg, send);
+                _ = Send(egg);
             }
         }
 
-        async Task Send(Egg egg, Func<int, Task> send)
+        async Task Send(Egg egg)
         {
-            try { await send(egg.Interest.Id); }
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime, destroyCancellationToken);
+            try { await client.PickupShinyAsync(egg.Interest.Id, request.Token); }
             catch (Exception error)
             {
                 if (pending == egg) pending = null;
@@ -179,7 +262,7 @@ namespace FFOne.World
 
         internal void Acknowledged(ProtocolFrame reply, Action<int> playPickup, Action<int, int> onPickedUp = null)
         {
-            // The reply has no entity ID. Tick permits only one outstanding
+            // The reply has no entity ID. Update permits only one outstanding
             // pickup, which survives the preceding removal of the egg model.
             if (pending == null || reply.PacketType is not (ProtocolShiny.PickupOk or ProtocolShiny.PickupFail)) return;
             var (skill, buff) = ProtocolShiny.PickupReward(reply);
@@ -189,7 +272,7 @@ namespace FFOne.World
             onPickedUp?.Invoke(skill, buff);
             if (world && world.PhotoMode) return;
             if (buff > 0 && playerBuffs) playerBuffs.ReplayActiveInstant(buff);
-            playPickup(skill);
+            playPickup?.Invoke(skill);
             var at = WorldCoordinates.FromServer(egg.Interest.X, egg.Interest.Y, egg.Interest.Z);
             var definition = WorldCombatEffects.Find(egg.Definition.PickupEffect);
             if (definition)
@@ -203,7 +286,8 @@ namespace FFOne.World
                 return;
             }
             if (egg.Definition.PickupEffect != 397) return;
-            var prefab = NativeModelAssets.Load("effects/shinies/pickup/shineni_ai");
+            // This effect can outlive the egg that triggered it.
+            var prefab = NativeModelAssets.Load("effects/shinies/pickup/shineni_ai", pickupAssets);
             if (!prefab) return;
             var pickup = Instantiate(prefab, at, Quaternion.identity, transform);
             var animation = pickup.GetComponentInChildren<Animation>(true);
@@ -218,9 +302,16 @@ namespace FFOne.World
 
         internal void Clear()
         {
+            interests.Clear();
             photoChanges.Clear();
-            foreach (var egg in eggs.Values) if (egg.Root) Destroy(egg.Root);
+            foreach (var egg in eggs.Values) egg.ReleaseModel();
             eggs.Clear(); pending = null;
+        }
+
+        void OnDestroy()
+        {
+            Clear();
+            pickupAssets.Dispose();
         }
     }
 }

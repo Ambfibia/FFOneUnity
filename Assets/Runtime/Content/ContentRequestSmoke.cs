@@ -40,8 +40,6 @@ namespace FFOne.Content
                 foreach (string expression in new[] { "talk", "talksad" })
                     Require(await ContentAssets.GetAsync<Texture2D>("characters/npcs/npc_numbuhtwo_future/textures/npc_numbuhtwo_face_" + expression),
                         "Recovered source face: " + expression);
-                Require(await ContentAssets.GetAsync<Texture2D>("map/shared/effects/models/es768/EP_DL_Scamper_tail.textures/bubble_tie_02"),
-                    "Recovered Scamper texture.");
                 Require(await ContentAssets.GetAsync<GameObject>("NativeEditable/map/shared/effects/models/es768/EP_DL_Scamper_tail/model"),
                     "Recovered Scamper prefab.");
                 Require(await ContentAssets.GetAsync<Shader>("Tutorial/DexterShipHologram"), "Tutorial hologram shader.");
@@ -63,6 +61,7 @@ namespace FFOne.Content
                     Require(lease.asset == retained, "Concurrent leases resolved different texture objects.");
                 }
                 Require(retained, "Disposing an acquired reference released the retained consumer.");
+                await CheckScopesAsync();
 
                 var ending = ContentAssets.AcquireAsync<AudioClip>("audio/music/06_tech_center");
                 bool pending = !ending.isDone;
@@ -82,10 +81,34 @@ namespace FFOne.Content
                 Require(JToken.DeepEquals(await first, await NativeData.ObjectAsync("data/character_creation/customization")),
                     "Releasing document leases prevented a subsequent load.");
 
-                Debug.Log("CONTENT REQUEST SMOKE PASSED: catalog lookup, typed enumeration, recovered content, shared initialization, independent cancellation, acquired/retained ownership, disposal, document reload.");
+                Debug.Log("CONTENT REQUEST SMOKE PASSED: catalog lookup, typed enumeration, recovered content, shared initialization, independent cancellation, scoped ownership, acquired/retained ownership, disposal, document reload.");
                 Application.Quit(0);
             }
             catch (Exception error) { Debug.LogException(error); Application.Quit(1); }
+        }
+        static async Task CheckScopesAsync()
+        {
+            const string address = "map/shared/effects/models/es768/EP_DL_Scamper_tail.textures/bubble_tie_02";
+            using var first = new ContentAssets.Scope();
+            using var second = new ContentAssets.Scope();
+            var one = first.GetAsync<Texture2D>(address);
+            var two = second.GetAsync<Texture2D>(address);
+            await Task.WhenAll(one, two);
+            Require(one.Result && first.Load<Texture2D>(address) == two.Result, "Two owners did not share the recovered Scamper texture.");
+            Require(!ContentAssets.Shared.Cached<Texture2D>(address), "A scoped load leaked into the client cache.");
+            first.Dispose();
+            first.Dispose();
+            Require(!first.Cached<Texture2D>(address) && second.Cached<Texture2D>(address) == two.Result && two.Result,
+                "Closing one scope invalidated another owner's asset.");
+            try
+            {
+                await first.GetAsync<Texture2D>(address);
+                throw new InvalidOperationException("A closed scope accepted another load.");
+            }
+            catch (ObjectDisposedException) { }
+            second.Dispose();
+            using var next = new ContentAssets.Scope();
+            Require(await next.GetAsync<Texture2D>(address), "Loading an asset after both scopes closed failed.");
         }
         static async Task ExpectCanceled(Task task)
         {

@@ -20,7 +20,7 @@ namespace FFOne.Tests
                 actor.Definition = new WorldNpcDefinition { Team = 2, Radius = .5f, Height = 2 };
                 var skill = WorldSkillCatalog.Load().Find(1);
                 Assert.AreEqual(90, skill.Angle);
-                bool InCone() => FrontendController.CanTargetEnemy(skill, actor, Vector3.zero, Vector3.forward);
+                bool InCone() => Gameplay.NanoActions.CanTargetEnemy(skill, actor, Vector3.zero, Vector3.forward);
                 actor.transform.position = Quaternion.Euler(0, 70, 0) * Vector3.forward * 5;
                 Assert.True(InCone());
                 actor.transform.position = Quaternion.Euler(0, -70, 0) * Vector3.forward * 5;
@@ -45,8 +45,17 @@ namespace FFOne.Tests
             Protocol0104.Write32(enter, 0, 7);
             Protocol0104.Write16(enter, 220, 1);
             Protocol0104.Write16(enter, 222, 1);
-            Protocol0104.Write16(enter, 224, 55);
+            Protocol0104.Write16(enter, 224, (3 << 8) | 55);
             session.Apply(new ProtocolFrame(ProtocolWorld.PlayerEnter, enter));
+            Assert.True(session.TryGet(WorldEntityKind.Player, 7, out var initial));
+            Assert.AreEqual(55, initial.NanoStamina);
+            Assert.AreEqual(2, initial.NanoStyleOverride);
+            var converted = new byte[20];
+            Protocol0104.Write32(converted, 0, 7);
+            Protocol0104.Write16(converted, 4, 1);
+            Protocol0104.Write16(converted, 6, 1);
+            Protocol0104.Write16(converted, 8, (1 << 8) | 55);
+            session.Apply(new ProtocolFrame(ProtocolGameplay.NanoActiveBroadcast, converted));
             var cast = new byte[68];
             Protocol0104.Write32(cast, 0, 7);
             Protocol0104.Write16(cast, 6, 1);
@@ -59,6 +68,7 @@ namespace FFOne.Tests
             session.Apply(new ProtocolFrame(ProtocolNanoSkill.Broadcast, cast));
             Assert.True(session.TryGet(WorldEntityKind.Player, 7, out var actor));
             Assert.AreEqual(29, actor.NanoStamina);
+            Assert.AreEqual(0, actor.NanoStyleOverride);
             Protocol0104.Write16(cast, 24, 9);
             Protocol0104.Write16(cast, 26, 85);
             session.Apply(new ProtocolFrame(ProtocolNanoSkill.Broadcast, cast));
@@ -193,14 +203,14 @@ namespace FFOne.Tests
                 foreach (int id in new[] { 12, 38, 92, 234 })
                 {
                     var skill = catalog.Find(id);
-                    var targets = FrontendController.FriendlyNanoTargets(skill, 1, Vector3.zero, actors);
+                    var targets = Gameplay.NanoActions.FriendlyNanoTargets(skill, 1, Vector3.zero, actors);
                     CollectionAssert.AreEqual(new[] { 1, 6, 2, 7 }, targets);
                     Assert.AreEqual(36, ProtocolNanoSkill.Payload(targets, 1).Length);
                     Assert.Throws<System.ArgumentException>(() => ProtocolNanoSkill.Payload(new[] { 1, 2, 3, 4, 5 }));
-                    CollectionAssert.AreEqual(new[] { 1 }, FrontendController.FriendlyNanoTargets(
+                    CollectionAssert.AreEqual(new[] { 1 }, Gameplay.NanoActions.FriendlyNanoTargets(
                         skill, 1, Vector3.zero, new[] { npc, Player(8, 9) }));
                 }
-                CollectionAssert.AreEqual(new[] { 1 }, FrontendController.FriendlyNanoTargets(catalog.Find(7), 1, Vector3.zero, actors));
+                CollectionAssert.AreEqual(new[] { 1 }, Gameplay.NanoActions.FriendlyNanoTargets(catalog.Find(7), 1, Vector3.zero, actors));
             }
             finally
             {

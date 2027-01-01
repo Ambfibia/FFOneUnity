@@ -15,6 +15,7 @@ namespace FFOne.UI
             Bind("speed", T("ui.admin_stats.run_speed"), T("ui.admin_stats.cm_s_default_800"), 100);
             Bind("jump", T("ui.admin_stats.jump_height"), "", 50);
             Bind("fly", T("ui.admin_stats.flight"), T("ui.admin_stats.space_up_shift_down"), 1);
+            Bind("noclip", T("ui.admin_stats.noclip"), T("ui.admin_stats.noclip_hint"), 1);
             bool allowInvisibility = ChatCommandCatalog.Find("/invisible", language).Available('/', chatUserLevel);
             panel.EnableInClassList("ff-admin-stats--gm", allowInvisibility);
             if (allowInvisibility)
@@ -46,7 +47,7 @@ namespace FFOne.UI
                 var field = Find<TextField>("value");
                 var less = Find<Button>("less");
                 var more = Find<Button>("more");
-                bool toggle = key is "fly" or "invisible";
+                bool toggle = key is "fly" or "noclip" or "invisible";
                 int minimum = key == "level" || grant > 0 ? 1 : 0;
                 var amountInput = toggle ? null : new PadQuantity(field, minimum, minimum);
                 int previous = int.MinValue;
@@ -83,7 +84,7 @@ namespace FFOne.UI
                     int amount = value == 0 ? 1 : 0;
                     if (!toggle && !int.TryParse(field.value, out amount)) return;
                     await execute(key, amount);
-                    if (panel.panel != null && !disposed) Refresh();
+                    if (panel.panel != null && !disposed) refresh();
                 }
 
                 void Refresh()

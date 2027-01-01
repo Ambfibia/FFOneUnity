@@ -1,9 +1,11 @@
 using System;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 using static FFOne.UI.FFWidgets;
 
@@ -14,9 +16,9 @@ namespace FFOne.UI
         const string CrocArt = "ui/en/combi/";
         int crocCarried = -1;
         CrocUpdate crocResult;
-        bool crocWaiting;
-        bool CrocInProgress => Windows.Current == GameplayWindow.Travel && crocView &&
-            (crocWaiting || travelPending == ProtocolCroc.Ok);
+        bool crocAnimating;
+        bool CrocBusy => crocAnimating || session.Inventory.Combining;
+        bool CrocInProgress => Windows.Current == GameplayWindow.Travel && crocView && CrocBusy;
         string CrocText(string key) => LocalizationCatalog.Lookup("ui.combi." + key, language);
 
         sealed class CrocSide
@@ -190,20 +192,18 @@ namespace FFOne.UI
 
         VisualElement BuildCrocView()
         {
-            var root = FFView.InstantiateClass("ui/views/Retrobution/Inventory", "inventory-screen");
+            var root = FFView.InstantiateRoot("ui/views/Retrobution/InventoryService");
             root.AddToClassList("croc-view");
             root.EnableInClassList("croc-ru", language == "ru");
             BindInventory(root, false, () => CloseWindow(), true);
-            FFView.RequireClass<VisualElement>(root, "inventory-character").RemoveFromHierarchy();
             FFView.RequireClass<Button>(root, "inventory-nanos-tab").SetEnabled(false);
 
             var shell = FFView.RequireClass<VisualElement>(root, "inventory-window");
-            var template = FFView.RequireClass<TemplateContainer>(root, "croc-workshop-template");
+            var template = FFView.LoadTemplate("ui/views/Retrobution/CrocWorkshop").Instantiate();
             var panel = FFView.RequireClass<VisualElement>(template, "croc-panel");
             var overlay = FFView.RequireClass<VisualElement>(template, "croc-overlay");
             shell.Add(panel);
             root.Add(overlay);
-            template.RemoveFromHierarchy();
             var view = new CrocView(panel, overlay, language);
             panel.userData = view;
             FFView.RequireClass<Label>(overlay, "croc-wait-label").text = T("ui.croc_pot.attempting_combination");
@@ -268,7 +268,7 @@ namespace FFOne.UI
             bool Editable() => !interactionSuspended && prompt == null && !TravelBusy && crocResult == null;
             void Place(int index, bool style)
             {
-                if (!Editable() || index >= 0 && !CanSelectForCroc(session.Snapshot.Inventory[index])) return;
+                if (!Editable() || index >= 0 && !CrocRecipe.CanSelect(session.Snapshot.Inventory[index])) return;
                 if (style)
                 {
                     looksSlot = index;
@@ -352,9 +352,21 @@ namespace FFOne.UI
             {
                 int index = item.Slot;
                 var button = slots.Bag[index].Button;
+                button.RegisterCallback<NavigationSubmitEvent>(evt =>
+                {
+                    if (Gamepad.current?.buttonSouth.wasPressedThisFrame != true) return;
+                    evt.StopImmediatePropagation();
+                    Place(index, true);
+                }, TrickleDown.TrickleDown);
+                button.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    if (evt.button != 1 || Gamepad.current?.buttonWest.wasPressedThisFrame != true) return;
+                    evt.StopImmediatePropagation();
+                    Place(index, false);
+                }, TrickleDown.TrickleDown);
                 button.clicked += () =>
                 {
-                    if (Editable() && CanSelectForCroc(session.Snapshot.Inventory[index])) crocCarried = index;
+                    if (Editable() && CrocRecipe.CanSelect(session.Snapshot.Inventory[index])) crocCarried = index;
                 };
                 BindDrag(button, slots.Bag[index].Icon, () => index);
             }
@@ -368,11 +380,6 @@ namespace FFOne.UI
                 BindDrag(button, slot.Icon, () => button.userData is GameplayItemState item && !item.IsEmpty ? item.Slot : -1, true);
             }
         }
-
-        static bool CanSelectForCroc(GameplayItemState item) => !item.IsEmpty && item.MetadataComplete;
-
-        internal static GameplayItemPresentation CrocAppearance(GameplayUiCatalog catalog, GameplayItemState item, string language) =>
-            item.AppearanceId != 0 ? catalog.Item(item.ItemType, item.AppearanceId, language) : null;
 
         void RefreshCrocInventory(GameplayUiState before, GameplayUiState after)
         {
@@ -460,65 +467,9 @@ namespace FFOne.UI
             }
         }
 
-        internal sealed class CrocRecipe
-        {
-            public string LooksError, StatsError;
-            public long Cost;
-            public int Rank = -1;
-            public bool Ready => Rank > 0;
-        }
-
-        internal static CrocRecipe EvaluateCroc(GameplayItemState looks, GameplayItemState stats, int gender,
-            GameplayUiCatalog catalog, WorldTravelCatalog travel)
-        {
-            var recipe = new CrocRecipe();
-            // Retrobution prices a second combination by the preserved style, not its previous stats.
-            GameplayItemPresentation Row(GameplayItemState item) => item.IsEmpty || item.ItemType is < 0 or > 3
-                ? null : catalog.Item(item.ItemType, item.ItemId);
-            var lookItem = Row(looks);
-            var style = looks.AppearanceId != 0 ? CrocAppearance(catalog, looks, "en") : lookItem;
-            var attributes = Row(stats);
-            var previousStyle = CrocAppearance(catalog, stats, "en");
-            if (!looks.IsEmpty && (lookItem == null || style == null || !looks.MetadataComplete))
-                recipe.LooksError = "unsupported_item_type";
-            else if (style != null && style.RequiredGender > 0 && style.RequiredGender != gender)
-                recipe.LooksError = "look.gender_mismatch";
-            if (!stats.IsEmpty && (attributes == null || !stats.MetadataComplete || stats.AppearanceId != 0 && previousStyle == null))
-                recipe.StatsError = "unsupported_item_type";
-            else if (attributes?.RequiredGuide > 0 || previousStyle?.RequiredGuide > 0)
-                recipe.StatsError = "stats.guide_item";
-            else if (attributes?.CashItem == true)
-                recipe.StatsError = "stats.shop_item";
-
-            if (style != null && attributes != null &&
-                (looks.Slot == stats.Slot || looks.ItemType != stats.ItemType ||
-                    looks.ItemType == 0 && WorldWeaponCatalog.Load().Find(style.ItemId)?.Mode != WorldWeaponCatalog.Load().Find(attributes.ItemId)?.Mode))
-            {
-                recipe.LooksError = "look.stats_type_mismatch";
-                recipe.StatsError = "stats.style_type_mismatch";
-            }
-            if (recipe.LooksError != null || recipe.StatsError != null)
-            {
-                recipe.Rank = 0;
-                return recipe;
-            }
-            if (style == null || attributes == null) return recipe;
-            int gap = Math.Abs(style.Rarity - attributes.Rarity);
-            if (!travel.Croc.TryGetValue(Math.Abs(style.RequiredLevel - attributes.RequiredLevel), out var odds) || gap >= odds.Rarity.Length)
-            {
-                recipe.Rank = 0;
-                return recipe;
-            }
-            recipe.Cost = (long)style.BuyPrice * odds.LooksCost + (long)attributes.BuyPrice * odds.StatsCost;
-            // The original indicator uses the grade. The server also applies the level factor for the roll.
-            float grade = odds.Rarity[gap];
-            recipe.Rank = grade < .1f ? 1 : grade < .3f ? 2 : grade < .7f ? 3 : grade < .9f ? 4 : 5;
-            return recipe;
-        }
-
         GameplayItemState CrocItem(int slot) => slot < 0 ? default : session.Snapshot.Inventory[slot];
 
-        CrocRecipe CurrentRecipe() => EvaluateCroc(CrocItem(looksSlot), CrocItem(statsSlot),
+        CrocRecipe CurrentRecipe() => CrocRecipe.Evaluate(CrocItem(looksSlot), CrocItem(statsSlot),
             session.Snapshot.Gender, GameplayUiCatalog.Load(), travelCatalog);
 
         void CrocEquipmentWarning(int messageId) =>
@@ -561,16 +512,13 @@ namespace FFOne.UI
                 CrocMessage(CrocText("modal.not_enough_taros"));
                 return;
             }
-            int style = looksSlot, stats = statsSlot;
-            var a = CrocItem(style);
-            var b = CrocItem(stats);
             string[] lines = CrocText("modal.attempt_confirmation").Split(new[] { '\n' }, 2);
             ShowPrompt(lines[0], lines.Length == 2 ? lines[1] : "", null, unused =>
             {
-                if (Windows.Current != GameplayWindow.Travel || !crocView || looksSlot != style || statsSlot != stats ||
-                    !a.Equals(CrocItem(style)) || !b.Equals(CrocItem(stats)) || !TravelAvailable || recipe.Cost > session.Snapshot.Taros)
+                if (Windows.Current != GameplayWindow.Travel || !crocView || !TravelAvailable ||
+                    looksSlot != recipe.Looks.Slot || statsSlot != recipe.Stats.Slot || !recipe.CanCombine(session.Snapshot))
                     return Task.CompletedTask;
-                return WaitForCroc(style, stats, a, b);
+                return WaitForCroc(recipe);
             }, null, CrocArt + "npc-icon");
             var confirm = FFView.RequireClass<Button>(prompt.View, "gameplay-prompt-confirm");
             confirm.text = FFStyle.Caption(LocalizationCatalog.Lookup("ui.common.continue", language));
@@ -583,10 +531,10 @@ namespace FFOne.UI
             return id == 0 ? null : new GameplayNpcPortrait(surface, () => ResolveServiceNpc?.Invoke(id), width, height, distance, elevation, angle);
         }
 
-        async Task WaitForCroc(int style, int stats, GameplayItemState first, GameplayItemState second)
+        async Task WaitForCroc(CrocRecipe recipe)
         {
             var root = Windows.View;
-            crocWaiting = true;
+            crocAnimating = true;
             try
             {
                 prompt?.Dispose();
@@ -599,28 +547,28 @@ namespace FFOne.UI
                     await Task.Yield();
                 }
             }
-            finally { crocWaiting = false; }
+            finally { crocAnimating = false; }
             if (disposed || !crocView || Windows.Current != GameplayWindow.Travel) return;
             if (root != Windows.View || travelToken.IsCancellationRequested || !TravelAvailable)
             {
                 RefreshTravel();
                 return;
             }
-            var recipe = CurrentRecipe();
-            if (looksSlot == style && statsSlot == stats && first.Equals(CrocItem(style)) && second.Equals(CrocItem(stats)) &&
-                recipe.Ready && recipe.Cost <= session.Snapshot.Taros)
-                await BeginTravel(ProtocolCroc.Ok, () => travelClient.CombineItemsAsync(style, stats, travelToken));
-            else ClearCroc(root);
+            try
+            {
+                if (looksSlot != recipe.Looks.Slot || statsSlot != recipe.Stats.Slot ||
+                    !await session.Inventory.CombineAsync(recipe))
+                {
+                    if (!disposed && root == Windows.View) ClearCroc(root);
+                }
+            }
+            catch (OperationCanceledException) when (travelToken.IsCancellationRequested) { }
+            catch (Exception error) { if (!disposed) FaultTravel(error.Message); }
         }
 
-        void ReceiveCroc(ProtocolFrame frame, CrocUpdate reply)
+        void ReceiveCroc(CrocUpdate reply)
         {
-            if (travelPending != ProtocolCroc.Ok || !crocView || reply.LooksSlot != looksSlot || reply.StatsSlot != statsSlot)
-                throw new ProtocolException("Croc Pot reply does not match the selected slots.");
-
-            // Keep the selection stable while publishing. The inventory callback may refresh the open view.
-            session.ApplyFrame(frame);
-            travelPending = 0;
+            if (Windows.Current != GameplayWindow.Travel || !crocView) return;
             travelStatus = "";
             crocResult = reply.Failed ? null : reply;
             if (reply.Combined)
@@ -653,7 +601,7 @@ namespace FFOne.UI
             {
                 var state = CrocItem(slot);
                 var item = state.IsEmpty ? null : catalog.Item(state.ItemType, state.ItemId, language);
-                var display = looks ? CrocAppearance(catalog, state, language) ?? item : item;
+                var display = looks ? CrocRecipe.Appearance(catalog, state, language) ?? item : item;
                 side.Icon.image = Texture(display?.IconAddress) ?? Texture(item?.IconAddress);
                 side.Empty.EnableInClassList("croc-hidden", slot >= 0);
                 side.Background.EnableInClassList("croc-hidden", item == null || error != null);
@@ -696,7 +644,7 @@ namespace FFOne.UI
                 view.ChanceClass = color;
             }
             FitTree(panel);
-            bool waiting = crocWaiting || travelPending == ProtocolCroc.Ok;
+            bool waiting = CrocBusy;
             bool editable = !TravelBusy && crocResult == null;
             view.Combine.SetEnabled(editable && recipe.Ready);
             view.Clear.SetEnabled(editable && (looksSlot >= 0 || statsSlot >= 0));
@@ -709,7 +657,7 @@ namespace FFOne.UI
                 var slot = slots.Bag[item.Slot];
                 if (!visible.IsEmpty && !slot.Icon.image)
                     slot.Count.text = item.Quantity > 1 ? $"#{item.ItemId} ×{item.Quantity}" : $"#{item.ItemId}";
-                slot.Button.SetEnabled(editable && CanSelectForCroc(visible));
+                slot.Button.SetEnabled(editable && CrocRecipe.CanSelect(visible));
             }
 
             view.Shell.SetEnabled(!waiting && crocResult == null);

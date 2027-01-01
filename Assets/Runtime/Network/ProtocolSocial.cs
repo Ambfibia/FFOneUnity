@@ -23,7 +23,7 @@ namespace FFOne.Network
     {
         public uint Type;
         public int Id, Slot, Error, ListStart;
-        public long Uid, ToUid;
+        public long Uid, ToUid, MessageId;
         public string First, Last, Text;
         public bool Failed;
         public IReadOnlyList<FriendInfo> Friends;
@@ -36,6 +36,8 @@ namespace FFOne.Network
     /// <summary>0104 buddy lifecycle, group counted rosters and social freechat. No guessed legacy layouts.</summary>
     public static class ProtocolSocial
     {
+        public const uint QueuedWhisper = 0x31000170, WhisperAck = 0x130000c0,
+            WhisperFailed = 0x3100006a, WhisperMenuFailed = 0x3100006c;
         public const uint List = 0x31000063, Added = 0x31000067, States = 0x3100006f,
             Blocked = 0x31000071, Removed = 0x31000073, Request = 0x3100007b, NamedRequest = 0x310000fe,
             Invite = 0x31000086, MemberJoined = 0x31000089, Join = 0x3100008b, Leave = 0x3100008c, Left = 0x3100008e, Members = 0x3100008f,
@@ -53,6 +55,13 @@ namespace FFOne.Network
         { if (slot < 0 || slot >= 50 || uid <= 0) throw new ArgumentOutOfRangeException(); var p = new byte[12]; Protocol0104.Write64(p, 0, uid); p[8] = (byte)slot; return p; }
         public static byte[] Whisper(int slot, long uid, string text)
         { var p = new byte[272]; Array.Copy(ProtocolChat.FreeChatPayload(text), p, 260); Array.Copy(Slot(slot, uid), 0, p, 260, 9); return p; }
+        public static byte[] Receipt(long messageId)
+        {
+            if (messageId <= 0) throw new ArgumentOutOfRangeException(nameof(messageId));
+            var payload = new byte[8];
+            Protocol0104.Write64(payload, 0, messageId);
+            return payload;
+        }
         static FriendInfo Friend(byte[] p, int o, int slot) => new FriendInfo { Slot = slot, PlayerId = I(p, o), Uid = Protocol0104.Read64(p, o + 4),
             Blocked = p[o + 12] != 0, State = p[o + 14], First = Protocol0104.ReadUtf16(p, o + 16, 9), Last = Protocol0104.ReadUtf16(p, o + 34, 17) };
         public static bool TryDecode(ProtocolFrame frame, out SocialUpdate update)
@@ -100,6 +109,21 @@ namespace FFOne.Network
                         companions.Add(new GroupNpc { Id = id, Type = I(p, o + 4), Hp = I(p, o + 8), Map = I(p, o + 16), X = I(p, o + 20), Y = I(p, o + 24), Z = I(p, o + 28) });
                     }
                     u.Members = members.AsReadOnly(); u.Npcs = companions.AsReadOnly(); u.NpcCount = npcs; break;
+                case QueuedWhisper:
+                    Size(p, 280);
+                    u.MessageId = Protocol0104.Read64(p, 0);
+                    u.Uid = Protocol0104.Read64(p, 8);
+                    u.ToUid = Protocol0104.Read64(p, 16);
+                    u.Text = Protocol0104.ReadUtf16(p, 24, 128);
+                    if (u.MessageId <= 0 || u.Uid <= 0 || u.ToUid <= 0 || u.Uid == u.ToUid || string.IsNullOrWhiteSpace(u.Text))
+                        throw new ProtocolException("Invalid stored buddy message.");
+                    break;
+                case WhisperFailed: case WhisperMenuFailed:
+                    Size(p, 272);
+                    u.Error = I(p, 0);
+                    u.ToUid = Protocol0104.Read64(p, 4);
+                    u.Failed = true;
+                    break;
                 case WhisperOk: case WhisperMenuOk:
                     Size(p, 276); u.Uid = Protocol0104.Read64(p, 0); u.ToUid = Protocol0104.Read64(p, 8); u.Text = Protocol0104.ReadUtf16(p, 16, 128); break;
                 case GroupChatOk: case GroupMenuOk:

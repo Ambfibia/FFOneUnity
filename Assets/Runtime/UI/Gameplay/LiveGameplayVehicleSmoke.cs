@@ -139,11 +139,11 @@ namespace FFOne.UI
                     Capture(worldTexture, "hoverboard-before-mount");
                     peerFrames.Clear();
                 }
-                await Wait(() => frontend.LiveUi.VehicleRemaining == 0, "previous dismount cooldown expires");
+                await Wait(() => frontend.LiveState.Vehicle.Remaining == 0, "previous dismount cooldown expires");
                 Submit(await OpenVehicleMenu());
                 await Wait(() => state.Snapshot.VehicleMounted && frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button waits for the production mount acknowledgement");
-                Check(frontend.LiveUi.VehicleRemaining == 0, "mounting leaves the cooldown inactive");
+                Check(frontend.LiveState.Vehicle.Remaining == 0, "mounting leaves the cooldown inactive");
                 if (checkRecall)
                 {
                     Check(state.Snapshot.ActiveNanoSlot == -1 && !frontend.LiveWorld.LocalNano.Model,
@@ -173,13 +173,20 @@ namespace FFOne.UI
                 var coast = frontend.LiveWorld.AcceptVehicleMotorStep(0, 0, 1f / 60);
                 Check(coast.magnitude < moving.magnitude && coast.magnitude > 0,
                     "releasing vehicle movement retains decaying native momentum");
+                if (GameplayUiCatalog.Load().DefaultVehicleType(item.Item2) is FFOne.World.VehicleMotionType.Car or FFOne.World.VehicleMotionType.Scooter)
+                {
+                    Check(!state.Vehicle.CanToggle, "wheeled vehicle cannot dismount while coasting");
+                    Check(!state.CanMoveItem(ItemContainer.Equipment, 8, ItemContainer.Inventory, item.Item1),
+                        "wheeled vehicle cannot be unequipped while coasting");
+                }
                 var sound = frontend.LiveWorld.Player.GetComponents<AudioSource>().FirstOrDefault(s => s.loop);
                 Check(sound && sound.clip && sound.isPlaying && sound.clip.name.ToLowerInvariant().Contains("vehicle_"), "mounted vehicle plays its accepted table engine loop");
                 await Frames(10); Capture(worldTexture, item.Item3 + "vehicle" + (extended ? "-" + item.Item2 : ""));
+                await Wait(() => state.Vehicle.CanToggle, "a stopped vehicle can dismount");
                 Submit(await OpenVehicleMenu());
                 await Wait(() => !state.Snapshot.VehicleMounted && !frontend.LiveWorld.PersonalVehicleMounted && !frontend.LiveUi.VehicleBusy,
                     "vehicle button dismount restores the ordinary avatar motor");
-                Check(frontend.LiveUi.VehicleRemaining > 0, "dismount starts the remount cooldown");
+                Check(frontend.LiveState.Vehicle.Remaining > 0, "dismount starts the remount cooldown");
                 if (checkRecall)
                     Check(state.Snapshot.ActiveNanoSlot == -1 && !frontend.LiveWorld.LocalNano.Model,
                         "dismount leaves the Nano stowed");
@@ -201,7 +208,7 @@ namespace FFOne.UI
             peerFrames.Clear(); await peer.SendItemMoveAsync(ItemContainer.Equipment, 8, ItemContainer.Inventory, 47);
             await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolVehicle.OffSuccess) && remoteVehicle && remoteVehicle.PersonalVehicleId == 0,
                 "peer equipment replacement removes its vehicle after the server forced dismount");
-            double peerReady = Time.unscaledTimeAsDouble + GameplayUiController.VehicleCooldown;
+            double peerReady = Time.unscaledTimeAsDouble + Gameplay.VehicleActions.Cooldown;
             if (extended)
             {
                 await PeerComputer(remoteVehicle, 425, "");

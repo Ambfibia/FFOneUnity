@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
 using UnityEngine;
+using UnityEngine.Pool;
 using Random = UnityEngine.Random;
 
 namespace FFOne.World
@@ -133,7 +134,7 @@ namespace FFOne.World
             }
         }
 
-        sealed class Sound
+        struct Sound
         {
             public string Address;
             public bool Voice, Farewell;
@@ -143,6 +144,11 @@ namespace FFOne.World
         }
 
         readonly List<Sound> sounds = new();
+        ObjectPool<AudioSource> voices, effectsAudio;
+        ObjectPool<AudioSource> Sources(bool voice) => voice
+            ? voices ??= GameAudio.CreatePool(transform, AudioBus.Voice, centered: true)
+            : effectsAudio ??= GameAudio.CreatePool(transform, AudioBus.SFX, centered: true);
+
         // A queued line can still be loading, or waiting for the call line to finish.
         internal bool VoicePending => sounds.Exists(sound => sound.Voice && !sound.Farewell);
         static int playingSources;
@@ -175,7 +181,7 @@ namespace FFOne.World
 
         void QueueSound(string address, bool voice, bool farewell)
         {
-            if (string.IsNullOrEmpty(address) || this.listener == null || !ContentAssets.Known(address)) return;
+            if (!isActiveAndEnabled || string.IsNullOrEmpty(address) || this.listener == null || !ContentAssets.Known(address)) return;
             Transform listener = this.listener();
             bool playerPresent = listener;
             if (!listener && view) listener = view.transform;
@@ -195,33 +201,31 @@ namespace FFOne.World
             if (sounds.Count == 0) return;
             var player = listener?.Invoke();
             float attenuation = player ? NanoAttenuation(Vector3.Distance(transform.position, player.position)) : 1;
-            Sound previousVoice = null;
+            int previousVoice = -1;
             for (int i = 0; i < sounds.Count;)
             {
                 var cue = sounds[i];
                 // Retrobution queues VO per summoned model. Its farewell can outlive the
                 // model, so compare managed identities even after Unity destroys the object.
-                bool waitForVoice = cue.Voice && previousVoice != null &&
-                    ReferenceEquals(previousVoice.Speaker, cue.Speaker);
+                bool waitForVoice = cue.Voice && previousVoice >= 0 &&
+                    ReferenceEquals(sounds[previousVoice].Speaker, cue.Speaker);
                 if (!ReferenceEquals(cue.Source, null))
                 {
-                    if (!cue.Source || !cue.Source.isPlaying) { ReleaseSound(i); continue; }
+                    if (!cue.Source || !AudioListener.pause && !cue.Source.isPlaying) { ReleaseSound(i); continue; }
                     cue.Source.volume = Gain(cue.Voice) * attenuation;
                 }
                 else if (!waitForVoice && cue.Request.isDone)
                 {
                     if (!(cue.Request.asset is AudioClip clip) || Gain(cue.Voice) <= 0)
                     { ReleaseSound(i); continue; }
-                    var root = new GameObject("Nano audio " + clip.name);
-                    root.transform.SetParent(transform.parent, false);
-                    root.transform.position = cue.Farewell ? transform.position : position;
-                    cue.Source = GameAudio.AddCenteredSource(root, cue.Voice ? AudioBus.Voice : AudioBus.SFX);
+                    cue.Source = Sources(cue.Voice).Get();
                     cue.Source.volume = Gain(cue.Voice) * attenuation;
                     cue.Source.clip = clip;
+                    sounds[i] = cue;
                     cue.Source.Play(); playingSources++;
                     AudioStarted?.Invoke(cue.Address, cue.Source);
                 }
-                if (cue.Voice) previousVoice = cue;
+                if (cue.Voice) previousVoice = i;
                 i++;
             }
         }
@@ -229,11 +233,7 @@ namespace FFOne.World
         void ReleaseSound(int i)
         {
             var sound = sounds[i];
-            if (sound.Source)
-            {
-                sound.Source.Stop();
-                Destroy(sound.Source.gameObject);
-            }
+            if (sound.Source) Sources(sound.Voice).Release(sound.Source);
             if (!ReferenceEquals(sound.Source, null)) playingSources--;
             sound.Request.Dispose();
             sounds.RemoveAt(i);
@@ -252,6 +252,12 @@ namespace FFOne.World
                 if (fx) { fx.SetActive(false); Destroy(fx); }
             effects.Clear();
             for (int i = sounds.Count - 1; i >= 0; i--) ReleaseSound(i);
+        }
+
+        void OnDestroy()
+        {
+            voices?.Dispose();
+            effectsAudio?.Dispose();
         }
     }
 }

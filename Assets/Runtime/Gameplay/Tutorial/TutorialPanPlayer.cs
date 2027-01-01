@@ -32,7 +32,7 @@ namespace FFOne.Tutorial
             // Retain handles between replays; logical Release must not evict a shared resource.
             for (int i = 0; i < FrameCount; i++)
             {
-                if (!textures[i]) textures[i] = FFOne.Content.ContentAssets.Load<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + (i + 1));
+                if (!textures[i]) textures[i] = FFOne.Content.ContentAssets.Gameplay.Load<Texture2D>("ui/en/gameplay/intro/tutorialpan_0" + (i + 1));
                 if (!textures[i]) throw new InvalidOperationException("Missing tutorial pan image " + (i + 1));
                 panels[i].image = textures[i];
             }

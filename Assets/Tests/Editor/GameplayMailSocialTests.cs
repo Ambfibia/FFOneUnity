@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Linq;
 using FFOne.Network;
 using FFOne.UI;
+using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEditor;
@@ -142,6 +144,29 @@ namespace FFOne.Tests
             var remove = ProtocolSocial.Slot(7, 778); ProtocolSocial.TryDecode(Frame(ProtocolSocial.Removed, remove), out var removed); s.Apply(removed); Assert.NotNull(s.Friends[7]);
             Protocol0104.Write64(remove, 0, 777); ProtocolSocial.TryDecode(Frame(ProtocolSocial.Removed, remove), out removed); s.Apply(removed); Assert.Null(s.Friends[7]);
         }
+        [Test]
+        public void StoredWhispersUseCharacterIdentitiesAndRequireAValidReceiptNumber()
+        {
+            long id = 0x0102030405060708;
+            var bytes = new byte[280];
+            Protocol0104.Write64(bytes, 0, id);
+            Protocol0104.Write64(bytes, 8, 9876543210);
+            Protocol0104.Write64(bytes, 16, 1234);
+            Protocol0104.WriteUtf16(bytes, 24, 128, "Привет!");
+            Assert.True(ProtocolSocial.TryDecode(Frame(0x31000170, bytes), out var update));
+            Assert.AreEqual(id, update.MessageId);
+            Assert.AreEqual(9876543210, update.Uid);
+            Assert.AreEqual(1234, update.ToUid);
+            Assert.AreEqual("Привет!", update.Text);
+            CollectionAssert.AreEqual(new byte[] { 8, 7, 6, 5, 4, 3, 2, 1 }, ProtocolSocial.Receipt(update.MessageId));
+            Assert.Throws<ProtocolException>(() => ProtocolSocial.TryDecode(Frame(0x31000170, new byte[279]), out _));
+            Protocol0104.Write64(bytes, 0, 0);
+            Assert.Throws<ProtocolException>(() => ProtocolSocial.TryDecode(Frame(0x31000170, bytes), out _));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ProtocolSocial.Receipt(0));
+            Assert.True(ProtocolSocial.TryDecode(Frame(ProtocolSocial.WhisperFailed, new byte[272]), out var failure));
+            Assert.True(failure.Failed);
+        }
+
         [Test] public void MalformedFriendPageCannotPartiallyReplaceTheProjection()
         {
             var s = new SocialSession(); ProtocolSocial.TryDecode(Frame(ProtocolSocial.Added, Friend(777)), out var added); s.Apply(added);
@@ -172,6 +197,17 @@ namespace FFOne.Tests
             var chat = FFView.RequireClass<VisualElement>(root, "ff-chat-window");
             var list = FFView.RequireClass<VisualElement>(root, "buddy-list-window");
             var manage = FFView.RequireClass<Button>(list, "ff-chat-social");
+            var tab = FFView.RequireClass<Button>(chat, "ff-chat-friend");
+            ProtocolSocial.TryDecode(Frame(ProtocolSocial.Added, Friend(777)), out var friend);
+            ui.Social.Apply(friend);
+            var queued = new byte[280];
+            Protocol0104.Write64(queued, 0, 101);
+            Protocol0104.Write64(queued, 8, 777);
+            Protocol0104.Write64(queued, 16, 9001);
+            Protocol0104.WriteUtf16(queued, 24, 128, "offline-test");
+            ui.ReceiveSocial(Frame(ProtocolSocial.QueuedWhisper, queued));
+            ui.ReceiveSocial(Frame(ProtocolSocial.QueuedWhisper, queued));
+            Assert.True(tab.ClassListContains("ff-chat-unread"));
             foreach (var (locale, width, caption) in new[] { ("en", 440, "FRIENDS AND GROUP"), ("ru", 325, "ДРУЗЬЯ И ГРУППА") })
             {
                 ui.SetLanguage(locale);
@@ -188,6 +224,14 @@ namespace FFOne.Tests
                 Assert.IsNull(chat.Q<Button>(className: "ff-chat-social"));
                 Submit(FFView.RequireClass<Button>(chat, "ff-chat-friend"));
                 yield return null; yield return null;
+                Assert.False(tab.ClassListContains("ff-chat-unread"));
+                Assert.AreEqual(1, FFView.RequireClass<ScrollView>(chat, "ff-chat-history")
+                    .Query<Label>().ToList().Count(row => row.text?.Contains("offline-test") == true));
+                Submit(FFView.RequireClass<Button>(list, "social-buddy-row"));
+                var input = FFView.RequireClass<TextField>(chat, "ff-chat-input");
+                input.value = "Reply";
+                Assert.True(send.enabledSelf, "An offline buddy can receive a message");
+                input.value = "";
                 Assert.AreEqual(DisplayStyle.Flex, list.resolvedStyle.display);
                 Assert.AreEqual(locale == "ru" ? "ЕЩЁ" : "MORE", manage.text);
                 Assert.AreEqual(caption, manage.tooltip);
@@ -208,13 +252,270 @@ namespace FFOne.Tests
                 Assert.IsFalse(FFView.RequireClass<Button>(ui.Windows.View, "group-leave").enabledSelf);
                 Submit(FFView.RequireClass<Button>(ui.Windows.View, "social-close"));
                 Assert.IsFalse(ui.InputBlocked);
+                ui.ReceiveSocial(Frame(ProtocolSocial.QueuedWhisper, queued));
+                Assert.False(tab.ClassListContains("ff-chat-unread"), "A retry after reading must not raise another alert");
             }
 
-            static void Submit(Button button)
+        }
+
+        static void Submit(Button button)
+        {
+            using var evt = NavigationSubmitEvent.GetPooled();
+            evt.target = button;
+            button.SendEvent(evt);
+        }
+
+        static void VerifyGuideReceipts(VisualElement root)
+        {
+            long uid = DateTime.UtcNow.Ticks;
+            string key = "FFOne.GuideMail.Read." + uid;
+            void Open(long character, bool unread)
             {
-                using var evt = NavigationSubmitEvent.GetPooled();
-                evt.target = button;
-                button.SendEvent(evt);
+                var entry = GameplayUiValidationData.Entry();
+                entry.CharacterUid = character;
+                Protocol0104.Write64(entry.RawLoadData, 4, character);
+                Protocol0104.Write32(entry.RawLoadData, 2032, 0);
+                Protocol0104.Write32(entry.RawLoadData, 2500, 0);
+                var session = new GameplayUiSession(_ => null);
+                session.SetWorld(entry);
+                using var ui = new GameplayUiController(root, session, "ru", null, null);
+                ui.ConfigureSocial(null, default, null, null);
+                Assert.True(ui.Windows.Open(GameplayWindow.NanoCom));
+                var badge = FFView.RequireClass<Label>(ui.Windows.View, "nanocom-mail-alert");
+                Assert.That(badge.ClassListContains("nanocom-mail-alert--visible"), Is.EqualTo(unread));
+                if (!unread || character != uid) return;
+                ui.Windows.Close();
+                Assert.True(ui.Windows.Open(GameplayWindow.Mail));
+                Assert.AreEqual("252", PlayerPrefs.GetString(key));
+            }
+
+            try
+            {
+                Open(uid, true);
+                Open(uid, false);
+                Open(uid + 1, true);
+            }
+            finally
+            {
+                PlayerPrefs.DeleteKey(key);
+            }
+        }
+
+        static System.Collections.IEnumerator VerifyMailDraft(VisualElement root, RenderTexture target)
+        {
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "en", null, null);
+            ui.Social.Apply(new SocialUpdate
+            {
+                Type = ProtocolSocial.List,
+                Friends = new[]
+                {
+                    new FriendInfo { Slot = 7, Uid = 9002, First = "Luna", Last = "Aurora" },
+                    new FriendInfo { Slot = 8, Uid = 9876543210, First = "Max", Last = "Stone" }
+                }
+            });
+            TextField Field(string role) => FFView.RequireClass<TextField>(ui.Windows.View, role);
+            DropdownField Friends() => FFView.RequireClass<DropdownField>(ui.Windows.View, "mail-friend");
+            void Compose() => Submit(FFView.RequireClass<Button>(ui.Windows.View, "mail-compose"));
+            int sendCount = 0;
+            (long uid, string subject, string body, int amount, MailAttachment[] items) sent = default;
+            ui.RequestSendMail = (uid, subject, body, amount, items) =>
+            {
+                sendCount++;
+                sent = (uid, subject, body, amount, items.ToArray());
+                return System.Threading.Tasks.Task.CompletedTask;
+            };
+            Assert.True(ui.Windows.Open(GameplayWindow.Mail));
+            yield return null;
+            Compose();
+            Assert.AreEqual("9002", Field("mail-recipient").value);
+            Friends().index = 1;
+            Field("mail-subject").value = "Привет!";
+            Field("mail-body").value = "Первая строка\nSecond line";
+            Field("mail-taros").value = "20";
+            Submit(FFView.Require<Button>(ui.Windows.View, "mail-inventory-0"));
+            Submit(FFView.RequireClass<Button>(root, "gameplay-prompt-confirm"));
+
+            foreach (var locale in new[] { "ru", "en" })
+            {
+                ui.SetLanguage(locale);
+                yield return null;
+                yield return null;
+                Assert.AreEqual("9876543210", Field("mail-recipient").value);
+                Assert.AreEqual("Max Stone", Friends().value);
+                Assert.AreEqual("Привет!", Field("mail-subject").value);
+                Assert.AreEqual("Первая строка\nSecond line", Field("mail-body").value);
+                Assert.AreEqual("20", Field("mail-taros").value);
+                Assert.True(FFView.Require<Button>(ui.Windows.View, "inventory-slot-0").ClassListContains("mail-item-attached"));
+                Assert.That(FFView.RequireClass<Label>(ui.Windows.View, "mail-cost").text, Does.Contain("90"));
+                SavePreview(target, "mail-draft-" + locale);
+                Submit(FFView.RequireClass<Button>(ui.Windows.View, "mail-send"));
+                yield return null;
+                yield return null;
+                var confirmation = FFView.RequireClass<Label>(root, "gameplay-prompt-body").text;
+                Assert.That(confirmation, Does.Contain("Max Stone").And.Contain("9876543210"));
+                Assert.That(confirmation, Does.Contain(LocalizationCatalog.Lookup("ui.mail_presentation.to_uid", locale)));
+                Assert.That(confirmation, Does.Contain(LocalizationCatalog.Lookup("ui.mail.pay_postage", locale).Replace("{cost}", "90")));
+                SavePreview(target, "mail-confirm-" + locale);
+                Submit(FFView.RequireClass<Button>(root, "gameplay-prompt-cancel"));
+            }
+
+            Assert.AreEqual(0, sendCount);
+            Submit(FFView.RequireClass<Button>(ui.Windows.View, "mail-send"));
+            Submit(FFView.RequireClass<Button>(root, "gameplay-prompt-confirm"));
+            Assert.True(ui.MailBusy);
+            Assert.AreEqual(1, sendCount);
+            Assert.AreEqual(9876543210L, sent.uid);
+            Assert.AreEqual("Привет!", sent.subject);
+            Assert.AreEqual("Первая строка\nSecond line", sent.body);
+            Assert.AreEqual(20, sent.amount);
+            Assert.AreEqual(0, sent.items.Single().InventorySlot);
+            var failure = new byte[12];
+            Protocol0104.Write64(failure, 0, 9876543210);
+            Protocol0104.Write32(failure, 8, 9);
+            ui.ReceiveSocial(Frame(ProtocolMail.SendOk + 1, failure));
+            Assert.False(ui.MailBusy);
+            Assert.AreEqual("9876543210", Field("mail-recipient").value);
+            Assert.True(FFView.Require<Button>(ui.Windows.View, "inventory-slot-0").ClassListContains("mail-item-attached"));
+            Field("mail-recipient").value = "12345678901";
+            Field("mail-taros").value = "";
+            ui.SetLanguage("ru");
+            Assert.AreEqual("12345678901", Field("mail-recipient").value);
+            Assert.IsEmpty(Friends().value);
+            Assert.IsEmpty(Field("mail-taros").value);
+            Assert.AreEqual("Первая строка\nSecond line", Field("mail-body").value);
+            Assert.True(ui.CloseWindow());
+            Assert.True(ui.Windows.Open(GameplayWindow.Mail));
+            Compose();
+            Assert.AreEqual("9002", Field("mail-recipient").value);
+            Assert.IsEmpty(Field("mail-subject").value);
+            Assert.IsEmpty(Field("mail-body").value);
+            Assert.AreEqual("0", Field("mail-taros").value);
+            Assert.False(FFView.Require<Button>(ui.Windows.View, "inventory-slot-0").ClassListContains("mail-item-attached"));
+        }
+
+        static System.Collections.IEnumerator VerifyStationPreset(VisualElement root, RenderTexture target)
+        {
+            using var client = new FusionClient();
+            var session = GameplayUiValidationData.Session();
+            var entry = GameplayUiValidationData.Entry();
+            Protocol0104.Write16(entry.RawLoadData, 244, 7);
+            Protocol0104.Write16(entry.RawLoadData, 246, ProtocolItemUse.NanoSummonerId);
+            Protocol0104.Write32(entry.RawLoadData, 248, 10);
+            session.SetWorld(entry);
+            using var ui = new GameplayUiController(root, session, "en", null, null);
+            ui.ConfigureTravel(client, default, entry);
+            session.Inventory.SetItemUser(null, (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            ui.PresetServer = "test." + Guid.NewGuid().ToString("N");
+            string key = $"FFOne.NanoPreset.{ui.PresetServer}.{session.Snapshot.CharacterUid}.0";
+            var sent = new System.Collections.Generic.List<(int slot, int id)>();
+            ui.RequestNanoSlot = (slot, id) =>
+            {
+                sent.Add((slot, id));
+                return System.Threading.Tasks.Task.CompletedTask;
+            };
+            void Acknowledge(int slot, int id)
+            {
+                var payload = new byte[8];
+                Protocol0104.Write16(payload, 0, id == 0 ? slot : id);
+                if (id > 0) Protocol0104.Write16(payload, 2, slot);
+                var reply = Frame(id == 0 ? ProtocolGameplay.NanoUnequipSuccess : ProtocolGameplay.NanoEquipSuccess, payload);
+                Assert.True(session.ApplyFrame(reply));
+                ui.ReceiveNanoStation(reply);
+            }
+            System.Collections.IEnumerator OpenStation()
+            {
+                var npc = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = 640, Id = 10640, Hp = 1 };
+                Assert.True(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(640)));
+                yield return new WaitForSecondsRealtime(.65f);
+                Submit(FFView.Require<Button>(ui.Windows.View, "npc-use-service"));
+                yield return null;
+                yield return null;
+                Assert.True(ui.Windows.View.ClassListContains("inventory-at-nano-station"));
+            }
+            Button Load() => FFView.RequireClass<Button>(ui.Windows.View, "nano-preset-load");
+            try
+            {
+                PlayerPrefs.SetString(key, "2,3,1");
+                yield return OpenStation();
+                Submit(FFView.Require<Button>(ui.Windows.View, "inventory-nano-1"));
+                ui.SetLanguage("ru");
+                yield return null;
+                yield return null;
+                Assert.NotNull(FFView.RequireClass<Button>(ui.ActiveInventoryDetail, "nano-station-unequip"));
+                SavePreview(target, "station-card-ru");
+                Assert.True(ui.CloseWindow());
+                Assert.AreSame(Load(), Load().panel.Pick(Load().worldBound.center));
+                Submit(Load());
+                CollectionAssert.AreEqual(new[] { (0, 0) }, sent);
+                ui.SetInteractionSuspended(true);
+                ui.SetLanguage("en");
+                Acknowledge(0, 0);
+                ui.SetInteractionSuspended(false);
+                Assert.False(ui.Windows.View.enabledInHierarchy);
+                Assert.True(ui.CloseWindow());
+                Assert.True(ui.InputBlocked, "Walking away from the station would invalidate remaining requests.");
+                Acknowledge(0, 0); // Duplicate reply for the previous slot.
+                Assert.AreEqual(2, sent.Count);
+                Acknowledge(1, 0);
+                Assert.True(ui.Windows.Open(GameplayWindow.Inventory));
+                var otherWindow = ui.Windows.View;
+                Submit(FFView.Require<Button>(otherWindow, "inventory-slot-0"));
+                var summon = FFView.RequireClass<Button>(ui.ActiveInventoryDetail, "inventory-detail-action");
+                Assert.False(summon.enabledSelf);
+                Acknowledge(2, 0);
+                Acknowledge(0, 2);
+                Acknowledge(1, 3);
+                Acknowledge(2, 1);
+                CollectionAssert.AreEqual(new[] { (0, 0), (1, 0), (2, 0), (0, 2), (1, 3), (2, 1) }, sent);
+                CollectionAssert.AreEqual(new[] { 2, 3, 1 }, session.Snapshot.NanoSlots);
+                Assert.AreSame(otherWindow, ui.Windows.View);
+                Assert.True(summon.enabledInHierarchy);
+                Assert.True(ui.CloseWindow());
+                Assert.True(ui.CloseWindow());
+                Assert.False(ui.InputBlocked);
+                Assert.True(ui.Windows.Open(GameplayWindow.Nanos));
+                Assert.False(ui.Windows.View.ClassListContains("inventory-at-nano-station"));
+                ui.Windows.Close();
+
+                PlayerPrefs.SetString(key, "1,2,3");
+                yield return OpenStation();
+                SavePreview(target, "station-applied-en");
+                int warnings = 0;
+                ui.Error += _ => warnings++;
+                Submit(Load());
+                ui.TickNanoStation(float.MaxValue);
+                ui.TickNanoStation(float.MaxValue);
+                Assert.AreEqual(1, warnings);
+                Assert.True(ui.Windows.View.enabledInHierarchy);
+                Submit(Load());
+                Assert.AreEqual(7, sent.Count, "A timed-out request still owns its late reply.");
+                Acknowledge(0, 0);
+                Assert.AreEqual(7, sent.Count, "A late reply must not resume an expired preset.");
+                Submit(Load());
+                Assert.AreEqual(8, sent.Count);
+                session.Clear();
+                ui.ReceiveNanoStation(Frame(ProtocolGameplay.NanoUnequipSuccess, ProtocolTravel.Words(1, 0)));
+                Assert.AreEqual(8, sent.Count);
+            }
+            finally { PlayerPrefs.DeleteKey(key); }
+        }
+
+        static void SavePreview(RenderTexture target, string name)
+        {
+            var previous = RenderTexture.active;
+            var image = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+            try
+            {
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                image.Apply();
+                Directory.CreateDirectory("Logs/MailNanoReview");
+                File.WriteAllBytes("Logs/MailNanoReview/" + name + ".png", image.EncodeToPNG());
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                UnityEngine.Object.Destroy(image);
             }
         }
 
@@ -236,6 +537,9 @@ namespace FFOne.Tests
             yield return panel.WaitForRoot();
             var root = panel.Root;
             yield return VerifyGroupChatEntry(root);
+            VerifyGuideReceipts(root);
+            yield return VerifyMailDraft(root, target);
+            yield return VerifyStationPreset(root, target);
             var session = Session();
             using var ui = new GameplayUiController(root, session, "ru", null, null);
             Assert.True(ui.Windows.Open(GameplayWindow.Contacts)); Assert.NotNull(ui.Windows.View.Q<Button>("friend-add-name")); Assert.NotNull(ui.Windows.View.Q<Button>("group-leave"));
@@ -265,8 +569,9 @@ namespace FFOne.Tests
             Assert.AreEqual("Текст <b>письма</b>\nВторая строка.", ui.Windows.View.Q<Label>("mail-detail-body").text);
             Assert.AreEqual(DisplayStyle.None, ui.Windows.View.Q("mail-claims").resolvedStyle.display, "Letters without attachments keep the full reading area.");
             Assert.True(ui.Windows.Open(GameplayWindow.Nanos));
-            Assert.AreEqual(GameplayUiCatalog.Load().NanoIds.Count(), ui.Windows.View.Q("nano-inventory-slots").childCount);
-            Assert.Greater(ui.Windows.View.Q("nano-inventory-slots").childCount, 36);
+            int nanoCount = ui.Windows.View.Q("nano-inventory-slots").Query<Button>().ToList().Count;
+            Assert.AreEqual(GameplayUiCatalog.Load().NanoIds.Count(), nanoCount);
+            Assert.Greater(nanoCount, 36);
             Assert.NotNull(ui.Windows.View.Q<Image>("nano-slot-image").image, "Locked Nanos use their original silhouette artwork.");
             foreach (var image in ui.Windows.View.Q("nano-inventory-slots").Query<Image>().ToList())
                 Assert.NotNull(image.image, "Every catalog Nano, including later atlas numbers, needs its silhouette.");

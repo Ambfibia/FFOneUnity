@@ -38,6 +38,32 @@ namespace FFOne.UI
             return rows;
         }
 
+        internal static bool RequiresShoulder(string action, string path) =>
+            GameplayInput.ShiftedAction(action) &&
+            (path.Equals("<Gamepad>/dpad/up", StringComparison.OrdinalIgnoreCase) ||
+             path.Equals("<Gamepad>/dpad/down", StringComparison.OrdinalIgnoreCase) ||
+             path.Equals("<Gamepad>/leftStickPress", StringComparison.OrdinalIgnoreCase));
+
+        // Only live actions reserve a control. Older profiles also contain unused skill slots.
+        internal static string Conflict(JToken rows, string action, string slot, string path, string except = null)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            bool pad = slot == "pad";
+            foreach (var other in GameplayInput.Map.actions)
+            {
+                if (other.name == action || other.name == except || GameplayInput.IsFallback(other.name)) continue;
+                foreach (var binding in other.bindings)
+                {
+                    if ((binding.name == "pad") != pad) continue;
+                    var assigned = ControlPath((string)rows[other.name]?[binding.name], binding.name);
+                    if (!path.Equals(assigned, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!pad || RequiresShoulder(action, path) == RequiresShoulder(other.name, path))
+                        return other.name;
+                }
+            }
+            return null;
+        }
+
         internal static void MigratePadShortcuts(JToken bindings)
         {
             // Profile v1 serializes every binding, including empty defaults. Only move
@@ -59,8 +85,6 @@ namespace FFOne.UI
                 bindings["WorldMap"]["pad"] = "<Gamepad>/dpad/up";
                 if (camera == "") bindings["FreeCamera"]["pad"] = shoulder;
             }
-            if ((string)bindings["Email"]["pad"] == "" && !Occupied("<Gamepad>/dpad/down", "ZoomOut"))
-                bindings["Email"]["pad"] = "<Gamepad>/dpad/down";
             if ((string)bindings["AutoRun"]["pad"] == "<Gamepad>/rightStickPress" &&
                 !Occupied("<Gamepad>/leftStickPress", "VehicleToggle"))
                 bindings["AutoRun"]["pad"] = "<Gamepad>/leftStickPress";

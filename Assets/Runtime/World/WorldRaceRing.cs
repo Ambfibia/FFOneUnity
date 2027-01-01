@@ -7,16 +7,14 @@ using UnityEngine.Rendering;
 namespace FFOne.World
 {
     [DisallowMultipleComponent]
-    public sealed class WorldRaceRing : MonoBehaviour
+    public sealed class WorldRaceRing : WorldTrigger
     {
         public string Key;
-        public Vector3 Center;
-        [Min(0)] public float Radius;
         public Transform[] Models = Array.Empty<Transform>();
 
         internal static readonly List<WorldRaceRing> Loaded = new();
         internal string UniqueKey { get; private set; }
-        internal Vector3 WorldCenter { get; private set; }
+        internal Vector3 WorldCenter => Volume.bounds.center;
         internal Renderer[] Renderers { get; private set; }
         bool? visible;
 
@@ -29,7 +27,6 @@ namespace FFOne.World
         void OnEnable()
         {
             UniqueKey = gameObject.scene.name + "/" + Key;
-            WorldCenter = transform.TransformPoint(Center);
             foreach (var renderer in Renderers)
             {
                 var source = renderer.sharedMaterial;
@@ -46,8 +43,9 @@ namespace FFOne.World
             Loaded.Add(this);
         }
 
-        void OnDisable()
+        protected override void OnDisable()
         {
+            base.OnDisable();
             Loaded.Remove(this);
             Show(false);
         }
@@ -56,6 +54,7 @@ namespace FFOne.World
         {
             if (visible == value) return;
             visible = value;
+            SetVolumeEnabled(value);
             // Distance culling owns forceRenderingOff independently of race visibility.
             foreach (var renderer in Renderers)
                 if (renderer) renderer.enabled = value;

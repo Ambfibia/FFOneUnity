@@ -1,0 +1,24 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/WorldAnnotations.uss" />
+  <Style src="../../Styles/TutorialPresentation.uss" />
+  <ui:VisualElement class="ff-minimap" picking-mode="Ignore">
+    <ui:VisualElement class="ff-minimap-face" picking-mode="Ignore">
+      <ui:VisualElement class="ff-minimap-clock" picking-mode="Ignore">
+        <ui:VisualElement class="ff-clock-rail" picking-mode="Ignore">
+          <ui:VisualElement class="ff-clock-signal" picking-mode="Ignore">
+            <ui:VisualElement class="ff-clock-bars" picking-mode="Ignore" />
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label class="ff-label ff-clock-time" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-fusion-meter-track" picking-mode="Ignore">
+        <ui:VisualElement class="ff-fusion-meter-right" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement class="ff-current-objective" picking-mode="Ignore">
+      <ui:Label class="ff-objective-title" picking-mode="Ignore" enable-rich-text="false" />
+      <ui:Label class="ff-objective-body" picking-mode="Ignore" enable-rich-text="false" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

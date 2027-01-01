@@ -36,6 +36,13 @@ namespace FFOne.Tests
         public void GameplayRenderersKeepDecalsAndAnOverlayWithoutColorCopy(string path)
         {
             var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(path);
+            var world = renderer.rendererFeatures.OfType<WorldRenderFeature>().Single();
+            Assert.True(world.isActive);
+            var outlines = renderer.rendererFeatures.OfType<RenderObjects>()
+                .Where(feature => feature.isActive && feature.settings.filterSettings.PassNames.Contains("FFCharacterOutline"));
+            Assert.That(world.characterOutlines, Is.EquivalentTo(outlines));
+            Assert.That(world.characterOutlines.Select(feature => feature.settings.filterSettings.RenderQueueType),
+                Is.EquivalentTo(new[] { RenderQueueType.Opaque, RenderQueueType.Transparent }));
             Assert.True(renderer.rendererFeatures.OfType<DecalRendererFeature>().Single().isActive);
             var overlay = renderer.rendererFeatures.OfType<DamageOverlayFeature>().Single();
             Assert.True(overlay.isActive);

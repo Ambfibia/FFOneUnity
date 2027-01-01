@@ -13,17 +13,14 @@ namespace FFOne.World
     {
         static readonly int Glow = Shader.PropertyToID("_FFGlowTexture");
         static readonly int Tint = Shader.PropertyToID("_FFWorldTint");
-        readonly Camera view;
         readonly Material material;
         bool glowEnabled;
 
-        internal WorldGlowPass(Camera camera)
+        internal WorldGlowPass()
         {
-            view = camera;
             material = CoreUtils.CreateEngineMaterial(Resources.Load<Shader>("WorldGlow"));
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
             requiresIntermediateTexture = true;
-            RenderPipelineManager.beginCameraRendering += Enqueue;
         }
 
         internal void Configure(bool glow, Color tint)
@@ -32,10 +29,9 @@ namespace FFOne.World
             if (material) material.SetVector(Tint, tint);
         }
 
-        void Enqueue(ScriptableRenderContext context, Camera camera)
+        internal void Enqueue(ScriptableRenderer renderer)
         {
-            if (camera == view && material)
-                camera.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(this);
+            if (material) renderer.EnqueuePass(this);
         }
 
         sealed class Composite
@@ -88,10 +84,6 @@ namespace FFOne.World
             resources.cameraColor = result;
         }
 
-        public void Dispose()
-        {
-            RenderPipelineManager.beginCameraRendering -= Enqueue;
-            CoreUtils.Destroy(material);
-        }
+        public void Dispose() => CoreUtils.Destroy(material);
     }
 }

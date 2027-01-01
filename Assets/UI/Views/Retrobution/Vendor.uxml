@@ -1,6 +1,4 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
-  <ui:Template name="VendorRow" src="VendorRow.uxml" />
-  <ui:Template name="VendorItem" src="VendorItem.uxml" />
   <ui:VisualElement name="service-panel" class="retro-control vendor-panel">
     <ui:VisualElement class="ff-artwork vendor-info" picking-mode="Ignore">
       <ui:Label name="service-title" class="ff-label vendor-title" enable-rich-text="false" picking-mode="Ignore" />
@@ -34,6 +32,4 @@
       <ui:Label class="retro-text" picking-mode="Ignore" />
     </ui:Button>
   </ui:VisualElement>
-  <ui:Instance template="VendorRow" class="vendor-row-template" picking-mode="Ignore" />
-  <ui:Instance template="VendorItem" class="vendor-item-template" picking-mode="Ignore" />
 </ui:UXML>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
@@ -17,17 +18,20 @@ namespace FFOne.UI
             public readonly VisualTreeAsset Row, Item;
             public readonly ScrollView List;
             public readonly Label Status;
+            public readonly Button Buy, Restore;
             public readonly List<(Button button, float price)> Rows = new();
             public VisualElement LastVendorControl, LastInventoryControl;
             public bool Opening = true;
 
-            public VendorView(TemplateContainer template)
+            public VendorView()
             {
-                Panel = FFView.RequireClass<VisualElement>(template, "vendor-panel");
+                Panel = FFView.InstantiateRoot("ui/views/Retrobution/Vendor");
                 List = FFView.RequireClass<ScrollView>(Panel, "vendor-list");
                 Status = FFView.RequireClass<Label>(Panel, "vendor-status");
-                Row = FFView.RequireClass<TemplateContainer>(template, "vendor-row-template").templateSource;
-                Item = FFView.RequireClass<TemplateContainer>(template, "vendor-item-template").templateSource;
+                Buy = FFView.RequireClass<Button>(Panel, "vendor-buy");
+                Restore = FFView.RequireClass<Button>(Panel, "vendor-restore");
+                Row = FFView.LoadTemplate("ui/views/Retrobution/VendorRow");
+                Item = FFView.LoadTemplate("ui/views/Retrobution/VendorItem");
             }
         }
 
@@ -56,10 +60,10 @@ namespace FFOne.UI
                 ?? choices.Find(b => b.ClassListContains("inventory-equipment-tab"));
         }
 
-        void BindVendor(VisualElement root, VisualElement shell, TemplateContainer template)
+        void BindVendor(VisualElement root, VisualElement shell)
         {
             root.AddToClassList("vendor-screen");
-            var view = vendorView = new VendorView(template);
+            var view = vendorView = new VendorView();
             var panel = view.Panel;
             shell.Add(panel);
 
@@ -77,12 +81,12 @@ namespace FFOne.UI
                 new GameplayNpcPortrait(FFView.RequireClass<Image>(panel, "vendor-portrait"),
                     () => ResolveServiceNpc?.Invoke(npcId), 200, 150, .5f, 1.2f, 0);
 
-            void Tab(string role, bool restore)
+            void Tab(Button tab, string role, bool restore)
             {
                 var label = FFView.RequireClass<Label>(panel, role + "-label");
                 label.text = VendorText(restore ? "tab.buyback" : "tab.buy");
                 FFWidgets.AutoFit(label);
-                FFView.RequireClass<Button>(panel, role).clicked += () =>
+                tab.clicked += () =>
                 {
                     if (serviceBuyback == restore || !ServiceCanAct || prompt != null) return;
                     playSound?.Invoke("tab_click01");
@@ -93,8 +97,8 @@ namespace FFOne.UI
                     RefreshService();
                 };
             }
-            Tab("vendor-buy", false);
-            Tab("vendor-restore", true);
+            Tab(view.Buy, "vendor-buy", false);
+            Tab(view.Restore, "vendor-restore", true);
             var stuff = FFView.RequireClass<Button>(panel, "vendor-stuff");
             var stuffCaption = FFView.RequireClass<Label>(stuff, "retro-text");
             stuffCaption.text = LocalizationCatalog.Lookup("ui.inventory.go_to_my_stuff", language);
@@ -129,6 +133,8 @@ namespace FFOne.UI
             var view = vendorView;
             if (view == null) return;
             view.Panel.EnableInClassList("vendor-panel--buyback", serviceBuyback);
+            view.Buy.EnableInClassList("vendor-tab-selected", !serviceBuyback);
+            view.Restore.EnableInClassList("vendor-tab-selected", serviceBuyback);
             view.List.Clear();
             view.Rows.Clear();
             if (serviceBuyback)
@@ -145,7 +151,13 @@ namespace FFOne.UI
             }
             else
             {
-                foreach (var row in vendorListings)
+                // Pin the two Nano tools without changing the shard's purchase slot or buyback order.
+                foreach (var row in vendorListings.OrderBy(row => (row.Item.ItemType, row.Item.ItemId) switch
+                {
+                    (7, ProtocolItemUse.NanoSummonerId) => 0,
+                    (7, ProtocolItemUse.NanoConverterId) => 1,
+                    _ => 2
+                }))
                 {
                     var content = GameplayUiCatalog.Load().Item(row.Item.ItemType, row.Item.ItemId, language);
                     AddVendorRow("vendor-row-" + row.SourceSlot, row.Item, content, row.Price, 1, () => PromptBuy(row, content));
@@ -155,7 +167,7 @@ namespace FFOne.UI
 
         void AddVendorRow(string name, EquipmentItem item, GameplayItemPresentation content, float price, int count, Action action)
         {
-            var row = FFView.RequireClass<Button>(vendorView.Row.Instantiate(), "vendor-row");
+            var row = FFView.InstantiateRoot<Button>(vendorView.Row);
             row.name = name;
             void SelectItem()
             {
@@ -235,20 +247,7 @@ namespace FFOne.UI
             no.text = T("ui.vendor.cancel");
             card.EnableInClassList("vendor-item-card--stack", maximum > 1);
             field.value = "1";
-            if (keypad)
-            {
-                var clear = FFView.RequireClass<Button>(card, "vendor-clear");
-                clear.text = LocalizationCatalog.Lookup("ui.inventory.popup.clear_short", language);
-                clear.clicked += () => field.value = "";
-                bool replace = true;
-                field.RegisterValueChangedCallback(_ => replace = false);
-                card.Query<Button>(className: "vendor-digit").ForEach(button =>
-                    button.clicked += () =>
-                    {
-                        field.value = replace || field.value == "0" ? button.text : field.value + button.text;
-                        replace = false;
-                    });
-            }
+            if (keypad) PadQuantity.BindKeypad(card, field, language);
             void UpdateTotal(string text)
             {
                 bool valid = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int count) && count >= 1 && count <= maximum;

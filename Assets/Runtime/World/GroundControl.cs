@@ -15,6 +15,11 @@ namespace FFOne.World
         // every terrain pass without changing the material's smoothness.
         static bool IsPaving(TerrainLayer layer) => layer && layer.maskMapTexture && layer.maskMapRemapMin.z >= .5f;
 
+        // Flat plaza tiles have no height map. Their unused height offset
+        // marks a hard edge without enabling relief or random UV stamping.
+        static bool IsHardSurface(TerrainLayer layer) => layer &&
+            (layer.maskMapTexture || layer.maskMapRemapMin.z is > .125f and < .375f);
+
         internal struct PaintCell
         {
             // RGBA in GroundControl.hlsl. Unmasked excludes both asphalt and
@@ -30,7 +35,7 @@ namespace FFOne.World
         {
             var data = terrain.terrainData;
             var layers = data.terrainLayers;
-            if (!Array.Exists(layers, IsPaving)) return null;
+            if (!Array.Exists(layers, IsHardSurface)) return null;
 
             int width = data.alphamapWidth, height = data.alphamapHeight;
             var mask = new Texture2D(width, height, TextureFormat.RGBA32, false, true)
@@ -58,9 +63,9 @@ namespace FFOne.World
             {
                 var material = layers[layer];
                 bool paving = IsPaving(material);
-                bool relief = material && material.maskMapTexture;
-                bool natural = material && !relief && material.maskMapRemapMin.z >= .5f;
-                byte surface = paving ? Paved : relief ? HardGround : (byte)0;
+                bool hard = IsHardSurface(material);
+                bool natural = material && !hard && material.maskMapRemapMin.z >= .5f;
+                byte surface = paving ? Paved : hard ? HardGround : (byte)0;
                 var paint = data.GetAlphamapTexture(layer / 4).GetPixelData<byte>(0).AsReadOnlySpan();
                 for (int i = 0, channel = layer % 4; i < cells.Length; i++, channel += 4)
                 {
@@ -69,7 +74,7 @@ namespace FFOne.World
                     // Sum before Unity splits the layers into groups of four.
                     // Rounding the individual channels can give a total over 255.
                     ref var cell = ref cells[i];
-                    if (!relief) cell.Unmasked = (byte)Math.Min(255, cell.Unmasked + amount);
+                    if (!hard) cell.Unmasked = (byte)Math.Min(255, cell.Unmasked + amount);
                     if (!paving) cell.Ground = (byte)Math.Min(255, cell.Ground + amount);
                     if (natural) cell.Natural = (byte)Math.Min(255, cell.Natural + amount);
                     if (amount <= strongest[i]) continue;

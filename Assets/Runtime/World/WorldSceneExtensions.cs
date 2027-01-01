@@ -46,7 +46,7 @@ namespace FFOne.World
                 if (renderer is MeshRenderer or SkinnedMeshRenderer && !renderer.GetComponentInParent<WorldSceneEffect>(true))
                     visuals++;
             foreach (var collider in scene.GetComponentsInChildren<Collider>(true))
-                if (collider is not TerrainCollider && !collider.GetComponentInParent<WorldSceneEffect>(true))
+                if (!collider.isTrigger && collider is not TerrainCollider && !collider.GetComponentInParent<WorldSceneEffect>(true))
                     colliders++;
             return (visuals, colliders);
         }
@@ -57,8 +57,35 @@ namespace FFOne.World
             var colliders = scene.GetComponentsInChildren<TerrainCollider>(true);
             if (terrains.Length != 1 || colliders.Length != 1)
                 throw new InvalidDataException($"{scene.name} needs one Terrain and one TerrainCollider, found {terrains.Length} and {colliders.Length}.");
-            var terrain = terrains[0];
             ground = colliders[0];
+            return ValidateTerrain(scene, terrains[0], ground);
+        }
+
+        // Published cells keep the terrain on a root. Authoring still checks
+        // the complete hierarchy above, including any nested duplicates.
+        internal static Terrain RequireRootTerrain(this Scene scene, GameObject[] roots, out TerrainCollider ground)
+        {
+            Terrain terrain = null;
+            ground = null;
+            foreach (var root in roots)
+            {
+                if (root.TryGetComponent<Terrain>(out var surface))
+                {
+                    if (terrain) throw new InvalidDataException($"Multiple terrain roots in {scene.name}.");
+                    terrain = surface;
+                }
+                if (root.TryGetComponent<TerrainCollider>(out var collider))
+                {
+                    if (ground) throw new InvalidDataException($"Multiple terrain colliders in {scene.name}.");
+                    ground = collider;
+                }
+            }
+            if (!terrain || !ground) throw new InvalidDataException($"Missing terrain or ground in {scene.name}.");
+            return ValidateTerrain(scene, terrain, ground);
+        }
+
+        static Terrain ValidateTerrain(Scene scene, Terrain terrain, TerrainCollider ground)
+        {
             if (!terrain.enabled || !terrain.gameObject.activeInHierarchy || !terrain.terrainData ||
                 !ground.enabled || ground.gameObject != terrain.gameObject || ground.terrainData != terrain.terrainData)
                 throw new InvalidDataException($"Inactive or mismatched Terrain and TerrainCollider in {scene.name}.");

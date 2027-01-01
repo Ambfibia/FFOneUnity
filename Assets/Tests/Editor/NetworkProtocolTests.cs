@@ -85,7 +85,7 @@ namespace FFOne.Tests
         [Test]
         public void CharacterSnapshotKeepsAuthoritativeUidAppearanceEquipmentAndSignedCoordinates()
         {
-            byte[] payload = new byte[204]; payload[0] = 3;
+            byte[] payload = new byte[204]; payload[0] = 3; payload[1] = 4;
             Protocol0104.Write16(payload, 2, 17); Protocol0104.Write64(payload, 4, 0x0102030405060708);
             Protocol0104.WriteUtf16(payload, 14, 9, "Юлия"); Protocol0104.WriteUtf16(payload, 32, 17, "Fusion");
             payload[66] = 2; payload[67] = 6; payload[68] = 25; payload[69] = 54; payload[70] = 36;
@@ -95,7 +95,7 @@ namespace FFOne.Tests
             var character = Protocol0104.DecodeCharacter(payload);
             Assert.AreEqual(0x0102030405060708L, character.Uid);
             Assert.AreEqual("Юлия Fusion", character.DisplayName);
-            Assert.AreEqual(3, character.Slot); Assert.AreEqual(17, character.Level);
+            Assert.AreEqual(3, character.Slot); Assert.AreEqual(4, character.Guide); Assert.AreEqual(17, character.Level);
             Assert.AreEqual(2, character.Style.Gender); Assert.AreEqual(25, character.Style.HairStyle);
             Assert.AreEqual(67, character.Equipment[1].ItemId);
             Assert.AreEqual(-123, character.X); Assert.AreEqual(456, character.Y); Assert.AreEqual(789, character.Z);

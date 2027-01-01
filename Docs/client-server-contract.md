@@ -31,7 +31,7 @@ Source owners: `Assets/Runtime/Network/Protocol0104.cs`, `FrameConnection.cs`; `
 | Initial key | `0x51217e5472243e62`; legacy XOR and byte-swap transform |
 | Derived FE key | `0x3989a24fb8c56068` in accepted vectors |
 | Login request | 468-byte payload; password and cookie formats have different field encodings |
-| Roster character | 204-byte payload, account-owned 64-bit UID, signed coordinates, appearance and equipment |
+| Roster character | 204-byte payload, guide ID (1–5) in byte 1 between slot and level, account-owned 64-bit UID, signed coordinates, appearance and equipment |
 | World entry | 2700-byte payload containing 2688-byte load data; selected UID must match |
 | Names | UTF-16LE fixed fields; cookie fields use byte buffers |
 
@@ -100,16 +100,36 @@ Reuse these actual codec fixtures; do not substitute tests that only match sourc
 
 ## World map clock
 
-The shard starts at noon. One displayed minute lasts five real seconds,
-so a day lasts 7,200,000 real milliseconds. After successful world entry
+The shard starts at noon. The default rate is 0.2 game minutes per second.
+One game minute always occupies 5,000 clock units. After successful world entry
 and the Nano book, the shard sends one `0x31000152` frame before loading
-completion. Its only field is a little-endian i32 containing real milliseconds
+completion. Its only field is a little-endian i32 containing clock units
 since in-game midnight in the range 0 through 7,199,999. The 2700-byte
 entry and its existing server timestamp are unchanged.
+
+An administrator can set `/timescale minutes_per_second`. The shard samples
+the current phase before changing rate and broadcasts `0x31000159` with
+that i32 phase followed by a little-endian f32 rate. Zero pauses the clock.
+Reject negative and non-finite rates. Once set, the shard also sends this
+frame after `0x31000152` on entry. The rate applies to the map clock and
+to the day/night cycle when that option is enabled.
 
 The client uses a monotonic timer from receipt, including time spent loading.
 It discards the sample on world exit and hides the map clock without a sample.
 The clock has no effect on simulation, gameplay timers or the NanoCom clock.
+
+## Player appearance in the world
+
+On change, at most ten times per second, the client sends `0x130000b3`
+with four bytes in order. These are Nano size in percent (50–100), flags
+(bit 0 for a hidden weapon, bit 1 for head tracking), signed pitch in
+degrees (−30 to 30) and signed yaw in degrees (−84 to 84). Reserved bits
+and both angles when tracking is off must be zero.
+
+The shard uses the sender's identity, validates the fields and forwards
+`0x3100015a` with a little-endian i32 player ID preceding those four bytes.
+It retains the pose during the session and sends a non-default pose after
+the player enters another client's view. These fields are cosmetic.
 
 ## Radar
 
@@ -182,10 +202,35 @@ pending race request on `WarpOk` (`0x31000090`), including for a passenger
 without a local request. Declining the prompt or receiving `WarpFail` preserves
 the run.
 
-When leaving an instance for a buddy on the same shard, the buddy success
-(`0x31000101`) precedes `WarpOk`. The client completes the usual loading
-handshake to rejoin the overworld. Buddy travel within the overworld continues
-to use GOTO.
+Buddy travel (`0x13000051`, 12 bytes) sends the friend's i64 UID, an i8
+slot index and three padding bytes. It requires a mutual, unblocked friendship on the same shard and
+the same Past/Future flag. Both players must be in the public overworld or
+share the exact map, instance number and channel. Public overworld channels
+can change if space is available. The shard rejects travel while racing or
+on the Skyway. It sends buddy success (`0x31000101`, one byte) before GOTO
+(`0x31000031`, three i32 coordinates), updates interest immediately and starts
+the 60-second cooldown. Failures (`0x310000c9`, i64 UID and i32 error code)
+leave position, race and cooldown untouched.
+
+## Stored buddy messages
+
+The client uses the standard free or menu chat request (`0x13000037` or
+`0x13000038`) regardless of presence.
+For a recipient outside the local loaded roster the shard stores the text in
+`BuddyMessages` before sending the normal echo. The inbox holds 50 messages,
+matching the buddy tab history. A rejected request returns `0x3100006a` or
+`0x3100006c` with error code, recipient UID, text and emote. Online remote
+shards receive an inbox notification through the login server. Both hops
+(`0x32000018` to login and `0x23000015` to shard) carry the recipient's i64 UID.
+
+After the buddy list, `0x31000170` carries a positive message ID, sender UID,
+recipient UID (three little-endian i64 values), and 128 UTF-16LE units, 280
+bytes in total. The client deduplicates messages for the session. It sends
+`0x130000c0` with the 8-byte message ID when the buddy tab shows that line,
+including any active friend filter. The shard deletes only the authenticated
+recipient's acknowledged row. It discards messages from removed or blocked
+friends before delivery. A disconnect before acknowledgement leaves the
+message for the next login.
 
 ## Personal Future skip
 
@@ -216,6 +261,28 @@ level change, mission completions (`0x310000de`, one i32 mission ID) and Nano
 creation updates once, followed by the next mission start if applicable.
 The client uses its own level confirmation for the
 roster level. A reconnect loads committed progress from the saved player.
+
+## Nano Converter
+
+The Power Shopkeeper (1982) sells general item 184 for 200,000 Taros with a
+stack limit of three. The client pins the Summoner and Converter above other
+offers while keeping the original purchase slot for each row.
+
+The 12-byte request `0x130000b2` carries inventory slot, summoned Nano ID and
+destination style as three little-endian i32 words. The shard checks the
+live summon, rejects its current style and validates the inventory stack
+before spending one item. The 24-byte success `0x31000156` returns slot,
+remaining 12-byte item, Nano ID and new style. The 4-byte failure
+`0x31000157` carries an error code. A conversion leaves stamina, tuning,
+cooldowns and equipment intact.
+
+The owner's world-entry Nano bank, Nano book pages, peer appearance and
+Nano activation broadcasts encode the style in the high byte of the
+stamina word. Zero uses XDT, 1 means Adaptium, 2 means
+Blastons and 3 means Cosmix. The low byte retains stamina (0–150).
+Combat, regen and party frames keep ordinary stamina. The persisted
+`Nanos.StyleOverride` defaults to -1 for existing characters, or stores
+the selected combat style 0–2 for that character and Nano.
 
 ## Extended mission journal
 
@@ -317,10 +384,43 @@ server together before using literal colors.
 
 The client sends UTF-8 JSON in `0x130000b0`. The shard validates access,
 identities, bounds and revisions and replies with `0x31000150`. Persistent
-placements and mission edits live in the shard's `*.world-edits.json`
+placements, mission edits and NPC dialogue live in the shard's `*.world-edits.json`
 beside its configured database path. Back up this file with the world.
 The shard replays overrides on startup. Clients refresh placements on map
 invalidation and receive mission overrides in `0x31000151` on entry and
 during play. A waypoint references an NPC type, so moving a placement
 also moves its map destination. Clients discard these changes on logout.
 The source XDT and Unity assets remain the base data.
+
+The `dialogue` editor action targets a friendly NPC type. Its `dialogue`
+object contains `ty` (NPC type), `airborne` (defaults to false), `en` and
+`ru` (up to 240 Unicode characters each). The shard broadcasts the object
+as `0x31000158` on entry and after a successful edit. Blank localized lines
+suppress the head-landing bubble. The client checks the local character
+controller's support and flight state before starting a conversation.
+
+### NPC route editor
+
+The same world edit request and reply packets carry route actions. The shard
+checks administrator access before looking up routes. The `routes` action lists
+the current map's stored routes and, on the overworld, the NPC paths from
+`paths.json`. A row contains `key`, `name`, `count`, `cycle`, `fast` and the
+first point's `x`, `y`, `z`. Original keys have the form `npc:123`. Newly
+recorded routes use `route:<uuid>`.
+
+The `saveRoute` action carries a `route` object with the map number, a name of
+up to 40 characters, `cycle`, `fast` and 2–80 `points` in server coordinates.
+The full edit fits in one 4092-byte JSON payload. `renameRoute` takes the key
+and name. Both return the route key. The shard saves routes and names beside
+the other world edits, preserving the original path catalogue.
+
+The GM-only `assignRoute` action takes a nearby permanent individual NPC's
+`row.key` and `row.revision` plus `route.key`. The placement moves to the first
+point. Fast routes use the run style and 800 cm/s. Slow routes use walking
+at 300 cm/s with the usual civilian speed limit. Source paths retain their
+original timing. Cycles include the segment from the last point to the first.
+
+The `playRoute` action takes `route.key`. A successful preview sends GOTO
+within the current instance before its paged reply with `warped` set. Each
+point has `x`, `y`, `z`, `speed` in cm/s and `stop` in seconds. Unity drives
+the avatar through the regular movement channel after the destination loads.

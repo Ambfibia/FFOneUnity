@@ -72,7 +72,33 @@ namespace FFOne.Tests
             type.GetField("Scene", flags).SetValue(tile, scene);
             type.GetField("Roots", flags).SetValue(tile, scene.GetRootGameObjects());
             tiles.Add(scene.name, tile);
-            typeof(WorldStreamer).GetMethod("PrepareTerrain", flags).Invoke(stream, new[] { tile });
+            // These EditMode cells skip OnEnable and the streamer's LoadPipeline coroutine.
+            var poisonRequest = typeof(WorldStreamer).GetField("poisonRequest", flags);
+            using var poison = ContentAssets.AcquireAsync<Texture2D>(SurfaceInfection.PoisonTexture);
+            Assert.IsNotNull(poison.asset);
+            poisonRequest.SetValue(stream, poison);
+            try { typeof(WorldStreamer).GetMethod("PrepareTerrain", flags).Invoke(stream, new[] { tile }); }
+            finally { poisonRequest.SetValue(stream, null); }
+            // This synchronous fixture has no player loop to resume a time-sliced scan.
+            var frame = typeof(WorldStreamer).GetField("preparationFrame", flags);
+            var deadline = typeof(WorldStreamer).GetField("preparationDeadline", flags);
+            var previousFrame = frame.GetValue(stream);
+            var previousDeadline = deadline.GetValue(stream);
+            try
+            {
+                frame.SetValue(stream, Time.frameCount);
+                deadline.SetValue(stream, double.PositiveInfinity);
+                var scan = (Awaitable)typeof(WorldStreamer).GetMethod("MeasureGeometryAsync", flags)
+                    .Invoke(stream, new[] { tile, System.Threading.CancellationToken.None });
+                var awaiter = scan.GetAwaiter();
+                Assert.IsTrue(awaiter.IsCompleted);
+                awaiter.GetResult();
+            }
+            finally
+            {
+                frame.SetValue(stream, previousFrame);
+                deadline.SetValue(stream, previousDeadline);
+            }
             typeof(WorldStreamer).GetMethod("Present", flags).Invoke(stream, new[] { tile });
             Physics.SyncTransforms();
             Assert.AreEqual(scene, stream.PresentedScenes.Single());

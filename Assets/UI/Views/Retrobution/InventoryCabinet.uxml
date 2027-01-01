@@ -1,0 +1,58 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement name="inventory-inactive-equipment" class="ff-artwork inventory-inactive-equipment" picking-mode="Ignore" />
+  <ui:VisualElement name="inventory-inactive-nanos" class="ff-artwork inventory-inactive-nanos" picking-mode="Ignore" />
+  <ui:VisualElement name="inventory-frame" class="retro-control inventory-frame" picking-mode="Ignore"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="inventory-frame-label" class="retro-text" text="" picking-mode="Ignore" /></ui:VisualElement>
+  <ui:Button name="tab-equipment" class="retro-control inventory-tab inventory-equipment-tab"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-equipment-label" class="retro-text inventory-equipment-caption" text="EQUIPMENT" picking-mode="Ignore" /></ui:Button>
+  <ui:Button name="tab-nanos" class="retro-control inventory-tab inventory-nanos-tab"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-nanos-label" class="retro-text inventory-nanos-caption" text="NANOS" picking-mode="Ignore" /></ui:Button>
+  <ui:Label class="retro-control ff-label inventory-delete-caption" picking-mode="Ignore" />
+  <ui:DropdownField class="ff-dropdown nano-power-filter" />
+  <ui:ScrollView name="inventory-grid" class="retro-control inventory-grid nano-inventory-grid retro-scrollbar" horizontal-scroller-visibility="Hidden">
+    <ui:VisualElement name="inventory-slots" class="inventory-slots" />
+    <ui:VisualElement name="nano-inventory-grid" class="inventory-nano-page">
+      <ui:VisualElement name="nano-inventory-slots" class="nano-inventory-slots">
+        <ui:VisualElement class="nano-style-group">
+          <ui:VisualElement class="nano-style-heading" picking-mode="Ignore">
+            <ui:VisualElement class="nano-style-icon nano-style-adaptium" />
+            <ui:Label class="ff-label nano-style-name" />
+          </ui:VisualElement>
+          <ui:VisualElement class="nano-style-slots" />
+        </ui:VisualElement>
+        <ui:VisualElement class="nano-style-group">
+          <ui:VisualElement class="nano-style-heading" picking-mode="Ignore">
+            <ui:VisualElement class="nano-style-icon nano-style-blastons" />
+            <ui:Label class="ff-label nano-style-name" />
+          </ui:VisualElement>
+          <ui:VisualElement class="nano-style-slots" />
+        </ui:VisualElement>
+        <ui:VisualElement class="nano-style-group">
+          <ui:VisualElement class="nano-style-heading" picking-mode="Ignore">
+            <ui:VisualElement class="nano-style-icon nano-style-cosmix" />
+            <ui:Label class="ff-label nano-style-name" />
+          </ui:VisualElement>
+          <ui:VisualElement class="nano-style-slots" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+    </ui:VisualElement>
+  </ui:ScrollView>
+  <ui:Button name="close" class="retro-control retro-style-8c59bd48388d3b39 inventory-close"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="close-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
+  <ui:Button name="trash" class="retro-control retro-style-cd3897e5dac4c7de inventory-trash"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="trash-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
+  <ui:Button name="help" class="retro-control retro-style-c5d87768a7d24450 inventory-help"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="help-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
+  <ui:Button name="hammer" class="retro-control retro-style-fdc39f9d0d73d674 inventory-hammer"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="hammer-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
+  <ui:VisualElement name="inventory-grid-shadow" class="ff-artwork inventory-grid-shadow" picking-mode="Ignore" />
+  <ui:VisualElement name="inventory-taros-art" class="ff-artwork inventory-taros-art" picking-mode="Ignore">
+    <ui:VisualElement class="inventory-taros-digits" picking-mode="Ignore">
+      <ui:Label name="inventory-taros-digit-0" class="ff-label inventory-taros-digit inventory-taros-digit-0" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-1" class="ff-label inventory-taros-digit inventory-taros-digit-1" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-2" class="ff-label inventory-taros-digit inventory-taros-digit-2" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-3" class="ff-label inventory-taros-digit inventory-taros-digit-3" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-4" class="ff-label inventory-taros-digit inventory-taros-digit-4" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-5" class="ff-label inventory-taros-digit inventory-taros-digit-5" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-6" class="ff-label inventory-taros-digit inventory-taros-digit-6" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-7" class="ff-label inventory-taros-digit inventory-taros-digit-7" picking-mode="Ignore" enable-rich-text="false" text="0" />
+      <ui:Label name="inventory-taros-digit-8" class="ff-label inventory-taros-digit inventory-taros-digit-8" picking-mode="Ignore" enable-rich-text="false" text="0" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+  <ui:Label name="inventory-taros" class="inventory-copy ff-label retro-control inventory-taros" picking-mode="Ignore" enable-rich-text="false" />
+  <ui:VisualElement name="inventory-dexlabs" class="ff-artwork inventory-dexlabs" picking-mode="Ignore" />
+  <ui:Button name="inventory-redeem" class="retro-control ff-button ff-button--primary inventory-redeem" />
+</ui:UXML>

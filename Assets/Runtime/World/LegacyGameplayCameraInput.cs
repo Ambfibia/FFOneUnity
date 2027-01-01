@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -69,7 +70,9 @@ namespace FFOne.World
         float mountBlend;
         float stickLookTime;
         int stickDirection;
-        bool followMovement, manualLook, admin;
+        bool followMovement, followVehicle, manualLook, admin;
+        readonly Queue<(double due, float heading)> vehicleHeadings = new();
+        float? vehicleTarget;
         bool runAwaitNeutral;
         internal float RunYaw { get; private set; }
         internal float Fov { get; private set; } = 45;
@@ -77,7 +80,7 @@ namespace FFOne.World
         internal DialogueCameraMode Dialogue { get; private set; }
         internal Vector3 Shoulder { get; private set; } = new(.45f, .15f, 1.2f);
         internal bool Secret { get; private set; }
-        internal bool NpcDialogueLook { get; private set; }
+        internal bool NpcDialogueLook => Dialogue == DialogueCameraMode.Shoulder;
         internal bool Admin => admin;
         internal bool AdminCursor => admin && Keyboard.current?.shiftKey.isPressed == true;
 
@@ -87,12 +90,13 @@ namespace FFOne.World
             var options = source.Committed["camera"];
             admin = ChatCommandCatalog.HasAdminAccess(userLevel);
             Secret = admin && (bool)options["secret"];
-            NpcDialogueLook = admin && (bool)options["npc_dialogue_look"];
             Dialogue = Secret ? DialogueCameraMode.Stationary : (DialogueCameraMode)(int)options["dialogue"];
             Shoulder = admin ? new Vector3((float)options["shoulder_x"], (float)options["shoulder_y"],
                 (float)options["shoulder_distance"]) * .01f : new Vector3(.45f, .15f, 1.2f);
             Fov = Secret ? 45 : (float)options["fov"];
             followMovement = !Secret && (bool)options["follow"];
+            followVehicle = !Secret && (bool)options["vehicle_follow"];
+            ResetVehicleFollow();
             CombatFocus = !Secret && (bool)options["combat_focus"];
             foot = new Profile(options["foot"]);
             vehicle = new Profile(options["vehicle"]);
@@ -246,6 +250,29 @@ namespace FFOne.World
             float heading = yaw + Mathf.Atan2(side, forward) * Mathf.Rad2Deg;
             float turn = Mathf.DeltaAngle(yaw, heading) * (1 - Mathf.Exp(-1.6f * delta));
             yaw += Mathf.Clamp(turn, -75 * delta, 75 * delta);
+        }
+
+        internal void ResetVehicleFollow()
+        {
+            vehicleHeadings.Clear();
+            vehicleTarget = null;
+        }
+
+        internal void FollowVehicle(ref float yaw, float heading, float delta, double now, bool allowed, bool moving)
+        {
+            if (!followVehicle || !allowed || manualLook)
+            {
+                ResetVehicleFollow();
+                return;
+            }
+            // Delay the actual turns, including the end of the last turn after
+            // stopping. Manual camera input discards all outstanding turns.
+            if (moving && delta > 0) vehicleHeadings.Enqueue((now + 1, heading));
+            while (vehicleHeadings.Count > 0 && vehicleHeadings.Peek().due <= now)
+                vehicleTarget = vehicleHeadings.Dequeue().heading;
+            if (vehicleTarget is not float target) return;
+            yaw = Mathf.MoveTowardsAngle(yaw, target, 180 * delta);
+            if (Mathf.Abs(Mathf.DeltaAngle(yaw, target)) < .001f) vehicleTarget = null;
         }
 
         internal static float ApproachDistance(float distance, float target, float delta)

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.Gameplay;
 using FFOne.Network;
 
 namespace FFOne.UI
@@ -31,11 +32,16 @@ namespace FFOne.UI
     }
     public sealed partial class GameplayUiSession
     {
+        VehicleActions vehicle;
+        internal VehicleActions Vehicle => vehicle ??= new VehicleActions(this);
+
         bool ApplyVehicleFrame(ProtocolFrame frame)
         {
             if (ProtocolVehicle.TryDecode(frame, out var v))
             {
-                if (!v.Failed && (v.Type != ProtocolVehicle.StateChanged || v.PlayerId == Snapshot.PlayerId)) Publish(Snapshot.WithVehicle(v.Mounted));
+                if (v.Type == ProtocolVehicle.StateChanged && v.PlayerId != Snapshot.PlayerId) return true;
+                if (!v.Failed) Publish(Snapshot.WithVehicle(v.Mounted));
+                vehicle?.Receive(v);
                 return true;
             }
             if (!ProtocolVehicle.TryDecodeExpired(frame, out var slots)) return false;

@@ -1371,7 +1371,7 @@ namespace FFOne.Tests
         static NativePlayerAnimationProfile Profile(string gender)
         {
             var profile = FFOne.Content.ContentAssets.Load<NativePlayerAnimationProfile>("characters/player/shared/animation/" + gender + "-profile");
-            Assert.That(profile, Is.Not.Null, "Rebuild the accepted Player Controllers before animation verification.");
+            Assert.That(profile, Is.Not.Null, $"Missing {gender} animation profile.");
             Assert.That(profile.Controller, Is.Not.Null); Assert.That(profile.Avatar, Is.Not.Null);
             return profile;
         }

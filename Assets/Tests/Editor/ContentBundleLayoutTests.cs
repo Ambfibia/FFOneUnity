@@ -261,6 +261,8 @@ namespace FFOne.Tests
             const string root = "Assets/Audio/";
             var settings = AddressableAssetSettingsDefaultObject.Settings;
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var files = Directory.GetFiles(root, "*.ogg", SearchOption.AllDirectories);
+            var published = new HashSet<string>(StringComparer.Ordinal);
             var format = new Regex(@"^[a-z0-9]+(_[a-z0-9]+)*$");
             foreach (var clip in ContentPaths.Entries.Where(e => e.old.StartsWith("Assets/Resources/audio/", StringComparison.Ordinal)
                 && e.old.EndsWith(".ogg", StringComparison.Ordinal)))
@@ -277,6 +279,7 @@ namespace FFOne.Tests
                 Assert.That(entry.address, Is.EqualTo(address));
                 Assert.That(AssetDatabase.GUIDToAssetPath(clip.guid), Is.EqualTo(clip.path));
                 Assert.That(clip.path, Does.StartWith(root));
+                Assert.IsTrue(published.Add(clip.path), clip.path);
                 var parts = clip.path.Substring(root.Length).Split('/');
                 string name = Path.GetFileNameWithoutExtension(clip.path);
                 string prefix = parts[0] == "Voice" ? "voice_" + parts[1] : parts[0].ToLowerInvariant();
@@ -286,7 +289,36 @@ namespace FFOne.Tests
                 string group = ContentBundleLayout.SpecializedGroup(clip.path) ?? "Audio-" + parts[0];
                 Assert.That(entry.parentGroup.Name, Is.EqualTo(group), clip.path);
             }
-            Assert.That(names.Count, Is.EqualTo(Directory.GetFiles(root, "*.ogg", SearchOption.AllDirectories).Length));
+            // Clips added directly to the project have no migrated Resources path.
+            foreach (string file in files)
+            {
+                string path = file.Replace('\\', '/');
+                if (published.Contains(path)) continue;
+                string name = Path.GetFileNameWithoutExtension(path);
+                Assert.IsTrue(format.IsMatch(name), path);
+                Assert.IsTrue(names.Add(name), path);
+                if (path == "Assets/Audio/Ambience/World/ambience_cliff_wind.ogg")
+                {
+                    Assert.That(AssetDatabase.GetDependencies(FrontendProject.ScenePath), Does.Contain(path));
+                    continue;
+                }
+                var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+                Assert.IsNotNull(entry, path);
+                string voice = ContentLayoutSetup.VoiceAddress(path);
+                if (voice != null)
+                {
+                    Assert.That(name, Does.StartWith("voice_" + path.Split('/')[3] + "_"));
+                    Assert.That(entry.address, Is.EqualTo(voice), path);
+                    Assert.That(entry.parentGroup.Name, Is.EqualTo(ContentBundleLayout.SpecializedGroup(path)), path);
+                }
+                else
+                {
+                    Assert.That(name, Does.StartWith("sfx_"));
+                    Assert.That(entry.address, Does.StartWith("audio/sfx/"), path);
+                    Assert.That(entry.parentGroup.Name, Is.EqualTo("Audio-SFX"), path);
+                }
+            }
+            Assert.That(names.Count, Is.EqualTo(files.Length));
         }
 
         [Test]

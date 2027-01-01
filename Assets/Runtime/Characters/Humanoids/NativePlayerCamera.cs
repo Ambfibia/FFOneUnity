@@ -54,6 +54,10 @@ namespace FFOne
         DialogueCameraMode mode;
         Transform pose, stagedModel;
         NpcDialogueLook speakerLook;
+        readonly WorldCastBuffer supportHits = new();
+        Collider[] obstacles = new Collider[16];
+        Vector3 stagedOffset, lastSpeakerPosition;
+        float stagedDistance, nextCheck;
 
         internal float HeadTop => subject ? subject.position.y + subjectHeight : float.NegativeInfinity;
 
@@ -80,6 +84,7 @@ namespace FFOne
                 else Object.DestroyImmediate(pose.gameObject);
             }
             pose = stagedModel = null;
+            stagedDistance = 0;
             player = null;
             subject = null;
             companion = null;
@@ -89,7 +94,7 @@ namespace FFOne
             float eyeHeight, bool lookBack, bool fusionPortal = false)
         {
             avatar.SetLookTarget(speaker, eyeHeight, fusionPortal);
-            if (!lookBack || !head || fusionPortal)
+            if (!lookBack || mode != DialogueCameraMode.Shoulder || subject != speaker || !head || fusionPortal)
             {
                 StopSpeakerLook();
                 return;
@@ -203,8 +208,94 @@ namespace FFOne
                 // foreground, using the actual space left after the camera sweep.
                 float depth = Mathf.Min(3.6f, boom.magnitude * .55f);
                 var feet = speaker.position + boom + rotation * new Vector3(-.25f * depth, 0, depth);
-                pose.SetPositionAndRotation(feet, Quaternion.LookRotation(speaker.position - feet));
+                feet = PortalFooting(feet, speaker, avatar);
+                var heading = Vector3.ProjectOnPlane(speaker.position - feet, Vector3.up);
+                pose.SetPositionAndRotation(feet, heading.sqrMagnitude > .0001f ? Quaternion.LookRotation(heading) : rotation);
             }
+        }
+
+        internal Vector3 PortalFooting(Vector3 desired, Transform portal, Transform avatar)
+        {
+            // Pull the staged actor in until the feet have a support near the
+            // portal's level. Look down from above the head so a second surface
+            // cutting through the body (e.g. the tutorial plinth) wins over ground.
+            const float floorTolerance = .65f, height = 1.8f, radius = .16f;
+            Vector3 gate = portal.position;
+            int steps = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(desired, gate) / .2f), 1, 64);
+            for (int step = 0; step < steps; step++)
+            {
+                var point = Vector3.Lerp(desired, gate, step / (float)steps);
+                float? top = Surface(point);
+                if (!top.HasValue) continue;
+                // A step can intersect a leg even if its centre line is clear.
+                foreach (var hit in supportHits.Sphere(point + Vector3.up * (height + radius),
+                    radius, Vector3.down, height + floorTolerance))
+                {
+                    if (hit.distance > .001f && Supported(hit) && hit.point.y > top.Value)
+                        top = hit.point.y;
+                }
+                point.y = top.Value;
+                return point;
+            }
+            // If no nearby floor has been streamed, use the actual interaction
+            // position. Never displace the controller or send a synthetic warp.
+            return avatar.position;
+
+            bool Supported(RaycastHit hit) => hit.normal.y >= .5f && !hit.collider.transform.IsChildOf(avatar) &&
+                !hit.collider.transform.IsChildOf(portal) && hit.collider.gameObject.layer is not
+                    (World.SurfaceInfection.WaterLayer or World.SurfaceInfection.FusionMatterLayer);
+
+            float? Surface(Vector3 point)
+            {
+                var ray = new Ray(point + Vector3.up * height, Vector3.down);
+                float? top = null;
+                foreach (var hit in supportHits.Ray(ray, height + floorTolerance, QueryTriggerInteraction.Ignore))
+                    if (Supported(hit) && (!top.HasValue || hit.point.y > top.Value)) top = hit.point.y;
+                return top;
+            }
+        }
+
+        // All distances here are metres. One inward step is 100 server units.
+        internal Vector3 ShoulderFooting(Transform speaker, Transform avatar, Vector3 initial)
+        {
+            float distance = initial.magnitude;
+            Vector3 outward = initial.normalized;
+            Vector3? unsupported = null;
+            for (float ring = distance; ring > .01f; ring -= 1)
+            {
+                int samples = Mathf.Clamp(Mathf.CeilToInt(2 * Mathf.PI * ring / .35f), 12, 96);
+                for (int step = 0; step < samples; step++)
+                {
+                    var point = speaker.position + Quaternion.Euler(0, 360f * step / samples, 0) * outward * ring;
+                    var ray = new Ray(point + Vector3.up * .25f, Vector3.down);
+                    float floor = float.NegativeInfinity;
+                    foreach (var hit in supportHits.Ray(ray, Mathf.Infinity, QueryTriggerInteraction.Ignore))
+                        if (hit.normal.y >= .5f && hit.point.y > floor && !Ignore(hit.collider))
+                            floor = hit.point.y;
+                    bool grounded = float.IsFinite(floor);
+                    if (grounded) point.y = floor;
+                    int count;
+                    while ((count = Physics.OverlapCapsuleNonAlloc(point + Vector3.up * .35f,
+                        point + Vector3.up * 1.36f, .29f, obstacles, ~(1 << 31), QueryTriggerInteraction.Collide)) == obstacles.Length)
+                        System.Array.Resize(ref obstacles, obstacles.Length * 2);
+                    bool blocked = false;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var other = obstacles[i];
+                        if (Ignore(other) || other.isTrigger && !other.GetComponentInParent<World.NetworkEntityView>()) continue;
+                        blocked = true;
+                        break;
+                    }
+                    if (blocked) continue;
+                    if (grounded) return point;
+                    unsupported ??= point;
+                }
+            }
+            return unsupported ?? avatar.position;
+
+            bool Ignore(Collider collider) => collider.transform.IsChildOf(avatar) ||
+                collider.transform.IsChildOf(speaker) || collider.gameObject.layer is
+                    World.SurfaceInfection.WaterLayer or World.SurfaceInfection.FusionMatterLayer;
         }
 
         void FrameShoulder(Camera view, Vector3 offset, bool turnSpeaker, float distanceScale)
@@ -212,9 +303,24 @@ namespace FFOne
             float height = subjectHeight > 0 ? subjectHeight : 1.8f;
             var forward = facing * Vector3.back;
             var right = Vector3.Cross(Vector3.up, forward);
-            var feet = subject.position - (forward + .14f * right).normalized * (height * distanceScale);
-            if (pose) pose.SetPositionAndRotation(feet, Quaternion.LookRotation(subject.position - feet));
-            if (turnSpeaker) subject.rotation = Quaternion.LookRotation(feet - subject.position);
+            float distance = height * distanceScale;
+            var original = -(forward + .14f * right).normalized;
+            if (stagedDistance != distance || (lastSpeakerPosition - subject.position).sqrMagnitude > .01f ||
+                Time.time >= nextCheck)
+            {
+                lastSpeakerPosition = subject.position;
+                stagedDistance = distance;
+                nextCheck = Time.time + .25f;
+                stagedOffset = ShoulderFooting(subject, player, original * distance) - subject.position;
+            }
+            var feet = subject.position + stagedOffset;
+            var towardSpeaker = Vector3.ProjectOnPlane(-stagedOffset, Vector3.up);
+            if (towardSpeaker.sqrMagnitude > .0001f)
+                forward = Quaternion.AngleAxis(Vector3.SignedAngle(-original, towardSpeaker, Vector3.up), Vector3.up) * forward;
+            else towardSpeaker = forward;
+            right = Vector3.Cross(Vector3.up, forward);
+            if (pose) pose.SetPositionAndRotation(feet, Quaternion.LookRotation(towardSpeaker));
+            if (turnSpeaker) subject.rotation = Quaternion.LookRotation(-towardSpeaker);
             var eye = feet + Vector3.up * 1.35f;
             var boom = right * offset.x + Vector3.up * offset.y - forward * offset.z;
             var lens = eye + NativePlayerCamera.ResolveOffset(view, player, eye, boom);
@@ -322,7 +428,7 @@ namespace FFOne
                 // Liquid supports the player, but the lens can cross its surface.
                 if (hit.collider is MeshCollider && hit.collider.gameObject.layer is
                     World.SurfaceInfection.WaterLayer or World.SurfaceInfection.FusionMatterLayer) continue;
-                if (hit.collider.transform.IsChildOf(player)) continue;
+                if (hit.collider.transform.IsChildOf(player) || hit.collider.gameObject.layer == World.WorldNpcDefinition.BodyLayer) continue;
                 length = Mathf.Min(length, Mathf.Max(.05f, hit.distance - .05f));
             }
             return offset.normalized * length;

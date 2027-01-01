@@ -8,6 +8,7 @@ using FFOne.Content;
 using FFOne.Creation;
 using FFOne.Editor;
 using FFOne.World;
+using FFOne.UI;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -27,6 +28,103 @@ namespace FFOne.Tests
         WorldCameraProjection projection;
         WorldStreamer stream;
         Camera camera;
+
+        [Test]
+        public void DaylightMovesThroughSouthAndFadesOverSixHours()
+        {
+            WorldDaylight At(float hour) => new(hour, 7, .65f);
+            Assert.False(At(6.49f).Day);
+            Assert.That(At(6.51f).Sun.x, Is.GreaterThan(.99f));
+            Assert.That(At(13).Sun.z, Is.LessThan(-.49f));
+            Assert.That(At(19.49f).Sun.x, Is.LessThan(-.99f));
+            Assert.False(At(19.5f).Day);
+            Assert.That(At(6).Dimming, Is.EqualTo(.65f));
+            Assert.That(At(9).Dimming, Is.EqualTo(.325f).Within(.0001f));
+            Assert.Zero(At(12).Dimming);
+            Assert.Zero(At(18).Dimming);
+            Assert.That(At(21).Dimming, Is.EqualTo(At(9).Dimming));
+            Assert.That(At(0).Dimming, Is.EqualTo(.65f));
+            Assert.AreEqual(At(14).Sun, At(14).Shadow);
+            Assert.AreEqual(Vector3.zero, new WorldDaylight(14, 0, .65f).Shadow);
+        }
+
+        [TestCase(1, 12f)]
+        [TestCase(2, 6f)]
+        [TestCase(3, 3f)]
+        [TestCase(4, 1f)]
+        [TestCase(5, .5f)]
+        [TestCase(6, 1f / 6)]
+        public void PeriodicSunShadowsHoldAndInterpolate(int refresh, float hours)
+        {
+            Vector3 Direction(float hour) => new WorldDaylight(hour, refresh, .65f).Shadow;
+            float start = 13 - hours * .5f;
+            Vector3 before = Direction(start - .002f);
+            Vector3 midway = Direction(start + 1f / 120);
+            Vector3 after = Direction(start + .02f);
+            Assert.Greater(before.x, midway.x);
+            Assert.Greater(midway.x, after.x);
+            Assert.AreEqual(after, Direction(13));
+        }
+
+        [Test]
+        public void TemporaryWindRestoresWeatherEvenAfterReplacingTheOverride()
+        {
+            var wind = new WorldWind();
+            try
+            {
+                wind.Advance(100, 1, 0);
+                int baseline = wind.Strength;
+                wind.Advance(101, .016f, 0, 10);
+                Assert.AreEqual(10, wind.Flow.magnitude, .001f);
+                wind.Advance(135, .016f, 0, 0);
+                Assert.AreEqual(Vector3.zero, wind.Flow);
+                wind.Advance(195, .016f, 0);
+                Assert.AreEqual(baseline, wind.Strength);
+                Assert.AreEqual(baseline, wind.Flow.magnitude, .001f);
+            }
+            finally { wind.Stop(); }
+        }
+
+        [Test]
+        public void WindTicketsPreserveTheConfiguredDistribution()
+        {
+            var counts = new int[11];
+            for (int ticket = 0; ticket < 1000; ticket++) counts[WorldWind.StrengthFor(ticket)]++;
+            CollectionAssert.AreEqual(new[] { 150, 254, 300, 230, 30, 20, 10, 5, 1, 0, 0 }, counts);
+        }
+
+        [TestCase("StreetFurniture/Lights/StreetLight_Downtown/Prefabs/StreetLight_Downtown_Part04")]
+        [TestCase("StreetFurniture/Lights/StreetLight_SBKN/Prefabs/StreetLight_SBKN_Part01")]
+        [TestCase("Props/Decoration/CampFire_BWCK/Prefabs/CampFire_BWCK_01_Part01")]
+        [TestCase("Props/Decoration/CampFire_DLDT/Prefabs/CampFire_DLDT_01_Part02")]
+        public void LocalLightIsInheritedByTheAuthoredModel(string path)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Environment/" + path + ".prefab");
+            Assert.IsNotNull(prefab, path);
+            var lamp = prefab.GetComponentInChildren<Light>();
+            Assert.IsNotNull(lamp, path);
+            Assert.AreEqual(LightType.Point, lamp.type);
+            Assert.IsNotNull(lamp.GetComponent<WorldLightRange>());
+            Assert.That(lamp.color.r, Is.GreaterThan(lamp.color.b));
+            // Prefab assets have no active scene hierarchy or live renderer bounds.
+            // The authored light is parented directly to its visible mesh.
+            var model = lamp.transform.parent;
+            Assert.IsNotNull(model, path);
+            Assert.IsNotNull(model.GetComponent<MeshRenderer>(), path);
+            var filter = model.GetComponent<MeshFilter>();
+            Assert.IsNotNull(filter, path);
+            Assert.IsNotNull(filter.sharedMesh, path);
+            Assert.IsTrue(filter.sharedMesh.bounds.Contains(lamp.transform.localPosition), path);
+        }
+
+        [TestCase(19)]
+        [TestCase(44)]
+        public void TimeMachineUsesTheLampWithoutThePaintedCone(int part)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Assets/Environment/Props/Industrial/TimeMachine/Prefabs/TimeMachine_01_Part{part}.prefab");
+            Assert.False(prefab.GetComponentInChildren<MeshRenderer>().enabled);
+        }
 
         [SetUp]
         public void SetUp()
@@ -64,33 +162,47 @@ namespace FFOne.Tests
             Shader.SetGlobalVector("_FFWorldAmbienceLight", previousShaderLight);
         }
 
-        static (Vector2Int grid, float density, Color fog, Color sky, Color light, Material material) District(
-            int x, int z, float depth, Color fog, Color sky, Color light, Material material = null) =>
-            (new Vector2Int(x, z), depth * .005f, fog, sky, light, material);
+        static WorldCellLighting.Settings SceneLighting(int x, int z)
+        {
+            string id = WorldTileReference.IdAt(x, z);
+            var scene = EnvironmentWorldWorkspace.OpenPreview(id);
+            try
+            {
+                var settings = WorldCellLighting.Read(scene);
+                Assert.NotNull(settings, id);
+                return settings;
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
 
-        void Apply(params (Vector2Int grid, float density, Color fog, Color sky, Color light, Material material)[] districts)
+        static (Vector2Int grid, WorldCameraProjection.LightingSample sample) District(
+            int x, int z, float depth, Color fog, Color sky, Color light, Material material = null,
+            WorldCellLighting.Settings settings = null) =>
+            (new Vector2Int(x, z), new WorldCameraProjection.LightingSample
+            {
+                Density = depth * .005f, Fog = fog, Sky = sky, Light = light, Material = material, Settings = settings
+            });
+
+        void Apply(params (Vector2Int grid, WorldCameraProjection.LightingSample sample)[] districts)
         {
             projection.Configure(stream, stream.Tutorial);
-            var samples = (System.Collections.IDictionary)typeof(WorldCameraProjection)
-                .GetField("lighting", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(projection);
-            foreach (var entry in districts)
-                samples[entry.grid] = (entry.density, entry.fog, entry.sky, entry.light, default(Scene), entry.material);
+            foreach (var (grid, sample) in districts) projection.CacheLighting(grid, sample);
             LifecycleTest.Invoke(projection, "LateUpdate");
         }
 
+        void ApplyGraphics(Newtonsoft.Json.Linq.JObject graphics)
+        {
+            stream.ApplyGraphics(graphics);
+            projection.ApplyGraphics(graphics);
+        }
+
         [Test]
-        public void GrassContactFollowsFeetAndRestoresOtherCameras()
+        public void GrassContactFollowsFeetWithoutWritingGlobalState()
         {
             var previous = Shader.GetGlobalVector("_FFGrassContact");
-            var portrait = targetOwner.AddComponent<Camera>();
             Apply(District(3, 3, 0, Color.white, Color.white, Color.white));
             stream.Anchor += new Vector3(3, 1, 2);
-            RenderCamera("BeforeRender", camera);
-            Assert.AreEqual(new Vector4(1795, 1, 1794, 1), Shader.GetGlobalVector("_FFGrassContact"));
-            RenderCamera("BeforeRender", portrait);
-            Assert.AreEqual(Vector4.zero, Shader.GetGlobalVector("_FFGrassContact"));
-            RenderCamera("AfterRender", portrait);
-            RenderCamera("AfterRender", camera);
+            Assert.AreEqual(new Vector4(1795, 1, 1794, 1), projection.CameraLighting().Contact);
             Assert.AreEqual(previous, Shader.GetGlobalVector("_FFGrassContact"));
         }
 
@@ -98,30 +210,47 @@ namespace FFOne.Tests
         public void CaveLightFollowsThePlayerAndLeavesPortraitsAndOtherRoomsAlone()
         {
             var previous = Shader.GetGlobalVector("_FFWorldDarkness");
-            var portrait = targetOwner.AddComponent<Camera>();
             stream.MapNumber = 130;
             stream.Anchor = WorldCoordinates.FromServer(749808, 653852, -7500);
             camera.transform.position = stream.Anchor;
-            Apply(District(14, 12, 0, Color.white, Color.white, Color.white));
+            Apply(District(14, 12, 0, Color.white, Color.white, Color.white, settings: SceneLighting(14, 12)),
+                District(15, 13, 0, Color.white, Color.white, Color.white, settings: SceneLighting(15, 13)),
+                District(1, 1, 0, Color.white, Color.white, Color.white, settings: SceneLighting(1, 1)));
             Assert.AreEqual(1, projection.Darkness);
             Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
-            RenderCamera("BeforeRender", camera);
-            Assert.AreEqual(1, Shader.GetGlobalVector("_FFWorldDarkness").x);
-            RenderCamera("BeforeRender", portrait);
-            Assert.AreEqual(Vector4.zero, Shader.GetGlobalVector("_FFWorldDarkness"));
-            RenderCamera("AfterRender", portrait);
-            RenderCamera("AfterRender", camera);
+            Assert.AreEqual(1, projection.CameraLighting().Darkness.x);
             Assert.AreEqual(previous, Shader.GetGlobalVector("_FFWorldDarkness"));
             stream.Anchor -= Vector3.forward * 256;
             LifecycleTest.Invoke(projection, "LateUpdate");
             Assert.AreEqual(0, projection.Darkness);
-            Assert.False(RenderSettings.fog);
-            Assert.True(WorldCameraProjection.IsCave(new Vector3(15 * 512 + 442, -72, 13 * 512 + 409)));
-            Assert.False(WorldCameraProjection.IsCave(new Vector3(15 * 512 + 17, -64, 13 * 512 + 470)));
-            Assert.False(WorldCameraProjection.IsCave(new Vector3(2853, -50, 2209)));
-            Assert.True(WorldCameraProjection.IsCave(new Vector3(596.12f, -133, 985.67f)));
-            Assert.False(WorldCameraProjection.IsCave(new Vector3(564.31f, -91, 724.16f)));
-            Assert.False(WorldCameraProjection.IsCave(new Vector3(907.65f, 10.43f, 715.58f)));
+            Assert.Zero(projection.CameraLighting().Fog.w);
+            Assert.True(projection.IsCave(new Vector3(15 * 512 + 442, -72, 13 * 512 + 409)));
+            Assert.False(projection.IsCave(new Vector3(15 * 512 + 17, -64, 13 * 512 + 470)));
+            Assert.False(projection.IsCave(new Vector3(2853, -50, 2209)));
+            Assert.True(projection.IsCave(new Vector3(596.12f, -133, 985.67f)));
+            Assert.False(projection.IsCave(new Vector3(564.31f, -91, 724.16f)));
+            Assert.False(projection.IsCave(new Vector3(907.65f, 10.43f, 715.58f)));
+        }
+
+        [Test]
+        public void AuthoredRoomsRespectSharedFacesAndTheRotatedTutorialCell()
+        {
+            var lab = SceneLighting(12, 14);
+            Assert.AreEqual(1.86f, lab.Exposure(new Vector3(248, -52, 280)));
+            Assert.AreEqual(1.86f, lab.Exposure(new Vector3(271, -34, 247)));
+            Assert.AreEqual(0, lab.Exposure(new Vector3(200, -40, 256)));
+            Assert.AreEqual(1, lab.Exposure(new Vector3(200, -40, 256.1f)));
+            var cave = SceneLighting(12, 13);
+            Assert.AreEqual(0, cave.Exposure(new Vector3(144, -40, 336)));
+            Assert.AreEqual(1, cave.Exposure(new Vector3(144.1f, -40, 336)));
+            Assert.AreEqual(1, cave.Exposure(new Vector3(144, -40, 335.9f)));
+            stream.Tutorial = true;
+            stream.Anchor = Tutorial.TutorialController.ToWorld(596, -133, 985);
+            Apply(District(Tutorial.TutorialScenery.SquareX, Tutorial.TutorialScenery.SquareZ,
+                0, Color.white, Color.white, Color.white, settings: SceneLighting(1, 1)));
+            Assert.True(projection.InCave);
+            Assert.False(projection.IsCave(Tutorial.TutorialController.ToWorld(596, -115, 985)));
+            Assert.False(projection.IsCave(Tutorial.TutorialController.ToWorld(596, -133, 900)));
         }
 
         [Test]
@@ -145,18 +274,16 @@ namespace FFOne.Tests
             projection.ReleasePointShadow(mushroom);
             mushroom.range = .5f;
             projection.OfferPointShadow(mushroom);
-            projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["shadow"] = 1 });
+            ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["shadow"] = 1 });
             projection.OfferPointShadow(nano);
             Assert.AreEqual(LightShadows.None, mushroom.shadows);
             Assert.AreEqual(LightShadows.Hard, nano.shadows);
-            projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["shadow"] = 0 });
+            ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["shadow"] = 0 });
             projection.OfferPointShadow(nano);
             projection.OfferPointShadow(mushroom);
             Assert.AreEqual(LightShadows.None, nano.shadows);
             Assert.AreEqual(LightShadows.None, mushroom.shadows);
-            RenderCamera("BeforeRender", camera);
-            Assert.AreEqual(new Vector4(0, 0, 1, 0), Shader.GetGlobalVector("_FFWorldDarkness"));
-            RenderCamera("AfterRender", camera);
+            Assert.AreEqual(new Vector4(0, 0, 1, 0), projection.CameraLighting().Darkness);
         }
 
         [TestCase("01")]
@@ -401,10 +528,12 @@ namespace FFOne.Tests
                 Assert.That(detail[center].r, Is.EqualTo(255).Within(1));
                 Assert.That(detail[center].g, Is.EqualTo(255).Within(1));
                 Assert.That(detail[center].b, Is.EqualTo(255).Within(1));
-                // At 45 degrees the white centre extends 24 pixels and the ring peaks near 130.
+                // The smaller disk keeps the pearl falloff while the outer
+                // ring still peaks at 130 pixels when looking straight at it.
+                int DiskPixel(int offset) => center + Mathf.RoundToInt(offset / 1.5f);
                 for (int offset = -23; offset <= 23; offset++)
-                    Assert.AreEqual(detail[center], detail[center + offset], $"Sun at x={offset}");
-                var pearl = detail[center + 48];
+                    Assert.AreEqual(detail[center], detail[DiskPixel(offset)], $"Sun at x={offset}");
+                var pearl = detail[DiskPixel(48)];
                 Assert.That(pearl.r, Is.GreaterThan(pearl.g));
                 Assert.That(pearl.b, Is.GreaterThan(pearl.r + 10));
                 var halo = detail[center + 90];
@@ -425,7 +554,7 @@ namespace FFOne.Tests
                 Assert.That(Glow(213), Is.Zero);
                 stream.sun.transform.forward = -camera.transform.forward;
                 stream.Anchor = camera.transform.position = new Vector3(4.5f * 512, 0, 6.5f * 512);
-                Apply(District(4, 6, 0, Color.black, Color.black, Color.white, sky));
+                Apply(District(4, 6, 0, Color.black, Color.black, Color.white, sky, SceneLighting(4, 6)));
                 Assert.That(CaptureSky()[center].g, Is.LessThan(30));
             }
             finally { RenderSettings.sun = previous; }
@@ -504,17 +633,19 @@ namespace FFOne.Tests
             finally { RenderSettings.sun = previous; }
         }
 
-        Color32[] CaptureLighting(string name = null, int width = 640, int height = 360)
+        Color32[] CaptureLighting(string name = null, int width = 640, int height = 360, Camera view = null)
         {
+            if (!view) view = camera;
             var previous = RenderTexture.active;
             var target = RenderTexture.GetTemporary(width, height, 24);
-            var frame = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+            Texture2D frame = null;
             bool asynchronous = ShaderUtil.allowAsyncCompilation;
             try
             {
                 ShaderUtil.allowAsyncCompilation = false;
-                camera.targetTexture = target;
-                camera.Render();
+                view.targetTexture = target;
+                view.Render();
+                frame = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
                 RenderTexture.active = target;
                 frame.ReadPixels(new Rect(0, 0, frame.width, frame.height), 0, 0);
                 if (name != null)
@@ -526,7 +657,7 @@ namespace FFOne.Tests
             }
             finally
             {
-                camera.targetTexture = null;
+                view.targetTexture = null;
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(target);
                 Object.DestroyImmediate(frame);
@@ -770,6 +901,16 @@ namespace FFOne.Tests
             }
         }
 
+        [Test]
+        public void FrameGenerationRequiresAStandaloneSwapChain()
+        {
+            Assert.True(WorldFrameGeneration.Available(0));
+            Assert.False(WorldFrameGeneration.Available(1));
+            Assert.False(WorldFrameGeneration.Available(2));
+            Assert.False(WorldFrameGeneration.Available(3));
+            Assert.False(WorldFrameGeneration.Available(-1));
+        }
+
         [TestCase(1280, 720, false)]
         [TestCase(1264, 681, true)]
         [TestCase(1280, 720, true)]
@@ -779,22 +920,43 @@ namespace FFOne.Tests
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("Needs a graphics device.");
             var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.DefaultHDR);
-            var pixel = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            Texture2D pixel = null;
             var previous = RenderTexture.active;
+            string activeUpscaler = null;
+            void Observe(ScriptableRenderContext _, Camera current)
+            {
+                if (current == camera && RenderPipelineManager.currentPipeline is UniversalRenderPipeline urp)
+                    activeUpscaler = urp.activeUpscalerName;
+            }
+            RenderPipelineManager.beginCameraRendering += Observe;
             try
             {
+                projection.Configure(stream, false);
+                stream.UsePipeline((UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline);
                 camera.targetTexture = target;
                 camera.cullingMask = 0;
                 camera.clearFlags = CameraClearFlags.SolidColor;
                 camera.backgroundColor = new Color(.2f, .8f, .3f);
                 camera.Render();
+                // Recreating URP in Edit Mode unloads assets referenced only by the call stack.
+                pixel = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                bool dlssAvailable = WorldUpscaling.Available(3);
+                bool blue = false;
                 foreach (int mode in new[] { 0, 3, 2, 1, 0 })
                 foreach (int preset in mode == 0 ? new[] { 1 } : new[] { 1, 4, 2, 3, 0 })
                 {
                     // A stored DLSS choice may be restored on a device which failed
                     // its output check. Verify the native fallback on that path too.
                     if (mode != 3 && !WorldUpscaling.Available(mode)) continue;
-                    projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject
+                    // Reopening settings queries support while the previous context
+                    // is still live. The first draw must not just reuse its pixels.
+                    if (mode == 3)
+                    {
+                        Assert.AreEqual(dlssAvailable, WorldUpscaling.Available(3));
+                        blue = !blue;
+                        camera.backgroundColor = new Color(.2f, .8f, blue ? .91f : .15f);
+                    }
+                    ApplyGraphics(new Newtonsoft.Json.Linq.JObject
                     {
                         ["upscaler"] = mode, ["upscale_preset"] = preset, ["glow"] = glow
                     });
@@ -807,68 +969,80 @@ namespace FFOne.Tests
                         Color color = pixel.GetPixel(0, 0);
                         if (frame == 0) Debug.Log($"World upscaler {mode}, preset {preset}, {width}x{height}, glow {glow}, color {color}");
                         Assert.That(color.g, Is.GreaterThan(.45f), $"Mode {mode}, preset {preset}, frame {frame}");
+                        if (mode == 3 && frame == 6)
+                            Assert.AreEqual(blue, color.b > .45f, $"Stale DLSS output after switching to preset {preset}");
+                        if (mode == 3 && dlssAvailable)
+                            Assert.AreEqual(DLSSIUpscaler.registeredName, activeUpscaler, $"DLSS preset {preset}, frame {frame}");
                     }
                 }
             }
             finally
             {
+                RenderPipelineManager.beginCameraRendering -= Observe;
                 RenderTexture.active = previous;
                 camera.targetTexture = null;
+                stream.ReleasePipeline();
                 Object.DestroyImmediate(pixel);
                 RenderTexture.ReleaseTemporary(target);
             }
         }
 
         [Test]
-        public void WorldCameraRestoresScaleMsaaAndPostProcessingAfterRendering()
+        public void WorldCameraKeepsUpscalingOnItsOwnProfileAndRestoresCameraSettingsOnDisable()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("Needs a graphics device.");
             var target = RenderTexture.GetTemporary(640, 360, 24);
-            var asset = (UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
+            var source = (UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
             var data = camera.GetUniversalAdditionalCameraData();
-            float originalScale = asset.renderScale;
+            float originalScale = source.renderScale;
             bool originalMsaa = camera.allowMSAA, originalPost = data.renderPostProcessing;
             var rig = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             rig.transform.position = camera.transform.position + Vector3.forward * 6;
-            float scale = 0;
-            bool post = false, msaa = false;
-            void Observe(ScriptableRenderContext _, Camera current)
-            {
-                if (current != camera) return;
-                scale = asset.renderScale;
-                post = data.renderPostProcessing;
-                msaa = current.allowMSAA;
-            }
-            RenderPipelineManager.beginCameraRendering += Observe;
+            var portrait = targetOwner.AddComponent<Camera>();
+            PreviewRenderQuality.Configure(portrait);
+            portrait.cullingMask = CameraLayers.PreviewMask;
+            portrait.enabled = false;
+            projection.Configure(stream, false);
+            stream.UsePipeline(source);
             try
             {
+                var runtime = (UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
+                for (int i = 0; i < source.upscalerOptions.Count; i++)
+                    if (source.upscalerOptions[i]) Assert.AreNotSame(source.upscalerOptions[i], runtime.upscalerOptions[i]);
                 camera.targetTexture = target;
+                portrait.targetTexture = target;
                 projection.SetSilhouette(rig.transform);
                 projection.SetSpeedBlur(.45f);
                 camera.Render();
-                Assert.True(post);
+                Assert.True(data.renderPostProcessing);
                 projection.SetSpeedBlur(0);
                 Assert.False(WorldUpscaling.Available(4));
-                for (int mode = 1; mode <= 3; mode++)
+                foreach (int mode in new[] { 1, 2, 3, 0, 1 })
                 {
-                    bool available = WorldUpscaling.Available(mode);
-                    Debug.Log($"World upscaler {mode} available: {available}");
-                    projection.ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["upscaler"] = mode, ["glow"] = false });
+                    bool available = mode != 0 && WorldUpscaling.Available(mode);
+                    ApplyGraphics(new Newtonsoft.Json.Linq.JObject { ["upscaler"] = mode, ["glow"] = false });
                     camera.Render();
-                    Assert.That(scale, Is.EqualTo(available ? 2f / 3 : originalScale).Within(.0001f));
-                    Assert.AreEqual(available || originalPost, post);
-                    Assert.AreEqual(originalMsaa && !(available && mode >= 2), msaa);
-                    Assert.AreEqual(originalScale, asset.renderScale);
-                    Assert.AreEqual(originalMsaa, camera.allowMSAA);
-                    Assert.AreEqual(originalPost, data.renderPostProcessing);
+                    Assert.That(runtime.renderScale, Is.EqualTo(available ? 2f / 3 : originalScale).Within(.0001f));
+                    Assert.AreEqual(available || originalPost, data.renderPostProcessing);
+                    Assert.AreEqual(originalMsaa && !(available && mode >= 2), camera.allowMSAA);
+                    float scale = runtime.renderScale;
+                    portrait.Render();
+                    Assert.AreEqual(CameraType.Preview, portrait.cameraType);
+                    Assert.False(portrait.GetUniversalAdditionalCameraData().renderPostProcessing);
+                    Assert.True(portrait.allowMSAA);
+                    Assert.AreEqual(scale, runtime.renderScale);
+                    Assert.AreEqual(originalScale, source.renderScale);
                 }
+                LifecycleTest.Invoke(projection, "OnDisable");
+                Assert.AreEqual(originalMsaa, camera.allowMSAA);
+                Assert.AreEqual(originalPost, data.renderPostProcessing);
             }
             finally
             {
-                RenderPipelineManager.beginCameraRendering -= Observe;
-                camera.targetTexture = null;
+                camera.targetTexture = portrait.targetTexture = null;
                 projection.SetSilhouette(null);
+                stream.ReleasePipeline();
                 Object.DestroyImmediate(rig);
                 RenderTexture.ReleaseTemporary(target);
             }
@@ -886,9 +1060,10 @@ namespace FFOne.Tests
                 LifecycleTest.Invoke(projection, "LateUpdate");
                 return (Color)tint.GetValue(projection);
             }
-            var districts = new[] { (4, 6), (4, 7), (5, 6), (5, 7), (6, 6) };
+            var districts = new[] { (4, 6), (4, 7), (5, 6), (5, 7), (14, 14), (15, 9) };
             foreach (var (x, z) in districts)
-                Apply(District(x, z, 1, Color.gray, Color.gray, Color.white));
+                Apply(District(x, z, 1, Color.gray, Color.gray, Color.white, settings: SceneLighting(x, z)));
+            Apply(District(6, 6, 1, Color.gray, Color.gray, Color.white));
 
             var night = Sample(4.5f, 6.5f);
             Assert.That(night.r, Is.InRange(.5f, .85f));
@@ -904,6 +1079,10 @@ namespace FFOne.Tests
             Assert.That(Sample(6.5f, 6.5f).r, Is.InRange(.5f, .8f));
             stream.MapNumber = 7; // Mandark's House shares the outdoor tile.
             Assert.That(Sample(6.5f, 6.5f), Is.EqualTo(Color.white));
+            stream.MapNumber = 127;
+            Assert.That(Sample(15.5f, 9.5f).r, Is.EqualTo(.68f));
+            stream.MapNumber = 151;
+            Assert.That(Sample(15.5f, 9.5f), Is.EqualTo(Color.white));
         }
 
         [TestCase("map_12_01", .0036f)]
@@ -928,14 +1107,14 @@ namespace FFOne.Tests
                 LifecycleTest.Invoke(projection, "LateUpdate");
                 Assert.That(skybox.material.GetFloat("_FusionStarScale"), Is.EqualTo(z == 1 ? 1f : .5f));
                 Assert.That(camera.clearFlags, Is.EqualTo(CameraClearFlags.Skybox));
-                Assert.AreEqual(density > 0, RenderSettings.fog);
-                Assert.That(RenderSettings.fogDensity, Is.EqualTo(density).Within(.000001f));
-                Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.EqualTo(density).Within(.000001f));
+                Assert.AreEqual(previousFog, RenderSettings.fog);
+                Assert.AreEqual(previousDensity, RenderSettings.fogDensity);
+                Assert.That(projection.CameraLighting().Fog.w, Is.EqualTo(density).Within(.000001f));
                 if (id == "map_12_01")
                 {
-                    Assert.That(RenderSettings.fogColor.g, Is.EqualTo(.5803922f).Within(.00001f));
+                    Assert.That(projection.CameraLighting().Fog.y, Is.EqualTo(.5803922f).Within(.00001f));
                     Assert.That(camera.backgroundColor.r, Is.EqualTo(.29411766f).Within(.00001f));
-                    Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight").z,
+                    Assert.That(projection.CameraLighting().Light.z,
                         Is.EqualTo(.5921569f * .6f + .4f).Within(.00001f));
                 }
                 // Edit Mode does not run the player's scene unload sequence.
@@ -943,7 +1122,7 @@ namespace FFOne.Tests
                     .Invoke(projection, new object[] { scene });
                 LifecycleTest.Invoke(projection, "LateUpdate");
                 Assert.AreEqual(initial, skybox.material);
-                Assert.That(RenderSettings.fogDensity, Is.EqualTo(density).Within(.000001f));
+                Assert.That(projection.CameraLighting().Fog.w, Is.EqualTo(density).Within(.000001f));
             }
             finally
             {
@@ -957,10 +1136,10 @@ namespace FFOne.Tests
             var cameraFog = new Color(.2f, .4f, .6f, 1);
             Apply(District(1, 1, .8f, cameraFog, Color.cyan, Color.green),
                 District(3, 3, .3f, Color.red, Color.red, Color.red));
-            Assert.That(RenderSettings.fogColor, Is.EqualTo(cameraFog));
+            Assert.That((Vector3)projection.CameraLighting().Fog, Is.EqualTo((Vector3)(Vector4)cameraFog));
             Assert.That(camera.backgroundColor, Is.EqualTo(Color.cyan));
-            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(new Vector4(.4f, 1, .4f, 1)));
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.EqualTo(.004f).Within(.000001));
+            Assert.That(projection.CameraLighting().Light, Is.EqualTo(new Vector4(.4f, 1, .4f, 1)));
+            Assert.That(projection.CameraLighting().Fog.w, Is.EqualTo(.004f).Within(.000001));
         }
 
         [Test]
@@ -1004,17 +1183,16 @@ namespace FFOne.Tests
             camera.farClipPlane = 340;
             Apply(District(1, 1, .2f, Color.red, Color.black, Color.red),
                 District(2, 2, .8f, Color.blue, Color.white, Color.blue));
-            Assert.AreEqual(new Color(.5f, 0, .5f), RenderSettings.fogColor);
+            Assert.AreEqual(new Vector3(.5f, 0, .5f), (Vector3)projection.CameraLighting().Fog);
             Assert.AreEqual(Color.gray, camera.backgroundColor);
             float minimum = Mathf.Sqrt(-Mathf.Log(.02f)) / camera.farClipPlane;
-            Assert.That(RenderSettings.fogDensity, Is.EqualTo(minimum).Within(.000001f));
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.EqualTo(minimum).Within(.000001f));
+            Assert.That(projection.CameraLighting().Fog.w, Is.EqualTo(minimum).Within(.000001f));
 
             camera.transform.position = stream.Anchor;
             LifecycleTest.Invoke(projection, "LateUpdate");
-            Assert.False(RenderSettings.fog);
+            Assert.AreEqual(previousFog, RenderSettings.fog);
             Assert.AreEqual(Color.white, camera.backgroundColor);
-            Assert.AreEqual(Vector4.zero, Shader.GetGlobalVector("_FFWorldFog"));
+            Assert.AreEqual(Vector4.zero, projection.CameraLighting().Fog);
         }
 
         [Test]
@@ -1030,8 +1208,12 @@ namespace FFOne.Tests
             Shader.SetGlobalVector("_FFWorldFog", oldFog);
             Shader.SetGlobalVector("_FFWorldAmbienceLight", oldLight);
             Apply(District(1, 1, .8f, Color.red, Color.blue, Color.green));
-            Assert.True(RenderSettings.fog);
+            Assert.Greater(projection.CameraLighting().Fog.w, 0);
+            Assert.False(RenderSettings.fog);
+            Assert.AreEqual(oldFog, Shader.GetGlobalVector("_FFWorldFog"));
+            Assert.AreEqual(oldLight, Shader.GetGlobalVector("_FFWorldAmbienceLight"));
             LifecycleTest.Invoke(projection, "OnDisable");
+            Assert.Zero(projection.CameraLighting().Fog.w);
             Assert.False(RenderSettings.fog);
             Assert.AreEqual(FogMode.Linear, RenderSettings.fogMode);
             Assert.AreEqual(Color.cyan, RenderSettings.fogColor);
@@ -1043,12 +1225,12 @@ namespace FFOne.Tests
 
         [TestCase(0f)]
         [TestCase(-1f)]
-        public void UnfoggedDongDisablesBothUnityAndNativeShaderFog(float depth)
+        public void UnfoggedDongHasNoFogAndLeavesSceneSettingsAlone(float depth)
         {
             Apply(District(1, 1, depth, Color.green, Color.white, Color.white));
-            Assert.That(RenderSettings.fog, Is.False);
-            Assert.That(RenderSettings.fogDensity, Is.Zero);
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.Zero);
+            Assert.AreEqual(previousFog, RenderSettings.fog);
+            Assert.AreEqual(previousDensity, RenderSettings.fogDensity);
+            Assert.Zero(projection.CameraLighting().Fog.w);
         }
 
         [Test]
@@ -1066,8 +1248,8 @@ namespace FFOne.Tests
                 Apply(District(1, 1, .5f, rawFog, Color.gray, Color.white),
                     District(3, 3, 1, Color.red, Color.green, Color.blue, other));
                 Assert.Less(camera.projectionMatrix.m22, -1.00001f);
-                Assert.That(RenderSettings.fogColor, Is.EqualTo(rawFog));
-                Assert.That(Shader.GetGlobalVector("_FFWorldFog"), Is.EqualTo(new Vector4(.1f, .3f, .5f, .0025f)));
+                Assert.That(RenderSettings.fogColor, Is.EqualTo(previousFogColor));
+                Assert.That(projection.CameraLighting().Fog, Is.EqualTo(new Vector4(.1f, .3f, .5f, .0025f)));
                 Assert.AreSame(material.shader, skybox.material.shader);
                 Assert.AreNotSame(material, skybox.material);
                 Assert.AreEqual(original, material.GetColor("_Tint"));
@@ -1116,18 +1298,23 @@ namespace FFOne.Tests
         {
             var graphics = new Newtonsoft.Json.Linq.JObject { ["ambient_occlusion"] = true, ["glow"] = false };
             projection.ApplyGraphics(graphics);
-            var volume = cameraOwner.GetComponent<Volume>();
-            Assert.True(volume.profile.TryGet<UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusionVolumeOverride>(out var ao));
+            var volume = cameraOwner.GetComponentInChildren<Volume>();
+            Assert.True(volume.profile.TryGet<ScreenSpaceAmbientOcclusionVolumeOverride>(out var ao));
             Assert.True(ao.IsActive() && ao.afterOpaque);
-            Assert.AreEqual(0, volume.weight);
-            RenderCamera("BeforeRender", camera);
+            var portrait = targetOwner.AddComponent<Camera>();
+            int mask = 1 << volume.gameObject.layer;
+            Assert.AreNotEqual(0, camera.GetUniversalAdditionalCameraData().volumeLayerMask & mask);
+            Assert.Zero(portrait.GetUniversalAdditionalCameraData().volumeLayerMask & mask);
             Assert.AreEqual(1, volume.weight);
-            RenderCamera("AfterRender", camera);
-            Assert.AreEqual(0, volume.weight);
             graphics["ambient_occlusion"] = false;
             projection.ApplyGraphics(graphics);
             Assert.False(ao.IsActive());
-            Assert.That(cameraOwner.GetComponents<Volume>(), Has.Length.EqualTo(1));
+            LifecycleTest.Invoke(projection, "OnDisable");
+            Assert.False(volume.enabled);
+            Assert.Zero(camera.GetUniversalAdditionalCameraData().volumeLayerMask & mask);
+            LifecycleTest.Invoke(projection, "OnEnable");
+            Assert.True(volume.enabled);
+            Assert.That(cameraOwner.GetComponentsInChildren<Volume>(), Has.Length.EqualTo(1));
         }
 
         [TestCase(1, LightShadows.Hard, 1024, 2, 30)]
@@ -1140,32 +1327,74 @@ namespace FFOne.Tests
             stream.sun.type = LightType.Directional;
             stream.sun.shadows = LightShadows.None;
             var portrait = targetOwner.AddComponent<Camera>();
-            portrait.enabled = false;
+            PreviewRenderQuality.Configure(portrait);
+            var data = camera.GetUniversalAdditionalCameraData();
+            var previewData = portrait.GetUniversalAdditionalCameraData();
             projection.Configure(stream, false);
-            var pipeline = (UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
-            var previous = (pipeline.mainLightShadowmapResolution, pipeline.shadowCascadeCount, pipeline.shadowDistance);
+            var source = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/World/Settings/RenderPipeline.asset");
+            var previous = QualitySettings.renderPipeline;
+            var original = (source.mainLightShadowmapResolution, source.shadowCascadeCount, source.shadowDistance);
             var graphics = new Newtonsoft.Json.Linq.JObject { ["shadow"] = quality, ["glow"] = false };
-            projection.ApplyGraphics(graphics);
-            RenderCamera("BeforeRender", portrait);
-            Assert.That(stream.sun.shadows, Is.EqualTo(LightShadows.None));
-            RenderCamera("AfterRender", portrait);
-            RenderCamera("BeforeRender", camera);
-            Assert.That(stream.sun.shadows, Is.EqualTo(shadows));
-            Assert.That(pipeline.mainLightShadowmapResolution, Is.EqualTo(resolution));
-            Assert.That(pipeline.shadowDistance, Is.EqualTo(distance));
-            Assert.That(pipeline.shadowCascadeCount, Is.EqualTo(cascades));
-            RenderCamera("AfterRender", camera);
-            Assert.That((pipeline.mainLightShadowmapResolution, pipeline.shadowCascadeCount, pipeline.shadowDistance), Is.EqualTo(previous));
-            Assert.That(stream.sun.shadows, Is.EqualTo(LightShadows.None));
-            graphics["shadow"] = 0;
-            projection.ApplyGraphics(graphics);
-            var cameraData = camera.GetUniversalAdditionalCameraData();
-            Assert.True(cameraData.renderShadows);
-            RenderCamera("BeforeRender", camera);
-            Assert.False(cameraData.renderShadows);
-            Assert.That(stream.sun.shadows, Is.EqualTo(LightShadows.None));
-            RenderCamera("AfterRender", camera);
-            Assert.True(cameraData.renderShadows);
+            ApplyGraphics(graphics);
+            stream.UsePipeline(source);
+            var runtime = (UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
+            try
+            {
+                Assert.AreNotSame(source, runtime);
+                Assert.True(data.renderShadows);
+                Assert.False(previewData.renderShadows);
+                Assert.AreEqual(shadows, stream.sun.shadows);
+                Assert.AreEqual(resolution, runtime.mainLightShadowmapResolution);
+                Assert.AreEqual(distance, runtime.shadowDistance);
+                Assert.AreEqual(cascades, runtime.shadowCascadeCount);
+                Assert.AreEqual(original, (source.mainLightShadowmapResolution, source.shadowCascadeCount, source.shadowDistance));
+
+                graphics["shadow"] = 0;
+                ApplyGraphics(graphics);
+                Assert.False(data.renderShadows);
+                Assert.AreEqual(LightShadows.None, stream.sun.shadows);
+                LifecycleTest.Invoke(projection, "OnDisable");
+                Assert.True(data.renderShadows);
+                LifecycleTest.Invoke(projection, "OnEnable");
+                Assert.False(data.renderShadows);
+                graphics["shadow"] = 1;
+                ApplyGraphics(graphics);
+                Assert.True(data.renderShadows);
+                Assert.False(previewData.renderShadows);
+                Assert.AreEqual(30, runtime.shadowDistance);
+                Assert.AreSame(runtime, QualitySettings.renderPipeline);
+            }
+            finally { stream.ReleasePipeline(); }
+            Assert.False(runtime);
+            Assert.AreEqual(previous, QualitySettings.renderPipeline);
+        }
+
+        [Test]
+        public void SunDaylightUsesAuthoredStrengthAndOnlyFollowsTheCurrentView()
+        {
+            stream.sun = targetOwner.AddComponent<Light>();
+            stream.sun.type = LightType.Directional;
+            stream.sun.shadowStrength = .65f;
+            var original = stream.sun.transform.rotation;
+            var morning = new WorldDaylight(6.7f, 7, .65f);
+            stream.SetSun(camera, morning, LightShadows.Soft);
+            float strength = stream.sun.shadowStrength;
+            Assert.That(strength, Is.InRange(.001f, .649f));
+            var rotation = stream.sun.transform.rotation;
+            Assert.AreNotEqual(original, rotation);
+            stream.SetSun(camera, morning, LightShadows.Soft);
+            Assert.AreEqual(strength, stream.sun.shadowStrength);
+            var other = targetOwner.AddComponent<Camera>();
+            stream.View = other;
+            stream.ReleaseSun(camera);
+            stream.SetSun(camera, default, LightShadows.None);
+            Assert.AreEqual(rotation, stream.sun.transform.rotation);
+            Assert.AreEqual(LightShadows.Soft, stream.sun.shadows);
+            stream.SetSun(other, new WorldDaylight(23, 7, .65f), LightShadows.Soft);
+            Assert.AreEqual(LightShadows.None, stream.sun.shadows);
+            Assert.AreEqual(original, stream.sun.transform.rotation);
+            stream.ReleaseSun(other);
+            Assert.AreEqual(.65f, stream.sun.shadowStrength);
         }
 
         [TestCase(1000f)]
@@ -1271,33 +1500,202 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void PortraitCameraDisablesWorldFogAndTintAndRestoresBothUniforms()
+        public void PortraitCameraKeepsNeutralLightingBetweenWorldRenders()
         {
-            Apply(District(1, 1, .6f, Color.green, Color.gray, Color.white));
-            var portrait = targetOwner.AddComponent<Camera>(); portrait.enabled = false;
-            var previous = new Vector4(.1f, .2f, .3f, .4f);
-            Shader.SetGlobalVector("_FFWorldFog", previous);
-            var light = new Vector4(.6f, .8f, .7f, 1);
-            Shader.SetGlobalVector("_FFWorldAmbienceLight", light);
-            RenderCamera("BeforeRender", portrait);
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.Zero);
-            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(Vector4.one));
-            RenderCamera("AfterRender", portrait);
-            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(light));
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog"), Is.EqualTo(previous));
-            // Offscreen portraits can render before the next LateUpdate, while
-            // the global uniform still contains the previous frame's world fog.
-            camera.transform.position = stream.Anchor;
-            RenderCamera("BeforeRender", portrait);
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.Zero);
-            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(Vector4.one));
-            RenderCamera("AfterRender", portrait);
-            Assert.That(Shader.GetGlobalVector("_FFWorldAmbienceLight"), Is.EqualTo(light));
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog"), Is.EqualTo(previous));
-            RenderCamera("BeforeRender", camera);
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog").w, Is.EqualTo(.003f).Within(.000001));
-            RenderCamera("AfterRender", camera);
-            Assert.That(Shader.GetGlobalVector("_FFWorldFog"), Is.EqualTo(previous));
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Requires a graphics device.");
+            var portrait = targetOwner.AddComponent<Camera>();
+            portrait.enabled = false;
+            PreviewRenderQuality.Configure(portrait);
+            portrait.transform.position = camera.transform.position;
+            portrait.cullingMask = 1 << CameraLayers.Portrait;
+            camera.cullingMask = 1 << 26;
+            camera.allowHDR = false;
+            var target = RenderTexture.GetTemporary(64, 64, 24);
+            Texture2D pixel = null;
+            var material = new Material(Shader.Find("FFOne/WorldTerrainGrass"));
+            var oldTarget = RenderTexture.active;
+            bool asynchronous = ShaderUtil.allowAsyncCompilation;
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                foreach (int layer in new[] { 26, CameraLayers.Portrait })
+                {
+                    var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    quad.transform.SetParent(targetOwner.transform, false);
+                    quad.transform.position = camera.transform.position + Vector3.forward * 3;
+                    quad.layer = layer;
+                    quad.GetComponent<MeshRenderer>().sharedMaterial = material;
+                }
+                float Minimum(Color value) => Mathf.Min(value.r, Mathf.Min(value.g, value.b));
+                Color Draw(Camera view)
+                {
+                    RenderPipeline.SubmitRenderRequest(view, new UniversalRenderPipeline.SingleCameraRequest { destination = target });
+                    pixel ??= new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                    RenderTexture.active = target;
+                    pixel.ReadPixels(new Rect(32, 32, 1, 1), 0, 0);
+                    return pixel.GetPixel(0, 0);
+                }
+
+                Apply(District(1, 1, 0, Color.black, Color.black, Color.green));
+                var green = Draw(camera);
+                Assert.That(green.g - green.r, Is.GreaterThan(.4f));
+                Assert.That(Minimum(Draw(portrait)), Is.GreaterThan(.9f));
+                Assert.That(Draw(camera), Is.EqualTo(green));
+                Apply(District(1, 1, 200, Color.red, Color.black, Color.green));
+                var red = Draw(camera);
+                Assert.That(red.r - red.g, Is.GreaterThan(.8f));
+                Assert.That(Minimum(Draw(portrait)), Is.GreaterThan(.9f));
+                Assert.That(Draw(camera), Is.EqualTo(red));
+                projection.enabled = false;
+                Assert.That(Minimum(Draw(camera)), Is.GreaterThan(.9f));
+                projection.enabled = true;
+                Assert.That(Draw(camera), Is.EqualTo(red));
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = asynchronous;
+                RenderTexture.active = oldTarget;
+                Object.DestroyImmediate(material);
+                Object.DestroyImmediate(pixel);
+                RenderTexture.ReleaseTemporary(target);
+            }
+        }
+
+        [TestCase(2000)]
+        [TestCase(3000)]
+        public void PortraitCameraKeepsInkAtNativeResolution(int queue)
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Requires a graphics device.");
+            var portrait = targetOwner.AddComponent<Camera>();
+            PreviewRenderQuality.Configure(portrait);
+            portrait.enabled = false;
+            portrait.cullingMask = 1 << CameraLayers.Avatar;
+            portrait.clearFlags = CameraClearFlags.SolidColor;
+            portrait.backgroundColor = Color.black;
+            var model = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            model.transform.SetParent(targetOwner.transform, false);
+            model.transform.localPosition = Vector3.forward * 1.7f;
+            model.layer = CameraLayers.Avatar;
+            var material = new Material(Shader.Find("FFOne/NativeToon")) { renderQueue = queue };
+            material.SetColor("_OutlineColor", Color.magenta);
+            material.SetFloat("_Outline", .05f);
+            model.GetComponent<Renderer>().sharedMaterial = material;
+            float previous = Shader.GetGlobalFloat("_FFOneDisableToon");
+            try
+            {
+                Shader.SetGlobalFloat("_FFOneDisableToon", 0);
+                stream.UsePipeline(AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/World/Settings/RenderPipeline.asset"));
+                var runtime = (UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
+                var native = CaptureLighting("preview-ink-" + queue, 128, 128, portrait);
+                Assert.Greater(native.Count(c => c.r > 200 && c.g < 50 && c.b > 200), 100);
+                runtime.renderScale = .5f;
+                CollectionAssert.AreEqual(native, CaptureLighting(null, 128, 128, portrait));
+            }
+            finally
+            {
+                stream.ReleasePipeline();
+                Shader.SetGlobalFloat("_FFOneDisableToon", previous);
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        [Test]
+        public void WorldCameraSwitchPreservesRenderedShadowAndPreviewLight()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Requires a graphics device.");
+            const int size = 128, center = size / 2 * size + size / 2;
+            const int worldLayer = 26;
+            var originalSun = RenderSettings.sun;
+            // Leave headroom for the direct light above the scene's ambient probe.
+            var material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            material.SetColor("_BaseColor", new Color(.22f, .22f, .22f));
+            var origin = new Vector3(768, 40, 768);
+            var portrait = targetOwner.AddComponent<Camera>();
+            PreviewRenderQuality.Configure(portrait);
+            portrait.enabled = false;
+            portrait.cullingMask = 1 << CameraLayers.Portrait;
+            camera.cullingMask = 1 << worldLayer;
+            foreach (var view in new[] { camera, portrait })
+            {
+                view.transform.SetPositionAndRotation(origin + Vector3.up * 8, Quaternion.Euler(90, 0, 0));
+                view.orthographic = true;
+                view.orthographicSize = 4;
+                view.allowHDR = false;
+                view.allowMSAA = false;
+                view.clearFlags = CameraClearFlags.SolidColor;
+                view.backgroundColor = Color.black;
+            }
+
+            Light Sun(int mask, Color color)
+            {
+                var sun = new GameObject("Directional light").AddComponent<Light>();
+                sun.transform.SetParent(targetOwner.transform, true);
+                sun.type = LightType.Directional;
+                sun.cullingMask = mask;
+                sun.intensity = 20;
+                sun.color = color;
+                sun.transform.forward = new Vector3(1, -1, 0);
+                return sun;
+            }
+            try
+            {
+                foreach (int layer in new[] { worldLayer, CameraLayers.Portrait })
+                {
+                    var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                    ground.layer = layer;
+                    ground.transform.SetParent(targetOwner.transform, true);
+                    ground.transform.position = origin;
+                    ground.GetComponent<Renderer>().sharedMaterial = material;
+                }
+                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cube.transform.SetParent(targetOwner.transform, true);
+                cube.transform.position = origin + new Vector3(-2, 2, 0);
+                cube.layer = worldLayer;
+                cube.GetComponent<Renderer>().sharedMaterial = material;
+                stream.sun = Sun(CameraLayers.WorldMask, Color.red);
+                Sun(CameraLayers.PreviewMask, Color.blue);
+                RenderSettings.sun = stream.sun;
+                projection.Configure(stream, false);
+                var graphics = new Newtonsoft.Json.Linq.JObject { ["shadow"] = 1, ["glow"] = false, ["ambient_occlusion"] = false };
+                ApplyGraphics(graphics);
+                stream.UsePipeline(AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/World/Settings/RenderPipeline.asset"));
+                var shadow = CaptureLighting("world-shadow", size, size)[center];
+                var preview = CaptureLighting("preview-light", size, size, portrait)[center];
+                var again = CaptureLighting("world-return", size, size)[center];
+                graphics["shadow"] = 0;
+                ApplyGraphics(graphics);
+                var clear = CaptureLighting("world-shadow-off", size, size)[center];
+                Assert.That(preview.b - preview.r, Is.GreaterThan(60));
+                Assert.That(clear.r - clear.b, Is.GreaterThan(60));
+                Assert.That(clear.r - shadow.r, Is.GreaterThan(40));
+                Assert.That(again.r, Is.EqualTo(shadow.r).Within(2));
+            }
+            finally
+            {
+                RenderSettings.sun = originalSun;
+                stream.ReleasePipeline();
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        [Test]
+        public void CameraMasksIsolateTheSunFromPreviewAndShipLights()
+        {
+            var scene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/Bootstrap/Main.unity");
+            try
+            {
+                var roots = scene.GetRootGameObjects();
+                var world = roots.SelectMany(root => root.GetComponentsInChildren<WorldStreamer>(true)).Single();
+                var preview = roots.SelectMany(root => root.GetComponentsInChildren<Light>(true))
+                    .Single(light => (light.cullingMask & CameraLayers.PreviewMask) != 0);
+                Assert.True(world.sun.transform.IsChildOf(world.transform));
+                Assert.AreEqual(CameraLayers.WorldMask, world.sun.cullingMask);
+                Assert.AreEqual(CameraLayers.PreviewMask, preview.cullingMask);
+                Assert.AreEqual(LightShadows.None, preview.shadows);
+                Assert.Zero(preview.cullingMask & world.sun.cullingMask);
+                Assert.Zero((preview.cullingMask | world.sun.cullingMask) & (1 << CameraLayers.Ship));
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
         }
 
         [TestCase("10cc74a600637bc43a4b68a760711215", "SkinnedToonShading_blendSrcalphaInvsrcalpha")]
@@ -1317,9 +1715,5 @@ namespace FFOne.Tests
             try { Assert.That(material.GetFloat("_FixedFogMode"), Is.Zero); }
             finally { Object.DestroyImmediate(material); }
         }
-
-        void RenderCamera(string method, Camera view) => typeof(WorldCameraProjection)
-            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
-            .Invoke(projection, new object[] { default(ScriptableRenderContext), view });
     }
 }

@@ -62,10 +62,11 @@ Shader "FFOne/WaterFlow"
                 return o;
             }
 
-            // Threshold the existing looping foam texture into broad painted patches.
+            // The foam threshold was tuned on the base alpha. This texture also
+            // supplies mip-filtered colour to NativeWorld waterfall surfaces.
             float FoamNoise(float2 uv)
             {
-                return SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv).a;
+                return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).a;
             }
 
             half4 Drop(float2 p, float life)

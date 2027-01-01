@@ -1,0 +1,30 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="Preset" src="NanoPresetSlot.uxml" />
+  <ui:VisualElement class="nano-preset-modal">
+    <ui:VisualElement class="nano-preset-dialog">
+      <ui:Label class="ff-label nano-preset-choose" picking-mode="Ignore" />
+      <ui:VisualElement class="nano-preset-cost" picking-mode="Ignore">
+        <ui:Image class="nano-preset-item" scale-mode="ScaleToFit" picking-mode="Ignore" />
+        <ui:Label class="ff-label nano-preset-price" picking-mode="Ignore" />
+      </ui:VisualElement>
+      <ui:Instance template="Preset" class="nano-preset-row" picking-mode="Ignore" />
+      <ui:Instance template="Preset" class="nano-preset-row" picking-mode="Ignore" />
+      <ui:Instance template="Preset" class="nano-preset-row" picking-mode="Ignore" />
+      <ui:VisualElement class="nano-converter-options">
+        <ui:Button class="ff-button ff-button--primary nano-converter-option">
+          <ui:VisualElement class="nano-style-icon nano-style-adaptium" picking-mode="Ignore" />
+          <ui:Label class="ff-label nano-style-name" picking-mode="Ignore" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-button--primary nano-converter-option">
+          <ui:VisualElement class="nano-style-icon nano-style-blastons" picking-mode="Ignore" />
+          <ui:Label class="ff-label nano-style-name" picking-mode="Ignore" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-button--primary nano-converter-option">
+          <ui:VisualElement class="nano-style-icon nano-style-cosmix" picking-mode="Ignore" />
+          <ui:Label class="ff-label nano-style-name" picking-mode="Ignore" />
+        </ui:Button>
+      </ui:VisualElement>
+      <ui:Button class="ff-button ff-button--primary nano-preset-cancel" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>

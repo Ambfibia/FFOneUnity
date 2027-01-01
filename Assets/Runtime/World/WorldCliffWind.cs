@@ -23,10 +23,23 @@ namespace FFOne.World
         const int Segments = 28;
         readonly WorldCastBuffer hits = new();
         readonly List<Gust> gusts = new();
+        readonly WorldWind windField = new();
+        float overrideUntil;
+        int overrideStrength;
+
+        internal void OverrideWind(int strength)
+        {
+            overrideStrength = strength;
+            overrideUntil = Time.realtimeSinceStartup + 60;
+        }
+        bool usingWeather;
+        float ribbonFade;
         readonly List<Vector3> vertices = new();
         readonly List<Color32> colors = new();
         readonly List<int> triangles = new();
         WorldStreamer stream;
+        Camera view;
+        WorldCameraProjection projection;
         MeshRenderer ribbons;
         Mesh mesh;
         AudioSource source;
@@ -58,10 +71,25 @@ namespace FFOne.World
         void LateUpdate()
         {
             var anchor = stream.Anchor;
-            if (!stream.isActiveAndEnabled || !stream.View || stream.Tutorial || !string.IsNullOrEmpty(stream.LastError) ||
-                RetrobutionMapLayout.Zone(stream.MapNumber, anchor) != RetrobutionMapLayout.Future)
+            if (view != stream.View)
             {
-                if (version != -1) Clear();
+                view = stream.View;
+                projection = view ? view.GetComponent<WorldCameraProjection>() : null;
+            }
+            bool weather = Time.realtimeSinceStartup < overrideUntil ||
+                stream.WindEnabled && !(projection && projection.IsCave(anchor));
+            if (usingWeather != weather) Clear();
+            if (!stream.isActiveAndEnabled || !stream.View || stream.Tutorial || !string.IsNullOrEmpty(stream.LastError) ||
+                !weather && RetrobutionMapLayout.Zone(stream.MapNumber, anchor) != RetrobutionMapLayout.Future)
+            {
+                if (version != -1 || usingWeather) Clear();
+                return;
+            }
+
+            if (weather)
+            {
+                usingWeather = true;
+                DrawWeather(anchor, stream.View.transform.position);
                 return;
             }
 
@@ -69,6 +97,34 @@ namespace FFOne.World
                 SampleWater(anchor);
 
             UpdateGusts(anchor, stream.View.transform.position);
+        }
+
+        void DrawWeather(Vector3 anchor, Vector3 eye)
+        {
+            int? command = Time.realtimeSinceStartup < overrideUntil ? overrideStrength : null;
+            float gain = windField.Advance(WorldSimulationClock.Seconds, Time.deltaTime, wind ? wind.length : 0, command);
+            SetVolume(gain);
+            ribbonFade = Mathf.MoveTowards(ribbonFade, windField.ShowRibbons ? 1 : 0, Time.deltaTime * 2);
+            if (ribbonFade <= 0 || !ribbon || stream.ParticleQuality < 2)
+            {
+                ribbons.enabled = false;
+                return;
+            }
+
+            vertices.Clear();
+            colors.Clear();
+            triangles.Clear();
+            float yaw = windField.Heading;
+            var rotation = Quaternion.Euler(0, yaw, 0);
+            // Stagger the strokes across world-space lanes. Their speed, not
+            // the player's motion or the frame rate, advances the wave.
+            for (int i = 0; i < 7; i++)
+            {
+                float seed = Mathf.Repeat(i * .618f, 1);
+                var center = anchor + rotation * new Vector3((i - 3) * 1.8f, 1 + 3 * seed, 0);
+                DrawGust(new Gust(center, seed, yaw, 4), eye, ribbonFade);
+            }
+            UploadRibbons();
         }
 
         void UpdateGusts(Vector3 anchor, Vector3 eye)
@@ -87,6 +143,12 @@ namespace FFOne.World
                 float fade = Mathf.InverseLerp(Radius, Radius - 16, distance) * Mathf.InverseLerp(3, 10, offset.y);
                 DrawGust(gust, eye, fade);
             }
+            UploadRibbons();
+            UpdateSound(Mathf.InverseLerp(43, 21, nearest));
+        }
+
+        void UploadRibbons()
+        {
             ribbons.enabled = vertices.Count > 0;
             if (ribbons.enabled)
             {
@@ -95,14 +157,18 @@ namespace FFOne.World
                 mesh.SetColors(colors);
                 mesh.SetTriangles(triangles, 0);
             }
-            UpdateSound(Mathf.InverseLerp(43, 21, nearest));
         }
 
         void UpdateSound(float target)
         {
             exposure = Mathf.MoveTowards(exposure, target, Time.unscaledDeltaTime * .7f);
+            SetVolume(volume * Mathf.SmoothStep(0, 1, exposure));
+        }
+
+        void SetVolume(float level)
+        {
             float gain = Audio ? Audio.WorldAmbienceGain : 0;
-            source.volume = gain * volume * Mathf.SmoothStep(0, 1, exposure);
+            source.volume = gain * level;
             if (source.volume > 0 && wind)
             {
                 if (!source.isPlaying) source.Play();
@@ -158,11 +224,11 @@ namespace FFOne.World
             public readonly float Seed;
             readonly Vector3 reach;
 
-            public Gust(Vector3 center, float seed)
+            public Gust(Vector3 center, float seed, float heading = Heading, float spread = Spread)
             {
                 Center = center;
                 Seed = seed;
-                float yaw = Heading + (2 * seed - 1) * Spread;
+                float yaw = heading + (2 * seed - 1) * spread;
                 var rotation = Quaternion.Euler(0, yaw, 0);
                 reach = rotation * Vector3.forward * (7 + 4 * Mathf.Repeat(seed * 13, 1));
                 Side = rotation * Vector3.right;
@@ -179,7 +245,8 @@ namespace FFOne.World
 
         void DrawGust(Gust gust, Vector3 eye, float fade)
         {
-            float phase = Mathf.Repeat(WorldSimulationClock.Seconds + 13 * gust.Seed, 3.8f + gust.Seed * 2);
+            float time = usingWeather ? windField.Phase * .42f : WorldSimulationClock.Seconds;
+            float phase = Mathf.Repeat(time + 13 * gust.Seed, 3.8f + gust.Seed * 2);
             float head = phase / (2 + gust.Seed);
             if (head >= 1.6f || fade <= 0) return;
             Stroke(gust, eye, head, .6f, .12f, .72f * fade, Vector3.zero);
@@ -218,6 +285,9 @@ namespace FFOne.World
 
         void Clear()
         {
+            usingWeather = false;
+            windField.Stop();
+            ribbonFade = 0;
             version = -1;
             exposure = 0;
             gusts.Clear();
@@ -229,7 +299,11 @@ namespace FFOne.World
             }
         }
 
-        void OnDisable() => Clear();
+        void OnDisable()
+        {
+            overrideUntil = 0;
+            Clear();
+        }
 
         void OnDestroy()
         {

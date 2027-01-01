@@ -22,7 +22,10 @@ namespace FFOne.Editor
         const string Prefix = "FFOne.LegacyAnimations=";
         static readonly AnimationAddon addon = new AnimationAddon();
 
+        // glTFast clears its add-on registry during SubsystemRegistration.
+        // Imports after entering Play Mode still need the Animator clips.
         [InitializeOnLoadMethod]
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
         static void Register() => ImportAddonRegistry.RegisterImportAddon(addon);
 
         void OnPreprocessAsset()

@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.AMD;
@@ -25,20 +24,37 @@ namespace FFOne.World
         };
         static UnityEngine.NVIDIA.GraphicsDevice checkedDevice;
         static bool dlssOperational;
-        UniversalRenderPipelineAsset active;
         UniversalRenderPipeline pipeline;
-        float previousScale;
-        bool previousMsaa;
-        int choice, preset;
+        int choice, preset, activeMode;
         Vector2Int display;
-        HDRColorBufferPrecision previousPrecision;
-        FSR3Options fsr;
-        DLSSOptions dlss;
-        DLSSQuality previousDlss;
-        FSR3Quality previousFsr;
         int framesUntilValidation;
         bool validResolution;
         bool supported;
+
+        // URP constructs every registered upscaler, even those absent from the quality profile.
+#if UNITY_EDITOR_WIN
+        // Entering Play Mode registers the plug-ins again just before scene load.
+        [UnityEditor.InitializeOnLoadMethod]
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+#endif
+        internal static void ConfigurePlayerUpscalers()
+        {
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+            var registered = UpscalerRegistry.s_RegisteredUpscalers;
+            var device = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12 && FSRUtils.CheckPluginAvailable()
+                ? UnityEngine.AMD.GraphicsDevice.device : null;
+            if (device == null || !device.IsFeatureAvailable(UnityEngine.AMD.GraphicsDeviceFeature.FSRUpscale4))
+                registered.Remove("amd.fsr4");
+#if UNITY_EDITOR
+            // Keep the project's FSR3 and DLSS profiles editable on other development GPUs.
+            if (!Application.isBatchMode) return;
+#endif
+            if (device == null || !device.IsFeatureAvailable(UnityEngine.AMD.GraphicsDeviceFeature.FSRUpscale3))
+                registered.Remove(Ids[2]);
+            if (SystemInfo.graphicsDeviceVendorID != 0x10de)
+                registered.Remove(Ids[3]);
+#endif
+        }
 
         internal static bool Available(int mode)
         {
@@ -48,38 +64,26 @@ namespace FFOne.World
             if (mode == 1) return FSRUtils.IsSupported();
             if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset ||
                 !asset.GetUpscalerOptions(Ids[mode])) return false;
-            // The Windows URP FSR 3 plug-in is only built for Direct3D 12.
-            if (mode == 2 && SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D12) return false;
-            if (mode == 3 && SystemInfo.graphicsDeviceVendorID != 0x10de) return false;
-            if (!UpscalerRegistry.s_RegisteredUpscalers.TryGetValue(Ids[mode], out var entry) ||
-                Activator.CreateInstance(entry.UpscalerType) is not IUpscaler implementation ||
-                !implementation.isSupportedOnDevice) return false;
-            if (mode != 3) return true;
+            // URP already instantiated the registered upscalers. Creating another
+            // DLSSIUpscaler here resets the native slot allocator in the Editor:
+            // cleanup of the old camera then destroys the newly allocated feature.
+            if (mode == 2)
+                return SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12 &&
+                    UnityEngine.AMD.GraphicsDevice.device?.IsFeatureAvailable(UnityEngine.AMD.GraphicsDeviceFeature.FSRUpscale3) == true;
+            if (SystemInfo.graphicsDeviceVendorID != 0x10de) return false;
             var device = UnityEngine.NVIDIA.GraphicsDevice.device;
-            if (device == null) return false;
+            if (device == null || !device.IsFeatureAvailable(UnityEngine.NVIDIA.GraphicsDeviceFeature.DLSS)) return false;
             if (checkedDevice != device)
             {
                 checkedDevice = device;
-#if UNITY_EDITOR
-                // Reloading scripts recreates the managed wrapper, but the exhausted
-                // native DLSS command pool survives until this editor session ends.
-                const string failedKey = "FFOne.DLSS.OutputFailed";
-                if (UnityEditor.SessionState.GetBool(failedKey, false)) return dlssOperational = false;
-#endif
                 dlssOperational = CheckDlssOutput(device);
-                if (!dlssOperational)
-                {
-#if UNITY_EDITOR
-                    UnityEditor.SessionState.SetBool(failedKey, true);
-#endif
-                    Debug.LogWarning("DLSS failed its render check. Keeping native rendering.");
-                }
+                if (!dlssOperational) Debug.LogWarning("DLSS failed its render check. Keeping native rendering.");
             }
             return dlssOperational;
         }
 
         // After a graphics reload NGX can report a valid feature yet leave its UAV
-        // unwritten. Verify a known color once per device, never sample the game.
+        // unwritten. Verify a known color outside of the scene render targets.
         static bool CheckDlssOutput(UnityEngine.NVIDIA.GraphicsDevice device)
         {
             const int width = 1280, height = 720;
@@ -95,6 +99,7 @@ namespace FFOne.World
             var sample = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
             var previous = RenderTexture.active;
             using var cmd = new CommandBuffer { name = "Check DLSS output" };
+            DLSSContext context = null;
             try
             {
                 var init = new DLSSCommandInitializationData
@@ -105,7 +110,7 @@ namespace FFOne.World
                 init.SetFlag(DLSSFeatureFlags.IsHDR, true);
                 init.SetFlag(DLSSFeatureFlags.MVLowRes, true);
                 init.SetFlag(DLSSFeatureFlags.DepthInverted, SystemInfo.usesReversedZBuffer);
-                var context = device.CreateFeature(cmd, init);
+                context = device.CreateFeature(cmd, init);
                 if (context == null) return false;
                 context.executeData = new DLSSCommandExecutionData
                 {
@@ -123,7 +128,6 @@ namespace FFOne.World
                 cmd.ClearRenderTarget(false, true, Color.clear);
                 cmd.SetRenderTarget(BuiltinRenderTextureType.None);
                 device.ExecuteDLSS(cmd, context, textures);
-                device.DestroyFeature(cmd, context);
                 Graphics.ExecuteCommandBuffer(cmd);
                 RenderTexture.active = output;
                 sample.ReadPixels(new Rect(width / 2, height / 2, 1, 1), 0, 0, false);
@@ -132,6 +136,14 @@ namespace FFOne.World
             finally
             {
                 RenderTexture.active = previous;
+                // ReadPixels waits for the recorded evaluation. Release the feature
+                // separately so its native slot stays alive until that work completes.
+                if (context != null)
+                {
+                    cmd.Clear();
+                    device.DestroyFeature(cmd, context);
+                    Graphics.ExecuteCommandBuffer(cmd);
+                }
                 CoreUtils.Destroy(sample);
                 RenderTexture.ReleaseTemporary(output);
                 RenderTexture.ReleaseTemporary(color);
@@ -143,7 +155,7 @@ namespace FFOne.World
         internal void Configure(int mode, int quality)
         {
             if (choice == mode && preset == quality) return;
-            choice = mode;
+            choice = (uint)mode < Ids.Length ? mode : 0;
             preset = Mathf.Clamp(quality, 0, Scales.Length - 1);
             pipeline = null;
         }
@@ -181,67 +193,56 @@ namespace FFOne.World
             try
             {
                 device.UpdateDebugView(snapshot);
+                // URP can omit debug records after a preset change and retain
+                // records for other cameras. Only a matching failure is actionable.
+                bool matched = false;
                 foreach (var feature in snapshot.dlssFeatureInfosSpan)
                 {
                     var config = feature.initData;
                     if (config.outputRTWidth != display.x || config.outputRTHeight != display.y ||
                         config.quality != NvidiaModes[preset]) continue;
+                    matched = true;
                     // A feature can initialize successfully without evaluating a single frame.
                     if (feature.validFeature && feature.execData.subrectWidth > 0 && feature.execData.subrectHeight > 0)
-                        continue;
-                    Debug.LogWarning($"DLSS failed at {display} ({config.quality}). Using native resolution.");
-                    return false;
+                        return true;
                 }
-                return true;
+                if (!matched) return true;
+                Debug.LogWarning($"DLSS failed at {display} ({NvidiaModes[preset]}). Using native resolution.");
+                return false;
             }
             finally { device.DeleteDebugView(snapshot); }
         }
 
-        // Restrict reduced resolution and temporal history to the main game camera.
-        internal bool Begin(Camera view)
+        // URP owns one upscaler per pipeline. Preview cameras use their native
+        // target size, so the selected mode can stay active across camera cuts.
+        internal int Apply(Camera view, UniversalRenderPipelineAsset profile, UniversalRenderPipelineAsset source)
         {
-            if (choice == 0 || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset ||
-                RenderPipelineManager.currentPipeline is not UniversalRenderPipeline urp) return false;
+            if (GraphicsSettings.currentRenderPipeline != profile ||
+                RenderPipelineManager.currentPipeline is not UniversalRenderPipeline urp) return 0;
             if (pipeline != urp)
             {
                 pipeline = urp;
-                supported = Available(choice);
+                supported = choice != 0 && Available(choice);
                 display = default;
-                dlss = supported && choice == 3 ? asset.GetUpscalerOptions(Ids[3]) as DLSSOptions : null;
-                fsr = supported && choice == 2 ? asset.GetUpscalerOptions(Ids[2]) as FSR3Options : null;
+                activeMode = -1;
             }
-            if (!supported || !CanRender(view) || !urp.SetUpscaler(Ids[choice])) return false;
-            active = asset;
-            previousMsaa = view.allowMSAA;
-            previousScale = asset.renderScale;
-            if (choice >= 2) view.allowMSAA = false;
-            previousPrecision = asset.hdrColorBufferPrecision;
-            if (dlss)
+            int mode = supported && CanRender(view) ? choice : 0;
+            if (mode == activeMode) return mode;
+            if (!urp.SetUpscaler(Ids[mode]))
             {
-                previousDlss = dlss.dlssQualityMode;
+                supported = false;
+                mode = 0;
+                urp.SetUpscaler(Ids[0]);
+            }
+            if (mode == 3 && profile.GetUpscalerOptions(Ids[3]) is DLSSOptions dlss)
                 dlss.dlssQualityMode = NvidiaModes[preset];
-                // NGX writes a UAV. Avoid the packed R11G11B10 HDR screen path.
-                asset.hdrColorBufferPrecision = HDRColorBufferPrecision._64Bits;
-            }
-            if (fsr)
-            {
-                previousFsr = fsr.fsr3QualityMode;
+            if (mode == 2 && profile.GetUpscalerOptions(Ids[2]) is FSR3Options fsr)
                 fsr.fsr3QualityMode = AmdModes[preset];
-            }
-            asset.renderScale = Scales[preset];
-            return true;
-        }
-
-        internal void End(Camera view)
-        {
-            if (!active) return;
-            active.renderScale = previousScale;
-            active.hdrColorBufferPrecision = previousPrecision;
-            if (dlss) dlss.dlssQualityMode = previousDlss;
-            if (fsr) fsr.fsr3QualityMode = previousFsr;
-            view.allowMSAA = previousMsaa;
-            if (pipeline == RenderPipelineManager.currentPipeline) pipeline.SetUpscaler(Ids[0]);
-            active = null;
+            // NGX writes a UAV. Avoid the packed R11G11B10 HDR screen path.
+            profile.hdrColorBufferPrecision = mode == 3 ? HDRColorBufferPrecision._64Bits : source.hdrColorBufferPrecision;
+            profile.renderScale = mode == 0 ? source.renderScale : Scales[preset];
+            activeMode = mode;
+            return mode;
         }
     }
 }

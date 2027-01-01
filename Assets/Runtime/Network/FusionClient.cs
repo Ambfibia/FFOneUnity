@@ -250,6 +250,12 @@ namespace FFOne.Network
                     world.Clock = Protocol0104.DecodeWorldTime(frame.Payload);
                     return;
                 }
+                if (frame.PacketType == PacketId.WorldRate)
+                {
+                    if (world?.Clock == null) throw new ProtocolException("World rate without clock.");
+                    world.Clock.Synchronize(frame.Payload);
+                    return;
+                }
                 if (frame.PacketType == ProtocolWorld.SpecialStateSuccess)
                 {
                     var state = ProtocolWorld.ReadSpecialState(frame.Payload);
@@ -329,6 +335,9 @@ namespace FFOne.Network
             byte[] payload = Protocol0104.JumpPayload(x, y, z, angle, velocityX, velocityY, velocityZ, jumpHeight, keys, launchVelocity, jumpKey);
             await shard.SendAsync(PacketId.Jump, payload, cancellationToken).ConfigureAwait(false);
         }
+
+        internal Task SendPoseAsync(PlayerPose pose, CancellationToken cancellationToken) =>
+            SendGameplayAsync(ProtocolWorld.SendPose, pose.Encode(), cancellationToken);
 
         internal Task SendJumpPadAsync(byte[] payload, CancellationToken cancellationToken)
         {

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FFOne.Tutorial;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.ResourceManagement.ResourceProviders;
@@ -19,9 +20,36 @@ namespace FFOne.World
     [RequireComponent(typeof(WorldNeighborWater))]
     public sealed class WorldStreamer : MonoBehaviour
     {
+        // The lease only tracks readiness. Each enabled component owns its
+        // registration and does its own work in the Unity player loop.
+        internal sealed class CellPreparation
+        {
+            internal readonly WorldStreamer Stream;
+            internal int Pending { get; private set; }
+            internal Exception Error { get; private set; }
+            int activationFrame = -1;
+
+            internal CellPreparation(WorldStreamer stream) => Stream = stream;
+
+            internal void Register()
+            {
+                if (activationFrame < 0) activationFrame = Time.frameCount;
+                Pending++;
+            }
+
+            internal void Unregister(Exception error = null)
+            {
+                Error ??= error;
+                Pending--;
+            }
+
+            internal bool TryBegin() => Error == null && Time.frameCount != activationFrame && Stream.TryBeginScenePreparation();
+        }
+
         sealed class Tile
         {
             internal WorldTileReference Reference, Source;
+            internal CellPreparation Preparation;
             internal Scene Scene;
             internal GameObject[] Roots = Array.Empty<GameObject>();
             internal AsyncOperationHandle<SceneInstance> SceneLease;
@@ -90,19 +118,21 @@ namespace FFOne.World
             StartCoroutine(LoadPipeline());
         }
 
-        internal static WorldStreamer ForScene(Scene scene)
+        internal static WorldStreamer ForScene(Scene scene) => PreparationFor(scene)?.Stream;
+
+        internal static CellPreparation PreparationFor(Scene scene)
         {
             string id = WorldTileReference.SceneId(scene.name);
-            WorldStreamer pending = null;
+            CellPreparation pending = null;
             foreach (var stream in active)
             {
                 foreach (var tile in stream.tiles.Values)
                 {
                     if (tile.Scene != default)
                     {
-                        if (tile.Scene == scene) return stream;
+                        if (tile.Scene == scene) return tile.Preparation;
                     }
-                    else if (!tile.Retiring && tile.Source.Id == id) pending = stream;
+                    else if (tile.Source.Id == id) pending = tile.Preparation;
                 }
             }
             return pending;
@@ -119,10 +149,46 @@ namespace FFOne.World
         internal IEnumerable<Scene> PresentedScenes => tiles.Values
             .Where(tile => tile.Ready && !tile.Retiring && tile.Scene.isLoaded).Select(tile => tile.Scene);
         internal bool Tutorial { get; set; }
+        internal bool WindEnabled { get; set; }
 
         public Camera View;
         [SerializeField] internal Material terrainMaterial;
         [SerializeField] internal Light sun;
+        Quaternion authoredRotation;
+        float authoredStrength;
+        LightShadows authoredShadows;
+        bool sunInUse;
+
+        internal void SetSun(Camera camera, WorldDaylight daylight, LightShadows shadows)
+        {
+            if (!sun || View != camera) return;
+            if (!sunInUse)
+            {
+                authoredRotation = sun.transform.rotation;
+                authoredStrength = sun.shadowStrength;
+                authoredShadows = sun.shadows;
+                sunInUse = true;
+            }
+            bool day = daylight.Active && daylight.Day;
+            var rotation = day && daylight.Shadow != Vector3.zero
+                ? Quaternion.LookRotation(-daylight.Shadow) : authoredRotation;
+            float strength = day ? authoredStrength * Mathf.SmoothStep(0, 1, daylight.Sun.y * 12) : authoredStrength;
+            if (daylight.Active && !daylight.Day) shadows = LightShadows.None;
+            if (!sun.transform.rotation.Equals(rotation)) sun.transform.rotation = rotation;
+            if (sun.shadowStrength != strength) sun.shadowStrength = strength;
+            if (sun.shadows != shadows) sun.shadows = shadows;
+        }
+
+        internal void ReleaseSun(Camera camera)
+        {
+            if (!sunInUse || View && View != camera) return;
+            sunInUse = false;
+            if (!sun) return;
+            sun.shadows = authoredShadows;
+            sun.shadowStrength = authoredStrength;
+            sun.transform.rotation = authoredRotation;
+        }
+
         public Vector3 Anchor;
         internal Transform DetachedView { get; set; }
         internal Vector3 ViewAnchor => DetachedView ? DetachedView.position : Anchor;
@@ -167,19 +233,21 @@ namespace FFOne.World
         public int ResidentTiles => tiles.Count;
         public int PendingTiles => tiles.Values.Count(t => !t.Ready || t.Retiring);
         public int PendingSceneLoads => tiles.Values.Count(t => t.SceneRequested && t.SceneLease.IsValid() && !t.SceneLease.IsDone);
-        // Visual animations bind from their own Update. Share one time window across
-        // the incoming scenes so a dense neighbourhood cannot spend it per object.
-        int animationFrame = -1;
-        double animationDeadline;
+        // All incoming cells share one window per frame, including the two
+        // parallel loads at entry or after a teleport.
+        const double PreparationSeconds = .002;
+        int preparationFrame = -1;
+        double preparationDeadline;
 
-        internal bool TryBeginAnimationSetup()
+        bool TryBeginScenePreparation()
         {
-            if (animationFrame != Time.frameCount)
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (preparationFrame != Time.frameCount)
             {
-                animationFrame = Time.frameCount;
-                animationDeadline = Time.realtimeSinceStartupAsDouble + .002;
+                preparationFrame = Time.frameCount;
+                preparationDeadline = now + PreparationSeconds;
             }
-            return Time.realtimeSinceStartupAsDouble < animationDeadline;
+            return now < preparationDeadline;
         }
 
         public int VisualCount { get; private set; }
@@ -189,27 +257,56 @@ namespace FFOne.World
         public string[] LoadedSceneTileIds => PresentedScenes.Select(scene => WorldTileReference.SceneId(scene.name)).OrderBy(id => id).ToArray();
         bool EnvironmentReady => initialized && string.IsNullOrEmpty(LastError) &&
             (neighborWater == null || neighborWater.Ready);
-        public bool IsReady => EnvironmentReady && RequiredTilesReady(false);
+        public bool IsReady => EnvironmentReady && ViewTilesReady(fullView: false);
         // A teleport must also cover the far corners of a wide camera frustum.
-        internal bool DestinationReady => EnvironmentReady && RequiredTilesReady(false, fullView: true);
+        internal bool DestinationReady => EnvironmentReady && ViewTilesReady(fullView: true);
 
         // Entry waits for the full horizon. A distant load or retirement must not freeze
         // a running player. Check both sides of a cell border.
-        internal bool CanMove => initialized && string.IsNullOrEmpty(LastError) && RequiredTilesReady(true);
+        internal bool CanMove => CollisionAreaReady(WorldTilePlan.CollisionMargin);
 
         WorldTilePlan plan;
         readonly List<Tile> retiring = new(MaximumRoots);
 
-        bool RequiredTilesReady(bool movement, bool fullView = false)
+        bool ViewTilesReady(bool fullView)
         {
             plan.Refresh(this, ViewRadius);
             bool covered = false;
-            foreach (var target in movement ? plan.MotorCells : plan.Required)
+            foreach (var target in plan.Required)
             {
                 if (!fullView && target.Distance >= LoadDistance * LoadDistance) break;
-                if (movement && target.Distance > WorldTilePlan.CollisionMarginSquared) break;
                 if (!TilePresented(target.Tile.Id)) return false;
                 covered = true;
+            }
+            return covered;
+        }
+
+        internal bool CollisionAreaReady(float radius)
+        {
+            if (!initialized || !string.IsNullOrEmpty(LastError)) return false;
+            plan.Refresh(this, ViewRadius);
+            bool covered = false;
+            foreach (var target in plan.MotorCells)
+            {
+                if (target.Distance > radius * radius) break;
+                if (!TilePresented(target.Tile.Id)) return false;
+                covered = true;
+            }
+            return covered;
+        }
+
+        // Check a single capped physics step. The plan is ordered by distance to
+        // Anchor, so a farther cell can be the first one reached by the next step.
+        internal bool CanMoveTo(Vector3 next)
+        {
+            if (!CanMove) return false;
+            var grid = WorldTileReference.Grid(next);
+            bool covered = false;
+            foreach (var (tile, _) in plan.MotorCells)
+            {
+                if (tile.DistanceSquared(next) > WorldTilePlan.CollisionMarginSquared) continue;
+                if (!TilePresented(tile.Id)) return false;
+                if (tile.X == grid.x && tile.Z == grid.y) covered = true;
             }
             return covered;
         }
@@ -224,6 +321,13 @@ namespace FFOne.World
         internal void ApplyGraphics(Newtonsoft.Json.Linq.JToken graphics)
         {
             if (graphics == null) return;
+            upscaling.Configure((int?)graphics["upscaler"] ?? 0, (int?)graphics["upscale_preset"] ?? 1);
+            int quality = (int?)graphics["shadow"] ?? 2;
+            if (quality != shadowQuality)
+            {
+                shadowQuality = quality;
+                ApplyShadowQuality();
+            }
             visibility = Mathf.Clamp((float?)graphics["visibility"] ?? 5, 0, 10);
             vegetation = (bool?)graphics["vegetation"] ?? true;
             particleQuality = Mathf.Clamp((int?)graphics["particles"] ?? 2, 0, 3);
@@ -331,18 +435,75 @@ namespace FFOne.World
         ThreadPriority? previousLoadPriority;
         System.Threading.CancellationTokenSource lifetime;
         bool initialized;
-        RenderPipelineAsset previousPipeline, worldPipeline;
+        RenderPipelineAsset previousPipeline;
+        UniversalRenderPipelineAsset worldPipeline, pipelineSource;
+        WorldUpscaling upscaling = new();
+        int shadowQuality = 2;
+        internal LightShadows ShadowMode => shadowQuality switch
+        {
+            0 => LightShadows.None,
+            1 => LightShadows.Hard,
+            _ => LightShadows.Soft
+        };
+
+        internal int ApplyUpscaling(Camera camera) =>
+            worldPipeline && camera == View ? upscaling.Apply(camera, worldPipeline, pipelineSource) : 0;
+
+        FFOne.Content.ContentAssets.Request pipelineRequest, poisonRequest;
 
         IEnumerator LoadPipeline()
         {
-            previousPipeline = QualitySettings.renderPipeline;
-            var pipelineRequest = FFOne.Content.ContentAssets.LoadAsync<RenderPipelineAsset>("World/RenderPipeline");
-            var poisonRequest = FFOne.Content.ContentAssets.LoadAsync<Texture2D>(SurfaceInfection.PoisonTexture);
+            pipelineRequest = FFOne.Content.ContentAssets.AcquireAsync<RenderPipelineAsset>("World/RenderPipeline");
+            poisonRequest = FFOne.Content.ContentAssets.AcquireAsync<Texture2D>(SurfaceInfection.PoisonTexture);
             yield return pipelineRequest;
             yield return poisonRequest;
-            worldPipeline = pipelineRequest.asset as RenderPipelineAsset;
-            if (worldPipeline) QualitySettings.renderPipeline = worldPipeline;
+            if (pipelineRequest.asset is UniversalRenderPipelineAsset source) UsePipeline(source);
             initialized = true;
+        }
+
+        internal void UsePipeline(UniversalRenderPipelineAsset source)
+        {
+            previousPipeline = QualitySettings.renderPipeline;
+            pipelineSource = source;
+            worldPipeline = Instantiate(source);
+            // The options are sub-assets. Cloning the pipeline alone still
+            // leaves the DLSS and FSR quality controls pointing at the originals.
+            var options = worldPipeline.upscalerOptions;
+            for (int i = 0; i < options.Count; i++)
+                if (options[i]) options[i] = Instantiate(options[i]);
+            ApplyShadowQuality();
+            QualitySettings.renderPipeline = worldPipeline;
+        }
+
+        internal void ReleasePipeline()
+        {
+            if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline ||
+                GetComponent<WorldBenchmark>()?.Running == true))
+                QualitySettings.renderPipeline = previousPipeline;
+            if (worldPipeline)
+            {
+                foreach (var option in worldPipeline.upscalerOptions) CoreUtils.Destroy(option);
+                CoreUtils.Destroy(worldPipeline);
+            }
+            previousPipeline = worldPipeline = pipelineSource = null;
+            upscaling = new WorldUpscaling();
+            shadowQuality = 2;
+        }
+
+        // URP allocates the shadow atlas before renderer features run. Configure
+        // the world's own pipeline once, including preferences set during loading.
+        void ApplyShadowQuality()
+        {
+            if (!worldPipeline) return;
+            (int resolution, int cascades, float distance) = shadowQuality switch
+            {
+                1 => (1024, 2, 30f),
+                3 => (4096, 4, 80f),
+                _ => (2048, 4, 50f)
+            };
+            worldPipeline.mainLightShadowmapResolution = resolution;
+            worldPipeline.shadowCascadeCount = cascades;
+            worldPipeline.shadowDistance = distance;
         }
 
         void Update()
@@ -394,7 +555,12 @@ namespace FFOne.World
             if (loading >= 2 || loading > 0 && CanMove) return;
             // Distances, readiness and retirement use the occupied grid cell. Only
             // the Addressables lease and scene identity depend on the chapter.
-            var pending = new Tile { Reference = candidate, Source = Tutorial ? TutorialScenery.Source(candidate) : candidate };
+            var pending = new Tile
+            {
+                Reference = candidate,
+                Source = Tutorial ? TutorialScenery.Source(candidate) : candidate,
+                Preparation = new CellPreparation(this)
+            };
             tiles.Add(candidate.Id, pending);
             loading++;
             MaximumObservedRoots = Mathf.Max(MaximumObservedRoots, tiles.Count);
@@ -445,34 +611,10 @@ namespace FFOne.World
                 // The terrain is already visible while the scenery prepares. Use world
                 // fog from the first frame instead of showing the scene's default material.
                 PrepareTerrain(tile);
-                // Allow Unity to run Start before the player can enter this scene.
-                await Awaitable.NextFrameAsync(cancellation);
-                // Each environment prepares its own renderers. Keep the scene lease pending
-                // until it is safe to present, without holding up movement in resident cells.
-                foreach (var root in tile.Roots)
-                {
-                    if (tile.Retiring || cancellation.IsCancellationRequested) return;
-                    foreach (var range in root.GetComponentsInChildren<WorldObjectRange>())
-                    {
-                        while (range && range.isActiveAndEnabled && range.Preparing)
-                        {
-                            if (tile.Retiring || cancellation.IsCancellationRequested) return;
-                            await Awaitable.NextFrameAsync(cancellation);
-                        }
-                        if (range && range.PreparationError != null)
-                            throw new InvalidOperationException("Failed to prepare scenery in " + id, range.PreparationError);
-                    }
-                    foreach (var animation in root.GetComponentsInChildren<WorldSceneAnimation>())
-                    {
-                        while (animation && animation.isActiveAndEnabled && animation.Preparing)
-                        {
-                            if (tile.Retiring || cancellation.IsCancellationRequested) return;
-                            await Awaitable.NextFrameAsync(cancellation);
-                        }
-                        if (animation && animation.PreparationError != null)
-                            throw new InvalidOperationException("Failed to bind animation in " + id, animation.PreparationError);
-                    }
-                }
+                // Allow Start and rig parenting to finish before counting each
+                // root. A model moving between roots must only be counted once.
+                if (!await WaitForGeometryAsync(tile, cancellation)) return;
+                await MeasureGeometryAsync(tile, cancellation);
                 if (tile.Retiring || cancellation.IsCancellationRequested) return;
                 TraceScene("activated " + id);
                 Present(tile);
@@ -492,7 +634,7 @@ namespace FFOne.World
 
         void PrepareTerrain(Tile tile)
         {
-            tile.Terrain = tile.Scene.RequireTerrain(out var ground);
+            tile.Terrain = tile.Scene.RequireRootTerrain(tile.Roots, out var ground);
             if (terrainMaterial)
             {
                 tile.Terrain.materialTemplate = terrainMaterial;
@@ -503,21 +645,49 @@ namespace FFOne.World
             var material = tile.Terrain.materialTemplate;
             if (!Application.isEditor && tile.Terrain.drawInstanced && material && !material.enableInstancing)
                 tile.Terrain.drawInstanced = false;
-            tile.Surface = new SurfaceInfection(tile.Terrain, ground);
+            tile.Surface = new SurfaceInfection(tile.Terrain, ground, poisonRequest.asset as Texture2D);
         }
 
-        void Present(Tile tile)
+        async Awaitable<bool> WaitForGeometryAsync(Tile tile, System.Threading.CancellationToken cancellation)
+        {
+            do
+            {
+                await Awaitable.NextFrameAsync(cancellation);
+                if (tile.Retiring || cancellation.IsCancellationRequested) return false;
+                if (tile.Preparation.Error != null)
+                    throw new InvalidOperationException("Failed to prepare " + tile.Source.Id, tile.Preparation.Error);
+            }
+            while (tile.Preparation.Pending != 0 || !TryBeginScenePreparation());
+            return true;
+        }
+
+        async Awaitable MeasureGeometryAsync(Tile tile, System.Threading.CancellationToken cancellation)
         {
             using var rendererPool = UnityEngine.Pool.ListPool<Renderer>.Get(out var renderers);
             using var colliderPool = UnityEngine.Pool.ListPool<Collider>.Get(out var colliders);
             foreach (var root in tile.Roots)
             {
+                if (!TryBeginScenePreparation() && !await WaitForGeometryAsync(tile, cancellation)) return;
                 root.GetComponentsInChildren(true, renderers);
+                foreach (var renderer in renderers)
+                {
+                    if (!TryBeginScenePreparation() && !await WaitForGeometryAsync(tile, cancellation)) return;
+                    if (renderer is MeshRenderer or SkinnedMeshRenderer) tile.Visuals++;
+                }
+                if (!TryBeginScenePreparation() && !await WaitForGeometryAsync(tile, cancellation)) return;
                 root.GetComponentsInChildren(true, colliders);
-                tile.Visuals += renderers.Count(r => r is MeshRenderer or SkinnedMeshRenderer);
-                tile.Colliders += colliders.Count;
-                foreach (var collider in colliders) tile.Surface.Include(collider);
+                foreach (var collider in colliders)
+                {
+                    if (!TryBeginScenePreparation() && !await WaitForGeometryAsync(tile, cancellation)) return;
+                    if (!collider || collider.isTrigger) continue;
+                    tile.Colliders++;
+                    tile.Surface.Include(collider);
+                }
             }
+        }
+
+        void Present(Tile tile)
+        {
             ApplyTileGraphics(tile);
             VisualCount += tile.Visuals;
             ColliderCount += tile.Colliders;
@@ -558,6 +728,7 @@ namespace FFOne.World
         }
         void OnDisable()
         {
+            ReleaseSun(View);
             DetachedView = null;
             active.Remove(this);
             // The same scene object is used again after leaving a character or
@@ -568,10 +739,9 @@ namespace FFOne.World
             lifetime = null;
             StopAllCoroutines();
             RestoreLoadPriority();
-            if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline ||
-                GetComponent<WorldBenchmark>()?.Running == true))
-                QualitySettings.renderPipeline = previousPipeline;
-            previousPipeline = worldPipeline = null;
+            ReleasePipeline();
+            pipelineRequest?.Dispose(); pipelineRequest = null;
+            poisonRequest?.Dispose(); poisonRequest = null;
             foreach (var tile in tiles.Values)
                 if (!quitting && tile.SceneRequested && !tile.SceneUnloading) tile.ReleaseScene(tile.SceneLease);
             tiles.Clear();
@@ -600,7 +770,8 @@ namespace FFOne.World
     internal sealed class WorldTilePlan
     {
         // Larger than a single capped movement step, including a dash and the capsule.
-        internal const float CollisionMarginSquared = 16f * 16f;
+        internal const float CollisionMargin = 16f;
+        internal const float CollisionMarginSquared = CollisionMargin * CollisionMargin;
         internal readonly List<(WorldTileReference Tile, float Distance)> Required = new(WorldStreamer.MaximumRoots);
         readonly List<WorldTileReference> candidates = new(WorldStreamer.MaximumRoots);
         Vector2Int center;

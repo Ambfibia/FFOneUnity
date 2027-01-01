@@ -20,6 +20,7 @@ half3 WorldToonTint(float3 normalWS, float3 positionWS, bool terrain, bool toon)
 {
     float3 sun = GetMainLight().direction;
     float facing = dot(normalWS, sun);
+    half3 tint = 1;
     if (_FFOneCelShading > .5)
     {
         float key = terrain ? facing - sun.y : facing;
@@ -39,17 +40,20 @@ half3 WorldToonTint(float3 normalWS, float3 positionWS, bool terrain, bool toon)
         float view = abs(dot(normalWS, GetWorldSpaceNormalizeViewDir(positionWS)));
         float inkWidth = min(fwidth(view) * 1.6, .2);
         float ink = smoothstep(0, max(inkWidth, .0001), view);
-        return lerp(shade, light, lit) * lerp(.38, 1, ink);
+        tint = lerp(shade, light, lit) * lerp(.38, 1, ink);
     }
-
-    // Keep level roads neutral and allow for small bumps in the height field.
-    float width = max(fwidth(facing), terrain ? .045 : .015);
-    float2 edges = terrain ? sun.y + float2(-.30, .24) : float2(.08, .54);
-    float2 bands = smoothstep(edges - width, edges + width, facing);
-    half3 shadow = terrain ? half3(.80h, .77h, .90h) : half3(.75h, .65h, .87h);
-    half3 mid = terrain ? 1 : half3(.94h, .89h, 1);
-    half3 lit = terrain ? half3(1.12h, 1.10h, 1.04h) : 1;
-    return lerp(lerp(shadow, mid, bands.x), lit, bands.y);
+    else
+    {
+        // Keep level roads neutral and allow for small bumps in the height field.
+        float width = max(fwidth(facing), terrain ? .045 : .015);
+        float2 edges = terrain ? sun.y + float2(-.30, .24) : float2(.08, .54);
+        float2 bands = smoothstep(edges - width, edges + width, facing);
+        half3 shadow = terrain ? half3(.80h, .77h, .90h) : half3(.75h, .65h, .87h);
+        half3 mid = terrain ? 1 : half3(.94h, .89h, 1);
+        half3 lit = terrain ? half3(1.12h, 1.10h, 1.04h) : 1;
+        tint = lerp(lerp(shadow, mid, bands.x), lit, bands.y);
+    }
+    return tint;
 }
 
 #endif

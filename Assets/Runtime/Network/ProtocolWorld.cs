@@ -4,7 +4,39 @@ using System.Collections.Generic;
 namespace FFOne.Network
 {
     public enum WorldEntityKind { Player, Npc, Transportation }
-    public enum WorldUpdateKind { Enter, Leave, Move, Equipment, Health, Nano, Settings, State, Condition, Appearance, SpecialState, Level, Riding }
+    public enum WorldUpdateKind { Enter, Leave, Move, Equipment, Health, Nano, Settings, State, Condition, Appearance, SpecialState, Level, Riding, Pose }
+
+    internal readonly struct PlayerPose : IEquatable<PlayerPose>
+    {
+        internal readonly byte NanoPercent;
+        internal readonly bool Holstered, Tracking;
+        internal readonly sbyte Pitch, Yaw;
+
+        internal PlayerPose(byte nanoPercent, bool holstered, bool tracking, sbyte pitch, sbyte yaw)
+        {
+            NanoPercent = nanoPercent;
+            Holstered = holstered;
+            Tracking = tracking;
+            Pitch = pitch;
+            Yaw = yaw;
+        }
+
+        public bool Equals(PlayerPose other) => NanoPercent == other.NanoPercent && Holstered == other.Holstered &&
+            Tracking == other.Tracking && Pitch == other.Pitch && Yaw == other.Yaw;
+
+        internal byte[] Encode() => new[] { NanoPercent, (byte)((Holstered ? 1 : 0) | (Tracking ? 2 : 0)),
+            unchecked((byte)Pitch), unchecked((byte)Yaw) };
+
+        internal static PlayerPose Read(byte[] p)
+        {
+            Protocol0104.RequireSize(p, 8);
+            var pose = new PlayerPose(p[4], (p[5] & 1) != 0, (p[5] & 2) != 0, unchecked((sbyte)p[6]), unchecked((sbyte)p[7]));
+            if (pose.NanoPercent is < 50 or > 100 || p[5] > 3 || pose.Pitch is < -30 or > 30 ||
+                pose.Yaw is < -84 or > 84 || !pose.Tracking && (pose.Pitch != 0 || pose.Yaw != 0))
+                throw new ProtocolException("Invalid peer pose.");
+            return pose;
+        }
+    }
 
     public sealed class WorldEntity
     {
@@ -25,6 +57,7 @@ namespace FFOne.Network
         public byte SpecialStateFlags { get; internal set; }
         public bool FullUi => (SpecialStateFlags & ProtocolWorld.FullUiFlag) != 0;
         public bool InCombat => (SpecialStateFlags & ProtocolWorld.CombatFlag) != 0;
+        internal PlayerPose Pose { get; set; } = new(100, false, false, 0, 0);
         public int RideState { get; internal set; }
         public int TransportationType { get; internal set; }
         public int TransportId { get; internal set; }
@@ -40,8 +73,10 @@ namespace FFOne.Network
         public int NanoId { get; internal set; }
         public int NanoSkill { get; internal set; }
         public int NanoStamina { get; internal set; }
+        public int? NanoStyleOverride { get; internal set; }
         public bool Hidden { get; internal set; }
         public bool Interactable { get; internal set; } = true;
+        public bool Scenery { get; internal set; }
         public bool MapIcon { get; internal set; }
         public float Scale { get; internal set; } = 1;
         internal WorldEntity Copy() => (WorldEntity)MemberwiseClone();
@@ -65,6 +100,7 @@ namespace FFOne.Network
         public const uint PlayerMove = 0x31000008, PlayerStop = 0x31000009, PlayerJump = 0x3100000a;
         public const uint PlayerJumpPad = 0x31000075;
         public const uint PlayerLevelChanged = 0x310000ca;
+        internal const uint SendPose = 0x130000b3, PeerPose = 0x3100015a;
         public const uint NpcEnter = 0x3100000b, NpcLeave = 0x3100000c, NpcMove = 0x3100000d, NpcNew = 0x3100000e;
         public const uint NpcsAround = 0x3100000f, PlayersLeave = 0x31000010, NpcsLeave = 0x31000011;
         public const uint SpecialStateRequest = 0x1300007a, SpecialStateSuccess = 0x310000c3, SpecialStateChanged = 0x310000c4;
@@ -105,6 +141,11 @@ namespace FFOne.Network
             var result = new List<WorldUpdate>();
             switch (frame.PacketType)
             {
+                case PeerPose:
+                    var pose = PlayerPose.Read(p);
+                    result.Add(new WorldUpdate { Kind = WorldUpdateKind.Pose, Entity = new WorldEntity {
+                        Kind = WorldEntityKind.Player, Id = Id(I(p, 0)), Pose = pose } });
+                    break;
                 case PlayerEnter: Size(p, 232); result.Add(Enter(Player(p, 0))); break;
                 case ProtocolTravel.PeerRiding:
                     ProtocolTravel.TryDecode(frame, out var ride);
@@ -171,15 +212,18 @@ namespace FFOne.Network
                         Id = vehicle.PlayerId, StateFlags = vehicle.StateFlags } }); break;
                 case ProtocolGameplay.NanoActiveBroadcast:
                     Size(p, 20);
+                    var activeNano = ProtocolGameplay.ReadNanoAppearance(p, 4);
                     result.Add(new WorldUpdate { Kind = WorldUpdateKind.Nano, Entity = new WorldEntity { Kind = WorldEntityKind.Player,
-                        Id = Id(I(p, 0)), NanoId = Protocol0104.Read16(p, 4), NanoSkill = Protocol0104.Read16(p, 6), NanoStamina = Protocol0104.Read16(p, 8) } });
+                        Id = Id(I(p, 0)), NanoId = activeNano.id, NanoSkill = activeNano.skill,
+                        NanoStamina = activeNano.stamina, NanoStyleOverride = activeNano.style } });
                     result.Add(new WorldUpdate { Kind = WorldUpdateKind.Condition, Entity = new WorldEntity { Kind = WorldEntityKind.Player, Id = Id(I(p, 0)), ConditionFlags = I(p, 12) } });
                     break;
                 case 0x3100013c: // Native NPC editor settings, sent immediately after interest entry
                     Size(p, 12); int flags = I(p, 4); float scale = BitConverter.ToSingle(p, 8);
                     if (float.IsNaN(scale) || float.IsInfinity(scale) || scale <= 0) throw new ProtocolException("Invalid server NPC scale.");
                     result.Add(new WorldUpdate { Kind = WorldUpdateKind.Settings, Entity = new WorldEntity { Kind = WorldEntityKind.Npc,
-                        Id = Id(I(p, 0)), Hidden = (flags & 1) != 0, MapIcon = (flags & 2) != 0, Interactable = (flags & 4) == 0, Scale = scale } });
+                        Id = Id(I(p, 0)), Hidden = (flags & 1) != 0, MapIcon = (flags & 2) != 0,
+                        Interactable = (flags & 12) == 0, Scenery = (flags & 8) != 0, Scale = scale } });
                     break;
                 case 0x31000099: // PC_REGEN: another player's complete revive position
                     Size(p, 36);
@@ -202,6 +246,7 @@ namespace FFOne.Network
             NpcType = Id(I(p, o + 4)), Hp = I(p, o + 8), ConditionFlags = I(p, o + 12), X = I(p, o + 16), Y = I(p, o + 20), Z = I(p, o + 24), Angle = I(p, o + 28) };
         static WorldEntity Player(byte[] p, int o)
         {
+            var nano = ProtocolGameplay.ReadNanoAppearance(p, o + 220);
             var style = Protocol0104.ReadAppearance(p, o + 4);
             style.AppearanceComplete = style.TutorialComplete = true;
             var character = new CharacterInfo { Uid = Protocol0104.Read64(p, o + 4), Style = style,
@@ -210,7 +255,7 @@ namespace FFOne.Network
             return new WorldEntity { Kind = WorldEntityKind.Player, Id = Id(I(p, o)), Character = character,
                 Hp = I(p, o + 88), ConditionFlags = I(p, o + 80), X = I(p, o + 96), Y = I(p, o + 100), Z = I(p, o + 104), Angle = I(p, o + 108),
                 StateFlags = p[o + 84], SpecialStateFlags = p[o + 85], RideState = I(p, o + 228),
-                NanoId = Protocol0104.Read16(p, o + 220), NanoSkill = Protocol0104.Read16(p, o + 222), NanoStamina = Protocol0104.Read16(p, o + 224) };
+                NanoId = nano.id, NanoSkill = nano.skill, NanoStamina = nano.stamina, NanoStyleOverride = nano.style };
         }
         static void Page(byte[] p, int stride, Action<int> decode)
         {

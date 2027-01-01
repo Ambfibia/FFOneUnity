@@ -20,6 +20,9 @@ namespace FFOne.UI
         readonly Queue<Invitation> invitations=new();
         const int InvitationLifetimeSeconds = 20;
         VisualElement messageRoot, messageCard, groupHud;
+        readonly GroupMemberRow[] groupRows = new GroupMemberRow[3];
+        VisualElement groupGap, groupNpcRow, groupNpcHealth;
+        Label groupNpcName;
         Label invitationExpiration;
         Invitation currentInvitation;
         float invitationStart;
@@ -212,6 +215,45 @@ namespace FFOne.UI
             evt.StopImmediatePropagation();
         }
 
+        sealed class GroupMemberRow
+        {
+            public readonly VisualElement View;
+            readonly Label name, level, nanoName;
+            readonly VisualElement health, nano, nanoHealth;
+            readonly Image nanoSkill;
+
+            public GroupMemberRow(VisualElement view)
+            {
+                View = view;
+                name = SocialRole<Label>(view, "party-name");
+                level = SocialRole<Label>(view, "party-level");
+                health = SocialRole<VisualElement>(view, "party-member-health");
+                nano = SocialRole<VisualElement>(view, "party-nano");
+                nanoName = SocialRole<Label>(nano, "party-nano-name");
+                nanoHealth = SocialRole<VisualElement>(nano, "party-nano-health");
+                nanoSkill = SocialRole<Image>(nano, "party-nano-skill");
+            }
+
+            public void Bind(GroupMember member, string language)
+            {
+                name.text = member.Name;
+                level.text = member.Level.ToString();
+                health.style.width = 186 * Mathf.Clamp01((float)member.Hp / Mathf.Max(1, member.MaxHp));
+                nano.EnableInClassList("social-hidden", member.NanoId <= 0);
+                if (member.NanoId <= 0)
+                {
+                    nanoName.text = "";
+                    nanoHealth.style.width = 0;
+                    nanoSkill.image = null;
+                    return;
+                }
+                var catalog = GameplayUiCatalog.Load();
+                nanoName.text = catalog.Nano(member.NanoId, language)?.Name ?? "";
+                nanoHealth.style.width = 109 * Mathf.Clamp01(member.NanoStamina / 150f);
+                nanoSkill.image = Texture(catalog.SkillIcon(member.NanoSkill));
+            }
+        }
+
         void PlaceGroupHud(GeometryChangedEvent change)
         {
             // Both siblings share the player scale. Use their unscaled layout so a
@@ -222,11 +264,11 @@ namespace FFOne.UI
 
         void RemoveGroupHud()
         {
-            if (groupHud == null) return;
+            if (groupHud?.parent == null) return;
             Hud.StatusEffects.UnregisterCallback<GeometryChangedEvent>(PlaceGroupHud);
             groupHud.UnregisterCallback<GeometryChangedEvent>(PlaceGroupHud);
             groupHud.RemoveFromHierarchy();
-            groupHud = null;
+            groupHud.Clear();
         }
 
         void RefreshGroupHud()
@@ -236,45 +278,49 @@ namespace FFOne.UI
                 RemoveGroupHud();
                 return;
             }
-            if (groupHud == null)
+            groupHud ??= FFView.InstantiateClass(SocialViewAddress, "party-hud");
+            if (groupHud.parent == null)
             {
-                groupHud = FFView.InstantiateClass(SocialViewAddress, "party-hud");
                 Hud.StatusEffects.RegisterCallback<GeometryChangedEvent>(PlaceGroupHud);
                 groupHud.RegisterCallback<GeometryChangedEvent>(PlaceGroupHud);
                 Hud.PlayerStatus.Add(groupHud);
             }
-            groupHud.Clear();
-
             int rows = 0;
-            foreach (var member in social.Members.Where(member => member.Id != session.Snapshot.PlayerId).Take(3))
+            for (int i = 0; i < social.Members.Count && rows < groupRows.Length; i++)
             {
-                var row = CreateSocialRow<VisualElement>("party-member-row");
-                SocialRole<Label>(row, "party-name").text = member.Name;
-                SocialRole<Label>(row, "party-level").text = member.Level.ToString();
-                SocialRole<VisualElement>(row, "party-member-health").style.width =
-                    186 * Mathf.Clamp01((float)member.Hp / Mathf.Max(1, member.MaxHp));
-                var nano = SocialRole<VisualElement>(row, "party-nano");
-                nano.EnableInClassList("social-hidden", member.NanoId <= 0);
-                if (member.NanoId > 0)
-                {
-                    var catalog = GameplayUiCatalog.Load();
-                    SocialRole<Label>(nano, "party-nano-name").text = catalog.Nano(member.NanoId, language)?.Name ?? "";
-                    SocialRole<VisualElement>(nano, "party-nano-health").style.width = 109 * Mathf.Clamp01(member.NanoStamina / 150f);
-                    SocialRole<Image>(nano, "party-nano-skill").image = Texture(catalog.SkillIcon(member.NanoSkill));
-                }
-                groupHud.Add(row);
+                var member = social.Members[i];
+                if (member.Id == session.Snapshot.PlayerId) continue;
+                var row = groupRows[rows] ??= new GroupMemberRow(CreateSocialRow<VisualElement>("party-member-row"));
+                row.Bind(member, language);
+                if (row.View.parent == null) groupHud.Insert(rows, row.View);
                 rows++;
             }
-            var npc = social.Npcs.FirstOrDefault();
-            if (npc == null) return;
-            for (; rows < social.Members.Count; rows++)
-                groupHud.Add(CreateSocialRow<VisualElement>("party-gap"));
+            for (int i = rows; i < groupRows.Length; i++)
+                groupRows[i]?.View.RemoveFromHierarchy();
+
+            // The four-player roster reserves the local player's row above the NPC.
+            if (social.Npcs.Count > 0 && rows < social.Members.Count)
+            {
+                groupGap ??= CreateSocialRow<VisualElement>("party-gap");
+                if (groupGap.parent == null) groupHud.Insert(rows, groupGap);
+            }
+            else groupGap?.RemoveFromHierarchy();
+            if (social.Npcs.Count == 0)
+            {
+                groupNpcRow?.RemoveFromHierarchy();
+                return;
+            }
+            if (groupNpcRow == null)
+            {
+                groupNpcRow = CreateSocialRow<VisualElement>("party-npc-row");
+                groupNpcName = SocialRole<Label>(groupNpcRow, "party-npc-name");
+                groupNpcHealth = SocialRole<VisualElement>(groupNpcRow, "party-npc-hp");
+            }
+            var npc = social.Npcs[0];
             var definition = WorldNpcCatalog.Load().Find(npc.Type);
-            var npcRow = CreateSocialRow<VisualElement>("party-npc-row");
-            SocialRole<Label>(npcRow, "party-npc-name").text = GameplayWorldAnnotations.NpcName(npc.Type, language, definition);
-            SocialRole<VisualElement>(npcRow, "party-npc-hp").style.width =
-                180 * Mathf.Clamp01((float)npc.Hp / Mathf.Max(1, definition?.MaxHp ?? npc.Hp));
-            groupHud.Add(npcRow);
+            groupNpcName.text = GameplayWorldAnnotations.NpcName(npc.Type, language, definition);
+            groupNpcHealth.style.width = 180 * Mathf.Clamp01((float)npc.Hp / Mathf.Max(1, definition?.MaxHp ?? npc.Hp));
+            if (groupNpcRow.parent == null) groupHud.Add(groupNpcRow);
         }
     }
 }

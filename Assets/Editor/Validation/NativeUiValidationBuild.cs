@@ -14,7 +14,7 @@ namespace FFOne.Editor
     {
         public static void PrepareTravelContent()
         {
-            PlayerAnimatorSetup.Rebuild();
+            PlayerAnimatorSetup.Validate();
             ContentLayoutSetup.Rebuild();
         }
         public static void BuildWithUpdatedContent()

@@ -34,7 +34,6 @@ namespace FFOne.Tutorial
         {
             const int InstructionFontSize = 10;
             const string TutorialArt = "ui/en/gameplay/tutorial/";
-            const string ViewAddress = "ui/views/Retrobution/GameplayHud";
             readonly TutorialController owner;
             internal VisualElement Root { get; }
             readonly VisualElement instructions, topBar, bottomBar, blackout, jumpKey;
@@ -51,7 +50,7 @@ namespace FFOne.Tutorial
             public TutorialOverlayView(TutorialController owner)
             {
                 this.owner = owner;
-                Root = FFView.InstantiateClass(ViewAddress, "tutorial-overlay");
+                Root = FFView.InstantiateRoot("ui/views/Retrobution/TutorialPresentation");
                 instructions = Role<VisualElement>("tutorial-instructions");
                 hint = Role<Image>("tutorial-hint-image");
                 arrow = Role<Image>("tutorial-hint-arrow");

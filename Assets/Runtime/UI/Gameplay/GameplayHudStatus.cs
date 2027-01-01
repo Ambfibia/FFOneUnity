@@ -16,7 +16,7 @@ namespace FFOne.UI
         internal GameplayHudStatus(VisualElement root, VisualElement frameLayer, string prefix, string language)
         {
             this.language = language;
-            var template = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-combat-hud");
+            var template = FFView.InstantiateRoot("ui/views/Retrobution/CombatHud");
             combatFrame = Bind<Image>("combat-frame");
             combatFrame.image = FFWidgets.Texture(GameplayTargetHud.Art + "combat-frame");
             combatDanger = Bind<Image>("combat-danger");

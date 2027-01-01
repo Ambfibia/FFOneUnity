@@ -66,6 +66,16 @@ namespace FFOne.UI
                             row[slot.name] = SettingsInputDefaults.ControlPath((string)row[slot.name], slot.name);
                     }
                     if (saved.SelectToken("input.bindings.CameraFocus") == null) SettingsInputDefaults.MigratePadShortcuts(bindings);
+                    if (saved.SelectToken("input.bindings.CycleMission") == null)
+                    {
+                        // v1 wrote empty slots even for keys that were handled outside the action map.
+                        var defaults = SettingsInputDefaults.Create();
+                        foreach (string action in new[] { "Escape", "Option" })
+                            if ((string)bindings[action]["alternate"] == "")
+                                bindings[action]["alternate"] = defaults[action]["alternate"];
+                        if ((string)bindings["Email"]["pad"] == (string)defaults["CycleMission"]["pad"])
+                            bindings["Email"]["pad"] = "";
+                    }
                     Committed = merged;
                 }
                 catch (Exception e) { LoadError = e.Message; }
@@ -79,6 +89,7 @@ namespace FFOne.UI
           'graphics':{'width':1920,'height':1080,'windowed':false,'exclusive':false,'detail':2,'visibility':5,'particles':2,
             'toon':true,'toon_objects':false,'toon_ground':false,'outline_objects':false,'outline_ground':false,'cel_shading':false,'glow':true,'anisotropic':true,'fade':true,
             'vegetation':true,'ambient_occlusion':true,'shadow':2,'texture':0,'upscaler':0,'upscale_preset':1,
+            'day_cycle':false,'shadow_refresh':7,'night_darkness':65,'wind':false,'grass_npcs':false,
             'frame_generation':0,'nvidia_latency':0,'speed_effect':true},
           'sound':{'master':5,'effects':5,'voice':5,'ambient':5,'music':5,
             'master_enabled':true,'effects_enabled':true,'voice_enabled':true,'ambient_enabled':true,'music_enabled':true},
@@ -88,15 +99,15 @@ namespace FFOne.UI
             'player_status_auto':false,'nano_hud_auto':false,'objective_auto':false,
             'nanocom_clock':true,'chat_timestamp':false,
             'npc_messages_in_chat':true,'combat_in_chat':false,'animated_nanos':true,
-            'face_movement':true,'hide_idle_weapon':false,'head_tracking':false,'npc_head_tracking':false,'nano_scale':100},
+            'face_movement':true,'hide_idle_weapon':false,'head_tracking':false,'npc_head_tracking':false,'nano_scale':100,'technical_mission_sounds':false,'skirt_fix':false,'foot_ik':false},
           'colors':{'general':1,'buddy':2,'group':3},
           'chat':{'width':440,'height':150,'show_in_game':true},
           'social':{'group':true,'buddy':true,'trade':true},
-          'camera':{'follow':false,'combat_focus':false,'fov':45,
-            'dialogue':0,'shoulder_distance':120,'shoulder_x':45,'shoulder_y':15,'secret':false,'npc_dialogue_look':false,
+          'camera':{'follow':false,'vehicle_follow':true,'combat_focus':false,'fov':45,
+            'dialogue':0,'shoulder_distance':120,'shoulder_x':45,'shoulder_y':15,'secret':false,
             'foot':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0},
             'vehicle':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0}},
-          'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5}
+          'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5,'light_bar':100}
         }");
             defaults["movement"] = new JObject
             {
@@ -137,12 +148,20 @@ namespace FFOne.UI
         }
         public void Reset(string group)
         {
+            if (group == "trials")
+            {
+                var defaults = Defaults(displayWidth, displayHeight);
+                foreach (string key in AdminGraphics) Set("graphics." + key, defaults["graphics"][key]);
+                foreach (string key in AdminDisplay) Set("display." + key, defaults["display"][key]);
+                return;
+            }
             // Existing profiles keep character behavior and HUD options together under display.
             if (group is "display" or "gameplay")
             {
                 var defaults = (JObject)Defaults(displayWidth, displayHeight)["display"];
                 foreach (var property in defaults.Properties())
                 {
+                    if (Array.IndexOf(AdminDisplay, property.Name) >= 0) continue;
                     bool gameplay = property.Name is "face_movement" or "hide_idle_weapon" or "head_tracking" or "npc_head_tracking" or "nano_scale";
                     if (gameplay == (group == "gameplay")) Set("display." + property.Name, property.Value);
                 }
@@ -153,18 +172,43 @@ namespace FFOne.UI
                 var defaults = (JObject)Defaults(displayWidth, displayHeight)["camera"];
                 foreach (var property in defaults.Properties())
                 {
-                    bool admin = property.Name is "secret" or "npc_dialogue_look" or "shoulder_distance" or "shoulder_x" or "shoulder_y";
+                    bool admin = property.Name is "secret" or "shoulder_distance" or "shoulder_x" or "shoulder_y";
                     if (admin == (group == "admin-camera")) Set("camera." + property.Name, property.Value);
                 }
                 return;
             }
             var values = (JObject)Defaults(displayWidth, displayHeight)[group];
             if (group == "input") values["bindings"] = Draft["input"]["bindings"];
-            if (group == "graphics") values["speed_effect"] = Draft["graphics"]["speed_effect"];
+            if (group == "graphics")
+            {
+                values["speed_effect"] = Draft["graphics"]["speed_effect"];
+                foreach (string key in AdminGraphics) values[key] = Draft["graphics"][key];
+            }
             Draft[group] = values;
             Clean = false;
             if (group == "sound") { Committed[group] = Draft[group].DeepClone(); Persist(); }
         }
+        static readonly string[] AdminGraphics = { "day_cycle", "shadow_refresh", "night_darkness", "wind", "toon_objects", "toon_ground" };
+        static readonly string[] AdminDisplay = { "foot_ik", "skirt_fix", "technical_mission_sounds" };
+
+        internal bool TryBind(string action, string slot, string path)
+        {
+            var rows = Draft["input"]["bindings"];
+            string conflict = SettingsInputDefaults.Conflict(rows, action, slot, path);
+            if (conflict != null)
+            {
+                // There is only one pad slot per action. Exchange the two editable
+                // slots together, keeping system keys and LB combinations intact.
+                if (slot != "pad" || conflict is "Menu" or "Escape" or "Option") return false;
+                string previous = (string)rows[action][slot];
+                if (SettingsInputDefaults.Conflict(rows, conflict, slot, previous, action) != null ||
+                    SettingsInputDefaults.Conflict(rows, action, slot, path, conflict) != null) return false;
+                Set("input.bindings." + conflict + ".pad", previous);
+            }
+            Set("input.bindings." + action + "." + slot, path);
+            return true;
+        }
+
         internal void ResetBindings(bool gamepad)
         {
             var defaults = SettingsInputDefaults.Create();
@@ -284,6 +328,8 @@ namespace FFOne.UI
             Range("graphics.upscale_preset", 0, 4);
             Range("graphics.frame_generation", 0, 2);
             Range("graphics.nvidia_latency", 0, 2);
+            Range("graphics.shadow_refresh", 0, 7);
+            Range("graphics.night_darkness", 0, 100);
             if (value["movement"]["speed_curve"] is not JArray rows || rows.Count == 0)
                 throw new InvalidDataException("Invalid speed curve.");
             int previous = 0;
@@ -315,6 +361,7 @@ namespace FFOne.UI
                 foreach (string axis in new[] { "near_x", "near_y", "mid_x", "mid_y", "far_x", "far_y" })
                     Range("camera." + mode + "." + axis, -150, 150);
             }
+            Range("input.light_bar", 0, 100);
             Range("input.sensitivity", 1, 10); Range("input.pad_sensitivity", 1, 10);
             Range("movement.walk_speed", NativePlayerMotor.MinWalkSpeed, NativePlayerMotor.MaxWalkSpeed);
             Range("movement.uphill_penalty", NativePlayerMotor.MinUphillPenalty, NativePlayerMotor.MaxUphillPenalty);

@@ -21,6 +21,7 @@ namespace FFOne.UI
             "speed" when locationDebugWorld => locationDebugWorld.ChatRunSpeed,
             "jump" when locationDebugWorld => locationDebugWorld.ChatJumpSpeed,
             "fly" when locationDebugWorld => locationDebugWorld.ChatFlight ? 1 : 0,
+            "noclip" when locationDebugWorld => locationDebugWorld.NoClip ? 1 : 0,
             "invisible" => session.Snapshot.InvisibleToMobs ? 1 : 0,
             _ => -1
         };
@@ -36,6 +37,12 @@ namespace FFOne.UI
                 throw new InvalidOperationException(T("ui.admin_character.character_unavailable"));
 
             int target = AdminCharacterTarget(key, current, amount, language == "ru");
+            if (key == "noclip")
+            {
+                if (locationDebugWorld.SetNoClip(target == 1) != (target == 1))
+                    throw new InvalidOperationException(T("ui.admin_character.cannot_fly_right_now"));
+                return T(target == 1 ? "ui.admin_stats.noclip_on" : "ui.admin_stats.noclip_off");
+            }
             if (key == "invisible")
             {
                 // The GM packet toggles the bit. Never send another toggle to confirm an existing state.
@@ -88,6 +95,7 @@ namespace FFOne.UI
                         throw new ArgumentException(LocalizationCatalog.Lookup("ui.admin_character.enter_a_speed_from_0_to_max", ru ? "ru" : "en").Substitute("{max}", max.ToString()));
                     return amount;
                 case "fly":
+                case "noclip":
                 case "invisible":
                     if (amount is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(amount));
                     return amount;

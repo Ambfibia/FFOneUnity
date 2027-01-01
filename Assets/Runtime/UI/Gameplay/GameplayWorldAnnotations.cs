@@ -13,6 +13,7 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         GameplayWorldAnnotations worldAnnotations;
+        Func<NetworkEntityView, string> actorNameRole;
         bool showMyName, showPlayerNames, showGroupNames, showNpcNames, showMonsterNames;
         bool showDamageNumbers, showCombatChat;
         bool showBalloons = true, showMinimap = true;
@@ -47,13 +48,13 @@ namespace FFOne.UI
                 !blocked && (showMyName || showPlayerNames || showGroupNames || showNpcNames || showMonsterNames);
             if (worldAnnotations == null)
             {
-                if ((!showNames && !showBalloons) || !world || !world.IsReady) return;
+                if ((!showNames && !showBalloons) || !world || !world.LocalReady) return;
                 GetWorldAnnotations();
             }
 
             var state = session.Snapshot;
             worldAnnotations.Tick(world, blocked, state.PlayerId, state.DisplayName,
-                ActorNameRole, showDebugIds || !blocked && showMyName, showNames, language,
+                actorNameRole ??= ActorNameRole, showDebugIds || !blocked && showMyName, showNames, language,
                 !interactionSuspended && prompt == null && gameGuide == null ? ConversationNpcId : null,
                 minimap?.ObjectiveHint?.parent, showDebugIds, chatLocations.HasLabels ? chatLocations : null,
                 menuLabels ? administrationTarget : targetActor, shinies,
@@ -71,9 +72,9 @@ namespace FFOne.UI
                 if (IsGroupMember(actor.Entity.Id)) return showGroupNames ? "group" : null;
                 return showPlayerNames ? "player" : null;
             }
-            if (showDebugIds) return actor.Hostile ? "hostile" : "npc";
+            if (showDebugIds) return actor.Definition?.Hostile == true ? "hostile" : "npc";
             if (actor.Entity.Kind != WorldEntityKind.Npc) return null;
-            if (actor.Hostile) return showMonsterNames ? "hostile" : null;
+            if (actor.Definition?.Hostile == true) return showMonsterNames ? "hostile" : null;
             return showNpcNames ? "npc" : null;
         }
 
@@ -131,14 +132,19 @@ namespace FFOne.UI
 
     internal sealed class GameplayWorldAnnotations : IDisposable
     {
-        const string HudAddress = "ui/views/Retrobution/GameplayHud";
         const float NpcDistance = 30, PlayerHeight = 1.6f, MinSpeechTime = 7, DamageLifetime = 1;
         const int MaxDamagePopups = 24, MaxBubbles = 32;
+        static readonly EventCallback<GeometryChangedEvent> SpeechLayout = OnSpeechLayout;
         readonly VisualElement overlay, nameLayer, bubbleLayer, damageLayer;
+        readonly VisualTreeAsset nameTemplate = FFView.LoadTemplate("ui/views/Retrobution/WorldNameplate");
+        readonly VisualTreeAsset speechTemplate = FFView.LoadTemplate("ui/views/Retrobution/WorldSpeech");
+        readonly VisualTreeAsset damageTemplate = FFView.LoadTemplate("ui/views/Retrobution/WorldDamage");
         readonly Dictionary<(string Subject, int Id), Mark> names = new();
         readonly Dictionary<(WorldEntityKind, int), Mark> bubbles = new();
         readonly List<Mark> damage = new();
         readonly Stack<Mark> namePool = new();
+        readonly Stack<Mark> damagePool = new();
+        readonly Stack<Mark> bubblePool = new();
         readonly HashSet<(string Subject, int Id)> active = new();
         readonly List<(string Subject, int Id)> expiredNames = new();
         readonly List<(WorldEntityKind, int)> removed = new();
@@ -167,28 +173,29 @@ namespace FFOne.UI
 
         internal GameplayWorldAnnotations(VisualElement host)
         {
-            overlay = FFView.InstantiateClass(HudAddress, "world-annotations");
+            overlay = FFView.InstantiateRoot("ui/views/Retrobution/WorldAnnotations");
             host.Insert(0, overlay);
-            nameLayer = AddLayer();
-            bubbleLayer = AddLayer();
-            damageLayer = AddLayer();
+            nameLayer = FFView.RequireClass<VisualElement>(overlay, "world-names-layer");
+            bubbleLayer = FFView.RequireClass<VisualElement>(overlay, "world-speech-layer");
+            damageLayer = FFView.RequireClass<VisualElement>(overlay, "world-damage-layer");
         }
 
-        VisualElement AddLayer()
+        static Mark RentMark(Stack<Mark> pool, VisualElement layer, VisualTreeAsset template, string textRole)
         {
-            var layer = new VisualElement { pickingMode = PickingMode.Ignore };
-            layer.AddToClassList("world-annotations");
-            overlay.Add(layer);
-            return layer;
-        }
-
-        static Mark CreateMark(string role, VisualElement layer)
-        {
-            var view = FFView.InstantiateClass(HudAddress, role);
-            layer.Add(view);
-            var mark = new Mark { View = view, Text = FFView.RequireClass<Label>(view, role + "-copy") };
-            if (role == "world-nameplate") mark.Coordinates = FFView.RequireClass<Label>(view, "world-nameplate-location");
+            if (!pool.TryPop(out var mark))
+            {
+                var view = FFView.InstantiateRoot<VisualElement>(template);
+                mark = new Mark { View = view, Text = FFView.RequireClass<Label>(view, textRole) };
+            }
+            layer.Add(mark.View);
             return mark;
+        }
+
+        static void ReturnMark(Stack<Mark> pool, Mark mark)
+        {
+            mark.View.RemoveFromHierarchy();
+            mark.View.RemoveFromClassList("world-annotation--visible");
+            pool.Push(mark);
         }
 
         internal void ApplyToggles(bool showDamage, bool showSpeech)
@@ -199,12 +206,10 @@ namespace FFOne.UI
 
         internal void ShowDamage(CombatHit hit, bool incoming)
         {
-            if (damage.Count == MaxDamagePopups)
-            {
-                damage[0].View.RemoveFromHierarchy();
-                damage.RemoveAt(0);
-            }
-            var mark = CreateMark("world-damage", damageLayer);
+            if (damage.Count == MaxDamagePopups) RemoveDamage(0);
+            var mark = RentMark(damagePool, damageLayer, damageTemplate, "world-damage-copy");
+            mark.HasPoint = false;
+            mark.View.style.opacity = StyleKeyword.Null;
             mark.View.EnableInClassList("world-damage--incoming", incoming);
             mark.Text.text = hit.Damage.ToString(CultureInfo.InvariantCulture);
             mark.Kind = hit.Kind;
@@ -212,6 +217,12 @@ namespace FFOne.UI
             mark.Start = Time.unscaledTime;
             mark.Expiry = mark.Start + DamageLifetime;
             damage.Add(mark);
+        }
+
+        void RemoveDamage(int index)
+        {
+            ReturnMark(damagePool, damage[index]);
+            damage.RemoveAt(index);
         }
 
         internal void ShowPlayerBubble(int player, string message)
@@ -279,14 +290,24 @@ namespace FFOne.UI
         internal void DismissQuestSpeech(WorldEntity npc)
         {
             if (!bubbles.TryGetValue((WorldEntityKind.Npc, npc.Id), out var mark) || !mark.Quest) return;
+            string greeting = mark.NpcType == npc.NpcType ? mark.Greeting : null;
             DismissNpcSpeech(npc.Id);
-            if (mark.NpcType == npc.NpcType) ShowNpcGreeting(npc, mark.Greeting);
+            ShowNpcGreeting(npc, greeting);
         }
 
-        void DismissNpcSpeech(int npcId)
+        void DismissNpcSpeech(int npcId) => RemoveBubble((WorldEntityKind.Npc, npcId));
+
+        void RemoveBubble((WorldEntityKind, int) key)
         {
-            if (bubbles.Remove((WorldEntityKind.Npc, npcId), out var mark))
-                mark.View.RemoveFromHierarchy();
+            if (!bubbles.Remove(key, out var mark)) return;
+            ReturnMark(bubblePool, mark);
+            mark.Greeting = null;
+            mark.PendingQuestLines?.Clear();
+            ClearDelivery(mark);
+            mark.Text.UnregisterCallback(SpeechLayout);
+            mark.Text.SetCopy("");
+            mark.Text.style.width = StyleKeyword.Null;
+            mark.SpeechTail.style.translate = StyleKeyword.Null;
         }
 
         void ShowBubble((WorldEntityKind, int) key, int actor, int npcType, string message, bool quest = false)
@@ -300,11 +321,10 @@ namespace FFOne.UI
                     float start = float.PositiveInfinity;
                     foreach (var entry in bubbles)
                         if (entry.Value.Greeting == null && entry.Value.Start < start) { start = entry.Value.Start; oldest = entry.Key; }
-                    bubbles[oldest].View.RemoveFromHierarchy();
-                    bubbles.Remove(oldest);
+                    RemoveBubble(oldest);
                 }
-                bubbles[key] = mark = CreateMark("world-speech", bubbleLayer);
-                mark.SpeechTail = FFView.RequireClass<VisualElement>(mark.View, "world-speech-tail");
+                bubbles[key] = mark = RentMark(bubblePool, bubbleLayer, speechTemplate, "world-speech-copy");
+                mark.SpeechTail ??= FFView.RequireClass<VisualElement>(mark.View, "world-speech-tail");
             }
             else if (key.Item1 == WorldEntityKind.Npc && mark.NpcType == npcType && mark.Quest)
             {
@@ -324,15 +344,18 @@ namespace FFOne.UI
             SetSpeech(mark, message, quest, Time.time);
         }
 
+        static void ClearDelivery(Mark mark)
+        {
+            if (mark.DeliveryText == null) return;
+            mark.DeliveryText = mark.DeliveryCaption = null;
+            mark.DeliveryEscort = 0;
+            mark.ReplyAt = 0;
+            mark.SpeechTail.style.visibility = StyleKeyword.Null;
+        }
+
         static void SetSpeech(Mark mark, string message, bool quest, float start)
         {
-            if (mark.DeliveryText != null)
-            {
-                mark.DeliveryText = mark.DeliveryCaption = null;
-                mark.DeliveryEscort = 0;
-                mark.ReplyAt = 0;
-                mark.SpeechTail.style.visibility = StyleKeyword.Null;
-            }
+            ClearDelivery(mark);
             mark.Quest = quest;
             mark.Start = start;
             mark.Expiry = mark.Start + MinSpeechTime;
@@ -355,7 +378,15 @@ namespace FFOne.UI
         {
             label.SetCopy(message);
             if (label.layout.height > 0) MeasureNpcSpeech(label);
-            else label.RegisterCallbackOnce<GeometryChangedEvent>(evt => MeasureNpcSpeech((Label)evt.target));
+            else label.RegisterCallback(SpeechLayout);
+        }
+
+        static void OnSpeechLayout(GeometryChangedEvent evt)
+        {
+            if (evt.newRect.height <= 0) return;
+            var label = (Label)evt.currentTarget;
+            label.UnregisterCallback(SpeechLayout);
+            MeasureNpcSpeech(label);
         }
 
         internal void RefreshSpeech(string key, string language)
@@ -375,6 +406,9 @@ namespace FFOne.UI
                 mark.Greeting = Updated(mark.Greeting);
                 mark.DeliveryText = Updated(mark.DeliveryText);
                 mark.DeliveryCaption = Updated(mark.DeliveryCaption);
+                var pending = mark.PendingQuestLines;
+                for (int i = pending?.Count ?? 0; i > 0; --i)
+                    pending.Enqueue(Updated(pending.Dequeue()));
                 if (mark.Text.layout.height > 0) MeasureNpcSpeech(mark.Text);
             }
         }
@@ -412,7 +446,7 @@ namespace FFOne.UI
         {
             var point = actor.transform.position + Vector3.up * ((actor.Definition?.Height ?? actor.TargetHeight) * actor.transform.lossyScale.y * fraction);
             if (!actor.IsNpc && actor.Avatar && actor.Avatar.PersonalVehicleId > 0) point.y += .35f;
-            if (actor.IsNpc && !actor.Hostile && actor.Definition != null)
+            if (actor.IsNpc && actor.Definition is { Hostile: false })
                 point.y = actor.NpcHeadTop;
             point.y = Mathf.Max(point.y, actor.OverheadIconTop);
             return point;
@@ -438,7 +472,7 @@ namespace FFOne.UI
                 mapNumber = world ? world.MapNumber : 0;
             }
 
-            bool ready = world && world.IsReady && world.View && world.Player && replicaSet;
+            bool ready = world && world.LocalReady && world.View && replicaSet;
             overlay.EnableInClassList("world-annotations--hidden", !ready || blocked && !showNames && !speakingNpc.HasValue);
             float now = Time.unscaledTime;
             if (ready && showNames)
@@ -450,8 +484,7 @@ namespace FFOne.UI
                 var mark = damage[i];
                 if (now >= mark.Expiry)
                 {
-                    mark.View.RemoveFromHierarchy();
-                    damage.RemoveAt(i);
+                    RemoveDamage(i);
                     continue;
                 }
                 if (!ready) continue;
@@ -490,7 +523,6 @@ namespace FFOne.UI
                 }
                 else if (speechTime > mark.Expiry)
                 {
-                    mark.View.RemoveFromHierarchy();
                     removed.Add(item.Key);
                     continue;
                 }
@@ -555,7 +587,7 @@ namespace FFOne.UI
                 Draw(mark.View, visible, world.View, point, gap,
                     mark.SpeechTail, conversation, conversation ? conversationPanel : mark.DeliveryText != null ? objective : null);
             }
-            foreach (var key in removed) bubbles.Remove(key);
+            foreach (var key in removed) RemoveBubble(key);
         }
 
         void TickNames(NetworkWorldController world, int localId, string localName, Func<NetworkEntityView, string> nameRole,
@@ -606,8 +638,7 @@ namespace FFOne.UI
             {
                 if (active.Contains(item.Key)) continue;
                 expiredNames.Add(item.Key);
-                item.Value.View.RemoveFromHierarchy();
-                namePool.Push(item.Value);
+                ReturnMark(namePool, item.Value);
             }
             foreach (var key in expiredNames) names.Remove(key);
         }
@@ -642,7 +673,7 @@ namespace FFOne.UI
         {
             WorldEntityKind.Player => $"PC #{actor.Entity.Id}",
             WorldEntityKind.Transportation => $"Transport #{actor.Entity.Id} ({actor.Entity.TransportationType})",
-            _ => $"{(actor.Hostile ? "Mob" : "NPC")} #{actor.Entity.Id} ({actor.Entity.NpcType})"
+            _ => $"{(actor.Definition?.Hostile == true ? "Mob" : "NPC")} #{actor.Entity.Id} ({actor.Entity.NpcType})"
         };
 
         void AddName((string Subject, int Id) key, string name, string role, Camera camera, Vector3 point,
@@ -653,8 +684,8 @@ namespace FFOne.UI
             active.Add(key);
             if (!names.TryGetValue(key, out var nameplate))
             {
-                if (namePool.TryPop(out nameplate)) nameLayer.Add(nameplate.View);
-                else nameplate = CreateMark("world-nameplate", nameLayer);
+                nameplate = RentMark(namePool, nameLayer, nameTemplate, "world-nameplate-copy");
+                nameplate.Coordinates ??= FFView.RequireClass<Label>(nameplate.View, "world-nameplate-location");
                 nameplate.NextReading = 0;
                 names.Add(key, nameplate);
             }
@@ -751,11 +782,7 @@ namespace FFOne.UI
 
         void ClearNames()
         {
-            foreach (var mark in names.Values)
-            {
-                mark.View.RemoveFromHierarchy();
-                namePool.Push(mark);
-            }
+            foreach (var mark in names.Values) ReturnMark(namePool, mark);
             names.Clear();
         }
 
@@ -765,15 +792,14 @@ namespace FFOne.UI
             foreach (var item in bubbles)
             {
                 if (keepGreetings && item.Value.Greeting != null) continue;
-                item.Value.View.RemoveFromHierarchy();
                 removed.Add(item.Key);
             }
-            foreach (var key in removed) bubbles.Remove(key);
+            foreach (var key in removed) RemoveBubble(key);
         }
 
         void ClearDamage()
         {
-            foreach (var mark in damage) mark.View.RemoveFromHierarchy();
+            foreach (var mark in damage) ReturnMark(damagePool, mark);
             damage.Clear();
         }
 

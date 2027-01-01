@@ -88,7 +88,9 @@ namespace FFOne.World
 
         internal void Enqueue(Camera camera, ScriptableRenderer renderer)
         {
-            if (!CanPresent || camera.targetTexture || camera.targetDisplay != 0 || !copy ||
+            // A manual re-render in the same frame has no corresponding Present.
+            // Sending it twice would disable the native presenter for the session.
+            if (previous == Time.frameCount || !CanPresent || camera.targetTexture || camera.targetDisplay != 0 || !copy ||
                 camera.pixelWidth != Screen.width || camera.pixelHeight != Screen.height) return;
             if (Mode == 2 && lastInput != Time.frameCount) return;
             BeforeRender((ulong)Time.frameCount, Mode);
@@ -97,7 +99,8 @@ namespace FFOne.World
 
         static bool Allocate(ref RTHandle handle, ref IntPtr pointer, int width, int height, GraphicsFormat format, string name)
         {
-            if (handle != null && handle.rt.width == width && handle.rt.height == height) return false;
+            if (handle != null && handle.rt && handle.rt.IsCreated() &&
+                handle.rt.width == width && handle.rt.height == height) return false;
             handle?.Release();
             handle = RTHandles.Alloc(width, height, colorFormat: format, name: name);
             pointer = handle.rt.GetNativeTexturePtr();
@@ -115,6 +118,9 @@ namespace FFOne.World
             var source = graph.GetTextureDesc(resources.motionVectorColor);
             int w = source.width, h = source.height;
             int width = camera.pixelWidth, height = camera.pixelHeight;
+            // Minimized windows and a pending resize can expose mismatched inputs.
+            // Both native providers allocate at most the display resolution.
+            if (w <= 0 || h <= 0 || w > width || h > height) return;
             bool reset = Allocate(ref depth, ref depthPtr, w, h, GraphicsFormat.R32_SFloat, "FG depth");
             reset |= Allocate(ref motion, ref motionPtr, w, h, GraphicsFormat.R16G16_SFloat, "FG velocity");
             reset |= Allocate(ref hudless, ref hudlessPtr, width, height, GraphicsFormat.R8G8B8A8_UNorm, "FG scene");

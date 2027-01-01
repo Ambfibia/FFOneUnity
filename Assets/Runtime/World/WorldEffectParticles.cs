@@ -135,22 +135,29 @@ namespace FFOne.World
             foreach (var emitter in emitters)
             {
                 if (!emitter.System) continue;
-                int expired = Step(emitter.System, delta);
+                float step = delta;
+                if (emitter.Definition.WindDrift > 0 && WorldWind.Enabled)
+                {
+                    if (WorldWind.Speed < .001f) continue;
+                    step *= Mathf.Min(1, WorldWind.Speed);
+                    ApplyWind(emitter, step);
+                }
+                int expired = Step(emitter.System, step);
                 int released = Math.Min(removals, emitter.Expired + expired);
                 ParticleCount -= expired;
                 RetainedExpiredParticles += expired - released;
                 emitter.Expired += expired - released;
                 BudgetParticles -= released;
                 removals -= released;
-                if (delta <= 0) continue;
+                if (step <= 0) continue;
 
-                emitter.Age += delta;
+                emitter.Age += step;
                 bool emit = emitter.DisableUpdate ||
                     NativeParticleEmitter.Sample(emitter.Keys, emitter.Age, emitter.MaximumTimer, out emitter.Translation);
                 if (!emit || quality == 0 && !emitter.Persistent) continue;
-                if (emitter.Timer + delta < emitter.Interval)
+                if (emitter.Timer + step < emitter.Interval)
                 {
-                    emitter.Timer += delta * (quality == 3 && !emitter.Persistent ? 1.25f : 1);
+                    emitter.Timer += step * (quality == 3 && !emitter.Persistent ? 1.25f : 1);
                     continue;
                 }
 
@@ -166,6 +173,21 @@ namespace FFOne.World
                 emitter.Requested = true;
                 requests.Add(emitter);
             }
+        }
+
+        ParticleSystem.Particle[] advected = Array.Empty<ParticleSystem.Particle>();
+
+        void ApplyWind(Emitter emitter, float delta)
+        {
+            int count = emitter.System.particleCount;
+            if (count == 0 || delta <= 0) return;
+            if (advected.Length < count) advected = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(count)];
+            var displacement = WorldWind.Velocity * (delta * emitter.Definition.WindDrift);
+            if (emitter.System.main.simulationSpace == ParticleSystemSimulationSpace.Local)
+                displacement = emitter.Transform.InverseTransformVector(displacement);
+            count = emitter.System.GetParticles(advected);
+            for (int i = 0; i < count; i++) advected[i].position += displacement;
+            emitter.System.SetParticles(advected, count);
         }
 
         // All Update calls finish before the first LateUpdate. Reserve slots by

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FFOne.Content;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -10,37 +11,44 @@ namespace FFOne.UI
         // cnGUINanocom.RenderMenu slides only the menu group. The map stays on its own pivot.
         internal sealed class Slide
         {
-            readonly VisualElement root, drawer, zoomControls;
+            internal readonly VisualElement Root;
+            readonly VisualElement panel, drawer, zoomControls;
+            readonly List<VisualElement> pickable;
             readonly IVisualElementScheduledItem animation;
             float started;
-            Action onClosed;
+            bool closing;
+            internal bool Visible => Root.parent != null || closing;
 
             internal Slide(VisualElement root)
             {
-                this.root = root;
+                Root = root;
+                panel = Panel(root);
                 drawer = FFView.RequireClass<VisualElement>(root, "nanocom-drawer");
                 zoomControls = FFView.RequireClass<VisualElement>(root, "nanocom-zoom-controls");
+                pickable = drawer.Query<VisualElement>().Where(item => item.pickingMode == PickingMode.Position).ToList();
+                animation = drawer.schedule.Execute(Update).Every(16);
+                animation.Pause();
+            }
+
+            internal void Open()
+            {
                 drawer.SetEnabled(false);
                 // The slide gates the group, preserving each button's own zoom limit.
                 zoomControls.SetEnabled(false);
                 started = Time.time;
-                animation = drawer.schedule.Execute(Update).Every(16);
+                animation.Resume();
                 Update();
             }
 
-            internal void Close(VisualElement minimap, Action finished)
+            internal void Close(VisualElement minimap)
             {
                 // The host has already detached the window. Finish beside the still-live HUD.
-                if (!drawer.enabledSelf)
-                {
-                    finished();
-                    return;
-                }
-                onClosed = finished;
+                if (!drawer.enabledSelf) return;
+                closing = true;
                 drawer.SetEnabled(false);
-                drawer.Query<VisualElement>().ForEach(item => item.pickingMode = PickingMode.Ignore);
-                for (int i = 0; i < root.styleSheets.count; i++)
-                    drawer.styleSheets.Add(root.styleSheets[i]);
+                foreach (var item in pickable) item.pickingMode = PickingMode.Ignore;
+                for (int i = 0; i < Root.styleSheets.count; i++)
+                    drawer.styleSheets.Add(Root.styleSheets[i]);
                 minimap.Insert(0, drawer);
                 started = Time.time;
                 animation.Resume();
@@ -49,20 +57,22 @@ namespace FFOne.UI
             internal void Cancel()
             {
                 animation.Pause();
-                if (onClosed == null) return;
-                drawer.RemoveFromHierarchy();
-                onClosed();
-                onClosed = null;
+                if (!closing) return;
+                closing = false;
+                panel.Insert(0, drawer);
+                for (int i = 0; i < Root.styleSheets.count; i++)
+                    drawer.styleSheets.Remove(Root.styleSheets[i]);
+                foreach (var item in pickable) item.pickingMode = PickingMode.Position;
             }
 
             void Update()
             {
                 float remaining = Mathf.Clamp01(1 - 2 * (Time.time - started));
                 float phase = remaining * remaining;
-                float offset = Mathf.Sin((onClosed != null ? 1 - phase : phase) * Mathf.PI * .5f);
+                float offset = Mathf.Sin((closing ? 1 - phase : phase) * Mathf.PI * .5f);
                 drawer.style.translate = new Translate(Length.Percent(100 * offset * offset), 0);
                 if (remaining > 0) return;
-                if (onClosed != null) { Cancel(); return; }
+                if (closing) { Cancel(); return; }
                 animation.Pause();
                 drawer.SetEnabled(true);
                 zoomControls.SetEnabled(true);

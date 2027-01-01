@@ -14,6 +14,7 @@ namespace FFOne.World
 
         Camera view;
         Renderer[] renderers;
+        WorldStreamer.CellPreparation preparation;
         internal bool Ready => renderers != null;
 
         internal static WorldBillboard Attach(Transform target, int mode, Camera view = null)
@@ -26,6 +27,26 @@ namespace FFOne.World
         }
 
         void Awake()
+        {
+            // Scene models must attach before the visual animations that share
+            // their pivots. Effect prefabs already own their children.
+            if (Models.Length != 0) preparation = WorldStreamer.PreparationFor(gameObject.scene);
+            if (preparation == null) Bind();
+        }
+
+        void OnEnable() => preparation?.Register();
+        void OnDisable() => preparation?.Unregister();
+
+        void Update()
+        {
+            if (preparation == null || !preparation.TryBegin()) return;
+            var cell = preparation;
+            preparation = null;
+            try { Bind(); cell.Unregister(); }
+            catch (Exception error) { cell.Unregister(error); }
+        }
+
+        void Bind()
         {
             foreach (var model in Models)
             {

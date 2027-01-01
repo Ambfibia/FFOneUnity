@@ -275,10 +275,30 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void OnlyWisdomToothBlocksPlayerMovement()
+        public void FriendlyVisibleModelsAndWisdomToothBlockPlayerMovement()
         {
             var definitions = WorldNpcCatalog.Load().Definitions;
-            Assert.That(definitions.Where(npc => npc.BlocksPlayer).Select(npc => npc.Type), Is.EqualTo(new[] { 3450 }));
+            Assert.True(definitions.Single(npc => npc.Type == 3450).BlocksPlayer);
+            Assert.True(definitions.Any(npc => npc.BlocksPlayer && npc.Type != 3450));
+            Assert.True(definitions.Where(npc => npc.BlocksPlayer)
+                .All(npc => npc.Team == 1 && !npc.HiddenMarker &&
+                    (npc.HnpcAppearance >= 0 || !string.IsNullOrEmpty(npc.Model))));
+        }
+
+        [Test]
+        public void AirborneDialogueIsOptInAndNeverAppliesOnTheSpeakersHead()
+        {
+            var npc = new WorldNpcDefinition();
+            Assert.True(npc.AllowsConversation(false, false));
+            Assert.False(npc.AllowsConversation(true, false));
+            Assert.That(npc.HeadReply("ru"), Is.EqualTo("Ты чего это делаешь?"));
+            Assert.That(npc.HeadReply("en"), Is.EqualTo("What do you think you are doing?"));
+            npc.Dialogue = new NpcDialogue { airborne = true, en = " ", ru = "" };
+            Assert.True(npc.AllowsConversation(true, false));
+            Assert.False(npc.AllowsConversation(false, true));
+            Assert.False(npc.AllowsConversation(true, true));
+            Assert.True(string.IsNullOrWhiteSpace(npc.HeadReply("ru")));
+            Assert.True(string.IsNullOrWhiteSpace(npc.HeadReply("en")));
         }
 
         [Test]
@@ -348,13 +368,13 @@ namespace FFOne.Tests
         }
 
         [TestCase(2675, false)]
-        [TestCase(2673, false)]
+        [TestCase(2673, true)]
         [TestCase(3355, false)]
         [TestCase(3389, false)]
         [TestCase(3450, true)]
         public void ActorCollisionIsIndependentOfTargeting(int npcType, bool solid)
         {
-            Assert.That(new World.WorldNpcDefinition { Type = npcType }.BlocksPlayer, Is.EqualTo(solid));
+            Assert.That(WorldNpcCatalog.Load().Find(npcType).BlocksPlayer, Is.EqualTo(solid));
         }
 
         [Test]

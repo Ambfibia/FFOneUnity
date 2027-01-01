@@ -27,10 +27,21 @@ their imported atlases remain bound, as in the accepted native presentation.
 Primary `EnvironmentCollision.HandleBusCollision`, token `0x06000786`, enters
 the bus support path from CharacterController contact. `SliderGroundContact`
 forwards collision callbacks from the actual player object to its world
-controller. A walkable upward contact records the bus and its relative player
-position. The platform's next displacement carries the player through the
-normal CharacterController. Jump, relocation, bus removal or loss of support
-clears the relationship. Peer players use their published relative coordinates
+controller. A walkable contact records the current pose of the support. The
+controller finishes the landing sweep before the client computes the rider's
+local position. That position stays fixed until the rider walks or an obstacle
+changes their footing. For NPC traffic the animated chassis supplies the pose.
+
+The local passenger moves through `CharacterController.Move`. The vehicle
+already occupies its new position when the sweep starts, so the client ignores
+only the passenger's collision pairs with that vehicle for the duration of the
+sweep. It restores those pairs before checking the roof or processing walking
+input. Other vehicles, walls and ceilings remain solid. An obstructed rider
+either stays on the roof at a new local position or loses support. A correction
+into an unloaded cell leaves the rider at the last safe position.
+
+Jump, relocation, bus removal or loss of support clears the relationship.
+Peer players use their published relative coordinates
 while their bus is present. All platform positions update before attached peers
 are placed. The previous single pass depended on interest-arrival order and left
 a peer one render frame behind a bus that entered after that player.
@@ -69,9 +80,14 @@ RustyFusion Slider route, which publishes enter, exit and move frames.
 ## Verification
 
 `SliderTests` covers lifecycle decoding, page atomicity, passenger fields and
-preservation of transportation metadata during movement. Its same-frame peer
+preservation of transportation metadata during movement. It checks rotation,
+walk-off, collisions with walls and ceilings, and restoration of collision
+pairs. Its same-frame peer
 attachment regression checks both player-first and bus-first interest arrival,
 including a server position correction, without loading presentation assets.
+`NetworkWorldPresentationTests.PassengerRidesAuthoredBusUntilBlockedByAnOverheadBeam`
+uses local enter and move packets in Play Mode to board the published bus
+through its mesh collider and check the ride and separation at a low beam.
 `Program.Slider.cs`
 checks the real isolated server's bus lifecycle, passenger relay and departure.
 `LiveGameplaySliderSmoke.cs` loads the published model and collision, finds a

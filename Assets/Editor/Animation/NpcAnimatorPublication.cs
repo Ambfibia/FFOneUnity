@@ -6,7 +6,6 @@ using FFOne.Content;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace FFOne.Editor
 {
@@ -16,261 +15,74 @@ namespace FFOne.Editor
         public const string GraphPath = Folder + "/Animation/Actor.controller";
         static readonly string[] Owners = { Folder + "/NPCs", Folder + "/Mobs", Folder + "/Fusions" };
 
-        public static AnimatorController Graph()
+        public static AnimatorController Graph() => AnimatorGraphLayout.Load(GraphPath);
+
+        // Keep the batch entry point without recreating the clips referenced by every actor.
+        public static void Rebuild() => ValidateGraph(Graph());
+
+        internal static void ValidateGraph(AnimatorController graph)
         {
-            var saved = AssetDatabase.LoadAssetAtPath<AnimatorController>(GraphPath);
-            if (saved) return saved;
-            if (!AssetDatabase.IsValidFolder(Folder + "/Animation")) AssetDatabase.CreateFolder(Folder, "Animation");
-            var graph = AnimatorController.CreateAnimatorControllerAtPath(GraphPath);
-            Build(graph);
-            return graph;
-        }
+            AnimatorGraphLayout.RequireLayer(graph, NativeNpcAnimator.Layer, 0);
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Float, NativeNpcAnimator.SpeedParameter);
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Bool, "Immediate", "ReturnToReady");
+            var requests = NativeNpcAnimator.Requests;
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Trigger,
+                requests.Values.Select(request => request.Trigger).Distinct().ToArray());
+            AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Int,
+                requests.Values.Select(request => request.Selector).Where(name => name != null).Distinct().ToArray());
 
-        public static void Rebuild()
-        {
-            var graph = AssetDatabase.LoadAssetAtPath<AnimatorController>(GraphPath);
-            if (graph) Build(graph);
-            else Graph();
-        }
-
-        static void Build(AnimatorController graph)
-        {
-            // Reuse the state machines, states and particularly the placeholder clips.
-            // The published AnimatorOverrideControllers bind to their local file IDs.
-            var slots = AssetDatabase.LoadAllAssetsAtPath(GraphPath).OfType<AnimationClip>()
-                .ToDictionary(clip => clip.name, StringComparer.Ordinal);
-            graph.parameters = Array.Empty<AnimatorControllerParameter>();
-            graph.AddParameter(new AnimatorControllerParameter
+            // Play addresses states by their full path. Additional states and transitions are free to change.
+            var states = graph.layers.Where(layer => layer.stateMachine)
+                .SelectMany(layer => AnimatorGraphLayout.States(layer.stateMachine, layer.name))
+                .Where(item => requests.ContainsKey(item.path))
+                .ToDictionary(item => item.path, item => item.state);
+            foreach (string path in requests.Keys)
             {
-                name = NativeNpcAnimator.SpeedParameter, type = AnimatorControllerParameterType.Float, defaultFloat = 1
-            });
-            graph.AddParameter("Immediate", AnimatorControllerParameterType.Bool);
-            graph.AddParameter("ReturnToReady", AnimatorControllerParameterType.Bool);
-            foreach (var trigger in NativeNpcAnimator.Requests.Values.Select(request => request.Trigger).Distinct())
-                graph.AddParameter(trigger, AnimatorControllerParameterType.Trigger);
-            foreach (var selector in NativeNpcAnimator.Requests.Values.Select(request => request.Selector).Distinct())
-                if (selector != null) graph.AddParameter(selector, AnimatorControllerParameterType.Int);
-
-            var layers = graph.layers;
-            var layer = layers[0];
-            layer.name = NativeNpcAnimator.Layer;
-            var root = layer.stateMachine;
-            root.name = layer.name;
-            graph.layers = layers;
-            ClearTransitions(root);
-            root.entryPosition = new Vector3(430, -60);
-            root.anyStatePosition = new Vector3(0, 310);
-            root.exitPosition = new Vector3(870, -60);
-            var rest = State(root, "Rest", "Motion.Rest", 430, 40);
-            var ready = State(root, "ready (Loop)", "Motion.ready (Loop)", 870, 310);
-            root.defaultState = rest;
-            Route("Rest", rest);
-            Route("Ready", ready);
-            int row = 0;
-            foreach (var motions in NativeNpcAnimator.MotionGroups.GroupBy(item => item.Group))
-            {
-                string name = motions.Key;
-                var group = root.stateMachines.Select(child => child.stateMachine).SingleOrDefault(child => child.name == name);
-                if (!group) group = root.AddStateMachine(name);
-                var children = root.stateMachines;
-                int index = Array.FindIndex(children, item => item.stateMachine == group);
-                children[index].position = new Vector3(430, 150 + row++ * 105);
-                root.stateMachines = children;
-                ClearTransitions(group);
-                int middle = (motions.Sum(m => m.States.Length) - 1) * 37;
-                group.entryPosition = new Vector3(0, middle);
-                group.anyStatePosition = new Vector3(0, -90);
-                group.parentStateMachinePosition = new Vector3(815, middle);
-                group.exitPosition = new Vector3(815, -90);
-                Route("Play" + name, group);
-                int y = 0;
-                foreach (string stateName in motions.SelectMany(motion => motion.States))
-                {
-                    string slot = root.name + "." + name + "." + stateName;
-                    var state = State(group, stateName, slot, 400, y);
-                    var request = NativeNpcAnimator.Requests[slot];
-                    if (y == 0 || stateName == "stand1 (Loop)") group.defaultState = state;
-                    y += 74;
-                    var enter = group.AddEntryTransition(state);
-                    enter.name = $"{request.Selector} {request.Value} - {stateName}";
-                    if (request.Selector == "Stand") enter.AddCondition(AnimatorConditionMode.Equals, 0, "Gait");
-                    enter.AddCondition(AnimatorConditionMode.Equals, request.Value, request.Selector);
-                    Persist(enter);
-                    if (stateName is "melee1" or "melee2" or "melee3" or "attack1" or "hit" or "wound")
-                    {
-                        var end = End(state, ready, .15f);
-                        end.AddCondition(AnimatorConditionMode.If, 0, "ReturnToReady");
-                    }
-                }
-                if (name == "Locomotion")
-                {
-                    var walk = group.states.Single(child => child.state.name == "walk (Loop)").state;
-                    var run = group.states.Single(child => child.state.name == "run (Loop)").state;
-                    Gait(walk, run);
-                    Gait(run, walk);
-                }
-                Persist(group);
-            }
-            foreach (var (name, states) in NativeNpcAnimator.OverlayGroups) Overlay(name, states);
-            Persist(root);
-            EditorUtility.SetDirty(graph);
-            AssetDatabase.SaveAssetIfDirty(graph);
-
-            void Route(string trigger, Object destination)
-            {
-                // The group's Entry node selects the bound motion after the cut or blend.
-                AddRoute(0);
-                if (trigger == "PlayLocomotion")
-                {
-                    AddRoute(.3f).AddCondition(AnimatorConditionMode.Equals, 0, "Gait");
-                    AddRoute(.15f).AddCondition(AnimatorConditionMode.Greater, 0, "Gait");
-                }
-                else AddRoute(.15f);
-
-                AnimatorStateTransition AddRoute(float duration)
-                {
-                    var route = destination is AnimatorState state ? root.AddAnyStateTransition(state)
-                        : root.AddAnyStateTransition((AnimatorStateMachine)destination);
-                    string target = duration == .3f ? "Stand" : destination.name;
-                    route.name = (duration == 0 ? "Cut to " : "Blend to ") + target;
-                    Configure(route, trigger, duration);
-                    route.AddCondition(duration == 0 ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, "Immediate");
-                    return route;
-                }
-            }
-
-            void Gait(AnimatorState source, AnimatorState destination)
-            {
-                source.tag = "Moving";
-                var transition = source.AddTransition(destination);
-                transition.name = "Change gait to " + destination.name;
-                Configure(transition, null, .15f);
-                // A sustained gait value must not restart the blend from its source.
-                transition.interruptionSource = TransitionInterruptionSource.Destination;
-                transition.AddCondition(AnimatorConditionMode.Equals, NativeNpcAnimator.Requests[destination.motion.name].Value, "Gait");
-            }
-
-            void Overlay(string name, string[] actions)
-            {
-                if (!graph.layers.Any(item => item.name == name)) graph.AddLayer(name);
-                var all = graph.layers;
-                var overlay = all.Single(item => item.name == name);
-                overlay.blendingMode = AnimatorLayerBlendingMode.Additive;
-                overlay.defaultWeight = 0;
-                graph.layers = all;
-                var machine = overlay.stateMachine;
-                ClearTransitions(machine);
-                foreach (string action in actions)
-                {
-                    string slot = name + "." + action;
-                    var request = NativeNpcAnimator.Requests[slot];
-                    bool empty = action == "Empty";
-                    var state = State(machine, action, empty ? null : slot, 0, 0);
-                    if (empty) machine.defaultState = state;
-                    else if (!action.EndsWith(NativeNpcAnimator.LoopSuffix, StringComparison.Ordinal))
-                        End(state, machine.defaultState, 0);
-                    var transition = machine.AddAnyStateTransition(state);
-                    transition.name = $"{name} {request.Value} - {action}";
-                    Configure(transition, request.Trigger, 0);
-                    transition.AddCondition(AnimatorConditionMode.Equals, request.Value, request.Selector);
-                }
-                AnimatorGraphLayout.ArrangeOverlay(machine);
-                Persist(machine);
-            }
-
-            AnimatorState State(AnimatorStateMachine machine, string name, string slot, int x, int y)
-            {
-                var state = machine.states.Select(child => child.state).SingleOrDefault(child => child.name == name);
-                if (!state) state = machine.AddState(name);
-                var children = machine.states;
-                int index = Array.FindIndex(children, item => item.state == state);
-                children[index].position = new Vector3(x, y);
-                machine.states = children;
-                if (slot != null)
-                {
-                    if (!slots.TryGetValue(slot, out var clip))
-                    {
-                        clip = new AnimationClip { name = slot, hideFlags = HideFlags.HideInHierarchy };
-                        var playback = AnimationUtility.GetAnimationClipSettings(clip);
-                        playback.loopTime = name.EndsWith(NativeNpcAnimator.LoopSuffix, StringComparison.Ordinal);
-                        AnimationUtility.SetAnimationClipSettings(clip, playback);
-                        Persist(clip);
-                    }
-                    state.motion = clip;
-                }
-                state.writeDefaultValues = slot != null && slot.StartsWith("Motion.", StringComparison.Ordinal);
-                if (state.writeDefaultValues)
-                {
-                    state.speedParameter = NativeNpcAnimator.SpeedParameter;
-                    state.speedParameterActive = true;
-                }
-                Persist(state);
-                return state;
-            }
-
-            void Configure(AnimatorStateTransition transition, string trigger, float seconds)
-            {
-                transition.hasExitTime = false;
-                transition.hasFixedDuration = true;
-                transition.canTransitionToSelf = true;
-                transition.interruptionSource = TransitionInterruptionSource.SourceThenDestination;
-                transition.orderedInterruption = false;
-                transition.duration = seconds;
-                if (trigger != null) transition.AddCondition(AnimatorConditionMode.If, 0, trigger);
-                Persist(transition);
-            }
-
-            AnimatorStateTransition End(AnimatorState from, AnimatorState to, float seconds)
-            {
-                var transition = from.AddTransition(to);
-                transition.name = from.name + " to " + to.name;
-                transition.hasExitTime = true;
-                transition.exitTime = 1;
-                transition.hasFixedDuration = true;
-                transition.duration = seconds;
-                transition.interruptionSource = TransitionInterruptionSource.SourceThenDestination;
-                transition.orderedInterruption = false;
-                Persist(transition);
-                return transition;
-            }
-
-            void Persist(Object value)
-            {
-                if (!AssetDatabase.Contains(value)) AssetDatabase.AddObjectToAsset(value, graph);
-                EditorUtility.SetDirty(value);
+                if (!states.TryGetValue(path, out var state))
+                    throw new InvalidDataException($"Missing state in {GraphPath}: {path}");
+                if (!path.EndsWith(".Empty", StringComparison.Ordinal) &&
+                    (state.motion is not AnimationClip slot || slot.name != path))
+                    throw new InvalidDataException($"Invalid motion slot in {GraphPath}: {path}");
             }
         }
 
-        static void ClearTransitions(AnimatorStateMachine machine)
-        {
-            foreach (var transition in machine.anyStateTransitions) machine.RemoveAnyStateTransition(transition);
-            foreach (var transition in machine.entryTransitions) machine.RemoveEntryTransition(transition);
-            foreach (var child in machine.states)
-                foreach (var transition in child.state.transitions) child.state.RemoveTransition(transition);
-        }
-
-        internal static AnimationClip[] Bind(AnimatorOverrideController target, IEnumerable<AnimationClip> clips,
-            AnimationClip initial, Dictionary<string, AnimationClip> overlays)
+        internal static AnimationClip[] Bind(AnimatorOverrideController target, IEnumerable<AnimationClip> clips, AnimationClip initial)
         {
             var motions = clips.ToDictionary(NativeNpcAnimator.MotionName, StringComparer.Ordinal);
-            var overrides = new List<KeyValuePair<AnimationClip, AnimationClip>>();
-            foreach (var slot in target.runtimeAnimatorController.animationClips)
+            // Cinematic slots belong to the live actor. Additive overlays are authored separately.
+            var slots = NativeNpcAnimator.Requests.Keys.Where(name => name.StartsWith("Motion.", StringComparison.Ordinal) &&
+                !name.StartsWith("Motion.Cinematic.", StringComparison.Ordinal));
+            string path = AssetDatabase.GetAssetPath(target);
+            var missing = new List<KeyValuePair<AnimationClip, AnimationClip>>();
+            foreach (var pair in AnimatorGraphLayout.RequiredBindings(target, slots))
             {
+                string slot = pair.Key.name;
+                ValidateOverride(pair, path);
                 AnimationClip clip;
-                if (slot.name == "Motion.Rest") clip = initial;
-                else if (slot.name.StartsWith("Motion.Cinematic.", StringComparison.Ordinal)) continue;
-                else if (slot.name.StartsWith("Motion.", StringComparison.Ordinal))
-                    motions.Remove(slot.name[(slot.name.LastIndexOf('.') + 1)..], out clip);
-                else overlays.TryGetValue(slot.name, out clip);
-                overrides.Add(new KeyValuePair<AnimationClip, AnimationClip>(slot, clip));
+                if (slot == "Motion.Rest") clip = initial;
+                else motions.Remove(slot[(slot.LastIndexOf('.') + 1)..], out clip);
+                if (!pair.Value && clip) missing.Add(new KeyValuePair<AnimationClip, AnimationClip>(pair.Key, clip));
             }
-            target.ApplyOverrides(overrides);
-            EditorUtility.SetDirty(target);
+            if (missing.Count != 0)
+            {
+                target.ApplyOverrides(missing);
+                EditorUtility.SetDirty(target);
+            }
             return motions.Values.ToArray();
+        }
+
+        static void ValidateOverride(KeyValuePair<AnimationClip, AnimationClip> pair, string path)
+        {
+            if (!pair.Value || !NativeNpcAnimator.Requests.ContainsKey(pair.Key.name)) return;
+            if (pair.Value.legacy || pair.Key.name != "Motion.Rest" &&
+                !pair.Key.name.EndsWith("." + NativeNpcAnimator.MotionName(pair.Value), StringComparison.Ordinal))
+                throw new InvalidDataException("Invalid actor slot: " + path + " " + pair.Key.name);
         }
 
         public static void RefreshSelected()
         {
+            var graph = Graph();
+            ValidateGraph(graph);
             foreach (var prefab in Selection.GetFiltered<GameObject>(SelectionMode.Assets))
             {
                 string path = AssetDatabase.GetAssetPath(prefab);
@@ -278,21 +90,24 @@ namespace FFOne.Editor
                 foreach (var owner in prefab.GetComponentsInChildren<NativeNpcAnimator>(true))
                 {
                     if (owner.Animator.runtimeAnimatorController is not AnimatorOverrideController target ||
-                        target.runtimeAnimatorController != Graph()) continue;
+                        target.runtimeAnimatorController != graph) continue;
                     var rest = target["Motion.Rest"];
                     string model = AssetDatabase.GetAssetPath(rest);
                     if (!model.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) continue;
-                    var clips = AssetDatabase.LoadAllAssetsAtPath(model).OfType<AnimationClip>().Where(c => !c.legacy);
-                    var current = new List<KeyValuePair<AnimationClip, AnimationClip>>();
-                    target.GetOverrides(current);
-                    var overlays = current.Where(p => p.Value && !p.Key.name.StartsWith("Motion.", StringComparison.Ordinal))
-                        .ToDictionary(p => p.Key.name, p => p.Value);
-                    var extra = Bind(target, clips, rest, overlays);
                     using var serialized = new SerializedObject(owner);
                     var sequence = serialized.FindProperty("sequenceMotions");
-                    sequence.arraySize = extra.Length;
-                    for (int i = 0; i < extra.Length; i++)
-                        sequence.GetArrayElementAtIndex(i).objectReferenceValue = extra[i];
+                    var existing = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < sequence.arraySize; i++)
+                        if (sequence.GetArrayElementAtIndex(i).objectReferenceValue is AnimationClip clip)
+                            existing.Add(NativeNpcAnimator.MotionName(clip));
+                    var clips = AssetDatabase.LoadAllAssetsAtPath(model).OfType<AnimationClip>()
+                        .Where(c => !c.legacy && !existing.Contains(NativeNpcAnimator.MotionName(c)));
+                    Undo.RecordObject(target, "Fill missing actor overrides");
+                    foreach (var extra in Bind(target, clips, rest))
+                    {
+                        sequence.arraySize++;
+                        sequence.GetArrayElementAtIndex(sequence.arraySize - 1).objectReferenceValue = extra;
+                    }
                     if (serialized.ApplyModifiedProperties()) PrefabUtility.SavePrefabAsset(prefab);
                     AssetDatabase.SaveAssetIfDirty(target);
                 }
@@ -301,8 +116,8 @@ namespace FFOne.Editor
 
         public static void Verify()
         {
-            var graph = AssetDatabase.LoadAssetAtPath<AnimatorController>(GraphPath);
-            if (!graph) throw new InvalidDataException("Missing shared actor controller.");
+            var graph = Graph();
+            ValidateGraph(graph);
             foreach (string guid in AssetDatabase.FindAssets("t:Prefab", Owners))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
@@ -316,12 +131,7 @@ namespace FFOne.Editor
                         throw new InvalidDataException("Invalid actor controller: " + path);
                     var entries = new List<KeyValuePair<AnimationClip, AnimationClip>>();
                     overrides.GetOverrides(entries);
-                    foreach (var pair in entries.Where(p => p.Value))
-                    {
-                        if (pair.Value.legacy || pair.Key.name != "Motion.Rest" &&
-                            !pair.Key.name.EndsWith("." + NativeNpcAnimator.MotionName(pair.Value), StringComparison.Ordinal))
-                            throw new InvalidDataException("Invalid actor slot: " + path + " " + pair.Key.name);
-                    }
+                    foreach (var pair in entries) ValidateOverride(pair, path);
                 }
             }
         }

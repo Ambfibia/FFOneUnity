@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using FFOne.Gameplay;
 using FFOne.Network;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -10,55 +10,44 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        int[] pendingPreset;
-        VisualElement presetOwner;
         internal string PresetServer { get; set; }
         string PresetKey(int index) => $"FFOne.NanoPreset.{PresetServer}.{session.Snapshot.CharacterUid}.{index}";
 
-        internal static int[] ReadNanoPreset(string value)
-        {
-            string[] parts = value.Split(',');
-            if (parts.Length != 3) return null;
-            var ids = new int[3];
-            for (int i = 0; i < ids.Length; i++)
-                if (!int.TryParse(parts[i], out ids[i])) return null;
-            return ProtocolItemUse.ValidPreset(ids) ? ids : null;
-        }
-
-        int[] SavedPreset(int index) => ReadNanoPreset(PlayerPrefs.GetString(PresetKey(index), ""));
+        int[] SavedPreset(int index) => NanoPresets.Read(PlayerPrefs.GetString(PresetKey(index), ""));
 
         string PresetSummary(int index, int[] ids) => (index + 1) + "  ·  " + (ids == null ? T("ui.preset.empty") :
             string.Join("  /  ", ids.Select(id => id == 0 ? "—" : GameplayUiCatalog.Load().Nano(id, language)?.Name ?? "?")));
 
-        bool CanLoadPreset(int[] ids)
-        {
-            var state = session.Snapshot;
-            return ids != null && state.NanoSlots.Count == 3 &&
-                ids.All(id => id == 0 || state.Nanos.Any(n => n.Id == id && n.IsOwned && n.SkillId > 0));
-        }
-
-        void ShowPresetPicker(Button opener, bool consuming, Action<int, Button, VisualElement, int[]> bind)
+        VisualElement ShowNanoPicker(Button opener, string caption, int itemId)
         {
             var root = Windows.View;
             var inventory = (InventorySlots)root.userData;
-            var template = FFView.RequireClass<TemplateContainer>(root, "nano-station-template").templateSource;
-            var modal = FFView.RequireClass<VisualElement>(template.Instantiate(), "nano-preset-modal");
+            var modal = FFView.InstantiateRoot("ui/views/Retrobution/NanoPresetPicker");
             inventory.ActiveDetail = modal;
             inventory.DetailOpener = opener;
             FFView.RequireClass<VisualElement>(root, "inventory-window").Add(modal);
             var title = FFView.RequireClass<Label>(modal, "nano-preset-choose");
-            title.text = T(consuming ? "ui.preset.apply" : "ui.preset.choose");
+            title.text = caption;
             FFWidgets.AutoFit(title);
-            if (consuming)
+            if (itemId != 0)
             {
                 modal.AddToClassList("nano-preset-consuming");
-                var item = GameplayUiCatalog.Load().Item(7, ProtocolItemUse.NanoSummonerId, language);
+                var item = GameplayUiCatalog.Load().Item(7, itemId, language);
                 FFView.RequireClass<Image>(modal, "nano-preset-item").image = FFWidgets.Texture(item.IconAddress);
-                FFView.RequireClass<Label>(modal, "nano-preset-price").text = T("ui.preset.cost");
+                FFView.RequireClass<Label>(modal, "nano-preset-price").text =
+                    T(itemId == ProtocolItemUse.NanoConverterId ? "ui.nano_converter.cost" : "ui.preset.cost");
             }
             var cancel = FFView.RequireClass<Button>(modal, "nano-preset-cancel");
             cancel.text = T("ui.prompt.cancel");
             cancel.clicked += () => CloseInventoryDetail();
+            return modal;
+        }
+
+        void ShowPresetPicker(Button opener, bool consuming, Action<int, Button, VisualElement, int[]> bind)
+        {
+            var modal = ShowNanoPicker(opener, T(consuming ? "ui.preset.apply" : "ui.preset.choose"),
+                consuming ? ProtocolItemUse.NanoSummonerId : 0);
+            var cancel = FFView.RequireClass<Button>(modal, "nano-preset-cancel");
             var slots = modal.Query<Button>(className: "nano-preset-slot").ToList();
             for (int i = 0; i < slots.Count; i++)
             {
@@ -72,7 +61,7 @@ namespace FFOne.UI
         void BindPresetSlot(Button button, int index, int[] ids, bool consuming)
         {
             bool current = ids != null && ids.SequenceEqual(session.Snapshot.NanoSlots);
-            bool available = CanLoadPreset(ids);
+            bool available = NanoPresets.CanLoad(session.Snapshot, ids);
             button.EnableInClassList("nano-preset-current", current);
             button.SetEnabled(!consuming || available && !current);
             FFView.RequireClass<Label>(button, "nano-preset-number").text = (index + 1).ToString();
@@ -94,36 +83,53 @@ namespace FFOne.UI
             }
         }
 
-        void PickSummonerPreset(Button opener, GameplayItemState item)
+        void PickNanoToolTarget(Button opener, GameplayItemState item)
         {
-            if (!CanUseSummoner || ActiveInventoryDetail != null || !Windows.View.Contains(opener) ||
+            if (!CanUseNanoTool(item) || ActiveInventoryDetail != null || !Windows.View.Contains(opener) ||
                 !item.Equals(ItemAt(ItemContainer.Inventory, item.Slot))) return;
+            if (item.ItemId == ProtocolItemUse.NanoConverterId)
+            {
+                PickNanoStyle(opener, item);
+                return;
+            }
             ShowPresetPicker(opener, true, (index, button, modal, ids) =>
             {
                 button.clicked += () =>
                 {
-                    if (!CanUseSummoner || ActiveInventoryDetail != modal) return;
+                    if (!CanUseNanoTool(item) || ActiveInventoryDetail != modal) return;
                     CloseInventoryDetail(false);
-                    if (!item.Equals(ItemAt(ItemContainer.Inventory, item.Slot)) || !CanLoadPreset(ids) ||
-                        ids.SequenceEqual(session.Snapshot.NanoSlots))
-                    {
-                        Error?.Invoke(T("ui.preset.invalid"));
-                        return;
-                    }
-                    _ = UseInventoryItem(item.Slot, 0, ids);
+                    _ = RunInventoryAction(session.Inventory.SummonAsync(item, ids));
                 };
             });
         }
 
-        // Clear displaced Nanos before equipping them elsewhere, including cyclic swaps.
-        internal static (int slot, int id) NextNanoChange(IReadOnlyList<int> current, IReadOnlyList<int> desired)
+        void PickNanoStyle(Button opener, GameplayItemState item)
         {
-            for (int i = 0; i < 3; i++)
-                if (current[i] > 0 && current[i] != desired[i] && (desired[i] == 0 || desired.Contains(current[i])))
-                    return (i, 0);
-            for (int i = 0; i < 3; i++)
-                if (current[i] != desired[i]) return (i, desired[i]);
-            return (-1, 0);
+            int id = session.Inventory.ActiveNanoId;
+            if (id == 0)
+            {
+                Error?.Invoke(T("ui.nano_converter.summon"));
+                return;
+            }
+            int? current = session.Snapshot.NanoStyle(id);
+            var name = GameplayUiCatalog.Load().Nano(id, language)?.Name;
+            var modal = ShowNanoPicker(opener, T("ui.nano_converter.choose").Substitute("{nano}", name), item.ItemId);
+            modal.AddToClassList("nano-converting");
+            var options = modal.Query<Button>(className: "nano-converter-option").ToList();
+            for (int i = 0; i < options.Count; i++)
+            {
+                int style = i;
+                var option = options[i];
+                FFView.RequireClass<Label>(option, "nano-style-name").text = T("ui.nano_style." + style);
+                option.SetEnabled(style != current);
+                option.clicked += () =>
+                {
+                    if (!CanUseNanoTool(item) || ActiveInventoryDetail != modal) return;
+                    CloseInventoryDetail(false);
+                    _ = RunInventoryAction(session.Inventory.ConvertAsync(item, id, current, style));
+                };
+            }
+            options.First(option => option.enabledSelf).Focus();
         }
 
         void BindNanoPresets(VisualElement root)
@@ -138,11 +144,6 @@ namespace FFOne.UI
                 int index = i;
                 buttons[i].clicked += () => Load(index);
             }
-            root.RegisterCallback<DetachFromPanelEvent>(_ =>
-            {
-                if (root == presetOwner) FinishPreset();
-                if (root == stationRoot) stationRoot = null;
-            });
             Refresh();
 
             void Refresh()
@@ -157,7 +158,7 @@ namespace FFOne.UI
 
             void PickSlot()
             {
-                if (stationReply != 0 || inventory.ActiveDetail != null || Windows.View != root) return;
+                if (stationRequest != null || inventory.ActiveDetail != null || StationRoot != root) return;
                 ShowPresetPicker(save, false, (index, button, modal, ids) =>
                 {
                     button.clicked += () =>
@@ -195,38 +196,25 @@ namespace FFOne.UI
 
             void Load(int index)
             {
-                if (stationReply != 0 || !TravelAvailable || inventory.ActiveDetail != null || Windows.View != root) return;
+                if (!CanStartStationRequest || inventory.ActiveDetail != null || StationRoot != root) return;
                 var ids = SavedPreset(index);
-                if (!CanLoadPreset(ids))
-                {
-                    Error?.Invoke(T("ui.preset.invalid"));
-                    return;
-                }
-                pendingPreset = ids;
-                presetOwner = root;
-                root.SetEnabled(false);
-                ApplyNextPresetSlot();
+                ApplyNextPresetSlot(ids);
+                if (ApplyingNanoPreset) RefreshWindowInput();
             }
         }
 
-        void ApplyNextPresetSlot()
+        void ApplyNextPresetSlot(int[] target)
         {
-            if (disposed || !TravelAvailable || presetOwner != stationRoot || Windows.View != presetOwner)
+            if (disposed || travelToken.IsCancellationRequested || !session.Snapshot.IsActive) return;
+            if (!NanoPresets.CanLoad(session.Snapshot, target) || session.Snapshot.Hp <= 0)
             {
-                FinishPreset();
+                Error?.Invoke(T("ui.preset.invalid"));
                 return;
             }
-            var (slot, id) = NextNanoChange(session.Snapshot.NanoSlots, pendingPreset);
-            if (slot < 0) FinishPreset();
-            else _ = StationSend(id, slot, id == 0 ? ProtocolGameplay.NanoUnequipSuccess : ProtocolGameplay.NanoEquipSuccess,
-                () => id == 0 ? travelClient.UnequipNanoAsync(slot, travelToken) : travelClient.EquipNanoAsync(id, slot, travelToken));
-        }
-
-        void FinishPreset()
-        {
-            pendingPreset = null;
-            presetOwner?.SetEnabled(true);
-            presetOwner = null;
+            var (slot, id) = NanoPresets.NextChange(session.Snapshot.NanoSlots, target);
+            if (slot < 0) return;
+            _ = StationSend(id, slot, id == 0 ? ProtocolGameplay.NanoUnequipSuccess : ProtocolGameplay.NanoEquipSuccess,
+                () => RequestNanoSlot(slot, id), target);
         }
     }
 }

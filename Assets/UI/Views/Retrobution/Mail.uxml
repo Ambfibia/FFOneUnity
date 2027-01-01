@@ -1,0 +1,69 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="mail-layout-template" picking-mode="Ignore">
+    <ui:VisualElement name="mail-content" class="mail-content" picking-mode="Ignore">
+      <ui:Button name="mail-compose" class="mail-compose ff-button mail-action" />
+      <ui:Button name="mail-refresh" class="mail-refresh ff-button mail-action" />
+      <ui:VisualElement name="mail-inner" class="mail-inner" picking-mode="Ignore">
+        <ui:VisualElement name="mail-table" class="mail-table" picking-mode="Ignore">
+          <ui:Button name="mail-player-tab" class="mail-player-tab ff-button mail-folder-tab">
+            <ui:VisualElement class="ff-artwork mail-tab-art" picking-mode="Ignore" />
+            <ui:Label class="ff-label mail-tab-caption" picking-mode="Ignore" />
+          </ui:Button>
+          <ui:VisualElement name="mail-table-art" class="mail-table-art" picking-mode="Ignore" />
+          <ui:Button name="mail-guide-tab" class="mail-guide-tab ff-button mail-folder-tab">
+            <ui:VisualElement class="ff-artwork mail-tab-art" picking-mode="Ignore" />
+            <ui:Label class="ff-label mail-tab-caption" picking-mode="Ignore" />
+          </ui:Button>
+          <ui:VisualElement name="mail-tab-fill" class="mail-tab-fill" picking-mode="Ignore" />
+          <ui:Label name="mail-heading-from" class="mail-heading-from mail-copy" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:Label name="mail-heading-subject" class="mail-heading-subject mail-copy" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:Label name="mail-heading-day" class="mail-heading-day mail-copy" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:VisualElement name="mail-heading-attachment" class="mail-heading-attachment" picking-mode="Ignore" />
+          <ui:ScrollView name="mail-list" class="mail-list" horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Hidden" />
+          <ui:Label name="mail-empty-folder" class="mail-empty-folder mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:Button name="mail-previous" class="mail-previous ff-button mail-page-action" />
+          <ui:Button name="mail-next" class="mail-next ff-button mail-page-action" />
+          <ui:Label name="mail-page" class="mail-page mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+        </ui:VisualElement>
+        <ui:VisualElement name="mail-detail" class="mail-inbox-detail" picking-mode="Ignore">
+          <ui:Label name="mail-no-selection" class="mail-no-selection mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:VisualElement name="mail-message" class="mail-message" picking-mode="Ignore">
+            <ui:Label name="mail-from-caption" class="mail-from-caption mail-copy" picking-mode="Ignore" enable-rich-text="false" />
+            <ui:Label name="mail-subject-caption" class="mail-subject-caption mail-copy" picking-mode="Ignore" enable-rich-text="false" />
+            <ui:Label name="mail-detail-from" class="mail-detail-from mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+            <ui:Label name="mail-detail-subject" class="mail-detail-subject mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+            <ui:Image name="mail-sender-portrait" class="mail-sender-portrait" picking-mode="Ignore" scale-mode="StretchToFill" />
+            <ui:VisualElement name="mail-paper-art" class="mail-paper-art" picking-mode="Ignore" />
+            <ui:ScrollView name="mail-read-body" class="mail-read-body retro-scrollbar" horizontal-scroller-visibility="Hidden">
+              <ui:Label name="mail-detail-body" class="mail-detail-body mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+            </ui:ScrollView>
+            <ui:VisualElement name="mail-attachments" class="mail-attachments" picking-mode="Ignore">
+              <ui:Button name="mail-attachment-1" class="mail-attach-template ff-button mail-action" />
+              <ui:Button name="mail-attachment-2" class="mail-attach-template ff-button mail-action" />
+              <ui:Button name="mail-attachment-3" class="mail-attach-template ff-button mail-action" />
+              <ui:Button name="mail-attachment-4" class="mail-attach-template ff-button mail-action" />
+            </ui:VisualElement>
+            <ui:VisualElement name="mail-claims" class="mail-claims" picking-mode="Ignore">
+              <ui:Button name="mail-take-all" class="mail-take-all ff-button mail-action" />
+              <ui:Button name="mail-take-taros" class="mail-take-taros ff-button mail-action" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:Label name="mail-guide-note" class="mail-guide-note mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement class="mail-form-template mail-form-surface" picking-mode="Ignore">
+        <ui:TextField name="mail-recipient" class="mail-recipient mail-field" max-length="20" />
+        <ui:DropdownField name="mail-friend" class="mail-friend mail-field" />
+        <ui:TextField name="mail-subject" class="mail-subject mail-field" max-length="31" />
+        <ui:TextField name="mail-body" class="mail-body mail-field mail-field--paper" max-length="511" multiline="true" />
+        <ui:TextField name="mail-taros" class="mail-taros mail-field" max-length="10" value="0" />
+        <ui:Label name="mail-cost" class="mail-cost mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:ScrollView name="mail-compose-items" class="mail-compose-items retro-scrollbar" horizontal-scroller-visibility="Hidden" />
+        <ui:Button name="mail-send" class="mail-send ff-button mail-action" />
+        <ui:Button name="mail-clear-items" class="mail-clear-items ff-button mail-action" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:Label name="mail-status" class="mail-status mail-copy mail-copy--body" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:Button name="mail-delete" class="mail-delete ff-button mail-trash" />
+  </ui:VisualElement>
+</ui:UXML>

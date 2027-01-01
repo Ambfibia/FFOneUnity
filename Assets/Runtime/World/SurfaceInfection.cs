@@ -19,10 +19,12 @@ namespace FFOne.World
         readonly List<MeshCollider> liquids = new();
 
         internal SurfaceInfection(Terrain terrain, TerrainCollider ground)
+            : this(terrain, ground, ContentAssets.Load<Texture2D>(PoisonTexture)) { }
+
+        internal SurfaceInfection(Terrain terrain, TerrainCollider ground, Texture2D poison)
         {
             this.terrain = terrain;
             this.ground = ground;
-            var poison = ContentAssets.Load<Texture2D>(PoisonTexture);
             if (!poison) throw new System.InvalidOperationException("Missing terrain texture " + PoisonTexture);
             var layers = terrain.terrainData.terrainLayers;
             for (int i = 0; i < layers.Length; i++)

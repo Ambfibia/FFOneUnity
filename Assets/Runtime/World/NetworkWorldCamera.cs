@@ -50,6 +50,7 @@ namespace FFOne.World
             if (Stream) Stream.DetachedView = View.transform;
             if (photo)
             {
+                LimitPhotoPosition(View.transform, Player.position);
                 // The socket, frontend and camera keep running on real time.
                 if (damagePulse) damagePulse.enabled = false;
                 previousTimeScale = Time.timeScale;
@@ -102,7 +103,7 @@ namespace FFOne.World
         {
             var keys = Keyboard.current;
             if (!View || !Player || !MovementEnabled || playerDead || !PhotoMode && !cameraInput.Admin ||
-                keys?.escapeKey.wasPressedThisFrame == true || GameplayInput.Pressed(GameplayAction.Escape) ||
+                GameplayInput.Pressed(GameplayAction.Escape) ||
                 Gamepad.current?.buttonEast.wasPressedThisFrame == true)
             {
                 ExitDetachedCamera();
@@ -115,11 +116,19 @@ namespace FFOne.World
                 float delta = Mathf.Min(.1f, Time.unscaledDeltaTime);
                 var (mouse, pad, turn) = ReadLookInput(readMouse, delta, out _);
                 var (side, forward, _) = GameplayInput.Movement();
-                float lift = (GameplayInput.Held(GameplayAction.Jump) ? 1 : 0) - (keys?.shiftKey.isPressed == true ? 1 : 0);
+                bool descend = keys?.shiftKey.isPressed == true || PhotoMode && Gamepad.current?.buttonWest.isPressed == true;
+                float lift = (GameplayInput.Held(GameplayAction.Jump) ? 1 : 0) - (descend ? 1 : 0);
                 FlyCamera(View.transform, mouse + pad + Vector2.right * turn, new Vector3(side, lift, forward),
                     keys?.altKey.isPressed == true, delta);
             }
+            if (PhotoMode) LimitPhotoPosition(View.transform, Player.position);
             return PhotoMode;
+        }
+
+        internal static void LimitPhotoPosition(Transform eye, Vector3 player)
+        {
+            const float radius = 2500 * .01f;
+            eye.position = player + Vector3.ClampMagnitude(eye.position - player, radius);
         }
 
         internal static void FlyCamera(Transform eye, Vector2 look, Vector3 movement, bool fast, float delta)

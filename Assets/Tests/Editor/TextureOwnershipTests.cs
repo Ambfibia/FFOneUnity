@@ -1,11 +1,15 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using FFOne.Content;
+using FFOne.Editor;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Settings.GroupSchemas;
+using UnityEditor.Presets;
 using UnityEngine;
 
 namespace FFOne.Tests
@@ -16,6 +20,9 @@ namespace FFOne.Tests
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         internal static bool IsArchivedLevel(string path) => ExtractedLevel.IsMatch(path);
+
+        static IEnumerable<ContentPaths.Entry> WorldTextures => ContentPaths.Entries.Where(entry =>
+            entry.old.StartsWith("Assets/Generated/WorldModelTextures/", System.StringComparison.Ordinal));
 
         [TestCase("model/body.mips/mip-01.png", true)]
         [TestCase("fx/attack.mip2.png", true)]
@@ -36,6 +43,61 @@ namespace FFOne.Tests
             Assert.That(terrain.GroupBy(key => key).Where(group => group.Count() > 1).Select(group => group.Key), Is.Empty);
             var files = AssetDatabase.GetAllAssetPaths().Where(path => path.StartsWith("Assets/"));
             Assert.That(files.Concat(registered).Concat(published).Where(path => IsArchivedLevel(path)), Is.Empty);
+        }
+
+        [Test]
+        public void WorldSurfacesHaveCompleteMipChainsBeforeStreaming()
+        {
+            var preset = AssetDatabase.LoadAssetAtPath<Preset>("Assets/Editor/Importers/FFOneEnvironment.preset");
+            Assert.That(preset, Is.Not.Null);
+            var migrated = WorldTextures.Where(entry => entry.addressAlias).Select(entry => entry.guid).ToHashSet();
+            Assert.That(migrated.Count, Is.EqualTo(2140));
+            var seen = new HashSet<string>();
+            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { EnvironmentAssetRules.Root }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!path.EndsWith(".mat", System.StringComparison.OrdinalIgnoreCase)) continue;
+                var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (!material || !material.shader || material.shader.name != "FFOne/NativeWorld" ||
+                    material.mainTexture is not Texture2D texture || texture.filterMode == FilterMode.Point ||
+                    Mathf.Max(texture.width, texture.height) < 32) continue;
+
+                string image = AssetDatabase.GetAssetPath(texture);
+                string textureGuid = AssetDatabase.AssetPathToGUID(image);
+                if (!seen.Add(textureGuid)) continue;
+                AssertCompleteMipChain(texture);
+                Assert.That(texture.ignoreMipmapLimit, Is.False, image);
+                if (!migrated.Contains(textureGuid)) continue;
+                Assert.That(image, Does.EndWith(".png"));
+                Assert.That(texture.filterMode, Is.EqualTo(FilterMode.Trilinear), image);
+                Assert.That(texture.wrapModeU, Is.EqualTo(TextureWrapMode.Repeat), image);
+                Assert.That(texture.wrapModeV, Is.EqualTo(TextureWrapMode.Repeat), image);
+                Assert.That(texture.isDataSRGB, Is.True, image);
+                var importer = (TextureImporter)AssetImporter.GetAtPath(image);
+                Assert.That(Preset.GetDefaultPresetsForObject(importer), Does.Contain(preset), image);
+                Assert.That(importer.npotScale, Is.EqualTo(TextureImporterNPOTScale.None), image);
+                Assert.That(importer.textureCompression, Is.EqualTo(TextureImporterCompression.Uncompressed), image);
+            }
+            Assert.That(migrated.Except(seen), Is.Empty);
+        }
+
+        [TestCase("Assets/Characters/Player/Equipment/Textures", ".png")]
+        [TestCase("Assets/Environment/Terrain/Surface/Textures/Lightmaps", ".asset")]
+        public void EquipmentAndTerrainLightmapsHaveCompleteMipChains(string folder, string extension)
+        {
+            var paths = AssetDatabase.FindAssets("t:Texture2D", new[] { folder })
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(path => path.EndsWith(extension, System.StringComparison.OrdinalIgnoreCase)).ToArray();
+            Assert.That(paths, Is.Not.Empty);
+            foreach (string path in paths)
+                AssertCompleteMipChain(AssetDatabase.LoadAssetAtPath<Texture2D>(path));
+        }
+
+        static void AssertCompleteMipChain(Texture2D texture)
+        {
+            int expected = 1;
+            for (int size = Mathf.Max(texture.width, texture.height); size > 1; size >>= 1) expected++;
+            Assert.That(texture.mipmapCount, Is.EqualTo(expected), AssetDatabase.GetAssetPath(texture));
         }
 
         [Test]
@@ -88,11 +150,36 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void WorldTextureAliasesKeepBothPublishedAddresses()
+        {
+            var settings = AddressableAssetSettingsDefaultObject.Settings;
+            var labels = settings.GetLabels().ToHashSet();
+            var owners = settings.groups.Where(group => group).SelectMany(group => group.entries)
+                .SelectMany(entry => entry.labels.Append(entry.address).Select(key => (key, entry)))
+                .ToLookup(pair => pair.key, pair => pair.entry);
+            var textures = WorldTextures.ToDictionary(entry => entry.guid);
+            Assert.That(textures.Count, Is.EqualTo(2236));
+            Assert.That(textures.Values.Count(entry => !entry.addressAlias), Is.EqualTo(96));
+            foreach (var texture in textures.Values)
+            {
+                string path = ContentPaths.CurrentPath(texture);
+                Assert.That(AssetDatabase.AssetPathToGUID(path), Is.EqualTo(texture.guid), path);
+                if (!texture.addressAlias) continue;
+                string key = "ffone/" + texture.previousGuid;
+                Assert.That(labels.Contains(key), Is.True, key);
+                var published = settings.FindAssetEntry(texture.guid);
+                Assert.That(published, Is.Not.Null, path);
+                Assert.That(owners[key], Is.EqualTo(new[] { published }), key);
+                Assert.That(published.parentGroup.GetSchema<BundledAssetGroupSchema>().IncludeLabelsInCatalog, Is.True, key);
+                Assert.That(published.address, Is.EqualTo(ContentPaths.Resource(path)), path);
+                Assert.That(ContentPaths.ResourcePath(key), Is.EqualTo(path), key);
+                Assert.That(ContentPaths.ResourcePath(published.address), Is.EqualTo(path), published.address);
+            }
+        }
+
+        [Test]
         public void BaseWorldImagesReusePublishedTextureResources()
         {
-            var samplers = ContentPaths.Entries.Where(entry => entry.old.StartsWith("Assets/Generated/WorldModelTextures/"))
-                .ToDictionary(entry => entry.guid, ContentPaths.CurrentPath);
-            Assert.That(samplers.Count, Is.EqualTo(2236));
             int checkedModels = 0;
             foreach (var entry in ContentPaths.Entries.Where(e =>
                 e.old.StartsWith("Assets/Resources/map/shared/effects/models/") && e.old.EndsWith(".glb")))
@@ -110,8 +197,6 @@ namespace FFOne.Tests
                 if (shared) checkedModels++;
             }
             Assert.That(checkedModels, Is.GreaterThanOrEqualTo(6));
-            foreach (var sampler in samplers)
-                Assert.That(AssetDatabase.AssetPathToGUID(sampler.Value), Is.EqualTo(sampler.Key), sampler.Value);
         }
     }
 }

@@ -30,8 +30,9 @@ timeout or intervening window cancels the conversation.
 * `cnAvatarAnimation.StrModifyForVehicle` family relation is retained by the
   accepted native FFOneClient `characters/avatar_action/types.rs`: equip type 1
   is board, 2/3 scooter. `vehicle_animations.json` owns fourteen additional base
-  clips already present in both imported skeletons. PlayerAnimatorSetup appends
-  these to the existing 127 states without changing the base contract.
+  clips already present in both imported skeletons. The saved Player.controller
+  and both player profiles contain these motions. PlayerAnimatorSetup checks
+  their indices and bindings without rewriting the graph.
   Their original GLB event metadata retains the source `end` boundaries:
   .683333337 jumpstart, .350000083 jumpend/landrun, .816666722 run/back,
   1.350000024 idle/jump. Every source curve key and its full length is preserved;

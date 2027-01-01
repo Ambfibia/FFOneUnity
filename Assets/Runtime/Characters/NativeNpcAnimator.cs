@@ -73,6 +73,7 @@ namespace FFOne.Content
         }
         [SerializeField] Wheel[] wheels = Array.Empty<Wheel>();
         float nextWheelProbe;
+        Vector3 lastWheelProbe;
         internal bool HasGroundAnchor => groundAnchor;
         [SerializeField, Min(0)] float speechClearance;
         internal float SpeechClearance => speechClearance * transform.lossyScale.y;
@@ -95,6 +96,7 @@ namespace FFOne.Content
         int movementHoldLayer, movementHoldState;
         bool reachedEnd;
         AudioSource audioSource, animationVoice;
+        ContentAssets.Scope soundAssets;
         readonly Dictionary<(Renderer Renderer, int Slot), Texture> replacedFaces = new();
 
         public Animator Animator => animator ? animator : animator = GetComponent<Animator>();
@@ -206,6 +208,9 @@ namespace FFOne.Content
 
         void OnDestroy()
         {
+            if (audioSource) audioSource.Stop();
+            if (animationVoice) animationVoice.Stop();
+            soundAssets?.Dispose();
             if (!sequence) return;
             if (Application.isPlaying) Destroy(sequence);
             else DestroyImmediate(sequence);
@@ -372,8 +377,22 @@ namespace FFOne.Content
             if (activeWoundLayer == layer) activeWoundLayer = 0;
         }
 
+        GroundLegPose legPose;
+
+        internal void BindLegs(Transform root, Transform[] bones) => legPose = GroundLegPose.Bind(root, bones);
+
+        void Update() => legPose?.Restore();
+        void OnDisable() => legPose?.Restore();
+
         void LateUpdate()
         {
+            if (legPose != null && CurrentClip is "stand1" or "stand2" or "stand3" or "stand4" or "walk" or "run")
+            {
+                var viewer = EventWorld && EventWorld.UseFootIk ? EventWorld.Player :
+                    TutorialEvents && TutorialEvents.Owner && TutorialEvents.Owner.UseFootIk ? TutorialEvents.Owner.Player : null;
+                if (viewer && (viewer.position - transform.position).sqrMagnitude <= 35 * 35)
+                    legPose.Apply(true, 0, Time.deltaTime);
+            }
             // The parked vehicle clips lift the chassis and roll the axles.
             // Keep the body motion, but plant each tyre independently.
             if (groundAnchor)
@@ -395,21 +414,47 @@ namespace FFOne.Content
         {
             float baseY = transform.position.y;
             float scale = transform.lossyScale.y;
-            bool probe = EventWorld && EventWorld.Stream && Time.time >= nextWheelProbe;
-            if (probe) nextWheelProbe = Time.time + .25f;
+            // On a slope even the first metres after a stop matter. Limit
+            // reuse by distance as well as time, independent of packet rate.
+            if (EventWorld && EventWorld.Stream &&
+                (Time.time >= nextWheelProbe || (transform.position - lastWheelProbe).sqrMagnitude >= .2f * .2f))
+            {
+                nextWheelProbe = Time.time + .25f;
+                lastWheelProbe = transform.position;
+                SampleRoad(EventWorld.Stream);
+            }
             for (int i = 0; i < wheels.Length; i++)
             {
                 ref var wheel = ref wheels[i];
                 if (!wheel.Hub) continue;
                 var point = wheel.Hub.position;
-                if (probe)
-                {
-                    point.y = baseY;
-                    wheel.SurfaceOffset = (EventWorld.Stream.StandingNpcFloor(point, 1f) ?? baseY) - baseY;
-                }
                 point.y = baseY + wheel.SurfaceOffset + wheel.Radius * scale;
                 wheel.Hub.position = point;
             }
+        }
+
+        void SampleRoad(WorldStreamer stream)
+        {
+            // Fit the chassis to the road along its wheelbase. The rear axle
+            // can still be on level ground when the front is already downhill.
+            var origin = transform.position;
+            var forward = EventActor ? EventActor.transform.forward : transform.forward;
+            float cross = 0, span = 0;
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                ref var wheel = ref wheels[i];
+                if (!wheel.Hub) continue;
+                var point = wheel.Hub.position;
+                point.y = origin.y;
+                float? height = stream.StandingNpcFloor(point, 2f);
+                wheel.SurfaceOffset = (height ?? origin.y) - origin.y;
+                if (!height.HasValue) continue;
+                float distance = Vector3.Dot(point - origin, forward);
+                cross += distance * wheel.SurfaceOffset;
+                span += distance * distance;
+            }
+            if (EventActor && span > .001f)
+                transform.localRotation = Quaternion.AngleAxis(-Mathf.Atan(cross / span) * Mathf.Rad2Deg, Vector3.right);
         }
 
         bool ReleaseEmptyLayer(ref int layer)
@@ -512,7 +557,10 @@ namespace FFOne.Content
                     string russian = address.Replace("/en/", "/ru/");
                     if (ContentAssets.Known(russian)) address = russian;
                 }
-                var clip = await ContentAssets.GetAsync<AudioClip>(address, destroyCancellationToken);
+                // Tutorial one-shots play on the world root and can outlive this actor.
+                var clip = TutorialEvents
+                    ? await ContentAssets.Gameplay.GetAsync<AudioClip>(address, destroyCancellationToken)
+                    : await (soundAssets ??= new ContentAssets.Scope()).GetAsync<AudioClip>(address, destroyCancellationToken);
                 if (!this || !isActiveAndEnabled || !clip) return;
                 if (listener && address.StartsWith("audio/voice/", StringComparison.Ordinal) &&
                     (EventWorld || TutorialEvents && TutorialEvents.Owner && !TutorialEvents.Owner.IsCinematic))

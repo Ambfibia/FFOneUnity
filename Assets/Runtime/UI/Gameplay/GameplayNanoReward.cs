@@ -32,7 +32,7 @@ namespace FFOne.UI
             // a fresh world entry can already contain an unconfigured reward.
             var state = session.Snapshot;
             if (!state.IsActive || state.IsTutorial || !TravelAvailable || InputBlocked ||
-                !NanoRewardWorld || !NanoRewardWorld.IsReady) return;
+                !NanoRewardWorld || !NanoRewardWorld.LocalReady) return;
             rewardRecoveryChecked = true;
             foreach (var nano in state.Nanos)
                 if (nano.IsOwned && nano.SkillId == 0) StartNanoReward(nano.Id);

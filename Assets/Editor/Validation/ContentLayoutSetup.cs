@@ -400,12 +400,10 @@ namespace FFOne.Editor
                 if (IsPublishedVfxSource(entry.path)) continue;
                 // Animated GLBs are also addressed by GUID for their embedded clips.
                 // Static shared sources only publish their prefabs.
-                string key = entry.PreviousModelAddress;
-                if (entry.old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (key == null || !keys.Contains("ffone/" + entry.guid)) continue;
-                }
-                else key = ContentPaths.Resource(entry.old);
+                string key = entry.PreviousGuidAddress;
+                if (entry.old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) &&
+                    (key == null || !keys.Contains("ffone/" + entry.guid))) continue;
+                key ??= ContentPaths.Resource(entry.old);
                 string guid = entry.IsSourceData
                     ? AssetDatabase.AssetPathToGUID(ContentPaths.ResourcePath(NativeData.Resource(key)))
                     : entry.guid;

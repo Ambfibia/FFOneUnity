@@ -11,7 +11,7 @@ namespace FFOne.World
 {
     internal enum NpcMissionStatus { None, Offer, TurnIn }
 
-    public sealed class NetworkEntityView : MonoBehaviour
+    public sealed partial class NetworkEntityView
     {
         enum NpcMotion { Unset, Idle, Walk, Run, Ready, Attack, Hit, Stun, Sleep, Death }
 
@@ -31,7 +31,13 @@ namespace FFOne.World
         }
         public WorldNpcDefinition Definition { get; internal set; }
         internal bool CanInteract => Entity.Interactable && Definition?.AmbientOnly != true;
+        internal BoxCollider Body { get; private set; }
+        internal void RefreshBody()
+        {
+            if (Body) Body.enabled = Entity is { Hidden: false, Scenery: false, Hp: > 0 };
+        }
         internal Vector3 Destination;
+        internal Quaternion? DesiredHeading;
         internal float Speed;
         internal Animation LegacyAnimation;
         internal NativeNpcAnimator NpcAnimator;
@@ -89,7 +95,7 @@ namespace FFOne.World
         internal float NpcMovingUntil;
         const int EscortWaypointLimit = 16; // Two seconds of movement at 8 Hz.
         Queue<(Vector3 Target, float Speed, bool Running)> escortPath;
-        bool IsEscorting => Definition?.IsGroupNpc == true && !Entity.Interactable;
+        bool IsEscorting => Definition?.IsGroupNpc == true && !Entity.Interactable && !Entity.Scenery;
         bool NpcRunning => escortPath is { Count: > 0 } ? escortPath.Peek().Running : Entity.NpcRunning;
         internal float NextFloorCheck;
         int idleCycles;
@@ -98,7 +104,7 @@ namespace FFOne.World
         bool humanIdleSoundPending;
         NetworkWorldController humanWorld;
         public bool IsNpc => Entity?.Kind == WorldEntityKind.Npc;
-        public bool Hostile => Definition?.Hostile == true;
+        public bool Hostile => Definition?.Hostile == true && Entity?.Scenery != true;
         internal bool TryWeaponDistance(WeaponTargetCone cone, out float distance)
         {
             distance = 0;
@@ -116,7 +122,7 @@ namespace FFOne.World
             modelHeight = 0;
             foreach (var renderer in renderers)
             {
-                if (Hostile && renderer is SkinnedMeshRenderer or MeshRenderer)
+                if (Definition?.Hostile == true && renderer is SkinnedMeshRenderer or MeshRenderer)
                 {
                     float top = renderer.bounds.max.y - transform.position.y;
                     if (float.IsFinite(top)) modelHeight = Mathf.Max(modelHeight, top);
@@ -126,7 +132,7 @@ namespace FFOne.World
         }
         bool standingSpeaker;
         internal bool FollowsFloor => Definition is { Height: > 0, HiddenMarker: false } &&
-            (Hostile || Definition.IsNanoStation || standingSpeaker);
+            (Definition.Hostile || Definition.IsNanoStation || standingSpeaker);
 
         internal static bool IsStandingSpeaker(WorldNpcDefinition npc, int map, Transform root, Transform[] bones)
         {
@@ -147,10 +153,13 @@ namespace FFOne.World
             if (npc.HnpcAppearance >= 0) return true;
             bool AtBase(Transform bone) => bone && Mathf.Abs(root.InverseTransformPoint(bone.position).y) <= .05f;
             var feet = Array.Find(bones, bone => bone.name is "Bip01 Footsteps" or "Bip01_Footsteps");
-            if (feet) return AtBase(feet);
+            // Some rigs place the helper above the floor even while both
+            // toes rest on it. Prefer either positive support measurement.
+            if (AtBase(feet)) return true;
             var left = Array.Find(bones, bone => bone.name is "Bip01_L_Toe0" or "Bip01 L Toe0");
             var right = Array.Find(bones, bone => bone.name is "Bip01_R_Toe0" or "Bip01 R Toe0");
             if (left || right) return AtBase(left) && AtBase(right);
+            if (feet) return false;
             // Some rigs end at the ankles. Only fall back to them when there
             // are no toe helpers, so airborne rigs keep their authored pose.
             bool LowAnkle(Transform bone) => bone && Mathf.Abs(root.InverseTransformPoint(bone.position).y)
@@ -263,7 +272,7 @@ namespace FFOne.World
 
         internal void BindNpcRig(NetworkWorldController world, Transform model = null)
         {
-            var bones = Hostile || Definition.HiddenMarker ? null : GetComponentsInChildren<Transform>(true);
+            var bones = Definition.Hostile || Definition.HiddenMarker ? null : GetComponentsInChildren<Transform>(true);
             if (model)
             {
                 // A centimetre rig may have the same conversion in both the
@@ -286,6 +295,9 @@ namespace FFOne.World
             }
             iconAnchor = Array.Find(bones, t => t.name == "GameIcon") ?? transform;
             headBone = NpcDialogueLook.FindHead(bones);
+            if (NpcAnimator && standingSpeaker) NpcAnimator.BindLegs(transform, bones);
+            if (!Body) Body = Definition.CreateBody(transform, headBone);
+            RefreshBody();
             SetMissionIcon(NpcMissionStatus.None, world?.View, raceRunning: null);
         }
 
@@ -394,7 +406,7 @@ namespace FFOne.World
 
         internal void PresentPlayerMovement()
         {
-            if (!Avatar || Entity.Hp <= 0) return;
+            if (!Avatar || !Avatar.IsReady || Entity.Hp <= 0) return;
             if (Avatar.HasActiveEmote && !Entity.Jumping && Entity.Speed == 0 && Entity.MoveDirection == 0 &&
                 Entity.RideState == 0 && !WantsComputer && Avatar.PersonalVehicleId == 0) return;
             if (Avatar.CancelEmote()) LastClip = null;
@@ -423,7 +435,6 @@ namespace FFOne.World
                 Animate("slide");
                 return;
             }
-            if (!Avatar.IsReady) return;
             // JUMP is streamed throughout flight. Trigger takeoff once, then let
             // the same graph as the local motor select flight and landing.
             bool launch = Entity.Jumping && LastClip != "jumpstart";
@@ -746,7 +757,7 @@ namespace FFOne.World
             NetworkEntityView nearest = null;
             foreach (var actor in views.Values)
             {
-                if (!actor || !actor.isActiveAndEnabled || !actor.IsNpc || actor.Entity.Hp <= 0 ||
+                if (!actor || !actor.isActiveAndEnabled || !actor.IsNpc || actor.Entity.Scenery || actor.Entity.Hp <= 0 ||
                     actor.Definition is not { Team: 1, AmbientOnly: false } || actor.LoadingModel) continue;
                 if ((actor.Entity.Hidden || actor.Definition.HiddenMarker) &&
                     (talkNpc <= 0 || actor.Entity.NpcType != talkNpc || !actor.CanInteract)) continue;
@@ -1052,6 +1063,7 @@ namespace FFOne.World
             if (entity.Kind == WorldEntityKind.Npc) world?.CancelEruption(entity.Id);
             if (requests.Remove(key, out var request)) request.Dispose();
             if (!views.Remove(key, out var old)) return;
+            old.DetachPlayer();
             if (old.Avatar)
             {
                 old.Avatar.ClearComputer();
@@ -1059,7 +1071,7 @@ namespace FFOne.World
                 old.Avatar.MotionSound = null;
                 old.Avatar.PlayerAnimation?.CancelUpperMotion();
             }
-            if (fade && entity.Kind == WorldEntityKind.Player && old.Avatar && old.Avatar.IsReady && !entity.Hidden)
+            if (fade && entity.Kind == WorldEntityKind.Player && old.isActiveAndEnabled && old.Avatar && old.Avatar.IsReady && !old.Entity.Hidden)
             {
                 old.GetComponent<CapsuleCollider>().enabled = false;
                 old.Nano?.Clear();
@@ -1087,7 +1099,12 @@ namespace FFOne.World
             }
             if (update.Kind == WorldUpdateKind.Enter)
             {
-                if (views.TryGetValue(key, out var old)) { old.gameObject.SetActive(false); Destroy(old.gameObject); }
+                if (views.TryGetValue(key, out var old))
+                {
+                    old.DetachPlayer();
+                    old.gameObject.SetActive(false);
+                    CoreUtils.Destroy(old.gameObject);
+                }
                 if (requests.Remove(key, out var pending)) pending.Dispose();
                 var go = new GameObject(entity.Kind + " " + entity.Id); go.transform.SetParent(transform, false);
                 var view = go.AddComponent<NetworkEntityView>(); views[key] = view; view.Entity = entity;
@@ -1101,19 +1118,15 @@ namespace FFOne.World
                 }
                 if (entity.Kind == WorldEntityKind.Player)
                 {
-                    view.Avatar = go.AddComponent<NativeAvatarPreview>(); view.Avatar.Apply(entity.Character);
+                    view.Avatar = go.AddComponent<NativeAvatarPreview>();
                     if (world && !entity.Hidden)
                     {
                         view.Avatar.MotionVoiceSettings = world.MotionVoiceSettings;
                         view.Avatar.MotionSound = world.PlayAnimationSound;
                     }
-                    view.Avatar.SetPersonalVehicle(entity.Hp > 0 && (entity.StateFlags & 8) != 0 ? entity.Character.Equipment[8].ItemId : 0);
-                    if (!view.Avatar.IsReady) ContentFailure($"Player {entity.Id}: {view.Avatar.LastError}");
-                    else view.FadeModel(true);
                     view.Nano = go.AddComponent<WorldNanoCompanion>();
                     view.Nano.Initialize(this, world?.View, true);
-                    view.Nano.SetWeapon(entity.Character.Equipment[0].ItemId);
-                    if (!entity.Hidden) view.Nano.SetNano(entity.NanoId, entity.NanoStamina);
+                    view.AttachPlayer(this);
                 }
                 else
                 {
@@ -1127,18 +1140,12 @@ namespace FFOne.World
                     else if (string.IsNullOrEmpty(view.Definition?.Model)) ContentFailure($"NPC type {entity.NpcType}: accepted model route is missing.");
                     else StartCoroutine(LoadNpc(key, view));
                 }
+                if (world) world.ConfigureAvatarPose(view.Avatar);
                 var collider = go.AddComponent<CapsuleCollider>();
-                collider.isTrigger = view.Definition?.BlocksPlayer != true;
+                collider.isTrigger = true;
                 collider.height = Mathf.Max(1, view.Definition?.Height ?? 1.8f); collider.radius = Mathf.Max(.3f, view.Definition?.Radius ?? .45f);
                 collider.center = Vector3.up * collider.height * .5f;
                 view.SetContactShadow(world && world.UseContactShadows, this);
-                if (!view.IsNpc)
-                {
-                    if (entity.RideState != 0 && entity.Hp > 0) view.Avatar.SetSkywayPresentation(true);
-                    else if (entity.InCombat && entity.Hp > 0) view.PresentPlayerMovement();
-                    else view.Animate(entity.Hp <= 0 ? "death" : view.WantsComputer ? "inven" : "stand1");
-                    if (view.WantsComputer) view.Avatar.SetComputerPresentation(true, world?.View);
-                }
                 go.AddComponent<NativeBuffPresentation>().SetCondition(entity.ConditionFlags, Camera.main, view.Avatar ? 1 : Mathf.Max(.01f, (view.Definition?.Radius ?? .5f) * 2));
                 return;
             }
@@ -1147,7 +1154,15 @@ namespace FFOne.World
             bool hadComputer = current.WantsComputer;
             bool combatChanged = current.Entity.InCombat != entity.InCombat;
             current.Entity = entity;
-            if (update.Kind == WorldUpdateKind.Riding)
+            if (update.Kind == WorldUpdateKind.Pose)
+            {
+                current.Nano.SetSummonedScale(entity.Pose.NanoPercent * .01f);
+                current.Avatar.SetWeaponHolstered(entity.Pose.Holstered);
+                return;
+            }
+            if (current.IsNpc && update.Kind is WorldUpdateKind.Settings or WorldUpdateKind.Health)
+                current.RefreshBody();
+            if (update.Kind == WorldUpdateKind.Riding && current.Avatar && current.Avatar.IsReady)
             {
                 current.Avatar.SetSkywayPresentation(entity.RideState != 0);
                 current.PresentPlayerMovement();
@@ -1163,32 +1178,29 @@ namespace FFOne.World
                 }
                 current.transform.localScale = Vector3.one * entity.Scale;
                 foreach (var renderer in current.GetComponentsInChildren<Renderer>(true)) renderer.enabled = !entity.Hidden;
+                if (!entity.Hidden && current.Avatar) current.Avatar.RefreshWeaponVisibility();
                 if (current.BossLight) current.BossLight.enabled = !entity.Hidden;
                 current.SetContactShadow(world && world.UseContactShadows, this);
             }
-            if (current.Nano && (update.Kind == WorldUpdateKind.Nano || update.Kind == WorldUpdateKind.Settings))
+            if (current.Nano && current.Avatar.IsReady && (update.Kind == WorldUpdateKind.Nano || update.Kind == WorldUpdateKind.Settings))
             {
                 if (entity.Hidden) current.Nano.Clear();
-                else current.Nano.SetNano(entity.NanoId, entity.NanoStamina, update.NanoExhausted);
+                else current.Nano.SetNano(entity.NanoId, entity.NanoStamina, update.NanoExhausted, entity.NanoStyleOverride);
             }
             if (update.Kind == WorldUpdateKind.Equipment && update.EquipmentSlot == 0)
             {
                 current.Avatar?.PlayerAnimation?.CancelUpperMotion();
-                if (current.Nano) current.Nano.SetWeapon(entity.Character.Equipment[0].ItemId);
-            }
-            if (update.Kind is WorldUpdateKind.Equipment or WorldUpdateKind.Appearance) current.Avatar?.Apply(entity.Character);
-            if ((update.Kind == WorldUpdateKind.State || update.Kind == WorldUpdateKind.Equipment) && current.Avatar && entity.Hp > 0)
-            {
-                int vehicle = (entity.StateFlags & 8) != 0 ? entity.Character.Equipment[8].ItemId : 0;
-                bool vehicleChanged = current.Avatar.PersonalVehicleId != vehicle;
-                current.Avatar.SetPersonalVehicle(vehicle);
-                if (vehicleChanged || vehicle == 0 && update.Kind == WorldUpdateKind.Equipment &&
-                    update.EquipmentSlot == 0 && !current.Avatar.HasActiveEmote)
+                if (current.Nano && current.Avatar.IsReady)
                 {
-                    current.LastClip = null;
-                    current.PresentPlayerMovement();
+                    current.Nano.SetWeapon(entity.Character.Equipment[0].ItemId);
+                    // Stance follows the actual weapon even if a combined skin stays the same.
+                    if (current.Avatar.PersonalVehicleId == 0 && !current.Avatar.HasActiveEmote)
+                        current.PresentPlayerMovement();
                 }
             }
+            if (entity.Kind == WorldEntityKind.Player &&
+                update.Kind is WorldUpdateKind.Equipment or WorldUpdateKind.Appearance or WorldUpdateKind.State)
+                current.RefreshPlayerModel();
             if (update.Kind == WorldUpdateKind.Health)
             {
                 if (entity.Kind == WorldEntityKind.Npc && previousHp > 0 && entity.Hp <= 0 && !entity.Hidden)
@@ -1196,6 +1208,7 @@ namespace FFOne.World
                 if (entity.Kind == WorldEntityKind.Player)
                 {
                     current.PresentPlayerHealth(previousHp);
+                    if ((previousHp > 0) != (entity.Hp > 0)) current.RefreshPlayerModel();
                     if (world && update.Respawned && !entity.Hidden) world.PlayRemoteRespawn(current.Avatar, current.Destination);
                 }
                 else if (entity.Hp > 0 && entity.Hp < previousHp) current.PlayNpcAction(false, Time.time);
@@ -1215,10 +1228,15 @@ namespace FFOne.World
                 if (entity.SlopeId != 0)
                     current.Speed = Mathf.Max(current.Speed, Vector3.Distance(current.transform.position, current.Destination) / .1f);
                 if (current.IsNpc) current.RecordNpcWaypoint(Time.time);
-                if (update.HasHeading && !current.HoldNpcMovement) current.transform.rotation = Quaternion.Euler(0, WorldCoordinates.FromServerHeading(entity.Angle), 0);
+                if (update.HasHeading && !current.HoldNpcMovement)
+                {
+                    var heading = Quaternion.Euler(0, WorldCoordinates.FromServerHeading(entity.Angle), 0);
+                    if (entity.Kind == WorldEntityKind.Player) current.DesiredHeading = heading;
+                    else current.transform.rotation = heading;
+                }
                 if (entity.Kind == WorldEntityKind.Player) current.PresentPlayerMovement();
             }
-            if (entity.Kind == WorldEntityKind.Player && current.Avatar)
+            if (entity.Kind == WorldEntityKind.Player && current.Avatar && current.Avatar.IsReady)
             {
                 if (hadComputer || current.WantsComputer)
                     current.Avatar.SetComputerPresentation(current.WantsComputer, world?.View);
@@ -1230,17 +1248,20 @@ namespace FFOne.World
         {
             view.LoadingModel = true;
             var token = view.destroyCancellationToken;
+            var scope = new ContentAssets.Scope();
             bool IsCurrent() => this && view && view.gameObject.activeInHierarchy &&
                 views.TryGetValue(key, out var current) && current == view;
             try
             {
-                var loading = NativeAvatarPreview.PrepareHnpcAsync(view.Definition.HnpcAppearance, token);
+                var loading = NativeAvatarPreview.PrepareHnpcAsync(view.Definition.HnpcAppearance, token, scope);
                 // Even a fully resident appearance must not assemble inside a burst of interest packets.
                 if (loading.IsCompletedSuccessfully) await Awaitable.NextFrameAsync(token);
                 var appearance = await loading;
-                while (IsCurrent() && WaitingForAssets) await Awaitable.NextFrameAsync(token);
+                while (IsCurrent() && !CanBindModel) await Awaitable.NextFrameAsync(token);
                 if (!IsCurrent()) return;
-                view.Avatar.ApplyHnpc(appearance);
+                double started = Time.realtimeSinceStartupAsDouble;
+                view.Avatar.ApplyHnpc(appearance, ref scope);
+                RecordModelWork(started);
                 if (!view.Avatar.IsReady) { ContentFailure($"HNPC type {view.Entity.NpcType}: {view.Avatar.LastError}"); return; }
                 view.BindNpcRig(world);
                 if (view.Entity.Hidden)
@@ -1252,7 +1273,11 @@ namespace FFOne.World
             {
                 if (IsCurrent()) ContentFailure($"HNPC type {view.Entity.NpcType}: {error.Message}");
             }
-            finally { if (view) view.LoadingModel = false; }
+            finally
+            {
+                scope?.Dispose();
+                if (view) view.LoadingModel = false;
+            }
         }
 
         // Instantiating a rig or adding a shadow renderer takes the same loader lock
@@ -1262,8 +1287,23 @@ namespace FFOne.World
         // A district can publish an entire crowd at once. Bound the number of
         // outstanding acquisitions and share the main-thread rig setup cost across frames.
         const int ConcurrentNpcLoads = 8;
-        int npcLoads, npcReads, npcSetupFrame;
-        double npcSetupSeconds;
+        int npcLoads, npcReads, modelSetupFrame;
+        double modelSetupSeconds;
+
+        // Player equipment lookup and rig binding compete with the same NPC setup
+        // work. Finish a started rig atomically, then defer the next one if needed.
+        internal bool ModelBudgetAvailable => !Application.isPlaying || modelSetupFrame != Time.frameCount || modelSetupSeconds < .002;
+        internal bool CanBindModel => !WaitingForAssets && ModelBudgetAvailable;
+
+        internal void RecordModelWork(double started)
+        {
+            if (modelSetupFrame != Time.frameCount)
+            {
+                modelSetupSeconds = 0;
+                modelSetupFrame = Time.frameCount;
+            }
+            modelSetupSeconds += Time.realtimeSinceStartupAsDouble - started;
+        }
 
         IEnumerator LoadNpc((WorldEntityKind, int) key, NetworkEntityView view)
         {
@@ -1284,19 +1324,14 @@ namespace FFOne.World
                 try { yield return request; }
                 finally { npcReads--; }
                 if (!Current()) yield break;
-                while (WaitingForAssets || npcSetupFrame == Time.frameCount && npcSetupSeconds >= .002)
+                while (!CanBindModel)
                 {
                     yield return null;
                     if (!Current()) yield break;
                 }
-                if (npcSetupFrame != Time.frameCount)
-                {
-                    npcSetupSeconds = 0;
-                    npcSetupFrame = Time.frameCount;
-                }
                 double started = Time.realtimeSinceStartupAsDouble;
                 BindNpcModel(view, request.asset as GameObject);
-                npcSetupSeconds += Time.realtimeSinceStartupAsDouble - started;
+                RecordModelWork(started);
             }
             finally
             {
@@ -1340,7 +1375,22 @@ namespace FFOne.World
             {
                 if (view.IsNpc) view.PlaceNpcIcon(world && (world.DetachedCameraActive || world.ConversationNpcId == view.Entity.Id));
                 if (world && world.PhotoMode) continue;
-                if (view.Entity.Kind == WorldEntityKind.Player) view.FinishPlayerAttack(now);
+                if (view.Entity.Kind == WorldEntityKind.Player)
+                {
+                    view.FinishPlayerAttack(now);
+                    if (view.Entity.RideState != 0) view.DesiredHeading = null;
+                    if (view.DesiredHeading is Quaternion heading)
+                    {
+                        var rootRotation = view.transform.rotation;
+                        if (Quaternion.Angle(rootRotation, heading) < .1f)
+                        {
+                            view.transform.rotation = heading;
+                            view.DesiredHeading = null;
+                        }
+                        else view.transform.rotation = Quaternion.Slerp(rootRotation, heading, 1 - Mathf.Exp(-18 * deltaTime));
+                        moved = true;
+                    }
+                }
                 if (view.Entity.Kind == WorldEntityKind.Player && view.Entity.TransportId > 0 &&
                     views.TryGetValue((WorldEntityKind.Transportation, view.Entity.TransportId), out var platform))
                 {

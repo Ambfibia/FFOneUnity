@@ -19,9 +19,11 @@ namespace FFOne.UI
         bool applySavedResolution;
         readonly NvidiaLatency latency = new();
 
-        void OnEnable() => ApplyLatency(Application.isFocused);
-        void OnApplicationFocus(bool focused) => ApplyLatency(focused);
-        void OnDisable() => latency.Apply(0);
+        void OnApplicationFocus(bool focused)
+        {
+            ApplyLatency(focused);
+            if (!focused) ClearLightBar();
+        }
 
         void ApplyLatency(bool focused)
         {
@@ -81,6 +83,26 @@ namespace FFOne.UI
             UpdateWorldInputGate();
         }
 
+        void HandleMenuShortcuts()
+        {
+            if (busy || !Application.isFocused || settings?.Visible == true || menuDismissedFrame == Time.frameCount) return;
+            if (!networkWorld)
+            {
+                if (UnityEngine.InputSystem.Keyboard.current?.f10Key.wasPressedThisFrame == true) OpenSettings();
+                return;
+            }
+            if (!networkWorld.MovementEnabled || networkWorld.DetachedCameraActive || networkWorld.UsingLauncher ||
+                networkWorld.Riding || networkWorld.HudConsumedInput || gameplayUi?.TranslationConsumesInput == true) return;
+            // Text fields own punctuation, including the menu and options shortcuts.
+            if (gameplayUi?.EditingText == true)
+            {
+                if (UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true) ToggleWorldMenu();
+                return;
+            }
+            if (GameplayInput.Pressed(GameplayAction.Escape)) ToggleWorldMenu();
+            else if (GameplayInput.Pressed(GameplayAction.Option)) OpenSettings();
+        }
+
         void OnSettingsClosed()
         {
             if (networkWorld && gameplayUi != null) PlayUiSound("close_screen");
@@ -120,6 +142,14 @@ namespace FFOne.UI
             }
             gameplayUi?.ApplyDisplayPreferences(value);
             var graphics = (JObject)value["graphics"];
+            // Shared profiles keep the admin's choices when a different character signs in.
+            if (!ChatCommandCatalog.HasAdminAccess(Session?.World?.UserLevel) &&
+                ((bool)graphics["toon_objects"] || (bool)graphics["toon_ground"]))
+            {
+                graphics = (JObject)graphics.DeepClone();
+                graphics["toon_objects"] = false;
+                graphics["toon_ground"] = false;
+            }
             ApplyLatency(Application.isFocused);
             if (appliedGraphics == null || !JToken.DeepEquals(graphics, appliedGraphics))
             {
@@ -171,6 +201,8 @@ namespace FFOne.UI
         void UpdateWorldInputGate()
         {
             menuDismissedFrame = Time.frameCount;
+            if (networkWorld) networkWorld.ConsumeHudInput();
+            if (tutorial) tutorial.ConsumeHudInput();
             ApplyWorldInputGate();
         }
 
@@ -199,7 +231,7 @@ namespace FFOne.UI
         void ToggleWorldMenuCore(bool fromGameplayNavigation)
         {
             if (busy || gameplayUi?.TranslationConsumesInput == true || !fromGameplayNavigation && Time.frameCount == menuDismissedFrame) return;
-            if (settings?.Visible == true) { settings.GoBack(); return; }
+            if (settings?.Visible == true) return;
             if (worldMenu != null) { CloseWorldMenu(); return; }
             if (!fromGameplayNavigation && gameplayUi?.CloseWindow() == true) { UpdateWorldInputGate(); return; }
             worldMenu = FFView.Instantiate("ui/views/Retrobution/QuitMenu", "quit-root");

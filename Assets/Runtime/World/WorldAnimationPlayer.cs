@@ -46,7 +46,7 @@ namespace FFOne.World
         {
             bool visible = renderers.Length == 0 || WorldObjectRange.AnyVisible(renderers);
             if (component.AnimateOnlyIfVisible && !visible) return;
-            elapsed += delta;
+            elapsed += delta * clip.PlaybackSpeed;
             if (!component.AnimatePhysics && !visible) return;
 
             bool repeat = clip.Looped || component.Loop || clip.ClosedMotion;

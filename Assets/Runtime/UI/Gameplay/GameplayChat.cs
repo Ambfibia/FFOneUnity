@@ -11,7 +11,7 @@ using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
-    // Keep authorship when rebuilding the scroll view. A player or NPC may say
+    // Keep authorship when reusing a row. A player or NPC may say
     // exactly the same thing as a translated notification, even with its prefix.
     internal readonly struct ChatLine
     {
@@ -56,7 +56,9 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         enum ChatChannel { All, Group, Friend }
-        readonly List<(ChatLine Text, string Tone, long Buddy, string Time, ChatChannel? Source)>[] chatHistory = { new(), new(), new() };
+        readonly List<(long Sequence, ChatLine Text, string Tone, long Buddy, string Time, ChatChannel? Source)>[] chatHistory = { new(), new(), new() };
+        readonly List<GameplayChatPresentation.Row> chatRows = new();
+        long chatSequence;
         readonly int[] chatColors = { 1, 3, 2 };
         internal event Action<Vector2> ChatResized;
         internal event Action<bool> ChatVisibilityChanged;
@@ -229,8 +231,22 @@ namespace FFOne.UI
             var lines = chatHistory[(int)channel];
             // CnGuiChat.AddChatString stamps incoming lines once, even when the display changes.
             string time = GameplayChatPresentation.Timestamp(showChatTimestamp && !continuation);
-            lines.Add((text, tone, buddy, time, source));
-            if (lines.Count > 50) lines.RemoveAt(0);
+            while (lines.Count >= GameplayChatPresentation.HistoryLimit)
+            {
+                // Keep unread deliveries until the buddy tab actually shows them.
+                int oldest = channel == ChatChannel.Friend && unreadWhispers.Count > 0
+                    ? lines.FindIndex(line => !unreadWhispers.ContainsKey(line.Sequence)) : 0;
+                if (oldest < 0) break;
+                if (oldest == 0 && chatRows.Count > 0 && chatRows[0].Sequence == lines[0].Sequence)
+                {
+                    var first = chatRows[0];
+                    first.View.RemoveFromHierarchy();
+                    chatRows.RemoveAt(0);
+                    chatRows.Add(first);
+                }
+                lines.RemoveAt(oldest);
+            }
+            lines.Add((++chatSequence, text, tone, buddy, time, source));
         }
 
         FriendInfo SelectedChatFriend => whisperTarget != null ? social.Friends.FirstOrDefault(f => f != null && !f.Blocked && f.Uid == whisperTarget.Uid) : null;
@@ -581,7 +597,6 @@ namespace FFOne.UI
         {
             RefreshBuddy();
             var list = chatList;
-            list.Clear();
             bool empty = DisplayedChannel switch
             {
                 ChatChannel.Group => !GroupChatAvailable,
@@ -595,15 +610,32 @@ namespace FFOne.UI
                 list.style.display = empty ? DisplayStyle.None : DisplayStyle.Flex;
             }
             UpdateChatSend();
-            if (empty) return;
-            long buddy = DisplayedChannel == ChatChannel.Friend ? SelectedChatFriend?.Uid ?? 0 : 0;
-            foreach (var line in chatHistory[(int)DisplayedChannel])
+            int count = 0;
+            bool changed = false;
+            bool readingWhispers = BuddyVisible && DisplayedChannel == ChatChannel.Friend && unreadWhispers.Count > 0;
+            if (!empty)
             {
-                if (buddy != 0 && line.Buddy != buddy) continue;
-                int? color = line.Source.HasValue ? chatColors[(int)line.Source.Value] : null;
-                GameplayChatPresentation.AddLine(list, line.Text, language, line.Time, line.Tone, color);
+                long buddy = DisplayedChannel == ChatChannel.Friend ? SelectedChatFriend?.Uid ?? 0 : 0;
+                foreach (var line in chatHistory[(int)DisplayedChannel])
+                {
+                    if (buddy != 0 && line.Buddy != buddy) continue;
+                    if (readingWhispers && unreadWhispers.Remove(line.Sequence, out long id)) _ = AcknowledgeWhisper(id);
+                    if (count == chatRows.Count) chatRows.Add(new GameplayChatPresentation.Row());
+                    var row = chatRows[count++];
+                    int? color = line.Source.HasValue ? chatColors[(int)line.Source.Value] : null;
+                    if (row.View.parent == null) list.Add(row.View);
+                    else if (row.Sequence == line.Sequence && row.Language == language && row.ChannelColor == color) continue;
+                    row.Bind(line.Text, language, line.Time, line.Tone, color, line.Sequence);
+                    changed = true;
+                }
             }
-            GameplayChatPresentation.ScrollToLatest(list);
+            while (list.contentContainer.childCount > count)
+            {
+                list.contentContainer.RemoveAt(list.contentContainer.childCount - 1);
+                changed = true;
+            }
+            if (changed) GameplayChatPresentation.ScrollToLatest(list);
+            if (readingWhispers) buddyTab.EnableInClassList("ff-chat-unread", unreadWhispers.Count > 0);
         }
     }
 
@@ -682,32 +714,72 @@ namespace FFOne.UI
             SetText("chat-inactive-hint", "ui.hud.chat.inactive");
         }
 
-        internal static void AddLine(ScrollView list, string text, string tone = null) =>
-            AddLine(list, new ChatLine(text), null, null, tone);
+        internal const int HistoryLimit = 50;
 
-        internal static void AddLine(ScrollView list, ChatLine line, string language, string timestamp, string tone = null, int? channelColor = null)
+        internal sealed class Row
         {
-            var row = FFView.InstantiateClass("ui/views/Retrobution/ChatRow", "ff-chat-row");
-            var label = FFView.RequireClass<Label>(row, "ff-chat-message");
-            label.enableRichText = false;
-            line.Present(label, language, timestamp);
-            if (tone != null) label.AddToClassList("ff-chat-message--" + tone);
-            FFWidgets.Font(label, true, 12);
-            if (channelColor.HasValue)
-                label.style.color = (Color)new Color32(225, 227, 230, 255) * PaletteColor(channelColor.Value);
-            list.Add(row);
+            public readonly VisualElement View = FFView.InstantiateRoot("ui/views/Retrobution/ChatRow");
+            readonly Label label;
+            string toneClass;
+            public long Sequence { get; private set; }
+            public string Language { get; private set; }
+            public int? ChannelColor { get; private set; }
+
+            public Row()
+            {
+                label = FFView.RequireClass<Label>(View, "ff-chat-message");
+                label.enableRichText = false;
+                FFWidgets.Font(label, true, 12);
+            }
+
+            public void Bind(ChatLine line, string language, string timestamp, string tone, int? channelColor, long sequence)
+            {
+                Sequence = sequence;
+                Language = language;
+                ChannelColor = channelColor;
+                line.Present(label, language, timestamp);
+                if (toneClass != null) label.RemoveFromClassList(toneClass);
+                toneClass = tone == null ? null : "ff-chat-message--" + tone;
+                if (toneClass != null) label.AddToClassList(toneClass);
+                label.style.color = channelColor.HasValue
+                    ? (Color)new Color32(225, 227, 230, 255) * PaletteColor(channelColor.Value)
+                    : StyleKeyword.Null;
+            }
+        }
+
+        // Trade and tutorial transcripts only append, with no tab or recipient filters.
+        internal static void AddLine(ScrollView list, ChatLine line, string language = null, string timestamp = null, string tone = null)
+        {
+            var content = list.contentContainer;
+            Row row;
+            if (content.childCount == HistoryLimit)
+            {
+                row = (Row)content[0].userData;
+                row.View.BringToFront();
+            }
+            else
+            {
+                row = new Row();
+                row.View.userData = row;
+                list.Add(row.View);
+            }
+            row.Bind(line, language, timestamp, tone, null, 0);
         }
 
         internal static void ScrollToLatest(ScrollView list)
         {
-            if (list.contentContainer.childCount == 0) return;
-            var last = list.contentContainer[list.contentContainer.childCount - 1];
-            last.schedule.Execute(() =>
-            {
-                if (list.contentContainer.childCount > 0 && list.contentContainer[list.contentContainer.childCount - 1] == last)
-                    list.verticalScroller.value = list.verticalScroller.highValue;
-            });
+            var content = list.contentContainer;
+            if (content.childCount == 0) return;
+            // A burst of messages needs one scroll after layout, even if the last row is recycled.
+            if (content.userData is IVisualElementScheduledItem scroll) scroll.Resume();
+            else content.userData = ScheduleScroll(list);
         }
+
+        static IVisualElementScheduledItem ScheduleScroll(ScrollView list) => list.schedule.Execute(() =>
+        {
+            if (list.contentContainer.childCount > 0)
+                list.verticalScroller.value = list.verticalScroller.highValue;
+        });
 
         public static void Configure(VisualElement root)
         {

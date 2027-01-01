@@ -26,6 +26,8 @@ Shader "FFOne/NativeToon"
         [HideInInspector] _ParticleTint("Texture card tint", Vector) = (.5,.5,.5,.5)
         [PerRendererData] _AvatarVisibility("Avatar visibility", Range(0,1)) = 1
         [HideInInspector] _GarmentWaist("Pelvis position and signed garment scale", Vector) = (0,0,0,0)
+        [HideInInspector] _SkirtTex("Projected skirt", 2D) = "white" {}
+        [HideInInspector] _SkirtTint("Skirt palette correction", Vector) = (0,0,0,0)
         [PerRendererData] _FusionBoss("Fusion boss", Float) = 0
         _FusionEffect("Animated Fusion surface", Float) = 0
         _Speed("Fusion scroll speed", Float) = 0
@@ -62,6 +64,7 @@ Shader "FFOne/NativeToon"
         #include "WorldLighting.hlsl"
         TEXTURE2D(_IrisWhite);
         TEXTURE2D(_BlinkEyes);
+        TEXTURE2D(_SkirtTex);
         TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
         TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
         TEXTURE2D(_ShaderMap); SAMPLER(sampler_ShaderMap);
@@ -75,12 +78,13 @@ Shader "FFOne/NativeToon"
         half4 _RimColor, _FusionTint, _BubblesTint, _ElectricityTint;
         float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
         float4 _ParticleTint, _IrisTint, _BlinkBrow, _BlinkBand, _GarmentWaist;
+        float4 _SkirtTint;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode, _DstBlend, _FFLateGlow;
         float _ZWrite, _FusionBoss;
         CBUFFER_END
         float4 _FFWorldFog;
-        struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; };
-        struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; float2 fusionUV : TEXCOORD4; };
+        struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; float3 skirt : TEXCOORD1; };
+        struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; float2 fusionUV : TEXCOORD4; float3 skirt : TEXCOORD5; };
         #include "StationMotion.hlsl"
         Varyings Vertex(Attributes input)
         {
@@ -100,6 +104,7 @@ Shader "FFOne/NativeToon"
             float ramp = clamp(ndotl + saturate(ndotl + (1 - dot(output.normalWS, view)) * dot(view, -light)), .01, .99);
             output.primary = float4(_Color.rgb * max(ndotl, 0) + _Emission.rgb + _AmbColor.rgb * (.2 * _AmbientEnabled), ramp);
             output.fusionUV = 0;
+            output.skirt = input.skirt;
             if (_FusionEffect > .5)
             {
                 // A normal is a direction. Camera translation must not scroll the glow.
@@ -178,15 +183,19 @@ Shader "FFOne/NativeToon"
         }
         half4 SurfaceTexture(float2 uv)
         {
+            half4 color = 0;
             if (_MainTexFlipbook.z <= 0)
-                return SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv);
-
-            // The atlas starts at the lower left. Fade only during the end of each frame.
-            float time = _Time.y * _MainTexFlipbook.z;
-            float blend = saturate(1 - (1 - frac(time)) / max(_MainTexFlipbook.w, .0001));
-            half4 current = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, FrameUV(uv, floor(time)));
-            half4 next = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, FrameUV(uv, floor(time) + 1));
-            return lerp(current, next, .5 - .5 * cos(PI * blend));
+                color = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv);
+            else
+            {
+                // The atlas starts at the lower left. Fade only during the end of each frame.
+                float time = _Time.y * _MainTexFlipbook.z;
+                float blend = saturate(1 - (1 - frac(time)) / max(_MainTexFlipbook.w, .0001));
+                half4 current = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, FrameUV(uv, floor(time)));
+                half4 next = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, FrameUV(uv, floor(time) + 1));
+                color = lerp(current, next, .5 - .5 * cos(PI * blend));
+            }
+            return color;
         }
         half4 ShadeSurface(Varyings input)
         {
@@ -199,6 +208,12 @@ Shader "FFOne/NativeToon"
             half4 ramp = SAMPLE_TEXTURE2D(_ShaderMap, sampler_ShaderMap, float2(input.primary.w, 0.5));
             // FFOneClient legacy_model_base.wgsl: calculate cel bands in the encoded art palette.
             float3 encoded = LinearToSRGB(baseColor.rgb);
+            if (_SkirtTint.w > .5)
+            {
+                float2 clothUV = input.skirt.xy / max(input.skirt.z, .001);
+                float3 fabric = LinearToSRGB(SAMPLE_TEXTURE2D(_SkirtTex, sampler_MainTex, clothUV).rgb);
+                encoded = lerp(encoded, fabric * _SkirtTint.rgb, smoothstep(.08, .3, input.skirt.z));
+            }
             // The authored black and white variants differ only in the iris.
             // Interpolate in the same color space as the cel combiner.
             if (_IrisTint.a > .5)
@@ -284,8 +299,13 @@ Shader "FFOne/NativeToon"
                 }
                 else color *= tint;
             }
-            else if (_ParticleCard < .5 && _DstBlend == 0)
-                color += color * saturate(WorldLocalLight(input.positionWS, input.positionCS, normal, 0)) * .35;
+            else if (_ParticleCard < .5 && _DstBlend != 1)
+            {
+                half3 illumination = lerp(1, half3(.12h,.19h,.29h), _FFWorldDarkness.w);
+                if (_DstBlend == 0 || _FFWorldDarkness.w > 0)
+                    illumination += saturate(WorldLocalLight(input.positionWS, input.positionCS, normal, 0)) * .35;
+                color *= illumination;
+            }
             float alpha = _Toon > .5 ? saturate(baseColor.a * _Color.a * ramp.a * 2) : baseColor.a;
             alpha = saturate(alpha * _AnimatedAlpha * (_ParticleCard > .5 ? 2 : 1));
             if (alpha <= _Cutoff || (_GarmentWaist.w > 0 && alpha <= 0)) discard;

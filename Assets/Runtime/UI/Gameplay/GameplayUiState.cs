@@ -55,9 +55,10 @@ namespace FFOne.UI
         public int Id { get; }
         public int SkillId { get; }
         public int Stamina { get; }
+        public int? StyleOverride { get; }
         public bool IsOwned => Id > 0;
-        public GameplayNanoState(int bankIndex, int id, int skillId, int stamina)
-        { BankIndex = bankIndex; Id = id; SkillId = skillId; Stamina = stamina; }
+        public GameplayNanoState(int bankIndex, int id, int skillId, int stamina, int? styleOverride = null)
+        { BankIndex = bankIndex; Id = id; SkillId = skillId; Stamina = stamina; StyleOverride = styleOverride; }
     }
 
     /// <summary>Objective counts are the server's remaining counts, not the number already completed.</summary>
@@ -84,7 +85,7 @@ namespace FFOne.UI
     }
 
     /// <summary>
-    /// Immutable UI snapshot. Entry inventory/quests are explicitly snapshots, not live gameplay reducers.
+    /// Immutable player state shared by gameplay actions and their views.
     /// Unknown maximum HP stays unknown; the entry packet contains current HP only.
     /// </summary>
     public sealed partial class GameplayUiState

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.World;
 using UnityEngine;
@@ -341,26 +342,26 @@ namespace FFOne.UI
             missionIcons.Clear();
             compassMissionIcons.Clear();
             overheadMissionIcons.Clear();
+            var state = session.Snapshot;
             void SetIcon(WorldMissionDefinition rule, int npc, NpcMissionStatus status)
             {
                 if (rule.HasMapMarker)
                 {
                     missionIcons[npc] = status;
                     // A second mission can use the tracked contact at another placement.
-                    if (rule.MissionId != objectiveMissionId) compassMissionIcons[npc] = status;
+                    if (rule.MissionId != state.CurrentMissionId) compassMissionIcons[npc] = status;
                 }
                 if (rule.HasNpcIcon) overheadMissionIcons[npc] = status;
             }
             var rules = WorldMissionCatalog.Load();
-            var state = session.Snapshot;
             foreach (var rule in rules.Tasks)
-                if (rule.HasNpcIcon && rule.GiverNpc > 0 && MissionOffered(rule, rules, state))
+                if (rule.HasNpcIcon && rule.GiverNpc > 0 && MissionRules.MissionOffered(rule, rules, state))
                     SetIcon(rule, rule.GiverNpc, NpcMissionStatus.Offer);
             foreach (var quest in state.RunningQuests)
             {
                 var rule = rules.Find(quest.TaskId);
-                if (rule != null && GameplayMissionProgression.CanInteractWithMarker(rule, rule.EndNpc) &&
-                    GameplayMissionProgression.ObjectivesReady(quest, state.QuestInventory))
+                if (rule != null && MissionRules.CanInteractWithMarker(rule, rule.EndNpc) &&
+                    MissionRules.ObjectivesReady(quest, state.QuestInventory))
                     SetIcon(rule, rule.EndNpc, NpcMissionStatus.TurnIn);
             }
         }
@@ -417,7 +418,7 @@ namespace FFOne.UI
 
         void UpdateGroupMapMarkers(NetworkWorldController world, IReadOnlyCollection<ShinyInterest> shinies)
         {
-            if (!world || !world.IsReady) return;
+            if (!world || !world.LocalReady) return;
             var state = session.Snapshot;
             int count = 0;
             foreach (var member in social.Members)
@@ -465,12 +466,12 @@ namespace FFOne.UI
         }
 
         internal static void CollectObjectiveEnemies(HashSet<int> enemies, WorldMissionDefinition rule,
-            GameplayQuestState quest, IReadOnlyList<GameplayItemState> inventory)
+            GameplayQuestState quest, IReadOnlyList<GameplayItemState> inventory, bool journal = false)
         {
             enemies.Clear();
             // RenderMinimap draws a single quest waypoint, separately from enemy radar.
             // Only objectives with no assigned destination need a nearby enemy as a fallback.
-            if (rule == null || !rule.HasMapMarker || quest == null || rule.TaskId != quest.TaskId ||
+            if (rule == null || rule.IsTechnical || !journal && !rule.HasMapMarker || quest == null || rule.TaskId != quest.TaskId ||
                 rule.WaypointNpc > 0 || rule.EndNpc > 0) return;
             for (int i = 0; i < rule.KillTypes.Length; i++)
             {
@@ -480,7 +481,7 @@ namespace FFOne.UI
                 int remaining = rule.KillCounts[i];
                 for (int slot = 0; slot < quest.KillNpcIds.Count; slot++)
                     if (quest.KillNpcIds[slot] == type) { remaining = quest.RemainingKillCounts[slot]; break; }
-                if (remaining > 0 || rule.KillCounts[i] == 0 && !GameplayMissionProgression.ObjectivesReady(quest, inventory))
+                if (remaining > 0 || rule.KillCounts[i] == 0 && !MissionRules.ObjectivesReady(quest, inventory))
                     enemies.Add(type);
             }
         }
@@ -600,7 +601,7 @@ namespace FFOne.UI
             foreach (var quest in state.RunningQuests)
             {
                 var rule = rules.Find(quest.TaskId);
-                if (rule?.HasMapMarker != true || rule.MissionId == objectiveMissionId) continue;
+                if (rule == null || rule.IsTechnical || rule.MissionId == state.CurrentMissionId) continue;
                 var target = new CompassQuest();
                 int npc = rule.WaypointNpc > 0 ? rule.WaypointNpc : rule.EndNpc;
                 if (npc > 0)
@@ -609,7 +610,7 @@ namespace FFOne.UI
                     if (compassMissionIcons.GetValueOrDefault(npc) == NpcMissionStatus.TurnIn) continue;
                     target.Types.Add(npc);
                 }
-                else CollectObjectiveEnemies(target.Types, rule, quest, state.QuestInventory);
+                else CollectObjectiveEnemies(target.Types, rule, quest, state.QuestInventory, journal: true);
                 if (target.Types.Count > 0) secondaryQuests.Add(target);
             }
             if (compassPlacements == null) return;
@@ -628,7 +629,7 @@ namespace FFOne.UI
         internal void AddCompassQuests(GameplayCompass compass, Vector3 player)
         {
             foreach (var contact in compassContacts)
-                compass.Add(contact.position - player, MinimapIcon(contact.icon), true);
+                compass.Add(contact.position - player, MinimapIcon(contact.icon), true, offer: contact.icon == 15);
             foreach (var quest in secondaryQuests)
                 if (quest.Nearest(player) is Vector3 position)
                     compass.Add(position - player, MinimapIcon(2), true, secondary: true);
@@ -639,6 +640,9 @@ namespace FFOne.UI
             Vector3 player = state.WorldPosition;
             var compass = Hud.Compass;
             compass.Begin(cameraHeading, language);
+            if (compass.Visible)
+                foreach (var member in mapGroupMembers)
+                    compass.Add(member.position - player, MinimapIcon(17), true);
             int zone = CurrentMapZone();
             PrepareCompassLocations(compass, zone);
             Vector3? goal = null, recall = null;
@@ -674,7 +678,7 @@ namespace FFOne.UI
                 if (onCompass && !npc.Hostile)
                 {
                     var contact = actor.CanInteract ? compassMissionIcons.GetValueOrDefault(entity.NpcType) : NpcMissionStatus.None;
-                    if (contact != NpcMissionStatus.None) compass.Add(position - player, NpcMapTexture(npc, contact), true);
+                    if (contact != NpcMissionStatus.None) compass.Add(position - player, NpcMapTexture(npc, contact), true, offer: contact == NpcMissionStatus.Offer);
                     else if (!destination && npc.Category == 17) ConsiderRecall(position);
                     else if (!destination && NpcIcon(npc, contact) is > 0 and <= 34 &&
                         !(EquipmentVendor(npc) && compass.GroupedVendor(npc.MapIcon, position)))

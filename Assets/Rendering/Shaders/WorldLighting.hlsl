@@ -4,6 +4,7 @@
 // Bound only while rendering the world camera. X is indoor light exposure (0 outside),
 // Y also fades in local lighting across the outdoor night districts.
 // Z enables local light on scenery near an active point source in daylight.
+// W stores the additional night-time dimming, independent of indoor lighting.
 float4 _FFWorldDarkness;
 
 half3 WorldLocalLight(float3 positionWS, float4 positionCS, half3 normalWS, half wrap, out half3 incident)
@@ -30,6 +31,19 @@ half3 WorldLocalLight(float3 positionWS, float4 positionCS, half3 normalWS, half
 {
     half3 incident;
     return WorldLocalLight(positionWS, positionCS, normalWS, wrap, incident);
+}
+
+// Keep the direct contribution of nearby lamps while fading the sky and sun.
+half3 WorldNightLight(half3 lit, half3 albedo, float3 positionWS, float4 positionCS, half3 normalWS)
+{
+    half3 result = lit;
+    UNITY_BRANCH if (_FFWorldDarkness.w > 0)
+    {
+        half3 lamp = WorldLocalLight(positionWS, positionCS, normalWS, .25h);
+        half3 tint = lerp(1, half3(.06h, .13h, .25h), _FFWorldDarkness.w);
+        result = lerp(albedo * saturate(lamp), lit, tint * tint);
+    }
+    return result;
 }
 
 // Native artwork is shaded in sRGB. Compress the peak near a mushroom cap

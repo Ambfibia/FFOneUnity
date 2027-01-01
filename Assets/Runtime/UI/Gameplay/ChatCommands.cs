@@ -55,6 +55,11 @@ namespace FFOne.UI
 
             switch (command.Kind)
             {
+                case ChatCommandKind.Wind when values.Length == 1 && values[0] is >= 0 and <= 10:
+                    if (!locationDebugWorld || !locationDebugWorld.Wind)
+                        throw new InvalidOperationException(T("ui.chat_commands.world_unavailable"));
+                    locationDebugWorld.Wind.OverrideWind(values[0]);
+                    return Task.CompletedTask;
                 case ChatCommandKind.Warp when values.Length == 2:
                     if (WorldTileReference.IsTutorialOnly(values[0], values[1]) ||
                         !WorldTileReference.Published(values[0], values[1])) throw Usage();

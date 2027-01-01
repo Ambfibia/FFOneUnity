@@ -16,8 +16,6 @@ namespace FFOne.UI
         internal VisualElement StatusCard => statusCard;
         internal readonly GameplayCompass Compass;
         readonly VisualElement statusStack, statusCard, statusDetails;
-        readonly Image[] buffIcons = new Image[26];
-        readonly float[] fractions = new float[26];
 
         internal void SetStatusVisible(bool visible, float opacity = 1)
         {
@@ -29,7 +27,7 @@ namespace FFOne.UI
         // The name box spans the full bar even as the fill shrinks.
         internal VisualElement HealthHint => name.parent;
         readonly VisualElement parent, topLeft, center, health, damage, expFrame, expFill;
-        const string BuffHudAddress = "ui/views/Retrobution/GameplayHud";
+        const string BuffCellAddress = "ui/views/Retrobution/GameplayBuffEffects";
         internal const int InfectionId = 17;
         internal const int Infection = 1 << (InfectionId - 1);
         // CnGuiSkillBuffIcon.UpdateIconList draws debuffs first. Keep the extra
@@ -39,12 +37,9 @@ namespace FFOne.UI
             1, 3, 4, 5, 6, 7, 13, 14, 15, 16, 18, 20, 24,
             2, 12, 21, 22, 23, 25
         };
-        readonly Label[] buffTimers = new Label[26];
         readonly VisualElement buffStrip;
-        VisualElement vehicleCell;
-        Image vehicleIcon;
-        Label vehicleTimer;
-        float vehicleFraction;
+        readonly BuffCell[] buffCells = new BuffCell[26];
+        BuffCell vehicleCell;
         int displayedBuffFlags;
         internal const float RocketLockDistance = 28.1f;
         const float MinBracketGap = 3, MaxBracketGap = 24;
@@ -60,15 +55,14 @@ namespace FFOne.UI
         public GameplayHudController(VisualElement parent, string language = "en")
         {
             this.parent = parent;
-            View = FFView.Instantiate("ui/views/Retrobution/GameplayHud", "hud-root");
-            playerBackground = FFView.Require<VisualElement>(View, "hud-player-background");
+            View = FFView.InstantiateRoot("ui/views/Retrobution/GameplayHud");
+            playerBackground = FFView.RequireClass<VisualElement>(View, "hud-player-background");
             SetLanguage(language);
-            topLeft = FFView.Require<VisualElement>(View, "hud-top-left");
-            buffStrip = FFView.InstantiateClass(BuffHudAddress, "gameplay-buffs");
+            topLeft = FFView.RequireClass<VisualElement>(View, "ff-player-status");
             statusStack = FFView.RequireClass<VisualElement>(topLeft, "ff-status-stack");
             statusCard = FFView.RequireClass<VisualElement>(topLeft, "ff-status-card");
             statusDetails = FFView.RequireClass<VisualElement>(statusCard, "ff-status-details");
-            statusCard.Add(buffStrip);
+            buffStrip = FFView.RequireClass<VisualElement>(statusCard, "gameplay-buffs");
             Compass = new GameplayCompass(statusStack);
             center = FFView.RequireClass<VisualElement>(View, "hud-projectile-crosshair");
             // Older HUD templates draw a static reticle. They have no separately
@@ -77,13 +71,13 @@ namespace FFOne.UI
             bracketRight = center.Q(className: "hud-rocket-bracket-right");
             if ((bracketLeft == null) != (bracketRight == null))
                 throw new InvalidOperationException("The rocket reticle requires a pair of brackets.");
-            health = FFView.Require<VisualElement>(View, "hud-hp");
-            damage = FFView.Require<VisualElement>(View, "hud-hp-damage");
-            expFrame = FFView.Require<VisualElement>(View, "hud-exp-frame");
-            expFill = FFView.Require<VisualElement>(View, "hud-exp-fill");
-            Portrait = FFView.Require<Image>(View, "hud-portrait");
-            name = FFView.Require<Label>(View, "hud-name");
-            level = FFView.Require<Label>(View, "hud-level");
+            health = FFView.RequireClass<VisualElement>(statusDetails, "hud-hp");
+            damage = FFView.RequireClass<VisualElement>(statusDetails, "hud-hp-damage");
+            expFrame = FFView.RequireClass<VisualElement>(topLeft, "hud-exp-frame");
+            expFill = FFView.RequireClass<VisualElement>(topLeft, "hud-exp-fill");
+            Portrait = FFView.RequireClass<Image>(statusDetails, "hud-portrait");
+            name = FFView.RequireClass<Label>(statusDetails, "hud-name");
+            level = FFView.RequireClass<Label>(statusDetails, "hud-level");
             name.enableRichText = level.enableRichText = false;
             // CnGuiCharacter_info uses pMenuSkin.label (Chalet), including the
             // level digits. Keep its accepted Cyrillic-capable replacement.
@@ -167,18 +161,35 @@ namespace FFOne.UI
             expFrame.style.display = expFill.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        sealed class BuffCell
+        {
+            public readonly VisualElement View;
+            public readonly Image Icon;
+            public readonly Label Timer;
+            float fraction = 1;
+
+            public BuffCell(string name, bool circular = false)
+            {
+                View = FFView.InstantiateRoot(BuffCellAddress);
+                View.name = name;
+                Icon = FFView.RequireClass<Image>(View, "gameplay-buff-icon");
+                Timer = FFView.RequireClass<Label>(View, "gameplay-buff-timer");
+                Icon.generateVisualContent = context => DrawBuff(context, Icon, fraction, circular);
+            }
+
+            public void SetFraction(float value)
+            {
+                if (fraction == value) return;
+                fraction = value;
+                Icon.MarkDirtyRepaint();
+            }
+        }
+
         internal void StartVehicleCooldown(string address)
         {
-            if (vehicleCell == null)
-            {
-                vehicleCell = FFView.InstantiateClass(BuffHudAddress, "gameplay-buff-cell");
-                vehicleCell.name = "vehicle-cooldown";
-                vehicleIcon = FFView.RequireClass<Image>(vehicleCell, "gameplay-buff-icon");
-                vehicleIcon.generateVisualContent = context => DrawBuff(context, vehicleIcon, vehicleFraction);
-                vehicleTimer = FFView.RequireClass<Label>(vehicleCell, "gameplay-buff-timer");
-            }
-            vehicleIcon.image = FFWidgets.Texture(address ?? GameplayUiCatalog.Load().BuffIcon(1));
-            UpdateVehicleCooldown(GameplayUiController.VehicleCooldown);
+            vehicleCell ??= new BuffCell("vehicle-cooldown", circular: true);
+            vehicleCell.Icon.image = FFWidgets.Texture(address ?? GameplayUiCatalog.Load().BuffIcon(1));
+            UpdateVehicleCooldown(Gameplay.VehicleActions.Cooldown);
         }
 
         internal void UpdateVehicleCooldown(float remaining)
@@ -186,71 +197,65 @@ namespace FFOne.UI
             if (vehicleCell == null) return;
             if (remaining <= 0)
             {
-                vehicleCell.RemoveFromHierarchy();
-                vehicleCell = null;
-                vehicleIcon = null;
-                vehicleTimer = null;
+                if (vehicleCell.View.parent != null) vehicleCell.View.RemoveFromHierarchy();
                 return;
             }
-            if (vehicleCell.parent == null) buffStrip.Add(vehicleCell);
-            vehicleFraction = remaining / GameplayUiController.VehicleCooldown;
-            vehicleTimer.text = Mathf.CeilToInt(remaining).ToString(CultureInfo.InvariantCulture);
-            vehicleIcon.MarkDirtyRepaint();
+            if (vehicleCell.View.parent == null) buffStrip.Add(vehicleCell.View);
+            vehicleCell.SetFraction(remaining / Gameplay.VehicleActions.Cooldown);
+            vehicleCell.Timer.style.display = DisplayStyle.None;
+        }
+
+        void SyncConditions(int flags)
+        {
+            // Existing cells stay in order. Insert newly active effects before the vehicle timer.
+            int index = 0;
+            foreach (int id in ConditionOrder)
+            {
+                var cell = buffCells[id];
+                if ((flags & (1 << (id - 1))) == 0)
+                {
+                    if (cell?.View.parent != null) cell.View.RemoveFromHierarchy();
+                    continue;
+                }
+                if (cell == null)
+                {
+                    string address = GameplayUiCatalog.Load().BuffIcon(id);
+                    if (string.IsNullOrEmpty(address)) continue;
+                    cell = buffCells[id] = new BuffCell("buff-" + id);
+                    cell.Icon.image = FFWidgets.Texture(address);
+                }
+                if (cell.View.parent == null) buffStrip.Insert(index, cell.View);
+                index++;
+            }
+            displayedBuffFlags = flags;
         }
 
         internal void ShowConditions(int flags, BuffState buffs = null)
         {
-            if (displayedBuffFlags != flags)
-            {
-                buffStrip.Clear();
-                Array.Clear(buffTimers, 0, buffTimers.Length);
-                Array.Clear(buffIcons, 0, buffIcons.Length);
-                displayedBuffFlags = flags;
-                var catalog = GameplayUiCatalog.Load();
-                foreach (int id in ConditionOrder)
-                {
-                    if ((flags & (1 << (id - 1))) == 0) continue;
-                    string address = catalog.BuffIcon(id);
-                    if (string.IsNullOrEmpty(address)) continue;
-                    var cell = FFView.InstantiateClass(BuffHudAddress, "gameplay-buff-cell");
-                    cell.name = "buff-" + id;
-                    var icon = buffIcons[id] = FFView.RequireClass<Image>(cell, "gameplay-buff-icon");
-                    icon.image = FFWidgets.Texture(address);
-                    fractions[id] = 1;
-                    icon.generateVisualContent = context => DrawBuff(context, icon, fractions[id]);
-                    buffTimers[id] = FFView.RequireClass<Label>(cell, "gameplay-buff-timer");
-                    buffStrip.Add(cell);
-                }
-                if (vehicleCell != null) buffStrip.Add(vehicleCell);
-            }
+            if (displayedBuffFlags != flags) SyncConditions(flags);
             if (flags == 0) return;
-            for (int id = 1; id < buffTimers.Length; id++)
+            double now = Time.unscaledTimeAsDouble;
+            for (int id = 1; id < buffCells.Length; id++)
             {
-                var timer = buffTimers[id];
-                if (timer == null) continue;
-                double now = Time.unscaledTimeAsDouble;
+                var cell = buffCells[id];
+                if (cell?.View.parent == null) continue;
                 var fraction = buffs?.EggFraction(id, now);
-                float visible = fraction ?? 1;
-                if (fractions[id] != visible)
-                {
-                    fractions[id] = visible;
-                    buffIcons[id].MarkDirtyRepaint();
-                }
+                cell.SetFraction(fraction ?? 1);
                 var remaining = fraction.HasValue ? null : buffs?.RemainingSeconds(id, now);
-                timer.style.display = remaining.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
-                timer.text = remaining.HasValue ? Math.Ceiling(remaining.Value).ToString(CultureInfo.InvariantCulture) : "";
+                cell.Timer.style.display = remaining.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
+                cell.Timer.text = remaining.HasValue ? Math.Ceiling(remaining.Value).ToString(CultureInfo.InvariantCulture) : "";
             }
         }
 
-        // Follow the square perimeter from twelve o'clock, keeping all four corners
-        // in the fan. UVs stay fixed as the leading edge sweeps clockwise.
-        static void DrawBuff(MeshGenerationContext context, Image icon, float remaining)
+        // Sweep clockwise from twelve o'clock with stationary UVs. Keep every corner
+        // of a square buff and sample the vehicle icon along a circle instead.
+        static void DrawBuff(MeshGenerationContext context, Image icon, float remaining, bool circular)
         {
             if (!icon.image || remaining <= 0) return;
             Rect rect = icon.contentRect;
             float start = (1 - remaining) * 8;
             int firstCorner = 1 + 2 * Mathf.FloorToInt((start + 1) / 2);
-            int triangles = 1 + (9 - firstCorner) / 2;
+            int triangles = circular ? Mathf.CeilToInt(remaining * 48) : 1 + (9 - firstCorner) / 2;
             var mesh = context.Allocate(triangles + 2, triangles * 3, icon.image);
             void Point(Vector2 uv)
             {
@@ -262,10 +267,21 @@ namespace FFOne.UI
             }
             Point(Vector2.one * .5f);
             float angle = start * Mathf.PI / 4;
-            var edge = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
-            Point(Vector2.one * .5f + edge * (.5f / Mathf.Max(Mathf.Abs(edge.x), Mathf.Abs(edge.y))));
-            for (int corner = firstCorner; corner < 8; corner += 2)
-                Point(new Vector2(corner <= 3 ? 1 : 0, corner is 3 or 5 ? 1 : 0));
+            if (circular)
+            {
+                for (int i = 0; i < triangles; i++)
+                {
+                    float a = Mathf.Lerp(angle, 2 * Mathf.PI, (float)i / triangles);
+                    Point(Vector2.one * .5f + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * .5f);
+                }
+            }
+            else
+            {
+                var edge = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
+                Point(Vector2.one * .5f + edge * (.5f / Mathf.Max(Mathf.Abs(edge.x), Mathf.Abs(edge.y))));
+                for (int corner = firstCorner; corner < 8; corner += 2)
+                    Point(new Vector2(corner <= 3 ? 1 : 0, corner is 3 or 5 ? 1 : 0));
+            }
             Point(new Vector2(.5f, 0));
             for (ushort i = 1; i <= triangles; i++)
             {

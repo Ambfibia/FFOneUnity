@@ -71,6 +71,73 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void PreviewWaitsAtRoutePointsAndWrapsOnlyCyclicPaths()
+        {
+            var points = new[]
+            {
+                new AdminRoutePlayback.Point(Vector3.zero, 8, .25f),
+                new AdminRoutePlayback.Point(Vector3.forward, 8, 0)
+            };
+            foreach (bool cycle in new[] { false, true })
+            {
+                var route = new AdminRoutePlayback(points, cycle, true);
+                void Step(float delta) => route.Advance(route.NextPosition(delta), delta);
+                Assert.That(route.Position, Is.EqualTo(Vector3.zero));
+                Step(.25f);
+                Assert.That(route.Position, Is.EqualTo(Vector3.zero));
+                Step(.0625f);
+                Assert.That(route.Position.z, Is.EqualTo(.5f));
+                Step(.0625f);
+                Assert.That(route.Position, Is.EqualTo(Vector3.forward));
+                Assert.That(route.Finished, Is.EqualTo(!cycle));
+                Step(.125f);
+                Assert.That(route.Position, Is.EqualTo(cycle ? Vector3.zero : Vector3.forward));
+            }
+        }
+
+        [Test]
+        public void RoutePreviewRequiresContinuousMovementForOverOneSecond()
+        {
+            var route = new AdminRoutePlayback(new[]
+            {
+                new AdminRoutePlayback.Point(Vector3.zero, 3, 0),
+                new AdminRoutePlayback.Point(Vector3.forward, 3, 0)
+            }, false, false);
+            Assert.False(route.Interrupted(true, .8f));
+            Assert.False(route.Interrupted(false, .01f));
+            Assert.False(route.Interrupted(true, 1));
+            Assert.True(route.Interrupted(true, .001f));
+        }
+
+        [Test]
+        public void NoClipCrossesSolidWallsAndRestoresPreviousFlight()
+        {
+            var wall = new GameObject("Flight wall");
+            try
+            {
+                var start = player.transform.position;
+                wall.transform.position = start + Vector3.up + Vector3.forward;
+                wall.AddComponent<BoxCollider>().size = new Vector3(3, 5, .25f);
+                Physics.SyncTransforms();
+                Assert.True(world.SetNoClip(true));
+                Assert.True(world.ChatFlight);
+                world.StepChatFlight(Vector3.forward * 20, true, false, false, .1f);
+                Assert.That(player.transform.position.z, Is.EqualTo(start.z + 2).Within(.001f));
+                Assert.False(world.SetNoClip(false));
+                Assert.False(world.ChatFlight);
+                world.SetChatFlight(true);
+                world.SetNoClip(true);
+                world.SetNoClip(false);
+                Assert.True(world.ChatFlight);
+                world.SetNoClip(true);
+                world.SetChatFlight(false);
+                Assert.False(world.NoClip);
+                Assert.True(player.GetComponent<CharacterController>().detectCollisions);
+            }
+            finally { Object.DestroyImmediate(wall); }
+        }
+
+        [Test]
         public void FlightHoversWithoutInputAndSweepsAgainstTheCeiling()
         {
             world.SetChatFlight(true);

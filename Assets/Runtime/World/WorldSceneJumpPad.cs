@@ -4,11 +4,9 @@ using UnityEngine;
 namespace FFOne.World
 {
     [DisallowMultipleComponent]
-    public sealed class WorldSceneJumpPad : MonoBehaviour
+    public sealed class WorldSceneJumpPad : WorldTrigger
     {
         public int ObjectId;
-        public Vector3 Center;
-        [Min(0)] public float Radius;
         [Min(0)] public float Power;
         public Transform[] Models = Array.Empty<Transform>();
 
@@ -19,12 +17,11 @@ namespace FFOne.World
             var pad = new WorldJumpPad(this);
             if (!pad.Valid) throw new InvalidOperationException("Invalid jump pad " + name);
             Pad = pad;
-            WorldJumpPad.Loaded.Add(pad);
         }
 
-        void OnDisable()
+        protected override void OnDisable()
         {
-            WorldJumpPad.Loaded.Remove(Pad);
+            base.OnDisable();
             Pad = null;
         }
     }

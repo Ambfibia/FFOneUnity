@@ -16,8 +16,10 @@ namespace FFOne.UI
         readonly VisualElement info, hpBar, damage, hostileDisk, friendlyDisk;
         readonly Image frame, portraitImage, affinityBack, affinityFront, affinityIcon, matchup, nanoReticle;
         readonly Image[] reticles = new Image[3];
+        const string ReticleAddress = "ui/views/Retrobution/TargetReticle";
         readonly Label name, levelLabel;
         readonly VisualElement conditions;
+        readonly Image[] conditionIcons = new Image[25];
         readonly VisualElement nanoInfo, nanoStamina, nanoDamage;
         readonly Label nanoName;
         readonly Image nanoSkill;
@@ -28,17 +30,24 @@ namespace FFOne.UI
         {
             if (conditionFlags == flags) return;
             conditionFlags = flags;
-            conditions.Clear();
-            if (flags == 0) return;
-            var catalog = GameplayUiCatalog.Load();
-            for (int id = 1; id <= 25; id++)
+            int index = 0;
+            for (int i = 0; i < conditionIcons.Length; i++)
             {
-                if ((flags & (1 << (id - 1))) == 0) continue;
-                string address = catalog.BuffIcon(id);
-                if (string.IsNullOrEmpty(address)) continue;
-                var icon = new Image { pickingMode = PickingMode.Ignore, image = FFWidgets.Texture(address) };
-                icon.AddToClassList("ff-target-condition");
-                conditions.Add(icon);
+                var icon = conditionIcons[i];
+                if ((flags & (1 << i)) == 0)
+                {
+                    if (icon?.parent != null) icon.RemoveFromHierarchy();
+                    continue;
+                }
+                if (icon == null)
+                {
+                    string address = GameplayUiCatalog.Load().BuffIcon(i + 1);
+                    if (string.IsNullOrEmpty(address)) continue;
+                    icon = conditionIcons[i] = new Image { pickingMode = PickingMode.Ignore, image = FFWidgets.Texture(address) };
+                    icon.AddToClassList("ff-target-condition");
+                }
+                if (icon.parent == null) conditions.Insert(index, icon);
+                index++;
             }
         }
         readonly VisualElement root;
@@ -55,7 +64,7 @@ namespace FFOne.UI
         internal GameplayTargetHud(VisualElement root, string prefix)
         {
             this.root = root;
-            var template = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-target-hud");
+            var template = FFView.InstantiateRoot("ui/views/Retrobution/TargetHud");
             root.Add(template);
             info = Bind<VisualElement>("info");
             conditions = Bind<VisualElement>("conditions");
@@ -77,7 +86,9 @@ namespace FFOne.UI
             FFWidgets.AutoFit(nanoName);
             friendlyDisk = Bind<VisualElement>("friendly-disk");
             matchup = Bind<Image>("matchup");
-            reticles[0] = Bind<Image>("reticle");
+            reticles[0] = FFView.InstantiateRoot<Image>(ReticleAddress);
+            reticles[0].name = prefix + "-target-reticle";
+            template.Add(reticles[0]);
             nanoReticle = Bind<Image>("nano-reticle");
             T Bind<T>(string role) where T : VisualElement
             {
@@ -209,7 +220,7 @@ namespace FFOne.UI
             var reticle = reticles[slot];
             if (reticle == null)
             {
-                reticle = (Image)FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-target-reticle");
+                reticle = FFView.InstantiateRoot<Image>(ReticleAddress);
                 reticle.name = reticles[0].name + "-" + (slot + 1);
                 reticles[0].parent.Add(reticle);
                 reticles[slot] = reticle;

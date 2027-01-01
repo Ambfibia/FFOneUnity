@@ -6,7 +6,6 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiController
     {
-        const string RaceHudView = "ui/views/Retrobution/GameplayHud";
         VisualElement raceHud;
         Label raceCount, raceClockPrefix, raceClock, raceLimitLabel, raceCountdown;
         Image racePodImage;
@@ -15,7 +14,7 @@ namespace FFOne.UI
 
         void BuildRaceHud()
         {
-            raceHud = FFView.InstantiateClass(RaceHudView, "ff-race-hud");
+            raceHud = FFView.InstantiateRoot("ui/views/Retrobution/RaceHud");
             racePodImage = FFView.RequireClass<Image>(raceHud, "ff-race-hud-pod");
             raceCount = FFView.RequireClass<Label>(raceHud, "ff-race-hud-count");
             raceClockPrefix = FFView.RequireClass<Label>(raceHud, "ff-race-clock-prefix");
@@ -25,7 +24,7 @@ namespace FFOne.UI
             minimap.AttachRaceHud(raceHud);
 
             // The large digits pivot around the viewport, independently of the NanoCom drawer.
-            raceCountdown = (Label)FFView.InstantiateClass(RaceHudView, "ff-race-countdown");
+            raceCountdown = FFView.InstantiateRoot<Label>("ui/views/Retrobution/RaceCountdown");
             raceCountdown.style.display = DisplayStyle.None;
             layers.Add(raceCountdown, UiLayer.Hud);
             raceCountdownStarted = false;
@@ -61,7 +60,7 @@ namespace FFOne.UI
         {
             string Copy(string key) => LocalizationCatalog.Lookup("ui.race.hud." + key, language);
             int ticks = (int)(Mathf.Min(elapsed, raceLimit) * 100);
-            raceHud.style.display = nanoComSlide == null ? DisplayStyle.Flex : DisplayStyle.None;
+            raceHud.style.display = nanoComSlide?.Visible == true ? DisplayStyle.None : DisplayStyle.Flex;
             raceCount.text = Copy("pods").Substitute("{pods}", racePods.ToString("000"));
             string time = $"{ticks / 6000:00}:{ticks / 100 % 60:00}:{ticks % 100:00}";
             raceHud.EnableInClassList("ff-race-hud--ru", language == "ru");

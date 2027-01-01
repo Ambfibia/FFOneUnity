@@ -83,15 +83,30 @@ namespace FFOne.Editor
                 Require(platform, platform.Clip && platform.Mode >= 0 && platform.Mode <= 10, "platform motion");
                 Check(platform, platform.Models, "models");
             }
+            foreach (var trigger in cell.GetComponentsInChildren<WorldTrigger>(true))
+            {
+                var volume = trigger.Volume;
+                Require(trigger, volume && volume.gameObject == trigger.gameObject && volume.enabled && volume.isTrigger,
+                    "trigger collider");
+                bool valid = volume switch
+                {
+                    SphereCollider sphere => sphere.radius > 0 && float.IsFinite(sphere.radius),
+                    BoxCollider box => box.size.x > 0 && box.size.y > 0 && box.size.z > 0 && float.IsFinite(box.size.sqrMagnitude),
+                    CapsuleCollider capsule => capsule.radius > 0 && capsule.height > 0 &&
+                        float.IsFinite(capsule.radius) && float.IsFinite(capsule.height),
+                    _ => false
+                };
+                Require(trigger, valid, "trigger shape");
+            }
             var ringKeys = new HashSet<string>();
             foreach (var ring in cell.GetComponentsInChildren<WorldRaceRing>(true))
             {
-                Require(ring, !string.IsNullOrWhiteSpace(ring.Key) && ringKeys.Add(ring.Key) && ring.Radius > 0, "ring");
+                Require(ring, !string.IsNullOrWhiteSpace(ring.Key) && ringKeys.Add(ring.Key), "ring");
                 Check(ring, ring.Models, "models");
             }
             foreach (var launcher in cell.GetComponentsInChildren<WorldSceneLauncher>(true))
             {
-                Require(launcher, launcher.Radius > 0 && launcher.MaximumPower >= launcher.MinimumPower, "launcher");
+                Require(launcher, launcher.MaximumPower >= launcher.MinimumPower, "launcher");
                 Check(launcher, launcher.Models, "models");
             }
             foreach (var slope in cell.GetComponentsInChildren<WorldSceneSlope>(true))
@@ -103,7 +118,7 @@ namespace FFOne.Editor
             foreach (var pad in cell.GetComponentsInChildren<WorldSceneJumpPad>(true))
             {
                 Check(pad, pad.Models, "models");
-                Require(pad, pad.Radius > 0 && pad.Power > 0, "jump pad");
+                Require(pad, pad.Power > 0 && float.IsFinite(pad.Power), "jump pad");
             }
             foreach (var route in cell.GetComponentsInChildren<WorldSceneZipline>(true))
                 Require(route, float.IsFinite(route.Speed) && route.Speed != 0 && route.From != route.To, "zipline");

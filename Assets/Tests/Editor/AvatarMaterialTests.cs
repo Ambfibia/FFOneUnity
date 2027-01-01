@@ -43,7 +43,56 @@ namespace FFOne.Tests
                 character.Equipment[1] = new EquipmentItem();
                 avatar.Apply(character, preview);
                 Assert.That(avatar.LastError, Is.Null);
+                Assert.That(Materials(), Does.Contain(pants), "Removing the shirt should retain the pants material.");
                 Assert.That(Materials().All(m => m.GetVector("_GarmentWaist") == Vector4.zero), Is.True);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void CombinedWeaponChangesOnlyTheWeaponAndPreservesBodyMaterials()
+        {
+            var root = new GameObject("Equipment slot replacement");
+            try
+            {
+                var avatar = root.AddComponent<NativeAvatarPreview>();
+                var character = new Network.CharacterInfo();
+                character.Equipment[6] = new EquipmentItem { ItemType = 6, ItemId = 174 };
+                avatar.Apply(character);
+                Assert.That(avatar.IsReady, Is.True, avatar.LastError);
+                var animator = avatar.PlayerAnimation.Animator;
+                var parts = avatar.DisplayedParts.ToArray();
+                Material[] Materials() => parts.SelectMany(part => part.GetComponentsInChildren<Renderer>(true))
+                    .SelectMany(renderer => renderer.sharedMaterials).ToArray();
+                var materials = Materials();
+
+                void ApplyWeapon(EquipmentItem weapon)
+                {
+                    character.Equipment[0] = weapon;
+                    avatar.Apply(character);
+                    Assert.That(avatar.LastError, Is.Null);
+                    Assert.AreSame(animator, avatar.PlayerAnimation.Animator);
+                    CollectionAssert.AreEqual(parts, avatar.DisplayedParts.Where(part => part != avatar.WeaponModel));
+                    CollectionAssert.AreEqual(materials, Materials());
+                }
+
+                var item = new EquipmentItem { ItemId = 679 };
+                ApplyWeapon(item);
+                var sword = avatar.WeaponModel;
+                Assert.That(sword, Is.Not.Null);
+                item.Option = 758 << 16;
+                ApplyWeapon(item);
+                var pistol = avatar.WeaponModel;
+                Assert.That(sword == null, Is.True, "The old weapon should be released in EditMode.");
+                Assert.That(pistol.GetComponentsInChildren<Renderer>().SelectMany(r => r.sharedMaterials)
+                    .Any(m => m.mainTexture && m.mainTexture.name == "pistolhat_musketpropeller"), Is.True);
+                item.Option |= 1;
+                item.TimeLimit = 120;
+                ApplyWeapon(item);
+                Assert.AreSame(pistol, avatar.WeaponModel);
+                ApplyWeapon(default);
+                Assert.That(pistol == null, Is.True);
+                Assert.That(avatar.WeaponModel, Is.Null);
             }
             finally { Object.DestroyImmediate(root); }
         }

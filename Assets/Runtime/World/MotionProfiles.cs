@@ -11,11 +11,21 @@ namespace FFOne.World
 {
     internal enum MotionField
     {
-        TopSpeed, UphillPenalty, DownhillBonus, JumpPenalty, RunBonus,
-        Rate0, Rate500, Rate1000, Rate1500, Brake, TurnLoss, FallAcceleration,
+        VehicleType, VehicleClass, TopSpeed, UphillPenalty, DownhillBonusClasses, JumpPenalty, RunBonus,
+        Rate0, Rate500, Rate1000, Rate1500, Brake, TurnLossPercent, FallAcceleration,
         AirSteering, CanJump, InstantTurn, Roughness, SlopeAngle, Drift, Resistance,
-        CollisionReaction, CollisionPenalty,
+        CollisionReaction, CollisionPenalty, PostCollisionDuration, PostCollisionPenalty, AirActivation,
         WalkUphill, WalkDownhill, WalkUphillAngle, WalkDownhillAngle
+    }
+
+    internal enum VehicleMotionType
+    {
+        Board, Scooter, Glider, Car
+    }
+
+    internal enum VehicleClass
+    {
+        Normal, Racing, OffRoad, Road, Turbo
     }
 
     internal enum VehicleCollisionReaction
@@ -27,10 +37,21 @@ namespace FFOne.World
     // movement preferences even when they change after this window was closed.
     internal sealed class MotionProfile
     {
-        internal const float DefaultDownhillBonus = 20;
+        internal const float DefaultDownhillFraction = .2f;
+        internal const float DefaultBrake = 1400;
         internal const float DefaultJumpPenalty = 10;
         internal const float DefaultRunBonus = 10;
         readonly Dictionary<MotionField, float> values = new();
+        readonly VehicleMotionType defaultType;
+
+        internal MotionProfile(VehicleMotionType defaultType = VehicleMotionType.Board)
+        {
+            this.defaultType = defaultType;
+        }
+
+        internal VehicleMotionType VehicleType => (VehicleMotionType)Get(MotionField.VehicleType, (int)defaultType);
+        internal bool Wheeled => VehicleType is VehicleMotionType.Car or VehicleMotionType.Scooter;
+        internal VehicleClass Class => (VehicleClass)Get(MotionField.VehicleClass, (int)VehicleClass.Normal);
 
         internal float Get(MotionField field, float fallback = -1) =>
             values.TryGetValue(field, out float value) ? value : fallback;
@@ -40,15 +61,18 @@ namespace FFOne.World
         internal VehicleCollisionReaction CollisionReaction =>
             (VehicleCollisionReaction)Get(MotionField.CollisionReaction, (int)VehicleCollisionReaction.Stop);
 
-        internal static float Default(MotionField field, int speed, JToken preferences) => field switch
+        internal static float Default(MotionField field, float speed, JToken preferences) => field switch
         {
             MotionField.TopSpeed => speed,
             MotionField.UphillPenalty => NativePlayerMotor.ConfiguredUphillPenalty(preferences) * 100,
-            MotionField.DownhillBonus => DefaultDownhillBonus,
+            MotionField.DownhillBonusClasses => speed * DefaultDownhillFraction,
+            MotionField.Brake => DefaultBrake,
+            MotionField.TurnLossPercent => 0,
+            MotionField.FallAcceleration => 0,
             MotionField.JumpPenalty => DefaultJumpPenalty,
             MotionField.RunBonus => DefaultRunBonus,
             MotionField.CollisionReaction => (int)VehicleCollisionReaction.Stop,
-            MotionField.CollisionPenalty => 0,
+            MotionField.CollisionPenalty or MotionField.PostCollisionDuration or MotionField.PostCollisionPenalty => 0,
             _ => -1
         };
 
@@ -58,17 +82,18 @@ namespace FFOne.World
             if (value == -1) return true;
             return field switch
             {
-                MotionField.AirSteering or MotionField.CanJump or MotionField.InstantTurn => value is 0 or 1,
-                MotionField.CollisionReaction => value is 0 or 1 or 2 or 3,
-                MotionField.Roughness or MotionField.Drift or MotionField.JumpPenalty or
-                    MotionField.CollisionPenalty or MotionField.WalkUphill =>
+                MotionField.AirSteering or MotionField.CanJump or MotionField.InstantTurn or MotionField.AirActivation => value is 0 or 1,
+                MotionField.VehicleType or MotionField.CollisionReaction => value is 0 or 1 or 2 or 3,
+                MotionField.VehicleClass => value is 0 or 1 or 2 or 3 or 4,
+                MotionField.TurnLossPercent or MotionField.Roughness or MotionField.Drift or MotionField.JumpPenalty or
+                    MotionField.CollisionPenalty or MotionField.PostCollisionPenalty or MotionField.WalkUphill =>
                     value >= 0 && value <= 100,
                 MotionField.SlopeAngle or MotionField.WalkUphillAngle or MotionField.WalkDownhillAngle =>
                     value >= 0 && value <= 90,
                 MotionField.FallAcceleration => value > -NativePlayerMotor.Gravity * 100 && value <= 10000,
                 MotionField.TopSpeed => value >= 1 && value <= 10000,
                 >= MotionField.Rate0 and <= MotionField.Rate1500 => value >= .1f && value <= 100000,
-                MotionField.DownhillBonus or MotionField.RunBonus or MotionField.WalkDownhill =>
+                MotionField.RunBonus or MotionField.WalkDownhill =>
                     value >= 0 && value <= 1000,
                 _ => value >= 0 && value <= 100000
             };
@@ -145,7 +170,11 @@ namespace FFOne.World
         // Zero is reserved for the on-foot slope profile. Vehicle keys are XDT item IDs.
         internal MotionProfile For(int id)
         {
-            if (!profiles.TryGetValue(id, out var profile)) profiles.Add(id, profile = new MotionProfile());
+            if (!profiles.TryGetValue(id, out var profile))
+            {
+                var type = id == 0 ? VehicleMotionType.Board : GameplayUiCatalog.Load().DefaultVehicleType(id);
+                profiles.Add(id, profile = new MotionProfile(type));
+            }
             return profile;
         }
 
@@ -175,14 +204,35 @@ namespace FFOne.World
                 var profile = profiles.For(id);
                 foreach (var pair in fields.Properties())
                 {
-                    if (!Enum.TryParse<MotionField>(pair.Name, out var field) || !Enum.IsDefined(typeof(MotionField), field) ||
-                        field.ToString() != pair.Name || (id == 0) != (field >= MotionField.WalkUphill) ||
-                        pair.Value.Type is not (JTokenType.Float or JTokenType.Integer) || !MotionProfile.Valid(field, (float)pair.Value))
+                    if (pair.Value.Type is not (JTokenType.Float or JTokenType.Integer))
                         throw new InvalidDataException(pair.Name);
-                    profile.Set(field, (float)pair.Value);
+                    var (key, value) = ReadSetting(id, fields, pair.Name, (float)pair.Value);
+                    if (!Enum.TryParse<MotionField>(key, out var field) || !Enum.IsDefined(typeof(MotionField), field) ||
+                        field.ToString() != key || (id == 0) != (field >= MotionField.WalkUphill) || !MotionProfile.Valid(field, value))
+                        throw new InvalidDataException(pair.Name);
+                    profile.Set(field, value);
                 }
             }
             return profiles;
+        }
+
+        static (string key, float value) ReadSetting(int id, JObject fields, string key, float value)
+        {
+            if (key is not ("DownhillBonus" or "TurnLoss")) return (key, value);
+            // Old files used percent downhill and classes per 90 degrees.
+            // Match their loss at full speed and 135 degrees per second.
+            bool downhill = key == "DownhillBonus";
+            string converted = downhill ? nameof(MotionField.DownhillBonusClasses) : nameof(MotionField.TurnLossPercent);
+            if (fields.ContainsKey(converted)) throw new InvalidDataException(key);
+            if (value == -1) return (converted, value);
+            if (!float.IsFinite(value) || value < 0 || value > (downhill ? 1000 : 100000))
+                throw new InvalidDataException(key);
+
+            var maximum = fields[nameof(MotionField.TopSpeed)];
+            float speed = maximum?.Type is JTokenType.Float or JTokenType.Integer ? (float)maximum : -1;
+            if (speed == -1) speed = GameplayUiCatalog.Load().Item(10, id)?.VehicleSpeed ?? 0;
+            if (speed <= 0) throw new InvalidDataException(key);
+            return (converted, downhill ? value * .01f * speed : Mathf.Min(100, value * 150 / speed));
         }
 
         internal static MotionProfiles Import(string path, IEnumerable<int> vehicleIds)

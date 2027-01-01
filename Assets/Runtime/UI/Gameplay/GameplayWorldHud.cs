@@ -11,60 +11,20 @@ namespace FFOne.UI
     {
         GameplayTargetHud targetHud;
         Image useTrigger;
-        VisualElement launcherHud, launcherBand, launcherCross, launcherBar;
-        Label launcherTitle, launcherTip;
+        GameplayLauncherHud launcherHud;
 
         internal void ShowLauncher(bool active, float charge)
         {
             if (!active)
             {
-                if (launcherHud == null) return;
-                launcherHud.RemoveFromHierarchy();
-                launcherHud = launcherBand = launcherCross = launcherBar = null;
-                launcherTitle = launcherTip = null;
-                layers.Host(UiLayer.Hud).RemoveFromClassList("ff-hud--launcher");
+                launcherHud?.Dispose();
+                launcherHud = null;
                 return;
             }
-            if (launcherHud == null)
-            {
-                launcherHud = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-launcher");
-                launcherBand = FFView.RequireClass<VisualElement>(launcherHud, "world-launcher-band");
-                launcherCross = FFView.RequireClass<VisualElement>(launcherHud, "world-launcher-cross");
-                launcherBar = FFView.RequireClass<VisualElement>(launcherHud, "world-launcher-power");
-                launcherTitle = FFView.RequireClass<Label>(launcherHud, "world-launcher-title");
-                launcherTip = FFView.RequireClass<Label>(launcherHud, "world-launcher-tip");
-                FFWidgets.AutoFit(launcherTitle);
-                FFWidgets.AutoFit(launcherTip);
-                LocalizeLauncher();
-                LayoutLauncher();
-                var hud = layers.Host(UiLayer.Hud);
-                if (parent.panel?.focusController.focusedElement is VisualElement focused && hud.Contains(focused))
-                    focused.Blur();
-                hud.AddToClassList("ff-hud--launcher");
-                layers.Add(launcherHud, UiLayer.Window);
-            }
-            // CnGuiLauncher moves a 31px marker inside a 500px track, starting 30px below the top.
-            launcherBar.style.top = Length.Percent(Mathf.Lerp(499, 30, charge) * 100 / 595);
+            launcherHud ??= new GameplayLauncherHud(parent, layers, language);
+            launcherHud.SetCharge(charge);
         }
 
-        void LocalizeLauncher()
-        {
-            if (launcherHud == null) return;
-            launcherTitle.text = LocalizationCatalog.Lookup("ui.launcher.power", language);
-            launcherTip.text = LocalizationCatalog.Lookup("ui.launcher.tip", language);
-            FFWidgets.FitTree(launcherHud);
-        }
-
-        void LayoutLauncher()
-        {
-            if (launcherHud == null) return;
-            float width = parent.resolvedStyle.width;
-            float height = parent.resolvedStyle.height;
-            if (!(width > 0 && height > 0)) return;
-            // Keep the sight centred, with room on the left for the gauge and below for wrapped text.
-            float size = Mathf.Min(660, Mathf.Min((width - 16) * 660 / 1018, height - 40));
-            launcherBand.style.height = launcherCross.style.width = Mathf.Max(0, Mathf.Floor(size));
-        }
         GameplayHudStatus hudStatus;
         NetworkEntityView targetActor;
 
@@ -83,7 +43,7 @@ namespace FFOne.UI
             {
                 if (useTrigger == null)
                 {
-                    useTrigger = (Image)FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-use-trigger");
+                    useTrigger = FFView.InstantiateRoot<Image>("ui/views/Retrobution/WorldUseTrigger");
                     useTrigger.image = FFWidgets.Texture("ui/en/gameplay/interaction/icons/use-trigger");
                     Hud.View.Add(useTrigger);
                 }
@@ -161,7 +121,7 @@ namespace FFOne.UI
             string title = LocalizationCatalog.Lookup(key, language);
             float? hp = npc.MaxHp >= actor.Entity.Hp && npc.MaxHp > 0 ? (float)actor.Entity.Hp / npc.MaxHp : null;
             int? nanoStyle = state.ActiveNanoSlot >= 0 && state.ActiveNanoSlot < state.NanoSlots.Count
-                ? catalog.Nano(state.NanoSlots[state.ActiveNanoSlot])?.NanoStyle : null;
+                ? state.NanoStyle(state.NanoSlots[state.ActiveNanoSlot]) : null;
             targetHud.Bind(actor, title == key ? npc.Name : title, catalog.NpcLevel(type), actor.Hostile,
                 hp, npc.Style, nanoStyle, FFWidgets.Texture(catalog.NpcPortrait(type, language)), language);
         }

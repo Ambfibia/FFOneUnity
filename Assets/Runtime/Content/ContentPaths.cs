@@ -20,12 +20,13 @@ namespace FFOne.Content
         {
             public string old, path, guid, sha256;
             public bool addressAlias;
-            // Historical mesh and clip paths resolve to their container without owning its GUID.
+            // Retired assets resolve to their owner's GUID. Some also had a GUID-based address.
             public string previousGuid;
             public long glbLocalId;
             public string glbClip;
-            [JsonIgnore] public string PreviousModelAddress =>
-                addressAlias && glbLocalId == 0 && !string.IsNullOrEmpty(previousGuid) && old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)
+            [JsonIgnore] public string PreviousGuidAddress =>
+                addressAlias && glbLocalId == 0 && !string.IsNullOrEmpty(previousGuid) &&
+                (old.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || old.StartsWith("Assets/Generated/", StringComparison.Ordinal))
                     ? "ffone/" + previousGuid : null;
             [JsonIgnore] public bool IsSourceData => path.StartsWith("Tools/SourceData/", StringComparison.Ordinal);
         }
@@ -70,7 +71,7 @@ namespace FFOne.Content
                     reverse[e.path] = e.old;
                     reverse[e.path + ".meta"] = e.old + ".meta";
                 }
-                if (e.PreviousModelAddress is string address) resources.Add(address, e);
+                if (e.PreviousGuidAddress is string address) resources.Add(address, e);
                 const string prefix="Assets/Resources/";
                 if((e.glbLocalId == 0 || !string.IsNullOrEmpty(e.glbClip)) && !e.IsSourceData && e.old.StartsWith(prefix,StringComparison.Ordinal))
                 {
@@ -86,8 +87,8 @@ namespace FFOne.Content
                 if(originals.TryGetValue(alias.Value,out var entry))
                 {
                     originals[alias.Key]=entry;
-                    forward[alias.Key]=entry.path;reverse[alias.Key]=entry.old;
-                    forward[alias.Key+".meta"]=entry.path+".meta";reverse[alias.Key+".meta"]=entry.old+".meta";
+                    forward[alias.Key]=entry.path;reverse.TryAdd(alias.Key,entry.old);
+                    forward[alias.Key+".meta"]=entry.path+".meta";reverse.TryAdd(alias.Key+".meta",entry.old+".meta");
                 }
             if (layout.directories != null) foreach (var p in layout.directories)
             { forward.TryAdd(p.Key,p.Value); reverse.TryAdd(p.Value,p.Key); }

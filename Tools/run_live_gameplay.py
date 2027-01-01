@@ -108,6 +108,7 @@ def main():
     parser.add_argument('--player', type=Path)
     parser.add_argument('--server', type=Path, help='Run this already-built hybrid executable against the isolated fixture.')
     parser.add_argument('--nano-reward', action='store_true', help='Resume first tuning, check power selection, slot assignment and relog.')
+    parser.add_argument('--nano-converter', action='store_true', help='Check Nano conversion, observer appearance, roster guide and saved state over 0104.')
     parser.add_argument('--corruption', action='store_true', help='Capture a level 2 Fusion Spawn charging and draining the active Nano.')
     parser.add_argument('--mission-markers', action='store_true', help='Switch tracked missions near two warp agents and the Crocpot attendant.')
     parser.add_argument('--radar', action='store_true', help='Mark one live mob, kill it, wait for the next marker and recall the Nano.')
@@ -126,6 +127,8 @@ def main():
     parser.add_argument('--platforming', action='store_true', help='Check launcher and slide input, animation, sound and HUD in a focused player window.')
     parser.add_argument('--personal-vehicles', action='store_true', help='Check local and remote mounts, exhaust, movement and engine audio.')
     args = parser.parse_args()
+    if args.nano_converter and (args.player or args.instances):
+        parser.error('--nano-converter is a standalone headless scenario.')
     if args.server and not args.server.is_file():
         parser.error('--server requires an existing hybrid executable.')
     other_scenario = args.platforming or args.zipline or args.personal_vehicles or args.automatic_revival or args.player_interaction_input
@@ -213,6 +216,8 @@ def main():
         npcs['NPCs'][str(next_npc + i)] = {'iNPCType': npc_type, 'iX': 632032, 'iY': 187277 + 100 * i,
                                           'iZ': -5500, 'iAngle': 0, 'iMapNum': 0}
     npcs['NPCs'][str(next_npc + 10)].update(iX=444813,iY=346594,iZ=-5264)
+    if args.nano_converter:
+        npcs['NPCs'][str(next_npc + 18)] = dict(iNPCType=1982, iX=632032, iY=187177, iZ=-5500, iAngle=0, iMapNum=0)
     if args.mission_markers:
         # Place both Dexbot models next to the existing Thermidor/Crocpot pair.
         for npc_type, x, y in ((1042, 687410, 126260), (1043, 687990, 126260), (771, 687700, 120700), (959, 692700, 125700)):
@@ -225,6 +230,8 @@ def main():
     drops_path.write_text(json.dumps(drops), encoding='utf-8')
     config = folder / 'config.toml'
     config.write_text((SERVER / 'config.toml').read_text('utf-8'), encoding='utf-8')
+    motd = folder / 'motd.txt'
+    motd.write_text('Welcome to RustyFusion!', encoding='utf-8')
     if not args.skip_build:
         if not args.server:
             run(['cargo', 'build', '--bin', 'hybrid', '--locked'], cwd=SERVER)
@@ -233,6 +240,7 @@ def main():
     command = [str(server), 'config=' + str(config),
                'general.enable_tui=false', 'general.db_path=' + str(database),
                'general.table_data_path=' + str(tables), 'general.combined_log_path=',
+               'login.motd_path=' + str(motd),
                'login.listen_addr=127.0.0.1:' + str(login), 'login.allow_plaintext_passwords=true',
                'shard.listen_addr=127.0.0.1:' + str(shard), 'shard.external_addr=127.0.0.1:' + str(shard),
                'shard.login_server_addr=127.0.0.1:' + str(login), 'general.live_check_time=5']
@@ -282,6 +290,8 @@ def main():
                     db.execute('INSERT INTO Inventory(PlayerID,Slot,ID,Type,Opt,TimeLimit) VALUES(?,?,?,?,?,0) ON CONFLICT(PlayerID,Slot) DO UPDATE SET ID=excluded.ID,Type=excluded.Type,Opt=excluded.Opt,TimeLimit=0', (uid, 9, 67, 1, 1))
                     db.execute('INSERT INTO Nanos(PlayerID,ID,Skill,Stamina) VALUES(?,1,1,150) ON CONFLICT(PlayerID,ID) DO UPDATE SET Skill=1,Stamina=150', (uid,))
                     if i == 0:
+                        if args.nano_converter:
+                            db.execute('UPDATE Players SET Level=4,Mentor=4,Taros=600000 WHERE PlayerID=?', (uid,))
                         db.execute('UPDATE Players SET Nano2=9 WHERE PlayerID=?', (uid,))
                         db.execute('INSERT INTO Nanos(PlayerID,ID,Skill,Stamina) VALUES(?,9,25,150) ON CONFLICT(PlayerID,ID) DO UPDATE SET Skill=25,Stamina=150', (uid,))
                         for slot,item in ((40,67),(41,68)):
@@ -301,7 +311,8 @@ def main():
                 result['create'] = json.loads((folder / 'create.json').read_text('utf-8'))
                 result['passed'] = result['create']['passed']
             else:
-                run(['dotnet', str(HARNESS), 'exercise', str(login), str(folder / 'exercise.json')], cwd=ROOT, timeout=420)
+                mode = 'nano-converter' if args.nano_converter else 'exercise'
+                run(['dotnet', str(HARNESS), mode, str(login), str(folder / 'exercise.json')], cwd=ROOT, timeout=420)
                 result['exercise'] = json.loads((folder / 'exercise.json').read_text('utf-8'))
                 result['passed'] = result['exercise']['passed']
             result['normalAccountLevels'] = [level for _, level in accounts]
@@ -505,6 +516,9 @@ def main():
             sources += [ROOT / ('Tools/LiveGameplay/' + name) for name in ('Program.cs', 'Program.Slider.cs', 'Program.Vehicle.cs', 'Program.Recall.cs')]
             sources += [SERVER / 'src/chunk.rs', SERVER / 'src/entity/slider.rs', SERVER / 'src/server/shard/pc.rs']
             sources += [SERVER / 'src/server/shard/nano.rs', SERVER / 'src/server/shard/combat.rs', SERVER / 'src/entity/player.rs', SERVER / 'src/skills.rs']
+            if args.nano_converter:
+                sources += [SERVER / 'src' / name for name in ('nano.rs', 'net/packet.rs', 'database/sqlite.rs', 'server/login/login.rs')]
+                sources.append(SERVER / 'tabledata/xdt.json')
             if args.corruption:
                 sources.append(SERVER / 'src/corruption.rs')
             if args.radar:

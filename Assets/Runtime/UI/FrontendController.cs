@@ -63,7 +63,7 @@ namespace FFOne.UI
 
         void Awake()
         {
-            GameplayInput.TrackGamepads();
+            World.WorldUpscaling.ConfigurePlayerUpscalers();
             lifetime = new CancellationTokenSource();
             Session = new FusionClient();
             InitializeProfiles();
@@ -79,8 +79,32 @@ namespace FFOne.UI
             document.panelSettings.scale = 1;
             Root = new VisualElement { name = "ffone-frontend", focusable = true, tabIndex = -1 };
             Root.AddToClassList("frontend-root");
-            Root.RegisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
             document.RegisterUIReloadCallback(AttachRoot);
+        }
+
+        void OnEnable()
+        {
+            GameplayInput.TrackGamepads();
+            Root.RegisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
+            Root.RegisterCallback<NavigationMoveEvent>(OnNavigationMove, TrickleDown.TrickleDown);
+            ApplyLatency(Application.isFocused);
+        }
+
+        void OnDisable()
+        {
+            GameplayInput.StopTrackingGamepads();
+            Root.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
+            Root.UnregisterCallback<NavigationMoveEvent>(OnNavigationMove, TrickleDown.TrickleDown);
+            ReleasePadFocus();
+            ClearLightBar();
+            latency.Apply(0);
+        }
+
+        static void OnNavigationMove(NavigationMoveEvent evt)
+        {
+            // InputForUI generates Tab and Shift+Tab separately from UI/Navigate.
+            if (evt.direction is NavigationMoveEvent.Direction.Next or NavigationMoveEvent.Direction.Previous)
+                evt.StopImmediatePropagation();
         }
 
         void OnPointerDown(PointerDownEvent evt)
@@ -162,6 +186,7 @@ namespace FFOne.UI
         // Start runs after every Awake; dependent frontend components start later.
         async void Start()
         {
+            TryGetComponent(out padCreator);
             language = PlayerPrefs.GetString("ffone.text-language", language);
 #if UNITY_EDITOR || DEBUG
             if (Debug.isDebugBuild) language = UiSmokeLaunch.Locale ?? language;
@@ -180,10 +205,11 @@ namespace FFOne.UI
         void Update()
         {
             if (!frontendInitialized) return;
-            if (UnityEngine.InputSystem.Keyboard.current?.f10Key.wasPressedThisFrame == true && !networkWorld) OpenSettings();
             TickServerHealth();
             DispatchNetworkEvents();
+            HandleMenuShortcuts();
             TickGameplayUi();
+            UpdateLightBar();
             if (gameplayUi?.TranslationConsumesInput != true && (!networkWorld || !networkWorld.DetachedCameraActive)) TickGamepadNavigation();
             if (!showingSelection || selectionRoot.style.display == DisplayStyle.None) return;
             RefreshSelectionPreviewStatus();
@@ -202,7 +228,6 @@ namespace FFOne.UI
 
         void OnDestroy()
         {
-            GameplayInput.StopTrackingGamepads();
             selectionLoading?.Cancel(); selectionLoading?.Dispose(); selectionLoading = null;
             if (preferences != null) preferences.Changed -= ApplyOptions;
             settings?.Dispose();
@@ -212,9 +237,9 @@ namespace FFOne.UI
             Session?.Dispose();
             if (document) document.UnregisterUIReloadCallback(AttachRoot);
             UnbindPanelContainer();
-            Root?.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
             Root?.RemoveFromHierarchy();
             if (ownedPanel != null) Destroy(ownedPanel);
+            ContentAssets.ReleaseCached();
         }
 
         public void ShowLogin()

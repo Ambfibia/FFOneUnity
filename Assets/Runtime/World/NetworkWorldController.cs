@@ -15,12 +15,18 @@ namespace FFOne.World
     public sealed partial class NetworkWorldController : MonoBehaviour
     {
         public WorldStreamer Stream { get; private set; }
+        internal WorldCliffWind Wind { get; private set; }
         public Transform Player { get; private set; }
         public Camera View { get; private set; }
         PlayerDamagePulse damagePulse;
         WorldCameraProjection projection;
         public NetworkWorldEntities Replicas { get; private set; }
+        // Entry waits for the scenery. Once admitted, only the cells used by
+        // the current action need to be present, including its collision queries.
         public bool IsReady => Stream && Stream.IsReady && string.IsNullOrEmpty(LastError);
+        internal bool LocalReady => Player && Stream && string.IsNullOrEmpty(error) && Stream.CanMove;
+        internal const float TargetRange = 50;
+        internal bool AimReady => Player && Stream && string.IsNullOrEmpty(error) && Stream.CollisionAreaReady(TargetRange);
         public string LastError => error ?? (Stream ? Stream.LastError : null);
         bool inputBlocked;
         int hudInputFrame = -1;
@@ -52,6 +58,14 @@ namespace FFOne.World
         internal float WalkSpeed { get; set; } = NativePlayerMotor.WalkSpeed;
         Characters.PlayerContactShadow playerShadow;
         internal bool UseContactShadows => (int?)Preferences?["graphics"]?["shadow"] == 0;
+        internal bool UseFootIk => cameraInput.Admin && (bool?)Preferences?["display"]?["foot_ik"] == true;
+
+        internal void ConfigureAvatarPose(NativeAvatarPreview model)
+        {
+            if (!model) return;
+            model.AdaptFeet = UseFootIk;
+            model.FixSkirt = cameraInput.Admin && (bool?)Preferences?["display"]?["skirt_fix"] == true;
+        }
 
         readonly SpeedEffects speedEffects = new();
 
@@ -59,15 +73,20 @@ namespace FFOne.World
         {
             speedEffects.Configure(Preferences);
             if (Stream) Stream.ApplyGraphics(Preferences?["graphics"]);
-            if (projection) projection.ApplyGraphics(Preferences?["graphics"]);
+            if (projection)
+            {
+                projection.ApplyGraphics(Preferences?["graphics"]);
+                projection.ApplyWeather(cameraInput.Admin ? Preferences?["graphics"] : null);
+            }
             if (playerShadow) playerShadow.enabled = UseContactShadows;
+            ConfigureAvatarPose(avatar);
             float nanoScale = SettingsPreferences.NanoScale(Preferences);
             if (LocalNano) LocalNano.SetSummonedScale(nanoScale);
             if (Replicas)
                 foreach (var actor in Replicas.Actors)
                 {
                     actor.SetContactShadow(UseContactShadows, Replicas);
-                    if (actor.Nano) actor.Nano.SetSummonedScale(nanoScale);
+                    ConfigureAvatarPose(actor.Avatar);
                 }
         }
         public byte MoveDirection { get; private set; }
@@ -82,12 +101,12 @@ namespace FFOne.World
         bool jumpPadFlight;
         public uint JumpKey { get; private set; } = 1073741823;
         public event Action<Vector3, float> Moved;
-        public event Action MenuRequested;
-        public event Action SettingsRequested;
-        readonly List<Camera> previousCameras = new();
-        readonly List<AudioListener> previousListeners = new();
         GameObject ownedRoot;
         CharacterController motor;
+        PlayerWorldContacts contacts;
+
+        internal bool Touching(WorldTrigger trigger) => contacts && contacts.Touching(trigger);
+
         NativeAvatarPreview avatar;
         internal WorldNanoCompanion LocalNano { get; private set; }
         long characterUid;
@@ -206,7 +225,13 @@ namespace FFOne.World
             return true;
         }
 
-        public void Begin(CharacterInfo character, WorldEntry entry, WorldStreamer stream)
+        // Only a published cell can finish loading. Let RevertUncoveredStep
+        // terminate a route at the actual edge of the map instead of waiting there.
+        bool CanAdvanceRoute(Vector3 next) => Stream.CanMoveTo(next) ||
+            WorldTileReference.Grid(Player.position) != WorldTileReference.Grid(next) && !HasCoverage(MapNumber, next);
+
+        public void Begin(CharacterInfo character, WorldEntry entry, WorldStreamer stream,
+            Camera lobbyCamera = null, AudioListener lobbyListener = null)
         {
             if (ownedRoot) throw new InvalidOperationException("World is already running.");
             if (!stream || stream.gameObject.activeSelf)
@@ -218,13 +243,7 @@ namespace FFOne.World
             {
                 ownedRoot = new GameObject("Network overworld");
                 ownedRoot.transform.SetParent(transform, false);
-                foreach (var camera in FindObjectsByType<Camera>())
-                    if (camera.enabled) { previousCameras.Add(camera); camera.enabled = false; }
-                foreach (var listener in FindObjectsByType<AudioListener>())
-                    if (listener.enabled) { previousListeners.Add(listener); listener.enabled = false; }
-                var cameraObject = new GameObject("World Camera", typeof(Camera), typeof(AudioListener));
-                cameraObject.transform.SetParent(ownedRoot.transform, false); cameraObject.tag = "MainCamera";
-                View = cameraObject.GetComponent<Camera>(); View.cullingMask = ~(1 << 31);
+                View = WorldCameraHandoff.Create("World Camera", ownedRoot.transform, lobbyCamera, lobbyListener);
                 damagePulse = PlayerDamagePulse.Attach(View);
                 View.fieldOfView = cameraInput.Fov; View.nearClipPlane = .1f; View.farClipPlane = 340;
                 var playerObject = new GameObject("Local player " + entry.PlayerId);
@@ -232,6 +251,7 @@ namespace FFOne.World
                 yaw = WorldCoordinates.FromServerHeading(entry.Angle);
                 Player.SetPositionAndRotation(spawn, Quaternion.Euler(0, yaw, 0));
                 avatar = playerObject.AddComponent<NativeAvatarPreview>(); avatar.Apply(character);
+                ConfigureAvatarPose(avatar);
                 avatar.MotionVoiceSettings = MotionVoiceSettings;
                 avatar.MotionSound = PlayAnimationSound;
                 if (!avatar.IsReady) throw new InvalidOperationException(avatar.LastError);
@@ -244,6 +264,7 @@ namespace FFOne.World
                     avatar.PlayerAnimation?.Play(WorldWeaponCatalog.AnimationPrefix(weaponEquipType) + "stand1", true);
                 playerAttackUntil = 0;
                 motor = playerObject.AddComponent<CharacterController>();
+                contacts = playerObject.AddComponent<PlayerWorldContacts>();
                 playerObject.AddComponent<SliderGroundContact>().Owner = this;
                 playerShadow = playerObject.AddComponent<Characters.PlayerContactShadow>();
                 playerShadow.enabled = UseContactShadows;
@@ -251,12 +272,14 @@ namespace FFOne.World
                 UpdateCamera();
                 MapNumber = entry.MapNumber;
                 Stream = stream;
+                Wind = stream.GetComponent<WorldCliffWind>();
                 Stream.View = View;
                 Stream.Anchor = spawn;
                 Stream.MapNumber = MapNumber;
                 Stream.Tutorial = false;
-                projection = cameraObject.AddComponent<WorldCameraProjection>();
+                projection = View.gameObject.AddComponent<WorldCameraProjection>();
                 projection.Configure(Stream, false);
+                projection.Entry = entry;
                 if (SecretCamera) projection.SetSilhouette(avatar.PlayerAnimation.transform);
                 Stream.gameObject.SetActive(true);
                 MovementEnabled = false;
@@ -268,9 +291,11 @@ namespace FFOne.World
 
         void Update()
         {
+            AdvanceGameplay();
             WalkingSurface = null;
             if (DetachedCameraActive && TickDetachedCamera()) return;
             if (chatFlight && !CanFly) SetChatFlight(false);
+            if (routePreview != null && !CanFly) routePreview = null;
             MeshCollider ground = null;
             surface = !Player || !Stream || Riding || PersonalVehicleMounted || carrier ? NativePlayerMotor.Surface.Other
                 : NativePlayerMotor.Contact(motor, Stream, out ground);
@@ -300,8 +325,6 @@ namespace FFOne.World
             }
             var keys = Keyboard.current;
             if (TickLauncher()) return;
-            if (keys?.escapeKey.wasPressedThisFrame == true || GameplayInput.Pressed(GameplayAction.Escape)) MenuRequested?.Invoke();
-            if (!DetachedCameraActive && (keys?.f10Key.wasPressedThisFrame == true || GameplayInput.Pressed(GameplayAction.Option))) SettingsRequested?.Invoke();
             if (TickZipline()) return;
             // Never step into a tile before its authored colliders have arrived.
             CarrySlider();
@@ -316,6 +339,7 @@ namespace FFOne.World
                 ? GameplayInput.Movement(vehicle: PersonalVehicleMounted, isometric: SecretCamera) : default;
             if (canInput && !ridingRoute) UpdateLook(readMouse, delta, new Vector2(side, forward));
             bool steering = forward != 0 || side != 0;
+            if (TickAdminRoute(steering, delta)) return;
             if (!canMove || InputBlocked && !DetachedCameraActive && !MenuAutoRun) autoRun = false;
             else autoRun = cameraInput.UpdateAutoRun(autoRun, canInput && GameplayInput.Pressed(GameplayAction.AutoRun),
                 steering, Player.eulerAngles.y);
@@ -336,7 +360,7 @@ namespace FFOne.World
                 return;
             }
             if (playerDead) ResetJumpPad();
-            else if (!chatFlight) jumpPadContact.Update(WorldJumpPad.Find(Stream, motor), Time.time);
+            else if (!chatFlight) jumpPadContact.Update(contacts.Nearest<WorldSceneJumpPad>(Stream)?.Pad, Time.time);
             bool bouncing = jumpPadPower > 0;
             if (bouncing || nanoJumpFresh) jumpInput = default;
             bool launched = bouncing || !chatFlight && !nanoJumpFresh &&
@@ -370,8 +394,8 @@ namespace FFOne.World
             var (walking, runBlend, walkScale) = onFoot
                 ? NativePlayerMotor.Gait(side, forward, canInput && !stick && keys?.altKey.isPressed == true)
                 : (false, 1f, 1f);
-            cameraInput.Follow(ref yaw, side, forward, delta,
-                canInput && !ready && !walking && !chatFlight && !freeCamera && !focusedEnemy, stick, PersonalVehicleMounted);
+            bool allowFollow = canInput && !ready && !walking && !chatFlight && !freeCamera && !focusedEnemy;
+            cameraInput.Follow(ref yaw, side, forward, delta, allowFollow, stick, PersonalVehicleMounted);
             avatar.SetWeaponHolstered(equippedWeaponId > 0 && HideIdleWeapon && !ready && Time.time >= weaponDrawnUntil);
             Vector3 horizontal = playerDead ? Vector3.zero : HorizontalMovement(side, forward, delta, grounded, runBlend, faceMovement) * walkScale;
             var before = Player.position;
@@ -407,7 +431,12 @@ namespace FFOne.World
             // sends a collider callback. Bind the actual landing surface too.
             if (wasJumping && !support && vertical <= 0 && (flags & CollisionFlags.Below) != 0 &&
                 NativePlayerMotor.ProbeGround(motor, motor.skinWidth + .08f, out var landing))
+            {
                 AttachSupport(landing.collider);
+                if (landing.collider.gameObject.layer == WorldNpcDefinition.BodyLayer &&
+                    landing.collider.GetComponentInParent<NetworkEntityView>() is { } actor && actor.Body == landing.collider)
+                    LandedOnNpc?.Invoke(actor);
+            }
             if (support && !restingOnSupport) UpdatePassengerFooting();
             Velocity = delta > 0 ? (Player.position - before) / delta : Vector3.zero;
             bool runningForward = onFoot && grounded && !launched && !dashing && !walking &&
@@ -425,12 +454,16 @@ namespace FFOne.World
                 side = local.x;
                 forward = local.z;
             }
+            bool turnedInPlace = false;
             if (PersonalVehicleMounted)
             {
-                facing = vehicleMotion.Heading;
-                // Steering and braking are controls, not strafe/backward animation requests.
+                facing = vehicleMotion.VisualHeading;
+                turnedInPlace = Mathf.Abs(Mathf.DeltaAngle(Player.eulerAngles.y, facing)) > .001f;
+                cameraInput.FollowVehicle(ref yaw, vehicleMotion.Heading, delta, Time.timeAsDouble,
+                    allowFollow && vehicleProfile.Wheeled, turnedInPlace || horizontal.sqrMagnitude > 0);
+                // Play runback only once the vehicle actually reverses.
                 side = 0;
-                forward = horizontal.sqrMagnitude > .0001f ? 1 : 0;
+                forward = horizontal.sqrMagnitude > .0001f ? vehicleMotion.Travel : 0;
             }
             MoveDirection = WorldCoordinates.Direction(side, forward);
             if ((PersonalVehicleMounted || MoveDirection != 0) && !dashing) Player.rotation = Quaternion.Euler(0, facing, 0);
@@ -471,7 +504,7 @@ namespace FFOne.World
             }
             if (bouncing)
                 JumpPadLaunched?.Invoke(before, horizontal + Vector3.up * JumpLaunchVelocity, Player.eulerAngles.y);
-            else if (MoveDirection != 0 || Jumping || wasJumping || (Player.position - before).sqrMagnitude > .000001f)
+            else if (MoveDirection != 0 || turnedInPlace || Jumping || wasJumping || (Player.position - before).sqrMagnitude > .000001f)
                 Moved?.Invoke(Player.position, Player.eulerAngles.y);
             Stream.Anchor = Player.position;
             cameraPending = true;
@@ -510,7 +543,7 @@ namespace FFOne.World
                 return;
             }
 
-            var npc = followNpc ? Replicas.NearestLookNpc(Player, TrackedTalkNpc?.Invoke() ?? 0) : null;
+            var npc = followNpc ? Replicas.NearestLookNpc(Player, Missions?.TrackedTalkNpc() ?? 0) : null;
             if (npc) avatar.SetLookTarget(npc.transform, npc.NpcLookHeight, npc.Definition.IsFusionPortal);
             else avatar.SetLookTarget(followCamera ? View.transform : null);
         }
@@ -526,7 +559,7 @@ namespace FFOne.World
         bool nanoJumpFresh;
         internal bool LaunchNanoMovement(WorldSkillDefinition skill, int slot)
         {
-            if (!IsReady || !motor || playerDead || BuffMovementBlocked || PersonalVehicleMounted || Riding || UsingLauncher || slot < 0 || slot > 2) return false;
+            if (!LocalReady || !motor || playerDead || BuffMovementBlocked || PersonalVehicleMounted || Riding || UsingLauncher || slot < 0 || slot > 2) return false;
             int tier = Buffs.Value(21 + slot);
             if (skill.MovementPower == null || tier < 0 || tier >= skill.MovementPower.Length) return false;
             bool airborne = !NativePlayerMotor.IsGrounded(motor, vertical);
@@ -633,9 +666,8 @@ namespace FFOne.World
 
         (Vector2 mouse, Vector2 pad, float turn) ReadLookInput(bool readMouse, float delta, out float horizontal)
         {
-            var mouse = readMouse && Mouse.current != null
-                ? LegacyGameplayCameraInput.Look(Mouse.current.delta.ReadValue(), MouseSensitivity, InvertMouseY) : Vector2.zero;
-            var pad = GameplayInput.PadLook(delta, (float?)Preferences?["input"]?["pad_sensitivity"] ?? 5,
+            var (mouse, pad) = GameplayInput.Look(readMouse, delta, MouseSensitivity, InvertMouseY,
+                (float?)Preferences?["input"]?["pad_sensitivity"] ?? 5,
                 (bool?)Preferences?["input"]?["pad_invert_y"] ?? false, out horizontal);
             float turn = ((GameplayInput.Held(GameplayAction.RightTurn) ? 1 : 0) -
                 (GameplayInput.Held(GameplayAction.LeftTurn) ? 1 : 0)) * 100 * delta;
@@ -648,7 +680,7 @@ namespace FFOne.World
             bool useIsometric = SecretCamera && !RewardSubject;
             IsometricCamera.SetProjection(View, useIsometric);
             float speed = SecretCamera || ConversationNpcId.HasValue || RewardSubject || Riding
-                ? 0 : new Vector2(Velocity.x, Velocity.z).magnitude * 100;
+                ? 0 : SpeedEffects.SpeedClass(Velocity);
             var (fieldOfView, blur) = speedEffects.Evaluate(speed, cameraInput.Fov);
             if (projection) projection.SetSpeedBlur(blur);
             if (!StaticDialogue || !ConversationNpcId.HasValue || RewardSubject)
@@ -723,6 +755,7 @@ namespace FFOne.World
 
         public void SetServerPosition(int x, int y, int z)
         {
+            routePreview = null;
             ExitDetachedCamera();
             StopLauncher();
             if (!Player || !motor) return;
@@ -740,6 +773,7 @@ namespace FFOne.World
             if (LocalNano) LocalNano.MoveWithOwner(Player.position - previousPosition);
             StopSlope();
             vertical = 0; Jumping = false; Velocity = Vector3.zero; MoveDirection = 0;
+            cameraInput.ResetVehicleFollow();
             nanoDashTime = 0; nanoJumpFresh = false;
             ResetJumpPad();
             avatar?.PlayerAnimation?.ResetLocomotion();
@@ -774,6 +808,7 @@ namespace FFOne.World
                 SetPersonalVehicle(0);
                 LocalNano?.SetNano(0);
             }
+            if (contacts) contacts.enabled = !active;
             Riding = active; motor.enabled = !active; vertical = 0; Velocity = Vector3.zero;
             StopSlope();
             avatar?.PlayerAnimation?.ResetLocomotion();
@@ -808,21 +843,30 @@ namespace FFOne.World
             if (!ownedRoot || Replicas) throw new InvalidOperationException("Replication requires one active world.");
             var owner = new GameObject("Server entities"); owner.transform.SetParent(ownedRoot.transform, false);
             Replicas = owner.AddComponent<NetworkWorldEntities>();
+            if (projection) projection.Replicas = Replicas;
             Replicas.ContentError += message => Debug.LogWarning("FFOne replicated content: " + message);
             LocalNano = Player.gameObject.AddComponent<WorldNanoCompanion>();
             LocalNano.Initialize(Replicas, View, false);
+            if (SecretCamera && projection) projection.SetSilhouette(avatar.PlayerAnimation.transform);
             projectilePlayerId = entry.PlayerId;
             Replicas.Begin(entry.PlayerId, entry.BootstrapPackets);
         }
 
-        internal Func<int, bool> CanInteractWithMissionMarker;
-        internal Func<int> TrackedTalkNpc;
+        internal Action<NetworkEntityView> LandedOnNpc;
+        internal bool AllowsConversation(NetworkEntityView actor)
+        {
+            bool onHead = actor.Body && motor && vertical <= 0 &&
+                NativePlayerMotor.ProbeGround(motor, motor.skinWidth + .08f, out var hit) && hit.collider == actor.Body;
+            bool airborne = chatFlight || Riding || Ziplining || launcherFlight || Jumping ||
+                motor && !support && !NativePlayerMotor.IsGrounded(motor, vertical);
+            return actor.Definition.AllowsConversation(airborne, onHead);
+        }
 
-        public NetworkEntityView Target(float range = 50) => Target(out _, range);
+        public NetworkEntityView Target(float range = TargetRange) => Target(out _, range);
 
-        internal NetworkEntityView Target(out Vector3? contact, float range = 50) => Target(out contact, out _, range);
+        internal NetworkEntityView Target(out Vector3? contact, float range = TargetRange) => Target(out contact, out _, range);
 
-        internal NetworkEntityView Target(out Vector3? contact, out WeaponSelection selection, float range = 50)
+        internal NetworkEntityView Target(out Vector3? contact, out WeaponSelection selection, float range = TargetRange)
         {
             contact = null;
             selection = default;
@@ -848,13 +892,13 @@ namespace FFOne.World
             Bounds speakerBounds = default;
             foreach (var hit in worldHits.Ray(ray, range + Vector3.Distance(View.transform.position, Player.position), QueryTriggerInteraction.Collide, sorted: true))
             {
-                if (hit.collider.transform.IsChildOf(Player)) continue;
+                if (hit.collider.transform.IsChildOf(Player) || hit.collider.gameObject.layer == WorldNpcDefinition.BodyLayer) continue;
                 var actor = hit.collider.GetComponentInParent<NetworkEntityView>();
                 // Dead enemies retain their colliders until their replicas leave the world.
                 if (actor && actor.IsNpc && (actor.Definition?.AmbientOnly == true ||
                     actor.Hostile && actor.Entity.Hp <= 0)) continue;
                 if (actor && actor.Entity.Kind != WorldEntityKind.Transportation && !actor.Entity.Hidden && (actor.Hostile || actor.CanInteract) &&
-                    (actor.Definition?.HiddenMarker != true || actor.Definition.HasLocationService || CanInteractWithMissionMarker?.Invoke(actor.Entity.NpcType) == true))
+                    (actor.Definition?.HiddenMarker != true || actor.Definition.HasLocationService || Missions?.CanInteractWithMissionMarker(actor.Entity.NpcType) == true))
                 {
                     if (!actor.IsNpc || actor.Hostile || actor.Definition?.HiddenMarker == true || !hit.collider.isTrigger)
                     {
@@ -964,12 +1008,15 @@ namespace FFOne.World
 
         public void Stop()
         {
+            LeaveGameplay();
+            routePreview = null;
             ExitDetachedCamera();
             wallRun = default;
             pendingPoison = null;
             sentPoison = false;
             PoisonContact = false;
             nextPoisonSample = nextPoisonReport = 0;
+            DisableNoClip();
             chatFlight = false;
             runSpeed = NativePlayerMotor.RunSpeed;
             jumpSpeed = NativePlayerMotor.JumpSpeed;
@@ -988,6 +1035,7 @@ namespace FFOne.World
             ClearEruptions();
             LeaveSlider();
             SetPersonalVehicle(0);
+            computerLoop = vehicleEngine = null;
             MovementEnabled = false;
             playerDead = false;
             characterUid = 0;
@@ -998,9 +1046,9 @@ namespace FFOne.World
                 Stream.View = null;
             }
             projection = null;
-            foreach (var camera in previousCameras) if (camera) camera.enabled = true;
-            foreach (var listener in previousListeners) if (listener) listener.enabled = true;
-            previousCameras.Clear(); previousListeners.Clear(); Player = null; Stream = null; View = null; Replicas = null; LocalNano = null;
+            ResetJumpPad();
+            contacts = null;
+            Player = null; Stream = null; View = null; Replicas = null; LocalNano = null;
         }
         void OnDestroy() => Stop();
     }

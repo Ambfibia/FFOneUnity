@@ -1,9 +1,8 @@
 using System;
-using System.Linq;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UIElements;
 
 namespace FFOne.UI
@@ -35,12 +34,19 @@ namespace FFOne.UI
             }
         }
 
+        const int CaptureSeconds = 8;
+        const float MouseGesturePixels = 12f;
         string captureAction, captureSlot;
         Button captureTrigger;
+        Label capturePrompt;
         readonly Button cameraSettings, cameraBack;
         double captureDeadline;
+        int lastCaptureFrame = -1;
         IVisualElementScheduledItem captureTimer;
         InputActionRebindingExtensions.RebindingOperation rebind;
+        // A handled event still updates device state. Keep the same press out of UI navigation.
+        internal bool CapturingBinding => Visible && (captureAction != null || lastCaptureFrame == Time.frameCount);
+
         static readonly (string Action, string Key, string Fallback)[][] ActionGroups =
         {
             new[]
@@ -87,6 +93,8 @@ namespace FFOne.UI
         };
         void BindMappings()
         {
+            capturePrompt = FFView.RequireClass<Label>(window, "option-role-capture-prompt");
+            overlay.RegisterCallback<DetachFromPanelEvent>(_ => EndCapture());
             var list = FFView.RequireClass<ScrollView>(window, "option-role-key-mappings");
             list.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             var groups = list.Query<VisualElement>(className: "option-mapping-group").ToList();
@@ -111,10 +119,10 @@ namespace FFOne.UI
                             string text = InputControlPath.ToHumanReadableString(path, InputControlPath.HumanReadableStringOptions.OmitDevice);
                             if (slot == "pad" && path.Length > 0)
                             {
-                                if ((action is "AutoRun" or "ZoomIn" or "ZoomOut") &&
-                                    (path is "<Gamepad>/dpad/up" or "<Gamepad>/dpad/down" or "<Gamepad>/leftStickPress"))
+                                if (SettingsInputDefaults.RequiresShoulder(action, path))
                                     text = "LB + " + text;
-                                if (path == "<Gamepad>/select" && Gamepad.current is UnityEngine.InputSystem.DualShock.DualSenseGamepadHID)
+                                if (action == "Inventory" && path == "<Gamepad>/select" &&
+                                    Gamepad.current is UnityEngine.InputSystem.DualShock.DualSenseGamepadHID)
                                     text = "Touchpad";
                             }
                             binding.text = text;
@@ -162,13 +170,6 @@ namespace FFOne.UI
                     refreshers.Add(() => value.text = Preferences.Get<int>(slider.name).ToString());
                 });
             }
-            overlay.RegisterCallback<WheelEvent>(e =>
-            {
-                if (captureAction == null || captureSlot == "pad") return;
-                if (e.delta.y == 0) return;
-                SubmitBinding(e.delta.y < 0 ? "<Mouse>/scroll/up" : "<Mouse>/scroll/down");
-                e.StopImmediatePropagation();
-            },TrickleDown.TrickleDown);
         }
         void ShowCamera(bool visible)
         {
@@ -182,23 +183,97 @@ namespace FFOne.UI
             });
         }
 
+        internal const string EditingSlider = "option-slider-editing";
+
+        internal static int SliderSteps(float held, float maximum)
+        {
+            // Integrate a one-second linear ramp after the initial key repeat delay.
+            float t = Mathf.Max(0, held - .3f);
+            float rate = Mathf.Max(1, maximum * .1f);
+            float ramp = Mathf.Min(1, t);
+            return 1 + Mathf.FloorToInt(ramp + .5f * (rate - 1) * ramp * ramp + rate * (t - ramp));
+        }
+
+        static void BindSliderInput(Slider slider)
+        {
+            bool percent = slider.ClassListContains("option-scale-factor");
+            float scale = percent ? 100 : 1;
+            int direction = 0, applied = 0;
+            float started = 0;
+
+            void Adjust(int steps)
+            {
+                slider.value = (Mathf.Round(slider.value * scale) + steps) / scale;
+            }
+
+            int Direction()
+            {
+                var keyboard = Keyboard.current;
+                var pad = slider.ClassListContains(EditingSlider) ? Gamepad.current : null;
+                bool left = keyboard?.leftArrowKey.isPressed == true || pad?.dpad.left.isPressed == true;
+                bool right = keyboard?.rightArrowKey.isPressed == true || pad?.dpad.right.isPressed == true;
+                return left == right ? 0 : left ? -1 : 1;
+            }
+
+            void Tick()
+            {
+                int next = slider.enabledInHierarchy && slider.resolvedStyle.display != DisplayStyle.None ? Direction() : 0;
+                if (next != direction)
+                {
+                    started = Time.unscaledTime;
+                    applied = 0;
+                    direction = next;
+                }
+                if (direction == 0) return;
+                int count = SliderSteps(Time.unscaledTime - started, slider.highValue * scale);
+                if (count > applied) Adjust(direction * (count - applied));
+                applied = count;
+            }
+
+            slider.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != 0) return;
+                slider.Focus();
+                slider.AddToClassList(EditingSlider);
+            }, TrickleDown.TrickleDown);
+            // A scheduled UI timer can miss a single-frame tap at high frame rates.
+            void ReadInput()
+            {
+                if (InputState.currentUpdateType == InputUpdateType.Dynamic) Tick();
+            }
+
+            void StopEditing()
+            {
+                InputSystem.onAfterUpdate -= ReadInput;
+                direction = applied = 0;
+                slider.RemoveFromClassList(EditingSlider);
+            }
+
+            slider.RegisterCallback<FocusEvent>(_ =>
+            {
+                InputSystem.onAfterUpdate -= ReadInput;
+                InputSystem.onAfterUpdate += ReadInput;
+            });
+            slider.RegisterCallback<BlurEvent>(_ => StopEditing());
+            slider.RegisterCallback<DetachFromPanelEvent>(_ => StopEditing());
+            slider.RegisterCallback<NavigationMoveEvent>(evt =>
+            {
+                if (evt.direction is not (NavigationMoveEvent.Direction.Left or NavigationMoveEvent.Direction.Right)) return;
+                evt.StopImmediatePropagation();
+                if (Direction() != 0) Tick();
+                else Adjust(evt.direction == NavigationMoveEvent.Direction.Left ? -1 : 1);
+            }, TrickleDown.TrickleDown);
+        }
+
         void BindSpeed(string role, string key, int minimum, int maximum)
         {
-            const int step = 10;
             var slider = FFView.RequireClass<Slider>(window, role);
             var label = FFView.RequireClass<Label>(slider.parent, "option-camera-value");
             slider.lowValue = minimum;
             slider.highValue = maximum;
-            // A percentage-based nudge on the walking range would round back to the same speed.
-            slider.RegisterCallback<NavigationMoveEvent>(e =>
-            {
-                if (e.direction is not (NavigationMoveEvent.Direction.Left or NavigationMoveEvent.Direction.Right)) return;
-                slider.value += e.direction == NavigationMoveEvent.Direction.Left ? -step : step;
-                e.StopImmediatePropagation();
-            }, TrickleDown.TrickleDown);
             slider.RegisterValueChangedCallback(e => Execute(() =>
             {
-                Preferences.Set(key, Mathf.RoundToInt(e.newValue / step) * step);
+                Preferences.Set(key, Mathf.RoundToInt(e.newValue));
                 Refresh();
             }));
             refreshers.Add(() =>
@@ -211,11 +286,11 @@ namespace FFOne.UI
 
         void BeginCapture(string action, string slot, Button trigger)
         {
-            if (modalOpen || captureAction != null) return;
+            if (modalOpen || CapturingBinding) return;
             captureAction = action;
             captureSlot = slot;
             captureTrigger = trigger;
-            captureDeadline = Time.realtimeSinceStartupAsDouble + 8;
+            captureDeadline = Time.realtimeSinceStartupAsDouble + CaptureSeconds;
             UpdateCapturePrompt();
             captureTimer = overlay.schedule.Execute(UpdateCapturePrompt).Every(100);
             overlay.Focus();
@@ -224,9 +299,9 @@ namespace FFOne.UI
             // only when the player applies that draft.
             string capturedPath = null;
             rebind = new InputActionRebindingExtensions.RebindingOperation()
-                .WithExpectedControlType<ButtonControl>()
                 .WithMatchingEventsBeingSuppressed()
-                .WithTimeout(8)
+                .WithCancelingThrough("<Keyboard>/escape")
+                .WithTimeout(CaptureSeconds)
                 .OnApplyBinding((operation, path) =>
                 {
                     var key = operation.selectedControl as KeyControl;
@@ -235,14 +310,45 @@ namespace FFOne.UI
                 .OnComplete(_ => SubmitBinding(capturedPath))
                 .OnCancel(_ => EndCapture());
             if (slot == "pad")
-                rebind.WithControlsHavingToMatchPath("<Gamepad>");
+            {
+                // Stick directions and the D-pad are individual ButtonControls.
+                rebind.WithExpectedControlType<ButtonControl>()
+                    .WithMagnitudeHavingToBeGreaterThan(InputSystem.settings.defaultButtonPressPoint)
+                    .WithControlsHavingToMatchPath("<Gamepad>")
+                    .WithControlsHavingToMatchPath("<Keyboard>/delete")
+                    .WithControlsHavingToMatchPath("<Keyboard>/backspace");
+            }
             else
             {
-                rebind.WithControlsHavingToMatchPath("<Keyboard>").WithControlsHavingToMatchPath("<Mouse>");
-                rebind.WithControlsExcluding("<Keyboard>/anyKey");
+                // Wheel directions are AxisControls. Keep position, raw X/Y and aggregate keys out.
+                rebind.WithControlsHavingToMatchPath("<Keyboard>/<Key>")
+                    .WithControlsHavingToMatchPath("<Mouse>/<Button>")
+                    .WithControlsExcluding("<Mouse>/press")
+                    .WithControlsHavingToMatchPath("<Mouse>/scroll/up")
+                    .WithControlsHavingToMatchPath("<Mouse>/scroll/down");
+                if (action is "CameraUp" or "CameraDown" or "CameraLeft" or "CameraRight")
+                {
+                    rebind.WithControlsHavingToMatchPath("<Mouse>/delta/up")
+                        .WithControlsHavingToMatchPath("<Mouse>/delta/down")
+                        .WithControlsHavingToMatchPath("<Mouse>/delta/left")
+                        .WithControlsHavingToMatchPath("<Mouse>/delta/right")
+                        .OnPotentialMatch(MatchCameraControl)
+                        .OnGeneratePath(control => control.device is Mouse mouse && control.parent == mouse.delta
+                            ? "<Mouse>/delta/" + control.name : null);
+                }
             }
             rebind.Start();
         }
+
+        static void MatchCameraControl(InputActionRebindingExtensions.RebindingOperation operation)
+        {
+            // A small motion while clicking a button must not replace the camera axis.
+            while (operation.selectedControl is { device: Mouse mouse } control &&
+                control.parent == mouse.delta && operation.scores[0] < MouseGesturePixels)
+                operation.RemoveCandidate(control);
+            if (operation.selectedControl != null) operation.Complete();
+        }
+
         void UpdateCapturePrompt()
         {
             string label = captureAction;
@@ -253,40 +359,42 @@ namespace FFOne.UI
                 label = T(group[index].Key, group[index].Fallback);
                 break;
             }
-            FFView.RequireClass<Label>(window, "option-role-capture-prompt").text = T("ui.option.controls.capture_prompt", "Select the key or button to map to {action} ({seconds})")
+            capturePrompt.text = T("ui.option.controls.capture_prompt", "Select the key or button to map to {action} ({seconds})")
                 .Replace("{action}",label).Replace("{seconds}",Mathf.Max(0, Mathf.CeilToInt((float)(captureDeadline-Time.realtimeSinceStartupAsDouble))).ToString());
         }
         void EndCapture()
         {
-            captureAction = captureSlot = null; captureTimer?.Pause(); captureTimer = null;
+            if (captureAction == null) return;
+            lastCaptureFrame = Time.frameCount;
+            captureAction = captureSlot = null;
+            captureTimer?.Pause();
+            captureTimer = null;
             captureTrigger = null;
             rebind?.Dispose();
             rebind = null;
-            var prompt = window?.Q<Label>(className: "option-role-capture-prompt"); if (prompt != null) prompt.text = "";
+            capturePrompt.text = "";
         }
+
         void SubmitBinding(string binding)
         {
             string action = captureAction, slot = captureSlot;
             if (action == null || binding == null) { EndCapture(); return; }
-            var rows = (JObject)Preferences.Draft["input"]["bindings"];
-            bool duplicate = binding.Length > 0 && slot != "pad" && rows.Properties().Any(p => p.Name != action &&
-                (string.Equals(SettingsInputDefaults.ControlPath((string)p.Value["primary"], "primary"), binding, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(SettingsInputDefaults.ControlPath((string)p.Value["alternate"], "alternate"), binding, StringComparison.OrdinalIgnoreCase)));
             var trigger = captureTrigger;
             EndCapture();
-            if (duplicate)
+            bool assigned = Preferences.TryBind(action, slot, binding);
+            if (!assigned)
             {
                 Message(T("ui.option.popup.duplicate_binding", "This input is already assigned to another action."), trigger);
                 return;
             }
-            Preferences.Set("input.bindings."+action+"."+slot,binding); Refresh();
+            Refresh();
         }
         void OnKey(KeyDownEvent e)
         {
-            if (captureAction != null)
+            if (CapturingBinding)
             {
-                if (e.keyCode == KeyCode.Backspace || e.keyCode == KeyCode.Delete) SubmitBinding("");
-                e.StopImmediatePropagation(); return;
+                e.StopImmediatePropagation();
+                return;
             }
             if (e.keyCode != KeyCode.Escape) return;
             GoBack();

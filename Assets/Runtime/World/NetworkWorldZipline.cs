@@ -28,17 +28,21 @@ namespace FFOne.World
         Vector3 ziplineDirection;
         int ziplineAttachFrame;
         internal bool Ziplining => zipline != null;
-        internal bool HasZiplineTarget => Player && IsReady && MovementEnabled && !InputBlocked &&
-            !playerDead && !BuffMovementBlocked && !Riding && !Ziplining && !PersonalVehicleMounted &&
-            WorldZipline.Find(View, Player.position) != null;
+        internal bool HasZiplineTarget => ZiplineTarget() != null;
         internal event Action<ZiplineMovement> ZiplineMoved;
+
+        WorldZipline ZiplineTarget()
+        {
+            if (!LocalReady || !MovementEnabled || InputBlocked || playerDead || BuffMovementBlocked ||
+                Riding || PersonalVehicleMounted || Ziplining) return null;
+            var route = contacts.Nearest<WorldSceneZipline>(Stream)?.Route;
+            return route != null && Stream.CanMoveTo(route.Start) ? route : null;
+        }
 
         internal bool TryStartZipline()
         {
-            if (!Player || !IsReady || !MovementEnabled || InputBlocked || playerDead || BuffMovementBlocked ||
-                Riding || PersonalVehicleMounted || Ziplining) return false;
-            var route = WorldZipline.Find(View, Player.position);
-            if (route == null || !HasCoverage(MapNumber, route.Start)) return false;
+            var route = ZiplineTarget();
+            if (route == null) return false;
             StopSlope();
             ResetJumpPad();
             LeaveSlider();
@@ -51,6 +55,7 @@ namespace FFOne.World
             if (forward.sqrMagnitude > .0001f) yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
             Player.rotation = Quaternion.Euler(0, yaw, 0);
             NativePlayerMotor.Teleport(motor, route.Start - Vector3.up * DefaultZiplineHang);
+            Stream.Anchor = Player.position;
             vertical = 0; Jumping = false; MoveDirection = 0;
             Velocity = ziplineDirection * route.Speed;
             avatar?.SetZiplinePresentation(true);
@@ -68,16 +73,21 @@ namespace FFOne.World
                 return false;
             }
             float delta = Mathf.Min(Time.deltaTime, .1f);
-            if (IsReady && Time.frameCount != ziplineAttachFrame)
+            if (Time.frameCount != ziplineAttachFrame)
             {
-                ziplineDistance = Mathf.Min(ziplineLength, ziplineDistance + zipline.Speed * delta);
+                float nextDistance = Mathf.Min(ziplineLength, ziplineDistance + zipline.Speed * delta);
                 float hang = avatar ? avatar.ZiplineHangHeight(DefaultZiplineHang) : DefaultZiplineHang;
-                Vector3 target = zipline.Start + ziplineDirection * ziplineDistance - Vector3.up * hang;
-                var before = Player.position;
-                motor.Move(target - Player.position);
-                ziplinePacketTime += delta;
-                bool detached = RevertUncoveredStep(before) ||
-                    !InputBlocked && Application.isFocused && GameplayInput.Pressed(GameplayAction.Jump);
+                Vector3 target = zipline.Start + ziplineDirection * nextDistance - Vector3.up * hang;
+                // A jump can release the trolley even while the next cell is loading.
+                bool detached = !InputBlocked && Application.isFocused && GameplayInput.Pressed(GameplayAction.Jump);
+                if (CanAdvanceRoute(target))
+                {
+                    var before = Player.position;
+                    motor.Move(target - before);
+                    ziplineDistance = nextDistance;
+                    ziplinePacketTime += delta;
+                    detached |= RevertUncoveredStep(before);
+                }
                 if (detached || ziplineDistance >= ziplineLength)
                 {
                     PublishZipline(detached: detached);

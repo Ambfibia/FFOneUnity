@@ -37,6 +37,13 @@ namespace FFOne.UI
         public int CreatorStarts { get; private set; }
         public RetrobutionAudioCatalog Catalog { get; private set; }
         CancellationTokenSource lifetime;
+        ContentAssets.Request creatorClip;
+        CancellationTokenSource preloading;
+        CancellationToken preloadLifetime;
+        ContentAssets.Scope worldClips;
+        Vector2 preloadPosition;
+        int preloadMap;
+        const float PreloadRadius = WorldTileReference.Size + WorldStreamer.LoadDistance;
         float nextScan, musicGain = .5f, ambientGain = .5f;
         bool musicEnabled = true, creatorWanted, modeSelected;
         Vector3? playerPosition;
@@ -65,13 +72,25 @@ namespace FFOne.UI
 
         public async Task InitializeAsync(CancellationToken cancellation)
         {
-            var catalog = NativeData.ObjectAsync("data/audio/retrobution-world", cancellation);
-            var creator = ContentAssets.GetAsync<AudioClip>(CreatorTheme, cancellation);
-            await Task.WhenAll(catalog, creator);
-            Catalog = new RetrobutionAudioCatalog(catalog.Result);
-            Creator.clip = creator.Result;
-            if (!Creator.clip) throw new InvalidOperationException("Missing character creation soundtrack.");
-            nextScan = 0;
+            using var loading = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
+            var token = loading.Token;
+            if (Application.isPlaying) await ContentAssets.InitializeAsync(token);
+            var creator = ContentAssets.AcquireAsync<AudioClip>(CreatorTheme);
+            try
+            {
+                var catalog = NativeData.ObjectAsync("data/audio/retrobution-world", token);
+                await Task.WhenAll(catalog, creator.WaitAsync(token));
+                token.ThrowIfCancellationRequested();
+                if (creator.asset is not AudioClip clip || !clip)
+                    throw new InvalidOperationException("Missing character creation soundtrack.");
+                Catalog = new RetrobutionAudioCatalog(catalog.Result);
+                Creator.clip = clip;
+                creatorClip?.Dispose();
+                creatorClip = creator;
+                creator = null;
+                nextScan = 0;
+            }
+            finally { creator?.Dispose(); }
         }
 
         public void SetGain(float music, float ambient, bool enabled)
@@ -132,18 +151,25 @@ namespace FFOne.UI
             public Transform Speaker;
             public float Gain;
             public int Request;
-            public bool Loading;
+            public ContentAssets.Request Pending, Playing;
+            public CancellationToken Cancellation;
 
             public Voice(AudioSource source) => Source = source;
 
             public void Stop()
             {
                 ++Request;
-                Loading = false;
+                Pending?.Dispose();
+                Pending = null;
                 Speaker = null;
-                if (!Source) return;
-                Source.Stop();
-                Source.clip = null;
+                if (Source)
+                {
+                    Source.Stop();
+                    Source.clip = null;
+                }
+                Playing?.Dispose();
+                Playing = null;
+                Cancellation = default;
             }
         }
 
@@ -225,7 +251,7 @@ namespace FFOne.UI
             string Address(string language)
             {
                 string prefix = "audio/voice/" + language + "/" + folder + "/";
-                if (firstUse)
+                if (firstUse || cue == "Death")
                 {
                     string exact = prefix + key;
                     return VoiceAvailable(exact) ? exact : null;
@@ -267,7 +293,7 @@ namespace FFOne.UI
         {
             // Closing a conversation must also cancel a pending greeting when there is no farewell take.
             if (cue == "Farewell") StopConversationVoice(speaker);
-            if (string.IsNullOrEmpty(cue) || gain <= 0 || AudioListener.volume <= 0 ||
+            if (!isActiveAndEnabled || string.IsNullOrEmpty(cue) || gain <= 0 || AudioListener.volume <= 0 ||
                 cancellation.IsCancellationRequested || CurrentMode is not (Mode.World or Mode.Tutorial)) return;
             bool firstUse = cue.StartsWith("FirstUse", StringComparison.OrdinalIgnoreCase);
             if (address != null && !VoiceAvailable(address)) address = null;
@@ -277,11 +303,14 @@ namespace FFOne.UI
             var voice = cue == "CommOut" ? nanoComVoice : firstUse ? firstUseVoice :
                 speaker ? NpcVoice(speaker) : serviceVoice;
             int request = ++voice.Request;
-            voice.Loading = true;
+            voice.Pending?.Dispose();
             try
             {
-                var clip = await ContentAssets.GetAsync<AudioClip>(address, cancellation);
-                if (!clip || request != voice.Request || !voice.Source || cancellation.IsCancellationRequested) return;
+                voice.Pending = ContentAssets.AcquireAsync<AudioClip>(address);
+                await voice.Pending.WaitAsync(cancellation);
+                if (request != voice.Request) return;
+                var clip = voice.Pending.asset as AudioClip;
+                if (!clip || !voice.Source || cancellation.IsCancellationRequested) return;
                 if (voice.Speaker is not null && !voice.Speaker) return;
                 voice.Source.Stop();
                 // CommOut is gated by voice preferences but played by SoundUtil as a UI effect.
@@ -289,6 +318,10 @@ namespace FFOne.UI
                 if (voice.Speaker) UpdateSpeaker(voice);
                 else voice.Source.volume = voice.Gain;
                 voice.Source.clip = clip;
+                voice.Playing?.Dispose();
+                voice.Playing = voice.Pending;
+                voice.Pending = null;
+                voice.Cancellation = cancellation;
                 voice.Source.Play();
 #if UNITY_EDITOR || DEBUG
                 if (voice.Speaker) NpcVoicePlayed?.Invoke(voice.Speaker, address, voice.Source);
@@ -298,7 +331,14 @@ namespace FFOne.UI
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (this && request == voice.Request) Debug.LogWarning("NPC voice " + owner + " / " + cue + ": " + error.Message); }
-            finally { if (request == voice.Request) voice.Loading = false; }
+            finally
+            {
+                if (request == voice.Request)
+                {
+                    voice.Pending?.Dispose();
+                    voice.Pending = null;
+                }
+            }
         }
 
         internal static float SpeakerGain(float distance) => 3f / Mathf.Clamp(distance, 3, 30);
@@ -314,13 +354,23 @@ namespace FFOne.UI
 
         void LateUpdate()
         {
-            foreach (var voice in npcVoices)
+            UpdateVoice(serviceVoice);
+            UpdateVoice(firstUseVoice);
+            UpdateVoice(nanoComVoice);
+            foreach (var voice in npcVoices) UpdateVoice(voice);
+        }
+
+        void UpdateVoice(Voice voice)
+        {
+            if (voice.Speaker is null && voice.Playing == null) return;
+            bool lostSpeaker = voice.Speaker is not null && !voice.Speaker;
+            if (!voice.Source || lostSpeaker ||
+                voice.Pending == null && (voice.Cancellation.IsCancellationRequested || !voice.Source.isPlaying))
             {
-                if (voice.Speaker is null) continue;
-                if (!voice.Speaker) voice.Stop();
-                else if (!voice.Loading && !voice.Source.isPlaying) voice.Speaker = null;
-                else UpdateSpeaker(voice);
+                voice.Stop();
+                return;
             }
+            if (voice.Speaker) UpdateSpeaker(voice);
         }
 
         public void SetMode(Mode mode)
@@ -328,9 +378,11 @@ namespace FFOne.UI
             if (modeSelected && CurrentMode == mode) return;
             modeSelected = true;
             CurrentMode = mode; nextScan = 0; Ambient.ResetZone();
+            if (mode is not (Mode.World or Mode.Loading)) ClearWorldPreload();
             Footing.Select(null);
             StopVoices();
             if (mode != Mode.Creation) StopCreator();
+            if (!isActiveAndEnabled) return;
             if (mode == Mode.Creation || mode == Mode.Tutorial)
             { Bgm.Select(null); Ambient.Select(null); }
             else if (mode == Mode.World)
@@ -362,11 +414,15 @@ namespace FFOne.UI
             // Published polygons retain Unity X/Z. The native Rust X reflection
             // belongs to Bevy coordinates and must not be applied in Unity.
             playerPosition = value;
+            if (worldClips != null && (preloadMap != mapNumber ||
+                (new Vector2(value.x, value.z) - preloadPosition).sqrMagnitude > PreloadRadius * PreloadRadius))
+                ReleaseWorldClips();
             if (instance != inInstance || worldMap != mapNumber || relocated) { instance = inInstance; worldMap = mapNumber; nextScan = 0; Ambient.ResetZone(); }
         }
 
         internal void SetWalkingSurface(Bounds? surface)
         {
+            if (!isActiveAndEnabled) return;
             string cue = surface.HasValue && CurrentMode == Mode.World && !instance && playerPosition.HasValue
                 ? Catalog?.WalkingSound(worldMap, playerPosition.Value, surface.Value) : null;
             Footing.Select(cue);
@@ -403,6 +459,8 @@ namespace FFOne.UI
 
         public async Task PreloadWorldAsync(Vector3 value, bool inInstance, CancellationToken cancellation, int mapNumber = 0)
         {
+            cancellation.ThrowIfCancellationRequested();
+            if (!isActiveAndEnabled) return;
             var point = new Vector2(value.x, value.z);
             var addresses = new HashSet<string> { MusicAddress(Catalog.Find(Catalog.Music, point, inInstance), mapNumber),
                 AmbientAddress(Catalog.Find(Catalog.Ambient, point, inInstance), mapNumber) };
@@ -411,25 +469,60 @@ namespace FFOne.UI
                 if (RetrobutionMapLayout.Zone(mapNumber, value) == RetrobutionMapLayout.Future)
                     addresses.Add(RetrobutionAudioCatalog.WoodBridge);
                 // Include the audible boundaries in the next cell and its loading band.
-                const float radius = WorldTileReference.Size + WorldStreamer.LoadDistance;
                 foreach (var zone in Catalog.Music.Concat(Catalog.Ambient))
-                    if (!zone.Instance && zone.Address != null && zone.NearBoundary(point, radius))
+                    if (!zone.Instance && zone.Address != null && zone.NearBoundary(point, PreloadRadius))
                         addresses.Add(zone.Address);
             }
             addresses.Remove(null);
-            var clips = await Task.WhenAll(addresses.Select(address => ContentAssets.GetAsync<AudioClip>(address, cancellation)));
-            foreach (var clip in clips)
+            using var loading = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
+            preloading?.Cancel();
+            preloading = loading;
+            var token = loading.Token;
+            var assets = new ContentAssets.Scope();
+            try
             {
-                // The published bundles defer decoding to the first Play. Keep that work
-                // on the loading screen and let it repaint between synchronous decodes.
-                if (!clip || clip.loadState != AudioDataLoadState.Unloaded) continue;
-                await Awaitable.NextFrameAsync(cancellation);
-                if (!clip.LoadAudioData()) Debug.LogWarning("Unable to prepare world audio " + clip.name);
+                var clips = await Task.WhenAll(addresses.Select(address => assets.GetAsync<AudioClip>(address, token)));
+                foreach (var clip in clips)
+                {
+                    // The published bundles defer decoding to the first Play. Keep that work
+                    // on the loading screen and let it repaint between synchronous decodes.
+                    if (!clip || clip.loadState != AudioDataLoadState.Unloaded) continue;
+                    await Awaitable.NextFrameAsync(token);
+                    token.ThrowIfCancellationRequested();
+                    if (!clip.LoadAudioData()) Debug.LogWarning("Unable to prepare world audio " + clip.name);
+                }
+                token.ThrowIfCancellationRequested();
+                // Channels hold their own references while playing or fading. Keep only
+                // the latest destination warm, including the nearby zone boundaries.
+                ReleaseWorldClips();
+                worldClips = assets;
+                preloadLifetime = cancellation;
+                preloadPosition = point;
+                preloadMap = mapNumber;
             }
+            finally
+            {
+                if (preloading == loading) preloading = null;
+                if (assets != worldClips) assets.Dispose();
+            }
+        }
+
+        void ClearWorldPreload()
+        {
+            preloading?.Cancel();
+            ReleaseWorldClips();
+        }
+
+        void ReleaseWorldClips()
+        {
+            preloadLifetime = default;
+            worldClips?.Dispose();
+            worldClips = null;
         }
 
         void Update()
         {
+            if (preloadLifetime.IsCancellationRequested) ReleaseWorldClips();
             if (modeSelected && Catalog != null && Time.unscaledTime >= nextScan)
             {
                 nextScan = Time.unscaledTime + 1;
@@ -461,11 +554,28 @@ namespace FFOne.UI
             }
         }
 
-        void OnDestroy()
+        void OnEnable()
+        {
+            nextScan = 0;
+            if (creatorWanted && Creator) Creator.Play();
+        }
+
+        void OnDisable()
         {
             StopVoices();
+            ClearWorldPreload();
+            Bgm?.Stop();
+            Ambient?.Stop();
+            Footing?.Stop();
+            if (Creator) Creator.Stop();
+        }
+
+        void OnDestroy()
+        {
             lifetime?.Cancel();
             lifetime?.Dispose();
+            if (Creator) Creator.clip = null;
+            creatorClip?.Dispose();
         }
     }
 
@@ -536,7 +646,7 @@ namespace FFOne.UI
         public Zone Find(Zone[] zones, Vector2 point, bool instance) => zones.FirstOrDefault(z => z.Instance == instance && z.Contains(point));
     }
 
-        // Latest request wins while Addressables is pending. Fade the old source only
+    // Latest request wins while Addressables is pending. Fade the old source only
     // once the new clip is ready; stale loads can never replace a newer mode.
     public sealed class RetrobutionAudioChannel
     {
@@ -552,13 +662,46 @@ namespace FFOne.UI
         int version;
         bool forceZoneSelection = true;
         AudioClip pending;
+        ContentAssets.Request replacement, playingClip;
         bool ready, fadingOut, loading, fadeIn;
         bool wasPlaying;
         float replayAfter;
         float envelope = 1, fadeFrom = 1, elapsed;
 
         public RetrobutionAudioChannel(AudioSource source, bool loop, CancellationToken token)
-        { Source = source; looping = loop; Source.loop = loop; cancellation = token; }
+        {
+            Source = source;
+            looping = loop;
+            Source.loop = loop;
+            cancellation = token;
+            token.Register(Stop, useSynchronizationContext: true);
+        }
+
+        internal void Stop()
+        {
+            CancelReplacement();
+            if (Source)
+            {
+                Source.Stop();
+                Source.clip = null;
+            }
+            playingClip?.Dispose();
+            playingClip = null;
+            TargetAddress = CurrentAddress = null;
+            replayAfter = 0;
+            wasPlaying = fadeIn = false;
+            ResetZone();
+        }
+
+        void CancelReplacement()
+        {
+            ++version;
+            pending = null;
+            ready = loading = fadingOut = false;
+            replacement?.Dispose();
+            replacement = null;
+        }
+
         public void ResetZone() => forceZoneSelection = true;
 
         internal bool SelectWorldMusic(string address, float now)
@@ -572,8 +715,17 @@ namespace FFOne.UI
         {
             if (looping) return;
             bool playing = Source.isPlaying;
-            if (wasPlaying && !playing && CurrentAddress != null && CurrentAddress == TargetAddress)
-                replayAfter = now + WorldMusicRepeatDelay;
+            if (wasPlaying && !playing)
+            {
+                if (CurrentAddress != null && CurrentAddress == TargetAddress)
+                    replayAfter = now + WorldMusicRepeatDelay;
+                if (playingClip != null)
+                {
+                    Source.clip = null;
+                    playingClip.Dispose();
+                    playingClip = null;
+                }
+            }
             wasPlaying = playing;
         }
 
@@ -589,39 +741,52 @@ namespace FFOne.UI
         }
         public bool Select(string address)
         {
+            if (cancellation.IsCancellationRequested || !Source) return false;
             if (TargetAddress == address && (loading || ready || fadingOut || CurrentAddress == address && (address == null || Source.isPlaying))) return false;
+            CancelReplacement();
+            TargetAddress = address;
             if (address != null && address == CurrentAddress && Source.isPlaying)
             {
                 // A rapid return cancels the pending replacement and retains the
                 // playing clip's sample position, rather than restarting it.
-                version++; TargetAddress = address; pending = null;
-                ready = fadingOut = loading = false;
                 fadeIn = true; elapsed = envelope * FadeInSeconds;
                 return false;
             }
-            TargetAddress = address; pending = null; ready = false; fadingOut = false;
             replayAfter = 0;
-            int request = ++version;
             loading = address != null;
             if (address == null) Queue(null);
-            else _ = LoadAsync(address, request);
+            else _ = LoadAsync(address, version);
             return true;
         }
         async Task LoadAsync(string address, int request)
         {
             try
             {
-                var clip = await ContentAssets.GetAsync<AudioClip>(address, cancellation);
+                if (Application.isPlaying) await ContentAssets.InitializeAsync(cancellation);
+                if (request != version || !Source) return;
+                replacement = ContentAssets.AcquireAsync<AudioClip>(address);
+                await replacement.WaitAsync(cancellation);
                 if (request != version || cancellation.IsCancellationRequested || !Source) return;
+                var clip = replacement.asset as AudioClip;
                 if (!clip) Debug.LogWarning("Missing Retrobution audio: " + address);
                 Queue(clip);
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (request == version) { Debug.LogException(error); Queue(null); } }
+            finally
+            {
+                if (request == version && !pending)
+                {
+                    replacement?.Dispose();
+                    replacement = null;
+                    loading = false;
+                }
+            }
         }
         public void SelectClip(AudioClip clip)
         {
-            ++version;
+            if (cancellation.IsCancellationRequested || !Source) return;
+            CancelReplacement();
             TargetAddress = clip ? clip.name : null;
             Queue(clip);
         }
@@ -636,7 +801,7 @@ namespace FFOne.UI
 
         internal void Tick(float delta, float gain, float now)
         {
-            if (!Source) return;
+            if (!Source) { Stop(); return; }
             ObserveMusicEnd(now);
             if (ready)
             {
@@ -646,6 +811,9 @@ namespace FFOne.UI
                     if (elapsed < FadeOutSeconds) { Source.volume = envelope * gain; return; }
                 }
                 Source.Stop(); wasPlaying = false; Source.clip = pending; Source.loop = looping;
+                playingClip?.Dispose();
+                playingClip = replacement;
+                replacement = null;
                 CurrentAddress = TargetAddress; ready = fadingOut = false; elapsed = 0;
                 envelope = pending && fadeIn ? 0 : 1;
                 if (pending)
@@ -655,6 +823,7 @@ namespace FFOne.UI
                     if (looping) lastEnded[CurrentAddress] = now + pending.length;
                     Debug.Log("RETROBUTION AUDIO: " + CurrentAddress);
                 }
+                pending = null;
             }
             else if (!loading && Source.clip && fadeIn) { elapsed += delta; envelope = Mathf.Clamp01(elapsed / FadeInSeconds); }
             Source.volume = envelope * gain;

@@ -88,7 +88,8 @@ namespace FFOne.Network
             RequireSize(payload, 204);
             return new CharacterInfo
             {
-                Slot = (sbyte)payload[0], Level = Read16(payload, 2), Uid = Read64(payload, 4),
+                Slot = (sbyte)payload[0], Guide = payload[1] is >= 1 and <= 5 ? payload[1] : 5,
+                Level = Read16(payload, 2), Uid = Read64(payload, 4),
                 FirstName = ReadUtf16(payload, 14, 9), LastName = ReadUtf16(payload, 32, 17),
                 Style = ReadStyle(payload, 4, 80), Equipment = ReadEquipment(payload, 96),
                 X = Read32(payload, 84), Y = Read32(payload, 88), Z = Read32(payload, 92),
@@ -298,6 +299,6 @@ namespace FFOne.Network
             EnterFailure = 0x31000001, EnterSuccess = 0x31000002, ExitFailure = 0x31000004,
             ExitSuccess = 0x31000005, Announcement = 0x310000c8, ShardHeartbeat = 0x310000d0,
             LoadingSuccess = 0x310000f9, NanoBookSubset = 0x31000134, GotoSuccess = 0x31000031,
-            WorldTime = 0x31000152;
+            WorldTime = 0x31000152, WorldRate = 0x31000159;
     }
 }

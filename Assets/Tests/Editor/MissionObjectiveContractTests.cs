@@ -1,5 +1,6 @@
 using System.Linq;
 using FFOne.Content;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -15,10 +16,10 @@ namespace FFOne.Tests
         {
             var rules = WorldMissionCatalog.Load();
             Assert.True(WorldNpcCatalog.Load().Find(3492).HiddenMarker);
-            Assert.True(GameplayMissionProgression.CanInteractWithMarker(rules.Find(5257), 3492));
-            Assert.False(GameplayMissionProgression.CanInteractWithMarker(rules.Find(5257), 3491));
-            Assert.False(GameplayMissionProgression.CanInteractWithMarker(rules.Find(5258), 3492));
-            Assert.True(GameplayMissionProgression.CanInteractWithMarker(rules.Find(5259), 3492));
+            Assert.True(MissionRules.CanInteractWithMarker(rules.Find(5257), 3492));
+            Assert.False(MissionRules.CanInteractWithMarker(rules.Find(5257), 3491));
+            Assert.False(MissionRules.CanInteractWithMarker(rules.Find(5258), 3492));
+            Assert.True(MissionRules.CanInteractWithMarker(rules.Find(5259), 3492));
         }
 
         static GameplayUiSession TrackedJournal(int worldTask, int guideTask = 0, int otherWorldTask = 0)
@@ -128,12 +129,12 @@ namespace FFOne.Tests
                 GiverNpc = 80, RewardId = 1, KillCounts = new[] { 1, 0, 0 }, ItemCounts = new int[3]
             };
             var quest = new GameplayQuestState(9, task.TaskId, new int[3], new int[3], new int[3], new int[3]);
-            Assert.True(GameplayMissionProgression.CanInteractWithMarker(task, 80));
-            Assert.False(GameplayMissionProgression.CanInteractWithMarker(task, 81));
-            Assert.IsNull(GameplayMissionProgression.Automatic(task, quest, System.Array.Empty<GameplayItemState>(),
+            Assert.True(MissionRules.CanInteractWithMarker(task, 80));
+            Assert.False(MissionRules.CanInteractWithMarker(task, 81));
+            Assert.IsNull(MissionRules.Automatic(task, quest, System.Array.Empty<GameplayItemState>(),
                 default, System.Array.Empty<WorldEntity>(), _ => 0));
             task.Type = 3;
-            var automatic = GameplayMissionProgression.Automatic(task, quest, System.Array.Empty<GameplayItemState>(),
+            var automatic = MissionRules.Automatic(task, quest, System.Array.Empty<GameplayItemState>(),
                 default, System.Array.Empty<WorldEntity>(), _ => 0);
             Assert.NotNull(automatic);
             Assert.False(automatic.RequiresRewardConfirmation);
@@ -165,15 +166,14 @@ namespace FFOne.Tests
             Protocol0104.Write16(entry.RawLoadData, 846, 17);
             Protocol0104.Write32(entry.RawLoadData, 848, 1);
             session.SetWorld(entry);
-            using var ui = new GameplayUiController(new VisualElement(), session, "ru", null, null);
             var previous = session.Snapshot.Inventory;
             Assert.AreEqual(17, session.Snapshot.QuestInventory[0].ItemId);
-            ui.ReceiveInventory(new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(2, 0)));
+            session.ApplyFrame(new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(2, 0)));
             Assert.True(session.Snapshot.QuestInventory[0].IsEmpty);
             Assert.AreSame(previous, session.Snapshot.Inventory);
-            Assert.Throws<ProtocolException>(() => ui.ReceiveInventory(
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(
                 new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(2, 50))));
-            Assert.Throws<ProtocolException>(() => ui.ReceiveInventory(
+            Assert.Throws<ProtocolException>(() => session.ApplyFrame(
                 new ProtocolFrame(ProtocolInventory.DeleteSuccess, ProtocolTravel.Words(1, 0))));
         }
 
@@ -314,13 +314,16 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void ExplicitZeroCancelsTrackingAfterLastHandIn()
+        public void FirstVisibleGrantAfterAnEmptyJournalRestoresTracking()
         {
             var session = TrackedJournal(586);
             Apply(session, 0x3100001e, 586);
             Apply(session, 0x310000ef, 0);
+            var sent = new System.Collections.Generic.List<int>();
+            session.AutomaticMissionSelection += sent.Add;
             Apply(session, 0x3100001c, 587, 0);
-            Assert.AreEqual(0, session.Snapshot.CurrentMissionId);
+            Assert.AreEqual(518, session.Snapshot.CurrentMissionId);
+            CollectionAssert.AreEqual(new[] { 518 }, sent);
         }
 
         [Test]
@@ -357,6 +360,11 @@ namespace FFOne.Tests
             var panel = root.Q(className: "ff-current-objective");
             var body = panel.Q<Label>(className: "ff-objective-body");
             ui.PresentMap(0);
+            Assert.AreEqual(mission, session.Snapshot.CurrentMissionId);
+            Assert.AreEqual(DisplayStyle.Flex, panel.style.display.value);
+            StringAssert.Contains($"\n{label}: {seconds}", body.text);
+            Assert.True(session.ApplyFrame(new ProtocolFrame(0x310000ef, ProtocolTravel.Words(0))));
+            ui.PresentMap(0);
             Assert.AreEqual(DisplayStyle.None, panel.style.display.value);
             Assert.True(session.ApplyFrame(new ProtocolFrame(0x310000ef, ProtocolTravel.Words(mission))));
             Assert.AreEqual(DisplayStyle.Flex, panel.style.display.value);
@@ -392,12 +400,12 @@ namespace FFOne.Tests
             Assert.AreEqual(2647, rule.EndNpc);
             Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001c, ProtocolTravel.Words(5260, 0))));
             var quest = session.Snapshot.RunningQuests.Single(q => q.TaskId == 5260);
-            Assert.True(GameplayMissionProgression.ObjectivesReady(quest, session.Snapshot.QuestInventory));
-            Assert.False(GameplayUiController.CanHandInDirectly(rule, 2647, session.Snapshot));
-            Assert.False(GameplayUiController.HasNpcMissions(1212, rules, session.Snapshot));
+            Assert.True(MissionRules.ObjectivesReady(quest, session.Snapshot.QuestInventory));
+            Assert.False(MissionRules.CanHandInDirectly(rule, 2647, session.Snapshot));
+            Assert.False(MissionRules.HasNpcMissions(1212, rules, session.Snapshot));
             Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001e, ProtocolTravel.Words(5260))));
             Assert.That(session.Snapshot.CompletedMissions, Does.Contain(921));
-            Assert.True(GameplayUiController.HasNpcMissions(1212, rules, session.Snapshot));
+            Assert.True(MissionRules.HasNpcMissions(1212, rules, session.Snapshot));
         }
 
         [Test]
@@ -411,15 +419,15 @@ namespace FFOne.Tests
             {
                 Assert.AreEqual(576, task);
                 Assert.AreSame(rules.Find(575), completed);
-                range = GameplayMissionProgression.FollowUpEscortRange(rules.Find(task), completed);
+                range = MissionRules.FollowUpEscortRange(rules.Find(task), completed);
             };
             Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001e, ProtocolTravel.Words(575))));
             Assert.AreEqual(16f, range);
             var escort = rules.Find(576);
             Assert.AreEqual(1007, escort.EscortNpc);
-            Assert.AreEqual(8f, GameplayMissionProgression.FollowUpEscortRange(escort, null));
-            Assert.AreEqual(8f, GameplayMissionProgression.FollowUpEscortRange(escort, rules.Find(5233)));
-            Assert.AreEqual(8f, GameplayMissionProgression.FollowUpEscortRange(rules.Find(5237), rules.Find(5236)));
+            Assert.AreEqual(8f, MissionRules.FollowUpEscortRange(escort, null));
+            Assert.AreEqual(8f, MissionRules.FollowUpEscortRange(escort, rules.Find(5233)));
+            Assert.AreEqual(8f, MissionRules.FollowUpEscortRange(rules.Find(5237), rules.Find(5236)));
         }
 
         [TestCase("en")]

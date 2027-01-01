@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
@@ -13,6 +12,7 @@ namespace FFOne.UI
     {
         VisualElement buddyPanel, buddyEntry;
         ScrollView buddyList;
+        Button[] buddyRows;
         Button buddyWarp, buddyDelete, buddyAdd, buddyMore;
         Label buddyHeading;
         long warpBuddyUid;
@@ -39,6 +39,7 @@ namespace FFOne.UI
                 };
             }
             buddyList = SocialRole<ScrollView>(buddyPanel, "buddy-rows");
+            buddyRows = new Button[social.Friends.Count];
             buddyDelete = BindSocialButton(buddyPanel, "buddy-delete", "", () => {
                 var buddy = SelectedChatFriend; if (buddy == null || !SocialAvailable) return;
                 ShowPrompt(T("ui.buddy.delete_buddy"), buddy.Name, null,
@@ -47,19 +48,17 @@ namespace FFOne.UI
             });
             buddyWarp = BindSocialButton(buddyPanel, "buddy-warp", "", () => {
                 var buddy = SelectedChatFriend;
-                if (buddy == null || buddy.State == 0 || !SocialAvailable || racePending != 0 || RaceExitPending || Time.unscaledTime < nextBuddyWarp) return;
+                if (buddy == null || !SocialAvailable || raceRunning || racePending != 0 || RaceExitPending || Time.unscaledTime < nextBuddyWarp) return;
                 async Task WarpToBuddy()
                 {
-                    if (!SocialAvailable || SelectedChatFriend?.Uid != buddy.Uid || SelectedChatFriend.State == 0 || warpBuddyUid != 0) return;
+                    if (!SocialAvailable || SelectedChatFriend?.Uid != buddy.Uid || raceRunning || RaceExitPending) return;
                     warpBuddyUid = buddy.Uid; buddyWarpDeadline = Time.unscaledTime + 12;
                     try { await socialClient.WarpToBuddyAsync(buddy.Slot, buddy.Uid, socialToken); }
                     catch { warpBuddyUid = 0; throw; }
                     RefreshBuddy();
                 }
-                if (raceRunning)
-                    ConfirmRaceExit(T("ui.buddy.warp_to_buddy") + buddy.Name, WarpToBuddy);
-                else
-                    ShowPrompt(T("ui.buddy.warp_to_buddy_2"), buddy.Name, null, _ => WarpToBuddy(), null, "ui/en/gameplay/chat/icons/buddy");
+                ShowPrompt(T("ui.buddy.warp_to_buddy_2"), buddy.Name, null, _ => WarpToBuddy(), null,
+                    "ui/en/gameplay/chat/icons/buddy", confirmOnSubmit: true);
             });
             buddyAdd = BindSocialButton(buddyPanel, "buddy-add", "", OpenBuddyEntry);
             LocalizeBuddy();
@@ -78,33 +77,67 @@ namespace FFOne.UI
                 buddyMore.tooltip = SocialTitle;
             }
             FFWidgets.FitTree(buddyPanel);
+            if (groupHud?.parent != null) RefreshGroupHud();
+        }
+
+        Button CreateBuddyRow(int slot)
+        {
+            var row = CreateSocialRow<Button>("social-buddy-row");
+            row.name = "buddy-" + slot;
+            row.clicked += () =>
+            {
+                // Roster updates may replace the occupant of an existing slot.
+                var buddy = social.Friends[slot];
+                if (!BuddyVisible || buddy == null || buddy.Blocked || row.userData != buddy) return;
+                whisperTarget = whisperTarget?.Uid == buddy.Uid ? null : buddy;
+                playSound?.Invoke("button");
+                RefreshChat(chatView);
+                chatInput.Focus();
+            };
+            return row;
         }
 
         void RefreshBuddy()
         {
             if (buddyPanel == null) return;
-            buddyPanel.EnableInClassList("social-hidden", !BuddyVisible);
-            if (!BuddyVisible) return;
-            buddyList.Clear();
-            foreach (var buddy in social.Friends.Where(f => f != null && !f.Blocked))
+            bool visible = BuddyVisible;
+            buddyPanel.EnableInClassList("social-hidden", !visible);
+            if (!visible && buddyList.contentContainer.childCount == 0) return;
+            var friends = social.Friends;
+            int occupied = 0, index = 0;
+            FriendInfo selected = null;
+            for (int slot = 0; slot < friends.Count; slot++)
             {
-                var row = CreateSocialRow<Button>("social-buddy-row");
-                row.name = "buddy-" + buddy.Slot;
-                row.text = buddy.Name;
-                row.EnableInClassList("social-buddy-row--selected", buddy.Uid == whisperTarget?.Uid);
+                var buddy = friends[slot];
+                if (buddy != null) occupied++;
+                var row = buddyRows[slot];
+                if (!visible || buddy == null || buddy.Blocked)
+                {
+                    if (row?.parent != null)
+                    {
+                        row.RemoveFromHierarchy();
+                        row.userData = null;
+                    }
+                    continue;
+                }
+                row ??= buddyRows[slot] = CreateBuddyRow(slot);
+                if (row.userData != buddy)
+                {
+                    row.userData = buddy;
+                    row.text = buddy.Name;
+                }
+                if (buddy.Uid == whisperTarget?.Uid) selected = buddy;
+                row.EnableInClassList("social-buddy-row--selected", selected == buddy);
                 row.EnableInClassList("social-buddy-row--online", buddy.State != 0);
-                row.clicked += () => {
-                    whisperTarget = SelectedChatFriend?.Uid == buddy.Uid ? null : buddy;
-                    playSound?.Invoke("button");
-                    RefreshChat(chatView);
-                    chatInput.Focus();
-                };
-                buddyList.Add(row);
+                if (row.parent == null) buddyList.Insert(index, row);
+                index++;
             }
-            var selected = SelectedChatFriend;
+            if (!visible) return;
             buddyDelete.SetEnabled(selected != null && SocialAvailable && !socialSending);
-            buddyWarp.SetEnabled(selected != null && selected.State != 0 && SocialAvailable && warpBuddyUid == 0 && Time.unscaledTime >= nextBuddyWarp);
-            buddyAdd.SetEnabled(!socialSending && social.Friends.Count(f => f != null) < 50);
+            // Presence is polled every ten seconds. Only the shard knows the current instance.
+            buddyWarp.SetEnabled(selected != null && SocialAvailable && !raceRunning && racePending == 0 &&
+                !RaceExitPending && Time.unscaledTime >= nextBuddyWarp);
+            buddyAdd.SetEnabled(!socialSending && occupied < friends.Count);
             buddyMore?.SetEnabled(SocialAvailable);
             PlaceChat();
         }

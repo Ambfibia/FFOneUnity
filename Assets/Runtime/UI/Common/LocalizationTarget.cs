@@ -120,7 +120,9 @@ namespace FFOne.UI
                     if (Key(text) != null) result = text;
                     return true;
                 }
-                return view == picked;
+                // A transparent dialogue backdrop captures normal input while leaving
+                // the speaker's words visible. Its panel and controls still occlude text.
+                return view == picked && !view.ClassListContains("ff-l10n-pass-through");
             }
         }
     }

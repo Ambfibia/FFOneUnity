@@ -14,6 +14,11 @@ namespace FFOne.Content
             bool usesPanels;
             SkinnedMeshRenderer fabric, legs;
             Mesh fabricBake, legBake;
+            Mesh originalLegs, projectedLegs;
+            Material legMaterial;
+            int[] clothIndices;
+            Vector2[] clothUv;
+            readonly List<Vector3> projectedUv = new();
             readonly List<Vector3> fabricPoints = new(), legPoints = new();
             readonly Transform pelvis, leftThigh, rightThigh, leftCalf, rightCalf;
             readonly Vector3 down, leftRest, rightRest;
@@ -57,8 +62,7 @@ namespace FFOne.Content
             internal void BindGarment(IEnumerable<GameObject> parts)
             {
                 usesPanels = false;
-                fabric = null;
-                legs = null;
+                SkinnedMeshRenderer nextFabric = null, nextLegs = null;
                 foreach (var part in parts)
                 {
                     var skins = part.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -69,10 +73,15 @@ namespace FFOne.Content
                     usesPanels = true;
                     var legSkin = skins.FirstOrDefault(r => r != panelSkin && r.bones.Any(b => b == leftCalf || b == rightCalf));
                     if (!legSkin) continue;
-                    fabric = panelSkin;
-                    legs = legSkin;
+                    nextFabric = panelSkin;
+                    nextLegs = legSkin;
                     break;
                 }
+                // A shirt change can leave both the skirt and its projected leg mesh intact.
+                if (ReferenceEquals(fabric, nextFabric) && ReferenceEquals(legs, nextLegs)) return;
+                ClearProjection();
+                fabric = nextFabric;
+                legs = nextLegs;
             }
 
             // Idle motions already pose the hem differently from the bind pose.
@@ -99,12 +108,104 @@ namespace FFOne.Content
 
             internal void Dispose()
             {
+                ClearProjection();
                 if (fabricBake) Release(fabricBake);
                 if (legBake) Release(legBake);
             }
 
             Vector3 Direction(Transform hip, Transform knee) =>
                 pelvis.InverseTransformDirection(knee.position - hip.position).normalized;
+
+            void ClearProjection()
+            {
+                if (!projectedLegs) return;
+                if (legs && legs.sharedMesh == projectedLegs) legs.sharedMesh = originalLegs;
+                if (legMaterial) legMaterial.SetVector("_SkirtTint", Vector4.zero);
+                Release(projectedLegs);
+                projectedLegs = originalLegs = null;
+                clothIndices = null;
+                clothUv = null;
+            }
+
+            bool PrepareProjection()
+            {
+                if (projectedLegs) return true;
+                var cloth = fabric.sharedMesh;
+                originalLegs = legs.sharedMesh;
+                var fabricMaterial = fabric.sharedMaterial;
+                legMaterial = legs.sharedMaterial;
+                if (!cloth || !cloth.isReadable || !originalLegs || !originalLegs.isReadable ||
+                    !fabricMaterial || !legMaterial || !legMaterial.HasProperty("_SkirtTint")) return false;
+                if (!cloth.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0)) return false;
+                clothUv = cloth.uv;
+                clothIndices = cloth.triangles;
+                projectedLegs = Instantiate(originalLegs);
+                projectedLegs.MarkDynamic();
+                legs.sharedMesh = projectedLegs;
+                legMaterial.SetTexture("_SkirtTex", fabricMaterial.GetTexture("_MainTex"));
+                var source = fabricMaterial.GetColor("_Color");
+                var target = legMaterial.GetColor("_Color");
+                legMaterial.SetVector("_SkirtTint", new Vector4(source.r / Mathf.Max(.01f, target.r),
+                    source.g / Mathf.Max(.01f, target.g), source.b / Mathf.Max(.01f, target.b), 1));
+                return true;
+            }
+
+            internal void ProjectSkirt(bool enabled)
+            {
+                if (!enabled || !fabric || !legs)
+                {
+                    ClearProjection();
+                    return;
+                }
+                if (!legs.isVisible || !PrepareProjection()) return;
+                fabricBake ??= new Mesh();
+                legBake ??= new Mesh();
+                Sample(fabric, fabricBake, fabricPoints);
+                Sample(legs, legBake, legPoints);
+                var axis = (Direction(leftThigh, leftCalf) + Direction(rightThigh, rightCalf)).normalized;
+                float depth = 0;
+                foreach (var point in fabricPoints) depth = Mathf.Max(depth, Vector3.Dot(point, axis));
+                projectedUv.Clear();
+                foreach (var point in legPoints)
+                {
+                    float along = Vector3.Dot(point, axis);
+                    projectedUv.Add(along >= 0 && along <= depth ? FabricAt(axis * along, point) : default);
+                }
+                // UV1 belongs to this instance only. Preserve the skin's original
+                // UV0, weights and bind poses, including while equipment changes.
+                projectedLegs.SetUVs(1, projectedUv);
+            }
+
+            Vector3 FabricAt(Vector3 center, Vector3 point)
+            {
+                // Cast a segment from the leg towards the axis of the posed skirt.
+                // Only a vertex outside the fabric crosses a panel on the way in.
+                var direction = center - point;
+                float nearest = .65f;
+                Vector3 result = default;
+                for (int i = 0; i < clothIndices.Length; i += 3)
+                {
+                    int a = clothIndices[i], b = clothIndices[i + 1], c = clothIndices[i + 2];
+                    var origin = fabricPoints[a];
+                    var first = fabricPoints[b] - origin;
+                    var second = fabricPoints[c] - origin;
+                    var cross = Vector3.Cross(direction, second);
+                    float divisor = Vector3.Dot(first, cross);
+                    if (Mathf.Abs(divisor) < 1e-8f) continue;
+                    var offset = point - origin;
+                    float u = Vector3.Dot(offset, cross) / divisor;
+                    if (u < 0 || u > 1) continue;
+                    var perpendicular = Vector3.Cross(offset, first);
+                    float v = Vector3.Dot(direction, perpendicular) / divisor;
+                    if (v < 0 || u + v > 1) continue;
+                    float distance = Vector3.Dot(second, perpendicular) / divisor;
+                    if (distance < 0 || distance >= nearest) continue;
+                    nearest = distance;
+                    var uv = clothUv[a] * (1 - u - v) + clothUv[b] * u + clothUv[c] * v;
+                    result = new Vector3(uv.x, uv.y, 1);
+                }
+                return result;
+            }
 
             internal void FollowThighs()
             {

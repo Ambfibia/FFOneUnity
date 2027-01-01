@@ -46,7 +46,7 @@ namespace FFOne.Tests
                 var plane = parts.Single(r => r.sharedMaterial.GetFloat("_DstBlend") == (float)UnityEngine.Rendering.BlendMode.One);
                 var original = plane.sharedMaterial;
                 trigger.Key = "pod";
-                trigger.Radius = 1;
+                ((SphereCollider)trigger.Volume).radius = 1;
                 trigger.Models = new[] { model.transform };
                 LifecycleTest.Invoke(trigger, "Awake");
                 LifecycleTest.Invoke(trigger, "OnEnable");
@@ -54,6 +54,7 @@ namespace FFOne.Tests
                 Assert.AreEqual(root.scene.name + "/pod", ring.UniqueKey);
                 Assert.IsTrue(parts.All(r => !r.enabled));
                 ring.Show(true);
+                Assert.IsTrue(ring.Volume.enabled);
                 Assert.IsTrue(parts.All(r => r.enabled));
                 var glow = plane.sharedMaterial;
                 Assert.AreNotSame(original, glow);
@@ -66,6 +67,7 @@ namespace FFOne.Tests
                 Assert.That(floor.z, Is.GreaterThan(.5f));
                 Assert.That(floor.x, Is.LessThan(floor.z));
                 ring.Show(false);
+                Assert.IsFalse(ring.Volume.enabled);
                 Assert.IsTrue(parts.All(r => !r.enabled), "Collecting a spore must also hide its additive plane.");
             }
             finally
@@ -216,21 +218,50 @@ namespace FFOne.Tests
                 Assert.False(second.TryGetComponent<WorldObjectRange>(out _));
                 Assert.AreSame(board.transform, first.transform.parent);
                 Assert.AreSame(board.transform, second.transform.parent);
-                var launcher = WorldLauncher.Loaded.Single(l => l.Owner == trigger);
-                Assert.AreSame(WorldStreamer.ViewFor(root.scene), launcher.View);
+                var launcher = trigger.Launcher;
+                Assert.AreSame(trigger, launcher.Owner);
                 Assert.AreSame(second, launcher.Models.Single());
                 LifecycleTest.Invoke(trigger, "OnDisable");
-                Assert.False(WorldLauncher.Loaded.Contains(launcher));
+                Assert.IsNull(trigger.Launcher);
                 Assert.False(launcher.Active);
                 LifecycleTest.Invoke(trigger, "OnEnable");
-                Assert.AreNotSame(launcher, WorldLauncher.Loaded.Single(l => l.Owner == trigger));
+                Assert.AreNotSame(launcher, trigger.Launcher);
             }
             finally
             {
                 LifecycleTest.Invoke(trigger, "OnDisable");
                 Object.DestroyImmediate(root);
             }
-            Assert.False(WorldLauncher.Loaded.Any(l => ReferenceEquals(l.Owner, trigger)));
+        }
+
+        [TestCase("map_04_05", 1)]
+        [TestCase("map_06_03", 4)]
+        public void MonorailPlatformsCarryTheAnimatedRingPivotsAndCollidersTogether(string tile, int expected)
+        {
+            var clip = AssetDatabase.LoadAssetAtPath<WorldAnimationClip>(
+                "Assets/Environment/Animation/Tracks/Plane01_2dd9518500.asset");
+            Assert.IsNotNull(clip);
+            EnvironmentCellBinding.Read(tile, scene =>
+            {
+                var animations = scene.GetComponentsInChildren<WorldSceneAnimation>(true).Where(a => a.Clip == clip).ToArray();
+                Assert.AreEqual(expected, animations.Length);
+                var platforms = scene.GetComponentsInChildren<MovingWorldPlatform>(true);
+                foreach (var animation in animations)
+                {
+                    // The initial bind must finish before the first platform step.
+                    // A late bind rotates the rings around the car's departure point.
+                    Assert.True(animation.AnimatePhysics);
+                    var anchor = animation.transform.parent;
+                    var platform = platforms.Single(p => p.Models.Contains(anchor));
+                    Assert.That(Vector3.Distance(anchor.position, platform.transform.position), Is.LessThan(.001f));
+                    var targets = animation.Targets.SelectMany(target => target.Models).ToArray();
+                    Assert.True(targets.Any(model => model.GetComponentInChildren<Collider>(true)));
+                    CollectionAssert.AreEquivalent(animation.Visibility, targets);
+                    foreach (var part in targets)
+                        Assert.False(platforms.Any(p => p.Models.Contains(part)), "Only the animation rig owns " + part.name);
+                }
+                return true;
+            });
         }
 
         [TestCase("map_01_01")]
@@ -241,8 +272,7 @@ namespace FFOne.Tests
         {
             var scene = EnvironmentWorldWorkspace.OpenPreview(tile);
             int budget = WorldEffectParticles.BudgetParticles;
-            int launchers = WorldLauncher.Loaded.Count, routes = WorldZipline.Loaded.Count;
-            int pads = WorldJumpPad.Loaded.Count, slopes = WorldSlope.Loaded.Count, rings = WorldRaceRing.Loaded.Count;
+            int slopes = WorldSlope.Loaded.Count, rings = WorldRaceRing.Loaded.Count;
             try
             {
                 var cell = EnvironmentCellBinding.Validate(scene, tile);
@@ -255,9 +285,13 @@ namespace FFOne.Tests
                 void AssertRegistrations(bool active)
                 {
                     int Count<T>() => active ? components.OfType<T>().Count() : 0;
-                    Assert.AreEqual(launchers + Count<WorldSceneLauncher>(), WorldLauncher.Loaded.Count, tile);
-                    Assert.AreEqual(routes + Count<WorldSceneZipline>(), WorldZipline.Loaded.Count, tile);
-                    Assert.AreEqual(pads + Count<WorldSceneJumpPad>(), WorldJumpPad.Loaded.Count, tile);
+                    foreach (var trigger in components.OfType<WorldTrigger>())
+                    {
+                        Assert.True(trigger.Volume && trigger.Volume.isTrigger && trigger.Volume.gameObject == trigger.gameObject);
+                        if (trigger is WorldSceneLauncher cannon) Assert.AreEqual(active, cannon.Launcher != null, tile);
+                        if (trigger is WorldSceneZipline cable) Assert.AreEqual(active, cable.Route != null, tile);
+                        if (trigger is WorldSceneJumpPad pad) Assert.AreEqual(active, pad.Pad != null, tile);
+                    }
                     Assert.AreEqual(slopes + Count<WorldSceneSlope>(), WorldSlope.Loaded.Count, tile);
                     Assert.AreEqual(rings + Count<WorldRaceRing>(), WorldRaceRing.Loaded.Count, tile);
                 }
@@ -295,9 +329,6 @@ namespace FFOne.Tests
                 EditorSceneManager.ClosePreviewScene(scene);
             }
             Assert.AreEqual(budget, WorldEffectParticles.BudgetParticles);
-            Assert.AreEqual(launchers, WorldLauncher.Loaded.Count);
-            Assert.AreEqual(routes, WorldZipline.Loaded.Count);
-            Assert.AreEqual(pads, WorldJumpPad.Loaded.Count);
             Assert.AreEqual(slopes, WorldSlope.Loaded.Count);
             Assert.AreEqual(rings, WorldRaceRing.Loaded.Count);
         }

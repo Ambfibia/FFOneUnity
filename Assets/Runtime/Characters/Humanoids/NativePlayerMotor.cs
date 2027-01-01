@@ -163,6 +163,8 @@ namespace FFOne
 
         public static void Teleport(CharacterController motor, Vector3 position)
         {
+            // Recreating the controller need not generate exits at the old position.
+            if (motor.TryGetComponent<World.PlayerWorldContacts>(out var contacts)) contacts.Clear();
             bool enabled = motor.enabled;
             motor.enabled = false; motor.transform.position = position; motor.enabled = enabled;
             // Disabling/re-enabling the capsule retains isGrounded from the old

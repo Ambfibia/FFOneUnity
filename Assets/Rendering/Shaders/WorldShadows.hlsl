@@ -19,12 +19,18 @@ float4 WorldShadowPosition(float3 positionWS, float3 normalWS)
 // full shade and let URP fade the last cascade into the surrounding district.
 half3 WorldShadowTint(float3 positionWS)
 {
-    if (!MainLightShadowsAvailable()) return 1;
-    half fade = GetMainLightShadowFade(positionWS);
-    UNITY_BRANCH if (fade >= 1) return 1;
-    float4 coord = TransformWorldToShadowCoord(positionWS, false);
-    half attenuation = SampleMainLightRealtimeShadow(coord, false);
-    return lerp(half3(.67h, .62h, .78h), 1, lerp(attenuation, 1, fade));
+    half3 tint = 1;
+    if (MainLightShadowsAvailable())
+    {
+        half fade = GetMainLightShadowFade(positionWS);
+        UNITY_BRANCH if (fade < 1)
+        {
+            float4 coord = TransformWorldToShadowCoord(positionWS, false);
+            half attenuation = SampleMainLightRealtimeShadow(coord, false);
+            tint = lerp(half3(.67h, .62h, .78h), 1, lerp(attenuation, 1, fade));
+        }
+    }
+    return tint;
 }
 
 #endif

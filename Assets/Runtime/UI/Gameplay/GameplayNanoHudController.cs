@@ -81,7 +81,7 @@ namespace FFOne.UI
                     ? Mathf.Clamp01((float)value.Value.Stamina / content.NanoMaxStamina.Value) : (float?)null;
                 for (int style = 0; style < 3; style++)
                     slot.Back[style].style.display = slot.Front[style].style.display = slot.Style[style].style.display
-                        = content?.NanoStyle == style ? DisplayStyle.Flex : DisplayStyle.None;
+                        = (value?.StyleOverride ?? content?.NanoStyle) == style ? DisplayStyle.Flex : DisplayStyle.None;
                 renderStage.Bind(i, slot.Portrait, animated && visible ? content?.NanoModelResource : null, GameplayNanoRenderStage.StaminaCameraOffset(remaining, active));
                 if (!animated) slot.Portrait.image = Load(content?.IconAddress);
                 bool bar = remaining.HasValue && !active && remaining.Value < .99f;

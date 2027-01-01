@@ -13,6 +13,10 @@ namespace FFOne.World
     {
         readonly Material material;
         readonly List<(Renderer renderer, int count)> parts = new();
+        readonly List<(Renderer renderer, int count)> equipment = new();
+        NativeAvatarPreview avatar;
+        WorldNanoCompanion companion;
+        GameObject vehicle, nano;
 
         internal PlayerSilhouettePass()
         {
@@ -24,30 +28,47 @@ namespace FFOne.World
         internal void Bind(Transform rig)
         {
             parts.Clear();
+            equipment.Clear();
+            vehicle = nano = null;
+            avatar = null;
+            companion = null;
             if (!rig) return;
             // Mounts and temporary effects also attach to bones. Only the avatar's
             // equipped parts should enter the mask, regardless of when we bind it.
-            var avatar = rig.GetComponentInParent<NativeAvatarPreview>();
+            avatar = rig.GetComponentInParent<NativeAvatarPreview>();
             if (avatar)
             {
-                foreach (var part in avatar.DisplayedParts) AddPart(part);
+                companion = avatar.GetComponent<WorldNanoCompanion>();
+                foreach (var part in avatar.DisplayedParts) AddPart(part, parts);
             }
-            else AddPart(rig.gameObject);
+            else AddPart(rig.gameObject, parts);
         }
 
-        void AddPart(GameObject part)
+        void RefreshEquipment()
+        {
+            var mount = avatar ? avatar.PersonalVehicleObject : null;
+            var pet = companion ? companion.Model : null;
+            if (ReferenceEquals(mount, vehicle) && ReferenceEquals(pet, nano)) return;
+            equipment.Clear();
+            vehicle = mount;
+            nano = pet;
+            if (vehicle) AddPart(vehicle, equipment);
+            if (nano) AddPart(nano, equipment);
+        }
+
+        static void AddPart(GameObject part, List<(Renderer renderer, int count)> target)
         {
             foreach (var renderer in part.GetComponentsInChildren<Renderer>(true))
             {
                 if (renderer is not (SkinnedMeshRenderer or MeshRenderer)) continue;
-                parts.Add((renderer, renderer.sharedMaterials.Length));
+                target.Add((renderer, renderer.sharedMaterials.Length));
             }
         }
 
         sealed class MaskData
         {
             internal Material Material;
-            internal List<(Renderer renderer, int count)> Parts;
+            internal List<(Renderer renderer, int count)> Parts, Equipment;
         }
 
         sealed class CompositeData
@@ -73,17 +94,21 @@ namespace FFOne.World
             {
                 data.Material = material;
                 data.Parts = parts;
+                RefreshEquipment();
+                data.Equipment = equipment;
                 builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.Read);
                 builder.SetRenderAttachment(mask, 0);
                 builder.SetRenderFunc(static (MaskData pass, RasterGraphContext context) =>
                 {
-                    for (int channel = 0; channel < 2; ++channel)
-                    foreach (var (renderer, count) in pass.Parts)
+                    // A visible vehicle or Nano also counts as visible player
+                    // coverage (G), without contributing to the hidden outline (R).
+                    for (int draw = 0; draw < 3; ++draw)
+                    foreach (var (renderer, count) in draw == 2 ? pass.Equipment : pass.Parts)
                     {
                         if (!renderer || !renderer.enabled || renderer.forceRenderingOff ||
                             !renderer.gameObject.activeInHierarchy) continue;
                         for (int submesh = 0; submesh < count; ++submesh)
-                            context.cmd.DrawRenderer(renderer, pass.Material, submesh, channel);
+                            context.cmd.DrawRenderer(renderer, pass.Material, submesh, draw == 0 ? 0 : 1);
                     }
                 });
             }

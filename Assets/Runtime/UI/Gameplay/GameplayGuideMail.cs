@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FFOne.World;
+using UnityEngine;
 
 namespace FFOne.UI
 {
@@ -17,7 +18,39 @@ namespace FFOne.UI
 
         int guideMailPage;
         IReadOnlyList<GuideMailEntry> guideMails = Array.Empty<GuideMailEntry>();
-        readonly HashSet<(int npc, int body)> announcedGuideMail = new();
+        readonly HashSet<int> announcedGuideMail = new();
+        readonly HashSet<int> readGuideMail = new();
+        string guideReceiptKey;
+        bool UnreadGuideMail
+        {
+            get
+            {
+                for (int i = 0; i < guideMails.Count; i++)
+                    if (!readGuideMail.Contains(guideMails[i].BodyId)) return true;
+                return false;
+            }
+        }
+
+        void LoadGuideReceipts(long uid)
+        {
+            guideReceiptKey = uid > 0 ? "FFOne.GuideMail.Read." + uid : null;
+            readGuideMail.Clear();
+            if (guideReceiptKey == null) return;
+            foreach (string value in PlayerPrefs.GetString(guideReceiptKey, "").Split(','))
+                if (int.TryParse(value, out int body)) readGuideMail.Add(body);
+        }
+
+        void ReadGuideLetter(int body)
+        {
+            if (!readGuideMail.Add(body) || guideReceiptKey == null) return;
+            PlayerPrefs.SetString(guideReceiptKey, string.Join(",", readGuideMail.OrderBy(id => id)));
+            PlayerPrefs.Save();
+        }
+
+        void AnnounceGuideLetter(int body)
+        {
+            if (!readGuideMail.Contains(body) && announcedGuideMail.Add(body)) guideMailPending = true;
+        }
         readonly Dictionary<int, WorldMissionDefinition> handInLetters = new();
         bool guideMailPending;
 
@@ -25,7 +58,7 @@ namespace FFOne.UI
         {
             guideMails = BuildGuideMail();
             foreach (var mail in guideMails)
-                if (mail.Offer && announcedGuideMail.Add((mail.Npc, mail.BodyId))) guideMailPending = true;
+                AnnounceGuideLetter(mail.BodyId);
         }
 
         void ReceiveMissionLetter(WorldMissionDefinition rule, GameplayMissionEdge edge, WorldMissionDialogue dialogue)
@@ -42,7 +75,7 @@ namespace FFOne.UI
                 UpdateGuideMailNotices();
                 RefreshMail();
             }
-            if (announcedGuideMail.Add((dialogue.MessageNpc, dialogue.MessageString))) guideMailPending = true;
+            AnnounceGuideLetter(dialogue.MessageString);
         }
 
         IReadOnlyList<GuideMailEntry> BuildGuideMail() => GuideLetters(session.Snapshot, language, handInLetters);

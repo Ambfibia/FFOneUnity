@@ -178,30 +178,13 @@
 
 .option-popup-layer, .option-modal-shield { position:absolute; left:0; top:0; right:0; bottom:0; }
 .option-popup-message { display:none; }
-.option-popup-message--open {
-    display:flex; align-items:center; justify-content:center; background-color:rgba(0,0,0,.75);
-}
-.option-message-box {
-    width:600px; height:164px;
-    background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
+.option-popup-message--open { display:flex; }
+.option-message-icon {
+    background-image:url('../Artwork/en/gameplay/journal/messicon_warning.png');
     -unity-background-scale-mode:stretch-to-fill;
-    -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
-}
-.option-message-text {
-    position:absolute; left:140px; top:20px; width:420px; height:104px;
-    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:14px; -unity-text-align:upper-left; color:white;
-}
-.option-message-ok {
-    position:absolute; left:454px; top:124px; width:110px; height:25px; font-size:12px;
-    background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
-    -unity-background-scale-mode:stretch-to-fill;
-    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
 }
 .option-message-ok:focus { border-width:1px; border-radius:5px; border-color:rgb(105,220,246); }
-.option-message-ok:hover, .option-message-ok:active {
-    background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
-    color:rgb(0,49,82);
-}
+.option-message-ok:hover, .option-message-ok:active { color:rgb(0,49,82); }
 .option-choices-list { max-height:322px; }
 .option-choice { flex-shrink:0; }
 .option-blocked-player { height:22px; flex-shrink:0; font-size:12px; -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); }
@@ -279,3 +262,24 @@
 .option-curve-error { color:yellow; height:36px; -unity-text-align:middle-left; }
 .option-curve .option-button { width:166px; margin-right:12px; height:26px; }
 .option-curve .option-curve-remove { width:34px; font-size:16px; }
+
+.option-scale-row > .option-scale-factor { width:188px; }
+.option-scale-value { width:42px; -unity-text-align:middle-right; }
+.option-page-admin .option-admin-motion { margin-bottom:8px; }
+.option-page-admin .option-camera-row { height:36px; }
+.option-page-admin .option-board-row { margin-top:4px; }
+.option-page-admin .option-speed { padding-bottom:6px; }
+.option-page-admin .option-speed-hint { margin-top:3px; }
+.option-trials { margin-top:6px; padding-bottom:4px; }
+.option-trial-row { height:37px; flex-direction:row; align-items:center; padding:0 10px; flex-shrink:0; }
+.option-trial-row > .option-label { width:266px; margin-right:8px; font-size:12px; }
+.option-trial-row > .option-small { width:48px; }
+.option-trial-row > .option-dropdown { width:160px; height:24px; }
+.option-trial-row > .option-slider { width:118px; height:27px; }
+.option-trial-row > .option-nano-percent { -unity-text-align:middle-right; }
+.option-mission-audio { margin-top:6px; }
+.option-mission-audio > .option-label { width:470px; }
+.option-light-row { height:42px; }
+.option-light-row > .option-slider { width:298px; }
+.option-light-row > .option-button { width:250px; height:25px; margin-left:38px; }
+.option-slider-editing .unity-base-slider__dragger { -unity-background-image-tint-color:rgb(255,215,95); }

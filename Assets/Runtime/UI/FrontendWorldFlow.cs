@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using FFOne.Content;
 using FFOne.Network;
 using FFOne.Integration;
 using FFOne.Tutorial;
@@ -15,6 +16,8 @@ namespace FFOne.UI
     public sealed partial class FrontendController
     {
         [SerializeField] WorldStreamer worldStreamer;
+        [SerializeField] Camera lobbyCamera;
+        [SerializeField] AudioListener lobbyListener;
         internal NetworkWorldController LiveWorld => networkWorld;
         TutorialController tutorial;
         NetworkWorldController networkWorld;
@@ -22,6 +25,7 @@ namespace FFOne.UI
         bool movementPending, movementSending, worldTransition, lastMovementWasMoving, lastMovementWasJumping;
         Vector3 movementPosition, lastMovementPosition;
         float movementHeading, lastMovementAt, nextMovementAt, lastMovementEventAt;
+        int lastSentHeading;
         Task movementTask = Task.CompletedTask;
         Vector3Int? rosterReturnPosition;
 
@@ -77,7 +81,7 @@ namespace FFOne.UI
                             operation.Token, speaker);
                 };
                 await tutorial.BeginAsync(worldStreamer, character, language == "ru", FinishTutorial, CancelTutorial,
-                    (string)preferences.Committed["voice_locale"] == "ru", operation.Token);
+                    (string)preferences.Committed["voice_locale"] == "ru", operation.Token, lobbyCamera, lobbyListener);
                 ApplyOptions();
                 float started = Time.realtimeSinceStartup;
                 while (!tutorial.IsReady)
@@ -130,16 +134,13 @@ namespace FFOne.UI
             if (!CurrentWorldOperation(operation)) return;
             networkWorld = gameObject.AddComponent<NetworkWorldController>();
             networkWorld.Moved += QueueTutorialMovement;
-            networkWorld.VehicleDismountRequested += OnVehicleImpact;
             networkWorld.ReportPoisonContact = flag => Session.SetPoisonGroundAsync(flag, lifetime.Token);
             networkWorld.ZiplineMoved += QueueZiplineMovement;
             networkWorld.LauncherMoved += QueueLauncherMovement;
             networkWorld.LauncherSound += PlayUiSound;
             networkWorld.JumpPadLaunched += QueueJumpPadMovement;
-            networkWorld.MenuRequested += ToggleWorldMenu;
-            networkWorld.SettingsRequested += OpenSettings;
             networkWorld.ConfigureCamera(preferences, entry.UserLevel);
-            networkWorld.Begin(character, entry, worldStreamer);
+            networkWorld.Begin(character, entry, worldStreamer, lobbyCamera, lobbyListener);
             ApplyOptions();
             SetWorldPresentation(true);
             float started = Time.realtimeSinceStartup;
@@ -167,6 +168,7 @@ namespace FFOne.UI
             movementPosition = lastMovementPosition;
             movementPending = movementSending = lastMovementWasMoving = lastMovementWasJumping = false;
             movementHeading = networkWorld.Heading;
+            lastSentHeading = WorldCoordinates.ToServerHeading(movementHeading);
             lastMovementAt = nextMovementAt = Time.unscaledTime;
             networkWorld.StartReplication(entry);
             StartGameplayUi(entry, character);
@@ -420,13 +422,22 @@ namespace FFOne.UI
                 else if (lastMovementWasJumping)
                 {
                     var jumpVelocity = WorldCoordinates.ToServer(networkWorld.Velocity);
-                    await session.SendJumpAsync(point.x, point.y, point.z, WorldCoordinates.ToServerHeading(movementHeading),
+                    lastSentHeading = WorldCoordinates.ToServerHeading(movementHeading);
+                    await session.SendJumpAsync(point.x, point.y, point.z, lastSentHeading,
                         jumpVelocity.x, jumpVelocity.y, jumpVelocity.z, Mathf.RoundToInt(networkWorld.JumpLaunchVelocity * 100), networkWorld.MoveDirection,
                         networkWorld.JumpLaunchVelocity, networkWorld.JumpKey, operation.Token);
                 }
-                else await session.SendMovementAsync(point.x, point.y, point.z, WorldCoordinates.ToServerHeading(heading),
-                    velocity.x, velocity.z, velocity.y, (int)(new Vector2(velocity.x, velocity.z).magnitude * 100),
-                    direction, stopped, operation.Token);
+                else
+                {
+                    // STOP has no angle. A stationary turn uses MOVE with zero
+                    // velocity and no movement keys, without starting a run.
+                    int angle = WorldCoordinates.ToServerHeading(heading);
+                    bool turnOnly = stopped && networkWorld && networkWorld.PersonalVehicleMounted && angle != lastSentHeading;
+                    if (!stopped || turnOnly) lastSentHeading = angle;
+                    if (turnOnly) velocity = Vector3.zero;
+                    await session.SendMovementAsync(point.x, point.y, point.z, angle, velocity.x, velocity.z, velocity.y,
+                        (int)(new Vector2(velocity.x, velocity.z).magnitude * 100), direction, stopped && !turnOnly, operation.Token);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -451,11 +462,9 @@ namespace FFOne.UI
                 var entry = await session.CompleteTutorialAsync(uid, operation.Token);
                 if (!CurrentWorldOperation(operation)) return;
                 await ShowLoadingAsync(IsFuture(entry.X, entry.Y, SelectedCharacter) ? FrontendLoadingStage.FutureAssets : FrontendLoadingStage.PastAssets);
+                if (!CurrentWorldOperation(operation)) return;
                 audio?.SetMode(RetrobutionAudioController.Mode.Loading);
                 tutorial.Moved -= QueueTutorialMovement; tutorial.Stop(); Destroy(tutorial); tutorial = null;
-                // Tutorial teardown uses deferred Destroy. Let its cameras retire before capturing world presentation.
-                await Task.Yield();
-                if (!CurrentWorldOperation(operation)) return;
                 WorldEntered?.Invoke(entry);
                 await PrepareWorldAssetsAsync(SelectedCharacter, operation.Token);
                 if (!CurrentWorldOperation(operation)) return;
@@ -533,12 +542,12 @@ namespace FFOne.UI
             deferredGameplayEvents.Clear();
             CloseWorldMenu();
             settings?.Close();
+            bool hadWorld = worldLifetime != null;
             worldLifetime?.Cancel(); worldLifetime?.Dispose(); worldLifetime = null;
             if (tutorial != null) { tutorial.Moved -= QueueTutorialMovement; tutorial.Stop(); Destroy(tutorial); tutorial = null; }
             if (networkWorld != null)
             {
                 networkWorld.Moved -= QueueTutorialMovement;
-                networkWorld.VehicleDismountRequested -= OnVehicleImpact;
                 networkWorld.ZiplineMoved -= QueueZiplineMovement;
                 networkWorld.LauncherMoved -= QueueLauncherMovement;
                 networkWorld.LauncherSound -= PlayUiSound;
@@ -546,6 +555,11 @@ namespace FFOne.UI
                 networkWorld.Stop();
                 Destroy(networkWorld);
                 networkWorld = null;
+            }
+            if (hadWorld)
+            {
+                if (TryGetComponent<DexterShipCutscene>(out var ship)) ship.ReleasePreparedAssets();
+                ContentAssets.ReleaseGameplay();
             }
             movementPending = movementSending = worldTransition = lastMovementWasMoving = false;
             movementTask = Task.CompletedTask;

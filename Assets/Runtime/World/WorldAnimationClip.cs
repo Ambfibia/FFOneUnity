@@ -82,6 +82,7 @@ namespace FFOne.World
         }
 #endif
         public string ClipName;
+        [Min(0)] public float PlaybackSpeed = 1;
         public float Duration;
         public bool Looped, ClosedMotion;
         public string[] TargetPaths = Array.Empty<string>();

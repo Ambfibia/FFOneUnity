@@ -9,6 +9,7 @@ namespace FFOne.Content
         const string Spine = "/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 Spine/Bip01 Spine1/Bip01 Neck";
         const string LeftArm = "/Bip01 L Clavicle/Bip01 L UpperArm/Bip01 L Forearm/Bip01 L Hand";
         const string RightArm = "/Bip01 R Clavicle/Bip01 R UpperArm/Bip01 R Forearm/Bip01 R Hand";
+        const string RightWeaponSocket = Spine + RightArm + "/Bip01 Rweapon01";
         const string LeftToe = "/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 L Thigh/Bip01 L Calf/Bip01 L Foot/Bip01 L Toe0";
         GameObject ziplineTrolley;
         NativeModelAssets.Request ziplineModel;
@@ -30,16 +31,16 @@ namespace FFOne.Content
                 if (skywayModel == null) return;
                 skywayModel.Dispose();
                 skywayModel = null;
-                SetWeaponVisible(PersonalVehicleId == 0);
+                RefreshWeaponVisibility();
                 playerAnimation?.ResetLocomotion();
                 return;
             }
             if (skywayModel != null || !isActiveAndEnabled) return;
             CancelEmote();
             playerAnimation?.CancelUpperMotion();
-            SetWeaponVisible(false);
             PlayLocomotion("mount1", true);
             skywayModel = NativeModelAssets.LoadAsync("characters/player/traversal/item_broom_01/item_broom_01");
+            RefreshWeaponVisibility();
             StartCoroutine(LoadSkywayMount(skywayModel));
         }
 
@@ -71,34 +72,29 @@ namespace FFOne.Content
         {
             if (launcherPresentation == active) return;
             launcherPresentation = active;
+            RefreshWeaponVisibility();
             if (active)
             {
                 CancelEmote();
                 playerAnimation?.CancelUpperMotion();
-                SetWeaponVisible(false);
                 PlayLocomotion("luncher", true);
             }
-            else
-            {
-                SetWeaponVisible(PersonalVehicleId == 0 && !ziplinePresentation && skywayModel == null);
-                playerAnimation?.ResetLocomotion();
-            }
+            else playerAnimation?.ResetLocomotion();
         }
 
         internal void SetZiplinePresentation(bool active)
         {
             if (active == ziplinePresentation) return;
             ziplinePresentation = active;
+            RefreshWeaponVisibility();
             if (!active)
             {
                 ClearZiplineTrolley();
-                SetWeaponVisible(PersonalVehicleId == 0);
                 playerAnimation?.ResetLocomotion();
                 return;
             }
             CancelEmote();
             playerAnimation?.CancelUpperMotion();
-            SetWeaponVisible(false);
             PlayLocomotion("ropedown", true);
             if (isActiveAndEnabled)
             {
@@ -112,7 +108,7 @@ namespace FFOne.Content
             yield return request;
             if (!ziplinePresentation || ziplineModel != request || actorBones == null) yield break;
             if (request.asset is not GameObject prefab ||
-                !actorBones.TryGetValue(RigRoot + Spine + RightArm + "/Bip01 Rweapon01", out ziplineSocket))
+                !actorBones.TryGetValue(RigRoot + RightWeaponSocket, out ziplineSocket))
             {
                 Debug.LogWarning("Missing published zipline trolley or attachment socket.", this);
                 yield break;

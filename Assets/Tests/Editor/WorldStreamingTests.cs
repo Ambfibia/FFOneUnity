@@ -56,7 +56,7 @@ namespace FFOne.Tests
         {
             var source = AssetDatabase.LoadAssetAtPath<Material>(
                 "Assets/Environment/Infrastructure/Fences/FenceEf_MTSM/Materials/FenceEf_MTSM_04.mat");
-            var cell = new WorldMaterialState.CellTextures();
+            var cell = new WorldMaterialState.CellMaterials();
             try
             {
                 var fence = cell.Filter(source);
@@ -73,6 +73,55 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase("Tree_Downtown_01_01", 0)]
+        [TestCase("Tree_Downtown_03_01", 1)]
+        public void TreeWindSeparatesTheCrownFromTheTrunkUsingTheSameAtlas(string name, int cutout)
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Assets/Environment/Vegetation/Trees/Complete/Prefabs/{name}.prefab");
+            var tree = Object.Instantiate(source);
+            var cell = new WorldMaterialState.CellMaterials();
+            try
+            {
+                var trunk = tree.GetComponent<MeshRenderer>();
+                var crown = tree.transform.GetChild(0).GetComponent<MeshRenderer>();
+                var atlas = trunk.sharedMaterial;
+                Assert.That(crown.sharedMaterial, Is.SameAs(atlas));
+                Assert.That(atlas.GetFloat("_DepthCutout"), Is.EqualTo(cutout));
+                WorldMaterialState.Prepare(new Renderer[] { crown, trunk }, cell);
+                Assert.That(crown.sharedMaterial.GetFloat("_FoliageWind"), Is.EqualTo(1));
+                Assert.That(trunk.sharedMaterial.GetFloat("_FoliageWind"), Is.Zero);
+                Assert.That(atlas.GetFloat("_FoliageWind"), Is.Zero);
+                Assert.That(cell.Filter(atlas, true), Is.SameAs(crown.sharedMaterial));
+                Assert.That(cell.Filter(atlas), Is.SameAs(trunk.sharedMaterial));
+            }
+            finally
+            {
+                Object.DestroyImmediate(tree);
+                cell.Release();
+            }
+        }
+
+        [TestCase("Infrastructure/Fences/Fence_OTNP/Materials/Fence_OTNP_04", 1, 0)]
+        [TestCase("Vegetation/Shrubs/Plant/Materials/Plant_01", 0, 1)]
+        [TestCase("Vegetation/Shrubs/Plant/Materials/Plant_02", 1, 1)]
+        [TestCase("Vegetation/Shrubs/Plant_JUTF/Materials/Plant_JUTF_06", 0, 0)]
+        public void SceneryWindIsIndependentOfDepthCutout(string path, int cutout, int wind)
+        {
+            var source = AssetDatabase.LoadAssetAtPath<Material>($"Assets/Environment/{path}.mat");
+            var cell = new WorldMaterialState.CellMaterials();
+            try
+            {
+                var material = cell.Filter(source);
+                Assert.That(material.GetFloat("_DepthCutout"), Is.EqualTo(cutout));
+                Assert.That(material.GetFloat("_FoliageWind"), Is.EqualTo(wind));
+            }
+            finally
+            {
+                cell.Release();
+            }
+        }
+
         [TestCase(0, 10, true, false)]
         [TestCase(1, 10, true, true)]
         [TestCase(0, 1, false, true)]
@@ -80,13 +129,18 @@ namespace FFOne.Tests
         public void WorldPassesMatchShaderDiscardRules(int cutout, int destination, bool forward, bool late)
         {
             var source = new Material(Shader.Find("FFOne/NativeWorld"));
-            var cell = new WorldMaterialState.CellTextures();
+            // Even an unprepared texture must never turn into a per-cell render target.
+            var texture = new Texture2D(64, 32, TextureFormat.RGBA32, false);
+            var cell = new WorldMaterialState.CellMaterials();
             try
             {
+                source.mainTexture = texture;
                 source.SetFloat("_DepthCutout", cutout);
                 source.SetFloat("_LateDstBlend", destination);
                 var prepared = cell.Filter(source);
                 Assert.That(cell.Filter(source), Is.SameAs(prepared));
+                Assert.That(prepared.mainTexture, Is.SameAs(texture));
+                if (forward && late) Assert.That(prepared, Is.SameAs(source));
                 Assert.That(prepared.GetShaderPassEnabled("UniversalForwardOnly"), Is.EqualTo(forward));
                 Assert.That(prepared.GetShaderPassEnabled("FFCharacterOutline"), Is.EqualTo(late));
                 Assert.That(source.GetShaderPassEnabled("UniversalForwardOnly"), Is.True);
@@ -96,6 +150,7 @@ namespace FFOne.Tests
             {
                 cell.Release();
                 Object.DestroyImmediate(source);
+                Object.DestroyImmediate(texture);
             }
         }
 
@@ -181,40 +236,49 @@ namespace FFOne.Tests
             Assert.False(WorldTileReference.TryParse("map_12_01 (copy)", out _));
         }
 
-        [TestCase("ep_dl_slide_01_01-etc_tree_04-ep_dl_slide_01_01", true)]
-        [TestCase("ep_downtown_slide_corner1-standard_7-dt_sdat_arboretum pavilion_03_03", true)]
-        [TestCase("dt_sdts_monorail_bend_01-dt_sdts_monorail_ag_01-dt_sdts_monorail_ag_01", true)]
-        [TestCase("dt_cpap_rail_08-standard_2-dt_cpap_rail_02", true)]
-        [TestCase("Slide_DL_01_01_Part01_Placeable", true)]
-        [TestCase("PartSlide_Event_02", true)]
-        [TestCase("Rail_CPAP_04_Part01", true)]
-        [TestCase("MonorailBend_SDTS_01_Assembly", true)]
-        [TestCase("MonorailCar_CPAP_01_Part01", false)]
-        [TestCase("RailCrane_SLSY_01", false)]
-        [TestCase("dt_cpap_monorail_car_01-monorail_plane-monorail_plane", false)]
-        [TestCase("expressway256-dt_sdts_monorail_ag_01-dt_highway_ag_02", false)]
-        [TestCase("etc_railings_01-1 - default-te_field_object_wood004", false)]
-        public void OnlyRailSegmentsRemainVisibleToTheCameraHorizon(string name, bool track)
+        [TestCase("Attractions/ObstacleCourses/Slide_DL/Prefabs/Slide_DL_01_01_Part01", true)]
+        [TestCase("Attractions/ObstacleCourses/Slide_DL/Prefabs/Slide_DL_01_01_Part01_Placeable", true)]
+        [TestCase("Attractions/ObstacleCourses/DowntownSlideCorner_Event/Prefabs/DowntownSlideCorner_Event_Part03", true)]
+        [TestCase("Infrastructure/Railways/MonorailBend_SDTS/Prefabs/MonorailBend_SDTS_01_Part01", true)]
+        [TestCase("Infrastructure/Railways/MonorailBend_SDTS/Prefabs/MonorailBend_SDTS_01_Assembly", true)]
+        [TestCase("Infrastructure/Railways/MonorailColumn_CPAP/Prefabs/MonorailColumn_CPAP_02", true)]
+        [TestCase("Infrastructure/Railways/Rail_CPAP/Prefabs/Rail_CPAP_04_Part01", true)]
+        [TestCase("Infrastructure/Railways/Rail_CPAP/Prefabs/Rail_CPAP_04_Assembly", true)]
+        [TestCase("Attractions/ObstacleCourses/PartSlide_Event/Prefabs/PartSlide_Event_02", false)]
+        [TestCase("Infrastructure/Railways/Rail_BWHM/Prefabs/Rail_BWHM_01_01", false)]
+        [TestCase("Vehicles/Trains/MonorailCar_CPAP/Prefabs/MonorailCar_CPAP_01_Part01", false)]
+        [TestCase("Infrastructure/Roads/Expressway/Prefabs/Expressway_256_Part01", false)]
+        [TestCase("Infrastructure/Fences/Railings/Prefabs/Railings_01_Part01", false)]
+        public void SceneryKeepsItsAuthoredRangeAfterRenaming(string path, bool horizon)
         {
             var tile = new GameObject("Tile");
             var material = new Material(Shader.Find("FFOne/NativeWorld"));
             try
             {
-                var model = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                model.name = name;
-                model.transform.SetParent(tile.transform);
-                model.transform.position = new Vector3(1000, 10, 1000);
-                var renderer = model.GetComponent<Renderer>();
-                renderer.sharedMaterial = material;
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Environment/{path}.prefab");
+                Assert.IsNotNull(prefab, path);
+                var model = Object.Instantiate(prefab, tile.transform);
+                model.name = horizon ? "Renamed section" : "Rail_CPAP_04_Part01";
+                // Use the same supported shader and small bounds so only the
+                // prefab's visibility setting can keep it visible at 250 m.
+                model.transform.localScale = Vector3.one * .01f;
+                var renderers = model.GetComponentsInChildren<MeshRenderer>(true);
+                Assert.IsNotEmpty(renderers);
+                foreach (var renderer in renderers) renderer.sharedMaterial = material;
+                var center = new Vector3(1000, 10, 1000);
+                model.transform.position += center - renderers[0].bounds.center;
                 var driver = tile.AddComponent<WorldObjectRange>();
                 LifecycleTest.Invoke(driver, "Awake");
                 LifecycleTest.Invoke(driver, "Start");
                 driver.SetHorizon(WorldObjectRange.DefaultHorizon, 5);
-                driver.UpdateResidency(model.transform.position + Vector3.right * 250, true);
-                Assert.AreEqual(!track, renderer.forceRenderingOff);
+                driver.UpdateResidency(center + Vector3.right * 250, true);
                 var block = new MaterialPropertyBlock();
-                renderer.GetPropertyBlock(block);
-                Assert.AreEqual(track, block.GetVector("_FFObjectRange") == Vector4.zero);
+                foreach (var renderer in renderers)
+                {
+                    Assert.AreEqual(!horizon, renderer.forceRenderingOff, renderer.name);
+                    renderer.GetPropertyBlock(block);
+                    Assert.AreEqual(horizon, block.GetVector("_FFObjectRange") == Vector4.zero, renderer.name);
+                }
             }
             finally
             {
@@ -274,7 +338,9 @@ namespace FFOne.Tests
         [Test]
         public void PendingSceneryKeepsAnimationMaterialsAndResumesAfterDisable()
         {
+            var root = new GameObject("Incoming scene");
             var tile = new GameObject("Incoming tile");
+            tile.transform.SetParent(root.transform);
             var source = new Material(Shader.Find("FFOne/NativeWorld"));
             source.SetFloat("_DepthCutout", 0);
             source.SetFloat("_LateDstBlend", 10);
@@ -294,8 +360,14 @@ namespace FFOne.Tests
                 var scenery = Model();
                 var moving = Model();
                 LifecycleTest.Invoke(range, "CaptureModels");
+                Assert.AreSame(source, scenery.sharedMaterial);
                 var instance = WorldRendererMaterials.For(animated)[0];
                 WorldObjectRange.MarkDynamic(moving.transform);
+                // A billboard takes ownership before the remaining scenery is measured.
+                var pivot = new GameObject("Billboard");
+                pivot.transform.SetParent(root.transform);
+                moving.transform.SetParent(pivot.transform);
+                var movingMaterial = WorldRendererMaterials.For(moving)[0];
                 LifecycleTest.Invoke(range, "Start");
                 Assert.IsTrue(range.Preparing);
                 Assert.IsTrue(scenery.forceRenderingOff);
@@ -309,6 +381,8 @@ namespace FFOne.Tests
                 Assert.IsNull(range.PreparationError);
                 Assert.IsFalse(range.Preparing);
                 Assert.AreSame(instance, animated.sharedMaterial);
+                Assert.AreSame(movingMaterial, moving.sharedMaterial);
+                Assert.IsFalse(movingMaterial.GetShaderPassEnabled("FFCharacterOutline"));
                 Assert.IsFalse(instance.GetShaderPassEnabled("FFCharacterOutline"));
                 Assert.IsTrue(source.GetShaderPassEnabled("FFCharacterOutline"));
                 range.UpdateResidency(scenery.transform.position, true);
@@ -319,10 +393,10 @@ namespace FFOne.Tests
             }
             finally
             {
-                foreach (var owner in tile.GetComponentsInChildren<WorldRendererMaterials>())
+                foreach (var owner in root.GetComponentsInChildren<WorldRendererMaterials>())
                     LifecycleTest.Invoke(owner, "OnDestroy");
                 LifecycleTest.Invoke(range, "OnDestroy");
-                Object.DestroyImmediate(tile);
+                Object.DestroyImmediate(root);
                 Object.DestroyImmediate(source);
             }
         }
@@ -547,6 +621,29 @@ namespace FFOne.Tests
             Assert.Greater(stream.NeighborWaterVisuals, 0);
             Assert.Greater(stream.ColliderCount, 0);
 
+            // Probe the same resident scenes before Update can admit the western cell.
+            // Its eastern edge is at x = 7680. Moving the view must not mask a hole
+            // in the physics path, nor should a distant hole block local gameplay.
+            Assert.False(stream.TilePresented("map_14_01"));
+            stream.Anchor = new Vector3(8020, 10, 768);
+            Assert.False(stream.IsReady);
+            Assert.False(stream.DestinationReady);
+            Assert.True(stream.CollisionAreaReady(NetworkWorldController.TargetRange));
+            Assert.True(stream.CanMoveTo(stream.Anchor + Vector3.left * 4));
+            stream.Anchor = new Vector3(7730, 10, 768);
+            Assert.False(stream.CollisionAreaReady(NetworkWorldController.TargetRange));
+            Assert.True(stream.CanMove);
+            stream.Anchor = new Vector3(7698, 10, 768);
+            Assert.True(stream.CanMove);
+            Assert.False(stream.CanMoveTo(stream.Anchor + Vector3.left * 4));
+            Assert.True(stream.CanMoveTo(stream.Anchor + Vector3.right * 4));
+            Assert.AreEqual(7698f, stream.Anchor.x, "Probing the next step moved the streaming anchor.");
+            stream.Anchor = new Vector3(7696, 10, 768);
+            Assert.False(stream.CanMove);
+            Assert.False(stream.CanMoveTo(stream.Anchor + Vector3.right * 4));
+            stream.Anchor = shore;
+            Assert.True(stream.IsReady);
+
             stream.Anchor = camera.transform.position = new Vector3(64, 10, 4864);
             yield return WaitForScene(stream, "map_00_09");
             Assert.AreEqual(active, SceneManager.GetActiveScene());
@@ -586,6 +683,71 @@ namespace FFOne.Tests
             CollectionAssert.AreEquivalent(shoreScenes,
                 WorldDistrictSmoke.LoadedCells().Select(scene => WorldTileReference.SceneId(scene.name)));
             Assert.AreEqual(active, SceneManager.GetActiveScene());
+        }
+
+        [UnityTest]
+        public IEnumerator WarpWaitsForSceneryAndVisualBindingsAcrossFrames()
+        {
+            yield return new EnterPlayMode();
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+
+            owner = new GameObject("Scenery admission");
+            var stream = owner.AddComponent<WorldStreamer>();
+            stream.Anchor = new Vector3(64, 10, 4864);
+            yield return WaitForScene(stream, "map_00_09");
+
+            const string destination = "map_02_12";
+            WorldObjectRange range = null;
+            WorldBillboard board = null;
+            WorldSceneAnimation animation = null;
+            int activationFrame = -1;
+            bool deferred = false;
+            void Loaded(Scene scene, LoadSceneMode mode)
+            {
+                if (WorldTileReference.SceneId(scene.name) != destination) return;
+                activationFrame = Time.frameCount;
+                range = scene.GetComponentInChildren<WorldObjectRange>();
+                board = scene.GetComponentsInChildren<WorldBillboard>().FirstOrDefault(b => b.isActiveAndEnabled && b.Models.Length > 0);
+                animation = scene.GetComponentsInChildren<WorldSceneAnimation>()
+                    .FirstOrDefault(a => a.isActiveAndEnabled && a.AnimateOnlyIfVisible && !a.AnimatePhysics);
+                deferred = range && range.Preparing && board && !board.Ready && animation && !animation.Ready;
+            }
+
+            SceneManager.sceneLoaded += Loaded;
+            try
+            {
+                stream.Anchor = new Vector3(1280, 10, 6400);
+                float deadline = Time.realtimeSinceStartup + 120;
+                while (activationFrame < 0)
+                {
+                    yield return null;
+                    Assert.That(stream.LastError, Is.Null.Or.Empty);
+                    Assert.Less(Time.realtimeSinceStartup, deadline);
+                }
+                Assert.True(deferred);
+                Assert.False(stream.CanMove);
+                Assert.False(stream.TilePresented(destination));
+                var preparation = WorldStreamer.PreparationFor(range.gameObject.scene);
+                int pending = preparation.Pending;
+                range.enabled = false;
+                Assert.AreEqual(pending - 1, preparation.Pending);
+                range.enabled = true;
+                Assert.AreEqual(pending, preparation.Pending);
+
+                yield return WaitForScene(stream, destination);
+                Assert.Greater(Time.frameCount, activationFrame);
+                Assert.Zero(preparation.Pending);
+                Assert.False(range.Preparing);
+                Assert.True(board.Ready && animation.Ready);
+                Assert.True(stream.CanMove && stream.DestinationReady);
+                Assert.IsNotNull(stream.SurfaceAt(stream.Anchor));
+            }
+            finally
+            {
+                SceneManager.sceneLoaded -= Loaded;
+            }
         }
 
         [UnityTest]

@@ -13,7 +13,7 @@ namespace FFOne.UI
     public sealed partial class GameplayUiController
     {
         [Serializable]
-        sealed class AdminPlacement
+        class AdminPlacement
         {
             public string key = "";
             public int ty, kind, group, x, y, z, angle, revision;
@@ -28,12 +28,13 @@ namespace FFOne.UI
         }
 
         [Serializable]
-        sealed class AdminRequest
+        class AdminRequest
         {
             public int id, count = 1, mission;
             public string action;
             public AdminPlacement row = new();
             public AdminMissionEdit edit = new();
+            public NpcDialogue dialogue = new();
         }
 
         [Serializable]
@@ -42,13 +43,138 @@ namespace FFOne.UI
             public int id = 0;
             public bool more = false, warped = false;
             public string error = "";
-            public AdminPlacement[] rows;
+            public AdminEditorRow[] rows;
         }
 
         internal Func<byte[], Task> SendEditorCommand { private get; set; }
         int adminRequestId;
         AdminPlacement[] adminTemplates = Array.Empty<AdminPlacement>();
         bool adminTemplatesLoaded;
+        readonly HashSet<WorldNpcDefinition> editedNpcs = new();
+        Action closeNpcDialogueTable;
+
+        void ApplyAdminDialogue(byte[] bytes)
+        {
+            var dialogue = JsonUtility.FromJson<NpcDialogue>(Encoding.UTF8.GetString(bytes));
+            var definition = WorldNpcCatalog.Load().Find(dialogue.ty);
+            if (definition == null || definition.Team != 1) return;
+            definition.Dialogue = dialogue;
+            editedNpcs.Add(definition);
+        }
+
+        void BindAdminDialogues(VisualElement root, Button open)
+        {
+            var popup = FFView.RequireClass<VisualElement>(root, "ff-dialogue-editor");
+            var window = FFView.RequireClass<VisualElement>(root, "ff-admin-window");
+            var search = FFView.RequireClass<TextField>(popup, "ff-dialogue-search");
+            var status = FFView.RequireClass<Label>(popup, "ff-dialogue-status");
+            var list = FFView.RequireClass<ListView>(popup, "ff-dialogue-list");
+            open.text = T("ui.dialogue.head_replies");
+            FFView.RequireClass<Label>(popup, "ff-dialogue-title").text = open.text;
+            FFView.RequireClass<Label>(popup, "ff-dialogue-flag").text = T("ui.dialogue.airborne");
+            var drafts = new Dictionary<int, NpcDialogue>();
+            list.makeItem = MakeRow;
+            list.bindItem = (row, index) =>
+            {
+                var entry = (AdminNpcEntry)list.itemsSource[index];
+                ((Action<AdminNpcEntry>)row.userData)(entry);
+            };
+            open.clicked += () =>
+            {
+                if (chatPending) return;
+                closeNpcDialogueTable = Close;
+                status.text = T("ui.dialogue.hint");
+                window.SetEnabled(false);
+                popup.RemoveFromClassList("ff-admin-hidden");
+                RefreshRows();
+                search.Focus();
+            };
+            FFView.RequireClass<Button>(popup, "ff-dialogue-close").clicked += Close;
+            root.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                if (closeNpcDialogueTable == Close) closeNpcDialogueTable = null;
+            });
+            void Close()
+            {
+                if (chatPending) return;
+                closeNpcDialogueTable = null;
+                popup.AddToClassList("ff-admin-hidden");
+                window.SetEnabled(true);
+                open.Focus();
+            }
+            search.RegisterValueChangedCallback(_ => RefreshRows());
+
+            void RefreshRows()
+            {
+                list.itemsSource = AdminNpcCatalog(search.value, 0).Where(e => e.Definition.Team == 1).ToList();
+                if (list.itemsSource.Count > 0) list.ScrollToItem(0);
+            }
+
+            VisualElement MakeRow()
+            {
+                var row = FFView.InstantiateClass("ui/views/Retrobution/AdminDialogueRow", "ff-dialogue-row");
+                var name = FFView.RequireClass<Label>(row, "ff-dialogue-name");
+                var icon = FFView.RequireClass<Image>(row, "ff-admin-icon");
+                var en = FFView.RequireClass<TextField>(row, "ff-dialogue-en");
+                var ru = FFView.RequireClass<TextField>(row, "ff-dialogue-ru");
+                var flight = FFView.RequireClass<Button>(row, "ff-dialogue-flight");
+                var save = FFView.RequireClass<Button>(row, "ff-dialogue-save");
+                save.text = T("ui.admin_quests.save");
+                NpcDialogue draft = null;
+                void UpdateFlight()
+                {
+                    flight.text = T(draft.airborne ? "ui.option.common.yes" : "ui.option.common.no");
+                    flight.EnableInClassList("ff-admin-current", draft.airborne);
+                }
+                row.userData = (Action<AdminNpcEntry>)(entry =>
+                {
+                    var source = entry.Definition.Dialogue;
+                    if (!drafts.TryGetValue(entry.Type, out draft))
+                        draft = source == null ? new NpcDialogue { ty = entry.Type } :
+                            new NpcDialogue { ty = entry.Type, en = source.en, ru = source.ru, airborne = source.airborne };
+                    name.text = $"#{entry.Type}  {entry.Name}";
+                    name.tooltip = name.text;
+                    icon.image = AdminNpcIcon(entry);
+                    en.SetValueWithoutNotify(draft.en);
+                    ru.SetValueWithoutNotify(draft.ru);
+                    UpdateFlight();
+                });
+                en.RegisterValueChangedCallback(evt => { draft.en = evt.newValue; drafts[draft.ty] = draft; });
+                ru.RegisterValueChangedCallback(evt => { draft.ru = evt.newValue; drafts[draft.ty] = draft; });
+                flight.clicked += () =>
+                {
+                    draft.airborne = !draft.airborne;
+                    drafts[draft.ty] = draft;
+                    UpdateFlight();
+                };
+                save.clicked += () => _ = Save(draft);
+                return row;
+            }
+
+            async Task Save(NpcDialogue dialogue)
+            {
+                if (chatPending || disposed || Windows.View != root) return;
+                chatPending = true;
+                popup.SetEnabled(false);
+                status.text = T("ui.admin.waiting_for_the_server");
+                try
+                {
+                    await EditWorld(new AdminRequest { action = "dialogue", dialogue = dialogue });
+                    if (disposed || Windows.View != root) return;
+                    drafts.Remove(dialogue.ty);
+                    status.text = $"#{dialogue.ty}  {T("ui.dialogue.saved")}";
+                }
+                catch (Exception error)
+                {
+                    if (!disposed && Windows.View == root) status.text = error.Message;
+                }
+                finally
+                {
+                    chatPending = false;
+                    if (!disposed && Windows.View == root) popup.SetEnabled(true);
+                }
+            }
+        }
 
         async Task<AdminReply> EditWorld(AdminRequest request)
         {
@@ -58,7 +184,7 @@ namespace FFOne.UI
             var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
             if (bytes.Length > 4092)
                 throw new ArgumentException(T("ui.admin_editor.text_exceeds_the_message_limit"));
-            var records = new List<AdminPlacement>();
+            var records = new List<AdminEditorRow>();
             AdminReply reply = null;
             await AwaitChatReply(() => SendEditorCommand(bytes), ProtocolAdministration.EditReply, payload =>
             {

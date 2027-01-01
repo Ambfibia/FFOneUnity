@@ -9,13 +9,23 @@
       <ui:VisualElement class="guide-backdrop ff-artwork" picking-mode="Ignore" />
       <ui:VisualElement name="guide-window" class="guide-window" picking-mode="Ignore">
         <ui:Label name="guide-title" class="ff-label guide-title" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:Label name="choose-topic" class="ff-label guide-choose-topic" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:VisualElement name="guide-topics" class="guide-topics" picking-mode="Ignore" />
-        <ui:VisualElement name="guide-sections" class="guide-sections" picking-mode="Ignore" />
-        <ui:Label name="guide-heading" class="ff-label guide-heading" picking-mode="Ignore" enable-rich-text="false" />
-        <ui:ScrollView name="guide-content" class="guide-content ff-guide-scroller retro-scrollbar retro-scrollbar-narrow" mode="Vertical" horizontal-scroller-visibility="Hidden" mouse-wheel-scroll-size="16" />
-        <ui:Button name="guide-previous" class="ff-button guide-navigation guide-previous" enable-rich-text="false" />
-        <ui:Button name="guide-next" class="ff-button guide-navigation guide-next" enable-rich-text="false" />
+        <ui:VisualElement class="database-tabs" picking-mode="Ignore">
+          <ui:Button class="ff-button database-tab" enable-rich-text="false" />
+          <ui:Button class="ff-button database-tab" enable-rich-text="false" />
+          <ui:Button class="ff-button database-tab" enable-rich-text="false" />
+          <ui:Button class="ff-button database-tab" enable-rich-text="false" />
+          <ui:Button class="ff-button database-tab" enable-rich-text="false" />
+          <ui:Button class="ff-button database-tab" enable-rich-text="false" />
+        </ui:VisualElement>
+        <ui:VisualElement class="database-lessons" picking-mode="Ignore">
+          <ui:Label name="choose-topic" class="ff-label guide-choose-topic" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:VisualElement name="guide-topics" class="guide-topics" picking-mode="Ignore" />
+          <ui:VisualElement name="guide-sections" class="guide-sections" picking-mode="Ignore" />
+          <ui:Label name="guide-heading" class="ff-label guide-heading" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:ScrollView name="guide-content" class="guide-content ff-guide-scroller retro-scrollbar retro-scrollbar-narrow" mode="Vertical" horizontal-scroller-visibility="Hidden" mouse-wheel-scroll-size="16" />
+          <ui:Button name="guide-previous" class="ff-button guide-navigation guide-previous" enable-rich-text="false" />
+          <ui:Button name="guide-next" class="ff-button guide-navigation guide-next" enable-rich-text="false" />
+        </ui:VisualElement>
         <ui:Button name="guide-close" class="ff-button guide-close" />
       </ui:VisualElement>
     </ui:VisualElement>

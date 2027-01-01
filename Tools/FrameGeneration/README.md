@@ -1,8 +1,8 @@
 # Frame generation in FFOne
 
 The Windows x64 player uses the native plug-in in `Assets/Plugins/x86_64`.
-Start the player with `-force-d3d12` and use a window or a borderless SDR
-display. Select **Graphics → Frame generation** and apply the change.
+The Windows build tries Direct3D 12 first. Use a window or a borderless SDR
+display. The `-force-d3d11` launch option disables frame generation. Select **Graphics → Frame generation** and apply the change.
 Upscaling quality is independent of this setting. The default is off.
 The Unity Editor and Direct3D 11 use Unity's normal presentation path.
 

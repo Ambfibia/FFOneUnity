@@ -349,6 +349,36 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void HeadTrackingWakesIdleHairAndReleasesItAtTheNewGaze()
+        {
+            ApplyAvatar(2, hairStyle: 28);
+            avatar.PlayerAnimation.Play("stand1", true);
+            var joints = avatar.PlayerAnimation.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(renderer => renderer.bones)
+                .Where(b => b.name.StartsWith("Twinhair")).Distinct().ToArray();
+            Assert.IsNotEmpty(joints);
+            const float delta = 1f / 60;
+            void Tick()
+            {
+                LifecycleTest.Invoke(avatar, "Update");
+                avatar.FinishPose();
+                avatar.TickHeadTracking(delta);
+                avatar.TickHair(delta);
+            }
+            for (int i = 0; i < 40; ++i) Tick();
+            var rest = joints.Select(b => b.localRotation).ToArray();
+            var target = new GameObject("Tracking target").transform;
+            target.SetParent(root.transform, false);
+            target.localPosition = new Vector3(3, 0, 1);
+            avatar.SetLookTarget(target, avatar.Head.position.y + 2);
+            for (int i = 0; i < 6; ++i) Tick();
+            Assert.True(joints.Where((joint, i) => Quaternion.Angle(rest[i], joint.localRotation) > 1).Any());
+            for (int i = 0; i < 120; ++i) Tick();
+            for (int i = 0; i < joints.Length; ++i)
+                Assert.That(Quaternion.Angle(rest[i], joints[i].localRotation), Is.LessThan(.1f));
+        }
+
+        [Test]
         public void FusionPortalTrackingTurnsSidewaysWithoutLookingUp()
         {
             ApplyAvatar(1);
@@ -411,6 +441,9 @@ namespace FFOne.Tests
             head.localRotation = Quaternion.Euler(10, -5, 3);
             var animated = head.rotation;
             var shot = new ConversationCamera();
+            var view = new GameObject("Dialogue camera").AddComponent<Camera>();
+            view.transform.SetParent(root.transform, false);
+            shot.Frame(view, root.transform, speaker, 2, .5f, turnSpeaker: false, shot: DialogueCameraMode.Shoulder);
             shot.TrackSpeaker(avatar, speaker, head, head.position.y, true);
             var look = head.GetComponent<NpcDialogueLook>();
             look.Aim(head.position + speaker.forward + side * Vector3.up * 10, 1);
@@ -419,6 +452,37 @@ namespace FFOne.Tests
             LifecycleTest.Invoke(look, "Update");
             Assert.That(Quaternion.Angle(animated, head.rotation), Is.LessThan(.1f));
             shot.Restore();
+            Assert.False(look.enabled);
+        }
+
+        [Test]
+        public void NpcLookRequiresTheCurrentShoulderShotAndStopsOnCameraChange()
+        {
+            var view = new GameObject("Dialogue camera").AddComponent<Camera>();
+            view.transform.SetParent(root.transform, false);
+            var speaker = new GameObject("Speaker").transform;
+            speaker.SetParent(root.transform, false);
+            speaker.localPosition = Vector3.forward * 3;
+            var head = new GameObject("Head").transform;
+            head.SetParent(speaker, false);
+            var shot = new ConversationCamera();
+            void Track() => shot.TrackSpeaker(avatar, speaker, head, head.position.y, true);
+
+            shot.Frame(view, root.transform, speaker, 2, .5f, shot: DialogueCameraMode.Normal);
+            Track();
+            Assert.IsNull(head.GetComponent<NpcDialogueLook>());
+            shot.Frame(view, root.transform, speaker, 2, .5f, shot: DialogueCameraMode.Shoulder);
+            Track();
+            var look = head.GetComponent<NpcDialogueLook>();
+            Assert.True(look.enabled);
+            shot.Frame(view, root.transform, speaker, 2, .5f, shot: DialogueCameraMode.Stationary);
+            Track();
+            Assert.False(look.enabled);
+            shot.Frame(view, root.transform, speaker, 2, .5f, shot: DialogueCameraMode.Shoulder);
+            Track();
+            Assert.True(look.enabled);
+            shot.Restore();
+            Track();
             Assert.False(look.enabled);
         }
 
@@ -522,6 +586,104 @@ namespace FFOne.Tests
             if (replica) replica.Entity.MoveDirection = 0;
             Expect(avatar.LocomotionClip("stand1"));
             Assert.That(presentation.ActiveLoops[10], Is.SameAs(effect));
+        }
+
+        void AssertWeaponVisible(bool expected)
+        {
+            Assert.IsNull(avatar.LastError);
+            var weapon = avatar.WeaponModel;
+            Assert.IsNotNull(weapon);
+            var renderers = weapon.GetComponentsInChildren<Renderer>(true);
+            Assert.IsNotEmpty(renderers);
+            foreach (var renderer in renderers)
+                Assert.AreEqual(expected, renderer.enabled, renderer.name);
+        }
+
+        [Test]
+        public void ChangingWeaponsDuringAnEmoteKeepsTheReplacementHiddenUntilUnholstered()
+        {
+            ApplyAvatar(1, weapon: 165);
+            AssertWeaponVisible(true);
+            var original = avatar.WeaponModel;
+            avatar.PlayEmote(22, "en", 0, null);
+            AssertWeaponVisible(false);
+            ApplyAvatar(1, weapon: 23);
+            Assert.AreNotSame(original, avatar.WeaponModel);
+            AssertWeaponVisible(false);
+            avatar.SetWeaponHolstered(true);
+            Assert.True(avatar.CancelEmote());
+            AssertWeaponVisible(false);
+            avatar.SetWeaponHolstered(false);
+            AssertWeaponVisible(true);
+        }
+
+        [Test]
+        public void SkywayZiplineAndLauncherKeepWeaponsHiddenAcrossTransfers()
+        {
+            ApplyAvatar(2, weapon: 165);
+            avatar.SetSkywayPresentation(true);
+            AssertWeaponVisible(false);
+            ApplyAvatar(2, weapon: 23);
+            AssertWeaponVisible(false);
+            avatar.SetZiplinePresentation(true);
+            avatar.SetSkywayPresentation(false);
+            AssertWeaponVisible(false);
+            avatar.SetLauncherPresentation(true);
+            avatar.SetZiplinePresentation(false);
+            AssertWeaponVisible(false);
+            avatar.SetLauncherPresentation(false);
+            AssertWeaponVisible(true);
+        }
+
+        [Test]
+        public void DismountingWithTheComputerOpenKeepsTheWeaponHidden()
+        {
+            ApplyAvatar(1, weapon: 165);
+            Assert.True(avatar.SetPersonalVehicle(31), avatar.LastError);
+            AssertWeaponVisible(false);
+            avatar.SetComputerPresentation(true, null);
+            Assert.True(avatar.SetPersonalVehicle(0), avatar.LastError);
+            AssertWeaponVisible(false);
+            avatar.ClearComputer();
+            AssertWeaponVisible(true);
+        }
+
+        [Test]
+        public void HiddenReplicaAndHolsteredWeaponCanBeRevealedIndependently()
+        {
+            var replica = root.AddComponent<NetworkEntityView>();
+            replica.Avatar = avatar;
+            replica.Entity = new WorldEntity { Kind = WorldEntityKind.Player, Id = 7, Hp = 100 };
+            var replicas = root.AddComponent<NetworkWorldEntities>();
+            var views = (System.Collections.Generic.Dictionary<(WorldEntityKind, int), NetworkEntityView>)
+                typeof(NetworkWorldEntities).GetField("views", PrivateInstance).GetValue(replicas);
+            views.Add((replica.Entity.Kind, replica.Entity.Id), replica);
+            var changed = typeof(NetworkWorldEntities).GetMethod("Changed", PrivateInstance);
+            void SetHidden(bool hidden)
+            {
+                var entity = replica.Entity.Copy();
+                entity.Hidden = hidden;
+                changed.Invoke(replicas, new object[] { new WorldUpdate { Kind = WorldUpdateKind.Settings, Entity = entity } });
+            }
+
+            ApplyAvatar(1, weapon: 165);
+            var body = root.GetComponentInChildren<SkinnedMeshRenderer>();
+            avatar.SetWeaponHolstered(true);
+            SetHidden(true);
+            Assert.False(body.enabled);
+            avatar.SetWeaponHolstered(false);
+            AssertWeaponVisible(false);
+            SetHidden(false);
+            Assert.True(body.enabled);
+            AssertWeaponVisible(true);
+
+            avatar.SetWeaponHolstered(true);
+            SetHidden(true);
+            SetHidden(false);
+            Assert.True(body.enabled);
+            AssertWeaponVisible(false);
+            avatar.SetWeaponHolstered(false);
+            AssertWeaponVisible(true);
         }
 
         [Test]

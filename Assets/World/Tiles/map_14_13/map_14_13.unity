@@ -274812,6 +274812,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2021317297}
   - component: {fileID: 4201000000000}
+  - component: {fileID: 4201000000117}
   m_Layer: 0
   m_Name: Environment
   m_TagString: Untagged
@@ -314265,8 +314266,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 239000000
-  Center: {x: -0.15593262, y: 3.0999999, z: -0.176984623}
-  Radius: 3.18999839
+  volume: {fileID: 3910000001431}
   Power: 15
   Models:
   - {fileID: 759415097}
@@ -314275,6 +314275,27 @@ MonoBehaviour:
   - {fileID: 185485262}
   - {fileID: 193386455}
   - {fileID: 615875592}
+--- !u!135 &3910000001431
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001429}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.18999839
+  m_Center: {x: -0.15593262, y: 3.0999999, z: -0.176984623}
 --- !u!114 &3900000001434
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -314288,8 +314309,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldSceneJumpPad
   ObjectId: 239000001
-  Center: {x: -0.15593262, y: 3.0999999, z: -0.176984623}
-  Radius: 3.18999839
+  volume: {fileID: 3910000001434}
   Power: 15
   Models:
   - {fileID: 158038502}
@@ -314298,6 +314318,27 @@ MonoBehaviour:
   - {fileID: 482576755}
   - {fileID: 239348493}
   - {fileID: 502427965}
+--- !u!135 &3910000001434
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3900000001432}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 3.18999839
+  m_Center: {x: -0.15593262, y: 3.0999999, z: -0.176984623}
 --- !u!1 &3900000000001
 GameObject:
   m_ObjectHideFlags: 0
@@ -330045,6 +330086,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001430}
   - component: {fileID: 3900000001431}
+  - component: {fileID: 3910000001431}
   m_Layer: 0
   m_Name: Jump Pad 239000000
   m_TagString: Untagged
@@ -330077,6 +330119,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3900000001433}
   - component: {fileID: 3900000001434}
+  - component: {fileID: 3910000001434}
   m_Layer: 0
   m_Name: Jump Pad 239000001
   m_TagString: Untagged
@@ -330111,6 +330154,38 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 46a3070727b2c28468c2694c7fcad509, type: 3}
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldObjectRange
+--- !u!114 &4201000000117
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2021317296}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2195aa0e8be8435d99e3c9b8a0551f7f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldCellLighting
+  settings:
+    night: 0
+    districtTint: {r: 1, g: 1, b: 1, a: 1}
+    instanceTint: {r: 0.68, g: 0.78, b: 0.82, a: 1}
+    instanceIds:
+    roomFog: {r: 0.035, g: 0.045, b: 0.08, a: 1}
+    roomDensity: 0.014
+    rooms:
+    - bounds:
+        m_Center: {x: 328, y: -120, z: 256}
+        m_Extent: {x: 184, y: 80, z: 256}
+      extendDown: 1
+      openFaces: 1
+      exposure: 1
+    - bounds:
+        m_Center: {x: 72, y: -120, z: 168}
+        m_Extent: {x: 72, y: 80, z: 168}
+      extendDown: 1
+      openFaces: 32
+      exposure: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

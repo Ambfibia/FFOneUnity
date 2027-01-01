@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.Gameplay;
 using FFOne.Network;
 using FFOne.Content;
 using FFOne.World;
@@ -92,7 +93,7 @@ namespace FFOne.UI
             if (item == null) return;
             playSound?.Invoke("nano_creation");
             // The Past rewards can arrive while the destination camera is still loading.
-            if (interactionSuspended || !NanoRewardWorld || !NanoRewardWorld.IsReady) rewardRecoveryChecked = false;
+            if (interactionSuspended || !NanoRewardWorld || !NanoRewardWorld.LocalReady) rewardRecoveryChecked = false;
             else if (session.Snapshot.Nanos.Any(nano => nano.Id == id && nano.SkillId == 0)) StartNanoReward(id);
             if (showNpcMessagesInChat)
             {
@@ -177,9 +178,7 @@ namespace FFOne.UI
             if (Windows.Current is not (GameplayWindow.Service or GameplayWindow.Journal)) playSound?.Invoke("open_screen");
             var rules = WorldMissionCatalog.Load();
             var state = session.Snapshot;
-            bool quest = state.RunningQuests.Any(q => IsMissionContact(rules.Find(q.TaskId), next.NpcType) &&
-                GameplayMissionProgression.ObjectivesReady(q, state.QuestInventory)) ||
-                rules.Tasks.Any(r => r.GiverNpc == next.NpcType && MissionOffered(r, rules, state));
+            bool quest = MissionRules.HasReadyMission(next.NpcType, rules, state);
             var speaker = WorldNpcCatalog.Load().Find(next.NpcType);
             nextBark[next.Id] = Time.unscaledTime + 15;
             string greeting = speaker == null ? null : SpeechText(
@@ -212,8 +211,7 @@ namespace FFOne.UI
             // The blackout covers the menu and survives closing or replacing it.
             if (conversationBlackout == null)
             {
-                conversationBlackout = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "tutorial-fade");
-                conversationBlackout.RemoveFromClassList("ui-suppressed");
+                conversationBlackout = FFView.InstantiateRoot("ui/views/Retrobution/DialogueFade");
                 conversationBlackout.AddToClassList("npc-conversation-entering");
             }
             conversationReveal?.Pause();
@@ -245,6 +243,12 @@ namespace FFOne.UI
             return localized == key ? fallback : localized;
         }
 
+        internal void OnNpcHeadLanding(NetworkEntityView actor)
+        {
+            if (!disposed && actor && !actor.Entity.Scenery)
+                PublishNpcSpeech(actor.Entity, actor.Definition.HeadReply(language));
+        }
+
         void PublishNpcSpeech(WorldEntity speaker, string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
@@ -254,7 +258,7 @@ namespace FFOne.UI
 
         internal void TickAmbientBarks(NetworkWorldController world)
         {
-            if (!world || !world.IsReady || !world.Player || !world.Replicas || serviceClient == null ||
+            if (!world || !world.LocalReady || !world.Replicas || serviceClient == null ||
                 disposed || session.Snapshot.Hp <= 0 || Time.unscaledTime < nextBarkScan) return;
             float now = Time.unscaledTime;
             nextBarkScan = now + 1;
@@ -280,7 +284,7 @@ namespace FFOne.UI
             {
                 var entity = actor.Entity;
                 var sets = actor.Definition?.BarkSets;
-                if (sets == null || sets.Length == 0 || entity.Hidden || entity.Hp <= 0 ||
+                if (sets == null || sets.Length == 0 || entity.Hidden || entity.Scenery || entity.Hp <= 0 ||
                     (world.Player.position - actor.transform.position).sqrMagnitude >= 100) continue;
                 // Roll on approach too. A short walk past an NPC can take less than one bark period.
                 if (nextBark.TryGetValue(entity.Id, out float due) && now < due) continue;

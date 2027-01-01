@@ -19,6 +19,7 @@ Shader "FFOne/Pavement"
         {
             Name "ForwardLit"
             Tags { "LightMode"="UniversalForwardOnly" }
+            Stencil { Ref 1 WriteMask 3 Comp Always Pass Replace }
             Cull [_Cull]
             HLSLPROGRAM
             #pragma target 4.5
@@ -38,6 +39,7 @@ Shader "FFOne/Pavement"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             #include "WorldParallax.hlsl"
+            #include "WorldLighting.hlsl"
 
             // Sidewalks are opaque URP Lit meshes, separate from the terrain.
             void PavementFragment(Varyings input, out half4 color : SV_Target0)
@@ -46,6 +48,11 @@ Shader "FFOne/Pavement"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 input.uv = ReliefUV(TEXTURE2D_ARGS(_ParallaxMap, sampler_ParallaxMap), input.uv, input.positionWS, _Parallax);
                 LitPassFragment(input, color);
+                UNITY_BRANCH if (_FFWorldDarkness.w > 0)
+                {
+                    half3 base = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb * _BaseColor.rgb;
+                    color.rgb = WorldNightLight(color.rgb, base, input.positionWS, input.positionCS, input.normalWS);
+                }
             }
             ENDHLSL
         }

@@ -25,6 +25,9 @@ namespace FFOne.World
             }
         }
 
+        // The speedometer and the curve editor use the same horizontal server units.
+        internal static float SpeedClass(Vector3 velocity) => new Vector2(velocity.x, velocity.z).magnitude * 100f;
+
         // Speed classes are cm/s. At rest the camera always has the original field of view.
         internal (float fov, float blur) Evaluate(float speed, float original)
         {

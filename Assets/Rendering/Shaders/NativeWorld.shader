@@ -21,6 +21,7 @@ Shader "FFOne/NativeWorld"
         [HideInInspector] _AmbientEnabled("Fixed function ambient", Float) = 0
         [HideInInspector] _AlphaTest("Alpha test", Float) = 0
         [HideInInspector] _DepthCutout("Separate cutout depth", Float) = 0
+        _FoliageWind("Foliage wind response", Range(0, 1)) = 0
         [HideInInspector] _LateDstBlend("Late color destination blend", Float) = 10
         [HideInInspector] _SrcBlend("Source blend", Float) = 1
         [HideInInspector] _DstBlend("Destination blend", Float) = 0
@@ -48,10 +49,10 @@ Shader "FFOne/NativeWorld"
         CBUFFER_START(UnityPerMaterial)
         float4 _MainTex_ST, _MainTexPivot, _MainTexMotion, _MainTexRowKeys, _Color, _Emission, _AmbColor, _CaveEmission;
         float _LateDstBlend, _MainTexRotation, _VertexColorAD, _AmbientEnabled, _AlphaTest, _DepthCutout, _Cutoff, _GlowMask, _FixedFogMode;
-        float _AvatarVisibility, _DstBlend, _ZWrite, _ReliefDepth;
+        float _AvatarVisibility, _DstBlend, _ZWrite, _ReliefDepth, _FoliageWind;
         CBUFFER_END
         #include "StationMotion.hlsl"
-        float4 _FFWorldFog, _FFWorldAmbienceLight;
+        float4 _FFWorldFog, _FFWorldAmbienceLight, _FFGrassWind;
         float _FFOneToonObjects;
         UNITY_INSTANCING_BUFFER_START(FFWorldRange)
             UNITY_DEFINE_INSTANCED_PROP(float4, _FFObjectRange)
@@ -69,6 +70,14 @@ Shader "FFOne/NativeWorld"
             UNITY_SETUP_INSTANCE_ID(input);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
             float3 world=TransformObjectToWorld(input.positionOS.xyz);
+            if (_FoliageWind > 0 && _FFGrassWind.z > .5)
+            {
+                // Shrub stems stay planted. Tree crowns share their trunk's pivot.
+                float bend = saturate(abs(world.y - GetObjectToWorldMatrix()._m13) * 1.5);
+                float phase = dot(world.xz, float2(.63, .37)) + world.y * .48;
+                float wave = sin(phase - 2.2 * _Time.y) + .35 * sin(phase * 2.4 - 3.8 * _Time.y);
+                world.xz += _FFGrassWind.xy * (_FoliageWind * bend * (.012 + .009 * wave));
+            }
             output.positionWS = world;
             output.positionCS = TransformWorldToHClip(world);
             // A long rail can cross behind the camera. Clamping its back

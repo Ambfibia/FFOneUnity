@@ -10,7 +10,8 @@ namespace FFOne.Content
         {
             static readonly int Waist = Shader.PropertyToID("_GarmentWaist");
             readonly Transform pelvis;
-            readonly List<Material> tops = new(), bottoms = new();
+            readonly List<(Material material, int queue)> tops = new();
+            readonly List<Material> bottoms = new();
 
             internal WaistLayers(IReadOnlyDictionary<string, Transform> bones, string actorRoot)
             {
@@ -24,7 +25,7 @@ namespace FFOne.Content
                 if (category == "shirt")
                 {
                     if (material.name.Contains("sub", StringComparison.OrdinalIgnoreCase)) return;
-                    tops.Add(material);
+                    tops.Add((material, material.rawRenderQueue));
                 }
                 else bottoms.Add(material);
             }
@@ -34,23 +35,33 @@ namespace FFOne.Content
                 if (!pelvis || tops.Count == 0 || bottoms.Count == 0) return null;
                 // Establish opaque shirt coverage before the waistband, independently
                 // of how transparent sorting ranks the two skinned bounds.
-                foreach (var material in tops) material.renderQueue = 2899;
+                foreach (var (material, _) in tops) material.renderQueue = 2899;
                 return this;
+            }
+
+            // Either garment may outlive its partner when one slot changes.
+            internal void Unbind()
+            {
+                foreach (var (material, queue) in tops)
+                {
+                    material.renderQueue = queue;
+                    material.SetVector(Waist, Vector4.zero);
+                }
+                foreach (var material in bottoms) material.SetVector(Waist, Vector4.zero);
             }
 
             internal void Apply()
             {
                 var p = pelvis.position;
                 var waist = new Vector4(p.x, p.y, p.z, Mathf.Abs(pelvis.lossyScale.x));
-                foreach (var material in tops) material.SetVector(Waist, waist);
+                foreach (var (material, _) in tops) material.SetVector(Waist, waist);
                 waist.w = -waist.w;
                 foreach (var material in bottoms) material.SetVector(Waist, waist);
             }
         }
 
-        internal static void Bind(Material material, string category, Texture2D primary,
-            Texture2D secondary, Texture2D skin, Color skinTint, Color hairTint,
-            List<(Material material, Color emission)> hairMaterials = null)
+        internal static Color? Bind(Material material, string category, Texture2D primary,
+            Texture2D secondary, Texture2D skin, Color skinTint, Color hairTint)
         {
             bool bodyPart = category is "face" or "hair" or "shirt" or "pants" or "shoes";
             string name = material.name;
@@ -65,13 +76,11 @@ namespace FFOne.Content
             {
                 material.SetTexture("_MainTex", primary);
             }
-            if (name.Contains("hair", StringComparison.OrdinalIgnoreCase))
-            {
-                var emission = material.GetColor("_Emission");
-                hairMaterials?.Add((material, emission));
-                Tint(material, hairTint, emission);
-            }
             Configure(material, category);
+            if (!name.Contains("hair", StringComparison.OrdinalIgnoreCase)) return null;
+            var emission = material.GetColor("_Emission");
+            Tint(material, hairTint, emission);
+            return emission;
         }
 
         internal static void Tint(Material material, Color tint, Color emission)

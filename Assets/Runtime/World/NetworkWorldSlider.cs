@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using FFOne.Content;
 using FFOne.Network;
@@ -37,48 +38,84 @@ namespace FFOne.World
         NetworkEntityView carrier;
         Transform support;
         Collider supportSurface;
+        readonly List<Collider> carrierColliders = new();
+        readonly List<Collider> ignoredForCarry = new();
         Matrix4x4 supportMatrix;
-        Vector3 passengerLocal;
+        Vector3? passengerLocal;
         public int SliderId => carrier && carrier.gameObject.activeInHierarchy &&
             carrier.Entity.Kind == WorldEntityKind.Transportation ? carrier.Entity.Id : 0;
         public Vector3 SliderLocalPosition => SliderId != 0 ? carrier.transform.InverseTransformPoint(Player.position) : Vector3.zero;
 
         void CarrySlider()
         {
-            if (!support)
+            if (ReferenceEquals(support, null)) return;
+            if (!support || !supportSurface || !supportSurface.enabled || !supportSurface.gameObject.activeInHierarchy ||
+                carrier && carrier.Entity.Hidden || Riding || Jumping || Ziplining)
             {
-                if (carrier) LeaveSlider();
+                LeaveSlider();
+                Moved?.Invoke(Player.position, Player.eulerAngles.y);
                 return;
             }
-            if (!supportSurface || !supportSurface.enabled || !supportSurface.gameObject.activeInHierarchy ||
-                carrier && carrier.Entity.Hidden || Riding || Jumping || Ziplining)
-            { LeaveSlider(); return; }
             var currentMatrix = support.localToWorldMatrix;
             if (currentMatrix == supportMatrix) return;
-            // Rebuilding this anchor after every physics sweep accumulates drift.
-            var destination = currentMatrix.MultiplyPoint3x4(passengerLocal);
+            // OnControllerColliderHit runs before Move commits the landing pose.
+            // Use the previous deck transform and the settled feet just once.
+            passengerLocal ??= supportMatrix.inverse.MultiplyPoint3x4(Player.position);
+            var destination = currentMatrix.MultiplyPoint3x4(passengerLocal.Value);
             var delta = destination - Player.position;
             supportMatrix = currentMatrix;
-            if (delta.sqrMagnitude > 0)
+            if (delta.sqrMagnitude == 0) return;
+
+            var before = Player.position;
+            // A server correction can move the vehicle across a cell in one
+            // frame. Don't follow it into a scene without collision geometry.
+            if (WorldTileReference.Grid(before) != WorldTileReference.Grid(destination) && !Stream.CanMoveTo(destination))
             {
-                var before = Player.position;
-                // NetworkWorldEntities syncs vehicle colliders. Animated world
-                // platforms also move in Update, before the next physics step.
-                if (carrier)
-                    NativePlayerMotor.Teleport(motor, destination);
-                else
+                LeaveSlider();
+                Moved?.Invoke(before, Player.eulerAngles.y);
+                return;
+            }
+            var flags = MovePassenger(delta);
+            if (RevertUncoveredStep(before))
+                LeaveSlider();
+            else if ((flags & CollisionFlags.Above) != 0 && destination.y - Player.position.y > motor.skinWidth)
+                LeaveSlider();
+            else if ((Player.position - destination).sqrMagnitude > motor.skinWidth * motor.skinWidth)
+                UpdatePassengerFooting();
+
+            Stream.Anchor = Player.position;
+            Moved?.Invoke(Player.position, Player.eulerAngles.y);
+        }
+
+        CollisionFlags MovePassenger(Vector3 delta)
+        {
+            // An animated chassis or world platform can move independently of
+            // the actor transforms synchronized by NetworkWorldEntities.
+            if (!carrier || carrier.IsNpc) Physics.SyncTransforms();
+            if (!carrier) return motor.Move(delta);
+
+            // NetworkWorldEntities has already placed the vehicle at the end of
+            // the step. Sweep through its own geometry, then restore the deck
+            // before probing the footing or applying the player's walking input.
+            try
+            {
+                foreach (var part in carrierColliders)
                 {
-                    Physics.SyncTransforms();
-                    motor.Move(delta);
-                    // A wall may push the rider off a passing platform.
-                    if ((Player.position - destination).sqrMagnitude > motor.skinWidth * motor.skinWidth)
-                        UpdatePassengerFooting();
+                    if (!part || !part.enabled || part.isTrigger || !part.gameObject.activeInHierarchy ||
+                        Physics.GetIgnoreCollision(motor, part)) continue;
+                    Physics.IgnoreCollision(motor, part);
+                    ignoredForCarry.Add(part);
                 }
-                if (RevertUncoveredStep(before)) { LeaveSlider(); return; }
-                Stream.Anchor = Player.position;
-                Moved?.Invoke(Player.position, Player.eulerAngles.y);
+                return motor.Move(delta);
+            }
+            finally
+            {
+                foreach (var part in ignoredForCarry)
+                    if (part && motor) Physics.IgnoreCollision(motor, part, false);
+                ignoredForCarry.Clear();
             }
         }
+
         void UpdatePassengerFooting()
         {
             // The centre ray misses a lip that still supports the capsule.
@@ -127,11 +164,19 @@ namespace FFOne.World
             if (next != support)
             {
                 carrier = platform;
+                carrierColliders.Clear();
+                if (carrier) carrier.GetComponentsInChildren(true, carrierColliders);
                 support = next;
-                passengerLocal = next.InverseTransformPoint(Player.position);
+                passengerLocal = null;
                 supportMatrix = next.localToWorldMatrix;
             }
         }
-        void LeaveSlider() { carrier = null; support = null; supportSurface = null; }
+        void LeaveSlider()
+        {
+            carrierColliders.Clear();
+            carrier = null;
+            support = null;
+            supportSurface = null;
+        }
     }
 }

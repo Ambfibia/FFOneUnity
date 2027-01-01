@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using FFOne.Tutorial;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -10,17 +12,33 @@ namespace FFOne.Content
     internal sealed class NativeSwordTrail : IDisposable
     {
         const int EdgeCount = 30;
+        const string ShaderAddress = "World/Particle";
+        const string TextureAddress = "map/shared/effects/textures/swordtail";
         readonly Vector3[] vertices = new Vector3[EdgeCount * 2];
         readonly Transform root;
         readonly Mesh mesh;
         readonly Material material;
         Transform top, bottom;
 
+        internal static async Task PreloadAsync(CancellationToken token)
+        {
+            var shader = ContentAssets.GetAsync<Shader>(ShaderAddress, token);
+            var texture = ContentAssets.GetAsync<Texture2D>(TextureAddress, token);
+            await Task.WhenAll(shader, texture);
+            token.ThrowIfCancellationRequested();
+            Validate(shader.Result, texture.Result);
+        }
+
+        static void Validate(Shader shader, Texture2D texture)
+        {
+            if (!shader || !texture) throw new InvalidOperationException("Missing sword trail shader or texture.");
+        }
+
         internal NativeSwordTrail(Transform parent)
         {
-            var shader = ContentAssets.Load<Shader>("World/Particle");
-            var texture = ContentAssets.Load<Texture2D>("map/shared/effects/textures/swordtail");
-            if (!shader || !texture) throw new InvalidOperationException("Missing sword trail shader or texture.");
+            var shader = ContentAssets.Load<Shader>(ShaderAddress);
+            var texture = ContentAssets.Load<Texture2D>(TextureAddress);
+            Validate(shader, texture);
             material = new Material(shader) { name = "Sword trail", mainTexture = texture };
             material.SetColor("_TintColor", new Color(1, .73f, .95f, 1));
             material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);

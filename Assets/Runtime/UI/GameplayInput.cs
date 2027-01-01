@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json.Linq;
+using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.DualShock;
@@ -14,7 +15,8 @@ namespace FFOne.UI
     {
         Up, Down, RightTurn, LeftTurn, Right, Left, Jump,
         NanoBook, Inventory, Journal, Email, WorldMap, Menu, Escape, Option,
-        FreeCamera, Fire1, Fire2, NanoCharge, Nano1, Nano2, Nano3, VehicleToggle, WeaponChange, AutoRun, CameraUp, CameraDown, CameraLeft, CameraRight, ZoomIn, ZoomOut, CameraFocus
+        FreeCamera, Fire1, Fire2, NanoCharge, Nano1, Nano2, Nano3, VehicleToggle, WeaponChange, AutoRun,
+        CameraUp, CameraDown, CameraLeft, CameraRight, ZoomIn, ZoomOut, CameraFocus, CycleMission, ToggleClock, PhotoMode
     }
 
     // B doubles as Back. Only suppress that physical button, including when rebound.
@@ -123,54 +125,83 @@ namespace FFOne.UI
             return actions[(int)action];
         }
 
-        internal static UnityEngine.Vector2 PadLook(float delta, float sensitivity, bool invert, out float horizontal)
+        // Relative pointer motion is measured in pixels. A key, button or stick
+        // supplies a turn rate, which is integrated once per frame.
+        internal static (Vector2 pixels, Vector2 held) CameraAxes(bool readMouse, bool isometric = false)
         {
-            float Axis(GameplayAction action)
+            Vector2 pixels = default, held = default;
+            Read(GameplayAction.CameraRight, Vector2.right);
+            Read(GameplayAction.CameraLeft, Vector2.left);
+            Read(GameplayAction.CameraUp, Vector2.up);
+            Read(GameplayAction.CameraDown, Vector2.down);
+            return (pixels, held);
+
+            void Read(GameplayAction action, Vector2 direction)
             {
-                float value = 0;
-                foreach (var control in Action(action).controls)
-                    if (control is ButtonControl button && control.device is Gamepad && IsAvailable(control))
-                        value = UnityEngine.Mathf.Max(value, button.ReadValue());
-                return value;
+                var input = Action(action);
+                if (!input.enabled) return;
+                float rate = 0, motion = 0;
+                foreach (var control in input.controls)
+                {
+                    if (control is not AxisControl axis || !IsAvailable(action, control)) continue;
+                    if (control.device is Mouse mouse && control.parent == mouse.delta)
+                    {
+                        if (readMouse) motion = Mathf.Max(motion, axis.ReadValue());
+                        continue;
+                    }
+                    float value = isometric && control is ButtonControl button && control.parent is StickControl
+                        ? MovementValue(button, true) : Mathf.Clamp01(axis.ReadValue());
+                    rate = Mathf.Max(rate, value);
+                }
+                pixels += direction * motion;
+                held += direction * rate;
             }
-            float scale = UnityEngine.Mathf.Clamp(sensitivity, 1, 10) * .2f * delta;
-            horizontal = Axis(GameplayAction.CameraRight) - Axis(GameplayAction.CameraLeft);
-            return new UnityEngine.Vector2(horizontal * 90 * scale,
-                (Axis(GameplayAction.CameraUp) - Axis(GameplayAction.CameraDown)) * (invert ? 60 : -60) * scale);
         }
 
-        internal static int FocusWheelStep()
+        internal static (Vector2 mouse, Vector2 rate) Look(bool readMouse, float delta, float sensitivity,
+            bool invertMouse, float padSensitivity, bool invertPad, out float horizontal)
         {
-            if (Mouse.current == null || !Map.enabled) return 0;
-            float scroll = Mouse.current.scroll.y.ReadValue();
-            return scroll > 0 ? -1 : scroll < 0 ? 1 : 0;
+            var (pixels, held) = CameraAxes(readMouse);
+            horizontal = held.x;
+            float scale = Mathf.Clamp(padSensitivity, 1, 10) * .2f * delta;
+            return (World.LegacyGameplayCameraInput.Look(pixels, sensitivity, invertMouse),
+                new Vector2(held.x * 90, held.y * (invertPad ? 60 : -60)) * scale);
         }
+
+        internal static int FocusWheelStep() => Math.Sign(ZoomInput(true).steps);
 
         internal static float CameraDistance(float distance, float delta, bool allowMouse = true, bool focusLocked = false)
+        {
+            var (steps, held) = ZoomInput(allowMouse);
+            return World.LegacyGameplayCameraInput.Zoom(distance, focusLocked ? 0 : steps, held, delta);
+        }
+
+        static (float steps, int held) ZoomInput(bool allowMouse)
         {
             float steps = 0;
             int held = 0;
             Read(GameplayAction.ZoomIn, -1);
             Read(GameplayAction.ZoomOut, 1);
-            return World.LegacyGameplayCameraInput.Zoom(distance, steps, held, delta);
+            return (steps, held);
 
             void Read(GameplayAction action, int direction)
             {
                 var input = Action(action);
                 if (!input.enabled) return;
+                bool pressed = false;
                 foreach (var control in input.controls)
                 {
                     if (!allowMouse && control.device is Mouse) continue;
-                    if (!IsAvailable(control) || control.device is Gamepad pad && !PadShortcutAllowed(action, pad, control)) continue;
+                    if (!IsAvailable(action, control)) continue;
                     // Scroll directions are synthetic axes. Buttons and triggers stay held across frames.
                     if (control is AxisControl axis && control.device is Mouse mouse && control.parent == mouse.scroll)
                     {
-                        if (focusLocked) continue;
                         float value = axis.ReadValue();
                         if (value > 0) steps += direction * WheelSteps(value);
                     }
-                    else if (control is ButtonControl button && button.isPressed) held += direction;
+                    else if (control is ButtonControl button && button.isPressed) pressed = true;
                 }
+                if (pressed) held += direction;
             }
         }
 
@@ -231,12 +262,17 @@ namespace FFOne.UI
                 float value = 0;
                 foreach (var control in input.controls)
                 {
-                    if (control is not ButtonControl button || !IsAvailable(control)) continue;
+                    if (!IsAvailable(action, control)) continue;
+                    if (control is not ButtonControl button)
+                    {
+                        if (control is AxisControl axisControl && axisControl.ReadValue() > 0) value = 1;
+                        continue;
+                    }
                     // Reserve the modified stick for the camera before merging
                     // axes, so a diagonal flick cannot move the player or mask WASD.
                     if (isometric && control.device is Gamepad pad && pad.leftShoulder.isPressed &&
                         button.parent is StickControl) continue;
-                    if (vehicle && control.device is Gamepad && (action == GameplayAction.Up || action == GameplayAction.Down))
+                    if (vehicle && button.parent is StickControl && (action == GameplayAction.Up || action == GameplayAction.Down))
                         continue;
                     float axis = MovementValue(button, vehicle);
                     if (axis > 0 && button.parent is StickControl) stick = true;
@@ -246,100 +282,87 @@ namespace FFOne.UI
             }
         }
 
-        internal static bool VehicleActionPressed(GameplayAction action)
-        {
-            var input = Action(action);
-            if (!input.enabled) return false;
-            foreach (var control in input.controls)
-            {
-                if (control is not ButtonControl button || !button.wasPressedThisFrame || !IsAvailable(control)) continue;
-                if (button.device is Gamepad pad && (button == pad.rightTrigger || button == pad.leftTrigger ||
-                    !PadShortcutAllowed(action, pad, button))) continue;
-                return true;
-            }
-            return false;
-        }
-
         internal static bool Held(GameplayAction action)
         {
             var input = Action(action);
-            if (action > GameplayAction.Left || waitingForNeutral.Count == 0) return input.IsPressed();
-            return input.controls.Any(control => IsAvailable(control) && control is ButtonControl button && button.isPressed);
+            if (!input.enabled || !input.IsPressed()) return false;
+            if (input.activeControl is { } active && IsAvailable(action, active)) return true;
+            foreach (var control in input.controls)
+                if (control is ButtonControl { isPressed: true } && IsAvailable(action, control)) return true;
+            return false;
         }
+
+        internal static bool ShiftedAction(string name) => name is "ZoomIn" or "ZoomOut" or "AutoRun";
+        internal static bool IsFallback(string name) => name is "CycleMission" or "ToggleClock" or "PhotoMode";
 
         // The shifted defaults share three physical controls. An unrelated custom
         // binding (for example changing autorun to a face button) stays a single press.
         internal static bool PadShortcutAllowed(GameplayAction action, Gamepad pad, InputControl control)
         {
             if (control != pad.leftStickButton && control != pad.dpad.up && control != pad.dpad.down) return true;
-            return action switch
-            {
-                GameplayAction.ZoomIn or GameplayAction.ZoomOut or GameplayAction.AutoRun => pad.leftShoulder.isPressed,
-                GameplayAction.VehicleToggle or GameplayAction.WorldMap or GameplayAction.Email => !pad.leftShoulder.isPressed,
-                _ => true
-            };
+            return ShiftedAction(Action(action).name) == pad.leftShoulder.isPressed;
         }
 
-        internal static bool Pressed(GameplayAction action)
+        static bool IsAvailable(GameplayAction action, InputControl control) =>
+            control.device is not Gamepad pad ||
+            !waitingForNeutral.Contains(pad) && PadShortcutAllowed(action, pad, control);
+
+        // Optional HUD shortcuts yield to an explicit binding on the same
+        // physical control, including overrides applied outside the options UI.
+        static bool HasBinding(InputControl control)
         {
-            var input = Action(action);
-            if (action is not (GameplayAction.AutoRun or GameplayAction.VehicleToggle or GameplayAction.WorldMap
-                or GameplayAction.Email or GameplayAction.Inventory)) return input.WasPressedThisFrame();
-            if (!input.enabled) return false;
-            if (input.activeControl?.device is Mouse && input.WasPressedThisFrame()) return true;
-            foreach (var control in input.controls)
+            foreach (var other in Map.actions)
             {
-                if (!IsAvailable(control) || control is not ButtonControl button) continue;
-                if (control.device is Gamepad pad)
-                {
-                    // Evaluate the modifier on the device that owns the press. Keyboard and
-                    // mouse shortcuts remain independent even if a controller is connected.
-                    if (!PadShortcutAllowed(action, pad, control)) continue;
-                    if (pad is DualSenseGamepadHID dualSense && button == pad.selectButton)
-                        button = dualSense.touchpadButton;
-                }
-                if (button.wasPressedThisFrame) return true;
+                if (!other.enabled || IsFallback(other.name) || !other.controls.ContainsReference(control)) continue;
+                if (control.device is not Gamepad || !ShiftedAction(other.name)) return true;
             }
             return false;
         }
 
-        internal static bool NanoPressed(GameplayAction action, NanoSummonGuard guard, bool withdrawing)
+        enum PressContext { Gameplay, Gamepad, Window, Vehicle }
+
+        internal static bool VehicleActionPressed(GameplayAction action) => ReadPress(action, PressContext.Vehicle);
+        internal static bool Pressed(GameplayAction action) => ReadPress(action, PressContext.Gameplay);
+        internal static bool PressedOnGamepad(GameplayAction action) => ReadPress(action, PressContext.Gamepad);
+        internal static bool WindowShortcut(GameplayAction action) => ReadPress(action, PressContext.Window);
+        internal static bool NanoPressed(GameplayAction action, NanoSummonGuard guard, bool withdrawing) =>
+            ReadPress(action, PressContext.Gameplay, withdrawing ? default : guard);
+
+        static bool ReadPress(GameplayAction action, PressContext context, NanoSummonGuard guard = default)
         {
             var input = Action(action);
-            if (!input.WasPressedThisFrame()) return false;
-            double now = UnityEngine.Time.unscaledTimeAsDouble;
-            if (withdrawing || input.activeControl is { } active && IsAvailable(active) && !guard.Blocks(active, now))
-                return true;
-            // A tap can finish within one frame. Also check for a keyboard press
-            // in the same frame as the blocked gamepad control.
+            if (!input.enabled) return false;
+            bool pressed = input.WasPressedThisFrame();
+            if (!pressed && action != GameplayAction.Inventory) return false;
+            // A tap can finish within one update. In that case activeControl is
+            // null. A second device may also have pressed the same action.
             foreach (var control in input.controls)
-                if (control is ButtonControl button && button.wasPressedThisFrame && IsAvailable(button) &&
-                    !guard.Blocks(button, now)) return true;
+            {
+                if (control.device is Gamepad pad)
+                {
+                    if (!IsAvailable(action, control) || guard.Blocks(control, Time.unscaledTimeAsDouble)) continue;
+                    // Select isn't used by window navigation. It still toggles the inventory.
+                    if (context == PressContext.Window && control != pad.selectButton) continue;
+                    if (context == PressContext.Vehicle && (control == pad.rightTrigger || control == pad.leftTrigger)) continue;
+                    if (action == GameplayAction.Inventory && pad is DualSenseGamepadHID dualSense && control == pad.selectButton)
+                    {
+                        if (dualSense.touchpadButton.wasPressedThisFrame) return true;
+                        continue;
+                    }
+                }
+                else if (context == PressContext.Gamepad || context == PressContext.Window && control.device is Mouse) continue;
+                if (!pressed || control != input.activeControl && control is not ButtonControl { wasPressedThisFrame: true }) continue;
+                if (!IsFallback(input.name) || !HasBinding(control)) return true;
+            }
             return false;
         }
 
-        internal static bool PressedOnGamepad(GameplayAction action)
+        internal static Gamepad ActivePad => Gamepad.current is Gamepad pad && !waitingForNeutral.Contains(pad) ? pad : null;
+        internal static bool Released(GameplayAction action)
         {
             var input = Action(action);
-            return input.WasPressedThisFrame() && input.activeControl?.device is Gamepad;
+            return input.enabled && input.WasReleasedThisFrame();
         }
-
-        internal static bool CycleMissionPressed()
-        {
-            if (ActivePad is { } pad && pad.leftShoulder.isPressed && pad.dpad.left.wasPressedThisFrame)
-                return Map.enabled;
-
-            var key = Keyboard.current?.tKey;
-            if (key?.wasPressedThisFrame != true || !Map.enabled) return false;
-            // A player may already use T as a primary or alternate gameplay binding.
-            foreach (var action in Map.actions)
-                if (action.controls.ContainsReference(key)) return false;
-            return true;
-        }
-
-        internal static Gamepad ActivePad => Gamepad.current is Gamepad pad && !waitingForNeutral.Contains(pad) ? pad : null;
-        static bool IsAvailable(InputControl control) => control.device is not Gamepad pad || !waitingForNeutral.Contains(pad);
-        internal static bool Released(GameplayAction action) => Action(action).WasReleasedThisFrame();
 
         internal static void Apply(JObject committed)
         {

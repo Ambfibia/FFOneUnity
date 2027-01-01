@@ -22,7 +22,7 @@ namespace FFOne.UI
         Transform previous;
         readonly Dictionary<GameObject, int> originalLayers = new();
         readonly List<Renderer> renderers = new();
-        const int Layer = 29;
+        const int Layer = CameraLayers.Portrait;
         Camera camera;
         RenderTexture target, composite;
         Material compositor;
@@ -66,7 +66,8 @@ namespace FFOne.UI
             camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = Color.clear;
             camera.cullingMask = 1 << Layer; camera.fieldOfView = 45;
             camera.nearClipPlane = worldOrbit.HasValue ? .3f : .2f;
-            camera.farClipPlane = 5; camera.depth = -20; camera.allowHDR = false;
+            camera.farClipPlane = 5; camera.depth = -20;
+            PreviewRenderQuality.Configure(camera);
             target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32) { name = image.name };
             target.Create(); camera.targetTexture = target;
             var shader = includeEffects ? Resources.Load<Shader>("StationPortraitComposite") : null;

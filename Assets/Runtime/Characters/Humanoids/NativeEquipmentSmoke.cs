@@ -218,8 +218,9 @@ namespace FFOne.Content
         {
             foreach (var (slot, id) in new[] { (0, weapon), (1, shirt), (2, 653), (3, 653), (4, hat), (6, back) })
                 character.Equipment[slot] = new EquipmentItem { ItemType = slot, ItemId = id, Option = 1 };
-            await NativeAvatarPreview.PreloadAsync(character);
-            avatar.Apply(character, true);
+            using var change = new NativeAvatarPreview.OutfitChange(avatar, character);
+            await change.PreloadAsync(default);
+            avatar.Apply(change, true);
             string label = $"{character.Style.Gender}-{weapon}-{shirt}-{back}";
             if (!avatar.IsReady || !string.IsNullOrEmpty(avatar.LastError))
                 throw new InvalidDataException(label + " " + avatar.LastError);

@@ -21,7 +21,7 @@ namespace FFOne.UI
             var follow = Quaternion.Euler(LegacyGameplayCameraInput.DefaultPitch, world.Heading, 0);
             await Wait(() => Quaternion.Angle(camera.transform.rotation, follow) < .1f, "race camera returned to the player");
             var direction = Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up).normalized;
-            var approach = pod.WorldCenter - direction * Mathf.Max(3.4f, pod.Radius + 1.5f) - camera.transform.right * 1.5f;
+            var approach = pod.WorldCenter - direction * Mathf.Max(3.4f, pod.Volume.bounds.extents.x + 1.5f) - camera.transform.right * 1.5f;
             var point = WorldCoordinates.ToServer(approach - Vector3.up * .7f);
             await frontend.LiveMoveTo(point.x, point.y, point.z);
             await Frames(10);

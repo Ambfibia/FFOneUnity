@@ -12,16 +12,39 @@ namespace FFOne.Content
     [DefaultExecutionOrder(100)]
     public sealed partial class NativeAvatarPreview : MonoBehaviour
     {
-        static JObject rigCatalog, items, textureCatalog, customization;
-        readonly List<Material> ownedMaterials = new();
+        static JObject rigCatalog, customization;
+        static Dictionary<(string category, int id), JToken> items;
+        static Dictionary<string, string> texturePaths;
+
+        static Dictionary<(string, int), JToken> IndexItems(JObject catalog) =>
+            catalog["items"].ToDictionary(row => ((string)row["category"], (int)row["itemNumber"]));
+
+        static Dictionary<string, string> IndexTextures(JObject catalog) =>
+            catalog["textures"].ToDictionary(row => (string)row["trueName"],
+                row => (string)row["nativeAsset"]?["path"], StringComparer.Ordinal);
+
+        static JToken BodyItem(string category, int id) =>
+            items.GetValueOrDefault((category == "hair" ? "head" : category, id));
+
+        readonly List<Material> hnpcMaterials = new();
         readonly List<GameObject> displayedParts = new();
+        readonly List<Renderer> weaponRenderers = new();
+        ContentAssets.Scope appearanceAssets;
+        World.NetworkEntityView replica;
         GameObject actor;
         SkirtPose skirtPose;
+        GroundLegPose legPose;
+        float heelHeight;
+        internal bool AdaptFeet { get; set; }
+        internal bool FixSkirt { get; set; }
         NativeAvatarMaterials.WaistLayers waistLayers;
         HairPose hairPose;
         FaceBlink blink;
-        List<(Material material, Color emission)> previewHair;
-        Material previewIris;
+        PlayerPart[] playerParts;
+        Texture2D playerSkin;
+        (int height, int body) bodyShape;
+        int hairColor, eyeColor;
+        bool previewing;
         Transform leftFoot, rightFoot, head;
         Vector3 headForward;
         Transform lookTarget;
@@ -55,213 +78,272 @@ namespace FFOne.Content
 
         public void Apply(CharacterInfo character) => Apply(character, false);
 
-        internal void ApplyDraftTints(CharacterStyle style)
+        internal void ApplyDraftTints(CharacterStyle style) => ApplyTints(style, ColorAt("hair", style.HairColor));
+
+        void ApplyTints(CharacterStyle style, Color color)
         {
-            if (previewHair != null)
+            if (playerParts == null) return;
+            if (hairColor != style.HairColor)
             {
-                var color = ColorAt("hair", style.HairColor);
-                foreach (var (material, emission) in previewHair)
-                    NativeAvatarMaterials.Tint(material, color, emission);
+                foreach (var part in playerParts)
+                {
+                    if (part.HairTints == null) continue;
+                    foreach (var (material, emission) in part.HairTints)
+                        NativeAvatarMaterials.Tint(material, color, emission);
+                }
+                hairColor = style.HairColor;
             }
-            if (previewIris) previewIris.SetVector("_IrisTint", UI.ColorPalette.Tint(style.EyeColor));
+            var iris = playerParts[(int)PartSlot.Face].Iris;
+            if (iris && eyeColor != style.EyeColor) iris.SetVector("_IrisTint", UI.ColorPalette.Tint(style.EyeColor));
+            eyeColor = style.EyeColor;
         }
 
         internal void Apply(CharacterInfo character, bool previewPose)
         {
             if (character == null) { Clear(); return; }
+            using var change = new OutfitChange(this, character);
+            Apply(change, previewPose);
+        }
+
+        internal void Apply(OutfitChange change, bool previewPose)
+        {
             GameObject candidate = null;
-            GameObject hair = null;
-            NativeAvatarMaterials.WaistLayers nextWaist = null;
-            FaceBlink nextBlink = null;
-            var nextHairMaterials = previewPose ? new List<(Material, Color)>() : null;
-            Material nextIris = null;
-            var pendingParts = new List<GameObject>();
-            var pendingMaterials = new List<Material>();
+            bool published = false;
             try
             {
-                rigCatalog ??= Read("characters/player/shared/player_rig_contract");
-                items ??= Read("data/character_creation/avatar_items");
-                textureCatalog ??= Read("data/character_creation/runtime_textures");
-                customization ??= Read("data/character_creation/customization");
+                if (change.Gender == null)
+                {
+                    rigCatalog ??= Read("characters/player/shared/player_rig_contract");
+                    items ??= IndexItems(Read("data/character_creation/avatar_items"));
+                    texturePaths ??= IndexTextures(Read("data/character_creation/runtime_textures"));
+                    customization ??= Read("data/character_creation/customization");
+                    change.Describe();
+                }
+                var character = change.Character;
                 var style = character.Style;
-                string gender = style.Gender == 1 ? "male" : style.Gender == 2 ? "female" : throw new InvalidDataException("Unknown avatar gender: " + style.Gender);
-                var rig = rigCatalog["genders"]!.Single(g => (string)g["gender"] == gender);
-                string actorRootPath = (string)rig["nodes"]!.Single(n => (int)n["actorBoneIndex"]! == 0)["fullPath"];
-                bool reuse = actor && actorGender == gender;
-                candidate = reuse ? actor : Instantiate(Load<GameObject>((string)rig["skeletonGlb"]), transform, false);
-                candidate.name = "Avatar " + character.Uid;
-                var bones = reuse ? actorBones : candidate.GetComponentsInChildren<Transform>(true)
-                    .ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
-                nextWaist = new NativeAvatarMaterials.WaistLayers(bones, actorRootPath);
-                var parts = new[] {
-                    ("face", style.FaceStyle), ("hair", style.HairStyle),
-                    ("shirt", AppearanceItem(character, 1)), ("pants", AppearanceItem(character, 2)), ("shoes", AppearanceItem(character, 3))
-                };
-                var (faceVariant, hairVariant, showGlasses) = PlayerHatPolicy(character);
-                var skin = ResolveTexture(gender == "male" ? "m_skin" : "f_skin");
-                var skinColor = ColorAt("skin", style.SkinColor);
-                var hairColor = ColorAt("hair", style.HairColor);
-                foreach (var (category, itemId) in parts)
+                bool newRig = change.SkeletonPath != null;
+                var hairTint = ColorAt("hair", style.HairColor);
+                if (newRig)
                 {
-                    if (category == "hair" && hairVariant == 0) continue;
-                    var choice = rig["creatorChoices"]!.FirstOrDefault(c => (string)c["appearanceCategory"] == category && (int)c["itemNumber"]! == itemId);
-                    var item = items["items"]!.SingleOrDefault(x => (string)x["category"] == (category == "hair" ? "head" : category) && (int)x["itemNumber"]! == itemId);
-                    var visual = item?[gender];
-                    bool emptyApparel = UsesBaseApparel(category, itemId, visual);
-                    if (visual == null && !emptyApparel) throw new InvalidDataException($"Missing accepted {gender} {category} item {itemId}.");
-                    string path = emptyApparel ? EmptyApparelModel(gender, category) : (string)choice?["glb"];
-                    string exactRoute = emptyApparel ? null : (string)choice?["exactRoute"];
-                    var variant = HatBodyModel(visual, category, faceVariant, hairVariant);
-                    if (variant != null)
-                    {
-                        path = (string)variant["nativeAsset"]["path"];
-                        exactRoute = (string)variant["exactRoute"];
-                    }
-                    if (!emptyApparel && choice == null && (category == "shirt" || category == "pants" || category == "shoes"))
-                    {
-                        // Many gameplay items reuse a creator mesh with a different texture. Resolve
-                        // the complete item table, retaining its explicit source route.
-                        var models = visual["models"] as JArray;
-                        if ((string)visual["modelStatus"] == "verified_unique" && models?.Count == 1)
-                        { path = (string)models[0]["nativeAsset"]?["path"]; exactRoute = (string)models[0]["exactRoute"]; }
-                    }
-                    var partContract = exactRoute == null ? null : rig["creatorParts"]!.SingleOrDefault(p => (string)p["exactRoute"] == exactRoute);
-                    if (string.IsNullOrEmpty(path))
-                        throw new InvalidDataException($"No accepted {gender} {category} model for ID {itemId} ({exactRoute ?? "unresolved model"}).");
-                    var prefab = Load<GameObject>(path);
-                    var part = Instantiate(prefab, candidate.transform, false);
-                    if (category == "hair") hair = part;
-                    part.SetActive(false);
-                    pendingParts.Add(part);
-                    var textureName = emptyApparel ? EmptyApparelTexture(gender) : (string)(visual["primaryTexture"] as JObject)?["trueName"];
-                    Texture2D whiteIris = null, closedEyes = null;
-                    if (category == "face")
-                    {
-                        if (UI.ColorPalette.IsCustom(style.EyeColor))
-                            whiteIris = Load<Texture2D>(BodyTexturePath(category, visual, textureName + "_j"));
-                        textureName += EyeTextureSuffix(style.EyeColor);
-                        string blinkPath = BlinkTexturePath(textureName);
-                        if (blinkPath != null) closedEyes = Load<Texture2D>(blinkPath);
-                    }
-                    if (category == "hair") textureName += "_a";
-                    string texturePath = BodyTexturePath(category, emptyApparel ? null : visual, textureName);
-                    Texture2D primary = texturePath == null ? null : Load<Texture2D>(texturePath);
-                    if (partContract == null) BindSharedRig(part, bones, actorRootPath);
-                    else foreach (var renderer in part.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                    {
-                        // The imported primitive sits under its original renderer node. Hair meshes retain
-                        // modeling-tool names such as 'Editable Poly'; these are not renderer identities.
-                        string rendererIdentity = renderer.transform.parent.name;
-                        var remap = partContract["skins"]!.SingleOrDefault(s => (string)s["rendererTrueName"] == rendererIdentity);
-                        if (remap == null) throw new InvalidDataException("Missing accepted skin remap: " + rendererIdentity);
-                        var sourcePaths = remap["gltfJointPaths"]!.Select(p => (string)p).ToArray();
-                        var actorPaths = remap["actorBonePaths"]!.Select(p => (string)p).ToArray();
-                        if (sourcePaths.Length != renderer.bones.Length || actorPaths.Length != renderer.bones.Length)
-                            throw new InvalidDataException("Accepted skin remap joint count differs: " + renderer.sharedMesh.name);
-                        renderer.bones = renderer.bones.Select((b, index) => {
-                            if (RelativePath(b, part.transform) != sourcePaths[index])
-                                throw new InvalidDataException("Accepted skin remap joint order differs: " + renderer.sharedMesh.name);
-                            string actorPath = actorPaths[index];
-                            if (!bones.TryGetValue(actorPath, out var match)) throw new InvalidDataException("Missing actor bone: " + actorPath);
-                            return match;
-                        }).ToArray();
-                        renderer.rootBone = bones[actorRootPath];
-                        renderer.updateWhenOffscreen = true;
-                    }
-                    foreach (var renderer in part.GetComponentsInChildren<Renderer>(true))
-                    {
-                        var replacements = renderer.sharedMaterials.Select(source => {
-                            var material = new Material(source);
-                            pendingMaterials.Add(material);
-                            NativeAvatarMaterials.Bind(material, category, primary, null, skin, skinColor, hairColor, nextHairMaterials);
-                            if (!emptyApparel) nextWaist.Add(material, category);
-                            if (category == "face" && material.GetTexture("_MainTex") == primary)
-                            {
-                                if (whiteIris && material.HasProperty("_IrisTint"))
-                                {
-                                    material.SetTexture("_IrisWhite", whiteIris);
-                                    material.SetVector("_IrisTint", UI.ColorPalette.Tint(style.EyeColor));
-                                    nextIris = material;
-                                }
-                                if (closedEyes) nextBlink = new FaceBlink(material, textureName, closedEyes);
-                            }
-                            return material;
-                        }).ToArray();
-                        renderer.sharedMaterials = replacements;
-                    }
+                    change.RigAssets ??= new ContentAssets.Scope();
+                    candidate = Instantiate(Load<GameObject>(change.SkeletonPath, change.RigAssets), transform, false);
+                    InstallRig(change, candidate, hairTint);
                 }
-                int weaponType = AddEquippedParts(character, gender, candidate, bones, actorRootPath, pendingParts, pendingMaterials, hairColor, showGlasses);
-                var nextSkirt = reuse ? skirtPose : SkirtPose.FromRig(bones);
-                // Capture the forward axis before Mecanim evaluates the first pose.
-                // The exported Biped head's local Z is not the character's gaze.
-                bones.TryGetValue(actorRootPath + Spine + "/Bip01 Head", out var nextHead);
-                var forward = !reuse && nextHead ? nextHead.InverseTransformDirection(transform.forward) : headForward;
-                var nextHair = reuse ? hairPose : nextHead ? new HairPose(nextHead, forward) : null;
-                NativePlayerAnimator nextAnimation;
-                if (reuse) nextAnimation = playerAnimation;
-                else
-                {
-                    var legacy = candidate.GetComponent<Animation>();
-                    if (legacy) { legacy.enabled = false; Release(legacy); }
-                    nextAnimation = candidate.AddComponent<NativePlayerAnimator>();
-                    nextAnimation.Configure(gender, style.Height, style.Body);
-                    nextAnimation.VoiceCue = PlayMotionVoice;
-                }
-                nextAnimation.SetBodyShape(style.Height, style.Body);
-                if (previewPose) nextAnimation.Play(PreviewStance(weaponType), true);
-                foreach (var node in candidate.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
-                if (!reuse && actor)
-                {
-                    if (playerAnimation) playerAnimation.SourceSound -= PlayMotionSound;
-                    actor.SetActive(false);
-                    Release(actor);
-                }
-                else foreach (var part in displayedParts) { part.SetActive(false); Release(part); }
-                waistLayers = nextWaist.Bind();
-                foreach (var material in ownedMaterials) if (material) Release(material);
-                displayedParts.Clear(); displayedParts.AddRange(pendingParts);
-                ownedMaterials.Clear(); ownedMaterials.AddRange(pendingMaterials);
-                if (skirtPose != nextSkirt) skirtPose?.Dispose();
-                actor = candidate; actorGender = gender; playerAnimation = nextAnimation; actorBones = bones; skirtPose = nextSkirt;
+                else if (change.HasChanges)
+                    BuildParts(change, actor, actorBones, playerSkin, hairTint);
+
+                // All replacements are ready, including the face and hair variants
+                // required by the new hat. The previous look survives a failed bind.
+                published = true;
+                if (!newRig && bodyShape != (style.Height, style.Body))
+                    playerAnimation.SetBodyShape(style.Height, style.Body);
+                bodyShape = (style.Height, style.Body);
                 maleVoice = character.MaleVoice;
-                hairPose = nextHair;
-                hairPose?.Bind(hair);
-                blink = nextBlink;
-                previewHair = nextHairMaterials;
-                previewIris = nextIris;
-                HnpcWeaponIdle = null;
-                if (!reuse)
-                {
-                    playerAnimation.SourceSound += PlayMotionSound;
-                    head = nextHead;
-                    headForward = forward;
-                    ResetHeadTracking();
-                    BindStance();
-                }
-                skirtPose?.BindGarment(displayedParts);
-                foreach (var part in displayedParts)
-                {
-                    part.SetActive(true);
-                    if (part.transform.parent != actor.transform) PlayAttachmentLoops(part);
-                }
-                FinishPose();
-                playerAnimation.BindWeaponTrail(this, weaponType);
-                ready = actor.GetComponentsInChildren<Renderer>(true).Length > 0;
+                bool weaponChanged = change.Parts[(int)PartSlot.Weapon] != null;
+                if (change.HasChanges) PublishParts(change);
+                ApplyTints(style, hairTint);
+                int weaponType = playerParts[(int)PartSlot.Weapon].EquipType;
+                if (previewPose && (weaponChanged || !previewing)) playerAnimation.Play(PreviewStance(weaponType), true);
+                previewing = previewPose;
+                if (change.HasChanges) FinishPose();
+                if (weaponChanged) playerAnimation.BindWeaponTrail(this, weaponType);
                 LastError = null;
-                RestorePersonalVehicle();
-                if (WeaponHolstered || ziplinePresentation || launcherPresentation || ComputerId != 0) SetWeaponVisible(false);
-                if (!reuse && ComputerId != 0) PlayLocomotion("inven", true);
-                if (!reuse && launcherPresentation) PlayLocomotion("luncher", true);
+                if (newRig) RestorePersonalVehicle();
+                if (weaponChanged) RefreshWeaponVisibility();
+                if (newRig && ComputerId != 0) PlayLocomotion("inven", true);
+                if (newRig && launcherPresentation) PlayLocomotion("luncher", true);
             }
             catch (Exception exception)
             {
-                if (waistLayers == nextWaist) waistLayers = null;
-                foreach (var part in pendingParts) if (part) { part.SetActive(false); Release(part); }
-                foreach (var material in pendingMaterials) if (material) Release(material);
-                if (candidate && candidate != actor) { candidate.SetActive(false); Release(candidate); }
+                if (published || candidate && candidate == actor) Clear();
+                else if (candidate) { candidate.SetActive(false); Release(candidate); }
                 LastError = exception.Message;
                 Debug.LogWarning("FFOne avatar preview: " + LastError, this);
             }
+        }
+
+        void InstallRig(OutfitChange change, GameObject candidate, Color hairTint)
+        {
+            var style = change.Character.Style;
+            var skin = Load<Texture2D>(change.SkinPath, change.RigAssets);
+            candidate.name = "Avatar " + change.Character.Uid;
+            var bones = candidate.GetComponentsInChildren<Transform>(true)
+                .ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
+            foreach (var node in bones.Values) node.gameObject.layer = gameObject.layer;
+            BuildParts(change, candidate, bones, skin, hairTint);
+
+            // Capture the bind pose and head axis before Mecanim evaluates the first clip.
+            var skirt = SkirtPose.FromRig(bones);
+            bones.TryGetValue(change.ActorRoot + Spine + "/Bip01 Head", out var nextHead);
+            var forward = nextHead ? nextHead.InverseTransformDirection(transform.forward) : default;
+            var hair = nextHead ? new HairPose(nextHead, forward) : null;
+            var legacy = candidate.GetComponent<Animation>();
+            if (legacy) { legacy.enabled = false; Release(legacy); }
+            var animation = candidate.AddComponent<NativePlayerAnimator>();
+            animation.Configure(change.Gender, style.Height, style.Body);
+            animation.VoiceCue = PlayMotionVoice;
+
+            if (playerAnimation) playerAnimation.SourceSound -= PlayMotionSound;
+            skirtPose?.Dispose();
+            ClearParts();
+            if (actor) { actor.SetActive(false); Release(actor); }
+            TakeAppearanceAssets(ref change.RigAssets);
+            actor = candidate;
+            actorGender = change.Gender;
+            actorBones = bones;
+            playerSkin = skin;
+            playerParts = new PlayerPart[(int)PartSlot.Count];
+            playerAnimation = animation;
+            playerAnimation.SourceSound += PlayMotionSound;
+            skirtPose = skirt;
+            head = nextHead;
+            headForward = forward;
+            hairPose = hair;
+            HnpcWeaponIdle = null;
+            ResetHeadTracking();
+            BindStance();
+        }
+
+        static void BuildParts(OutfitChange change, GameObject rig, Dictionary<string, Transform> bones,
+            Texture2D skin, Color hairTint)
+        {
+            var style = change.Character.Style;
+            var skinTint = ColorAt("skin", style.SkinColor);
+            foreach (var part in change.Parts)
+            {
+                if (part?.ModelPath == null) continue;
+                BuildPart(part, rig, bones, change.ActorRoot, skin, skinTint, hairTint, style.EyeColor);
+            }
+        }
+
+        static void BuildPart(PlayerPart part, GameObject rig, Dictionary<string, Transform> bones, string actorRoot,
+            Texture2D skin, Color skinTint, Color hairTint, int eyeColor)
+        {
+            part.Assets ??= new ContentAssets.Scope();
+            var model = Instantiate(Load<GameObject>(part.ModelPath, part.Assets), rig.transform, false);
+            part.Instance = model;
+            model.SetActive(false);
+            foreach (var node in model.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = rig.layer;
+            if (part.Category == "shoes" && !part.BaseApparel) part.HeelHeight = GroundLegPose.HeelHeight(model);
+            if (part.SkinContract != null) BindCreatorRig(model, bones, actorRoot, part.SkinContract);
+            else if (part.Category is "hat" or "glasses" or "weapon" || part.Category == "back" && part.EquipType != 1)
+                AttachRigid(model, part.Category == "weapon" ? "rightWeapon" : part.Category, bones, actorRoot);
+            else BindSharedRig(model, bones, actorRoot);
+
+            Texture2D Texture(string path) => path == null ? null : Load<Texture2D>(path, part.Assets);
+            var primary = Texture(part.PrimaryPath);
+            var secondary = Texture(part.SecondaryPath);
+            var whiteIris = Texture(part.IrisPath);
+            var closedEyes = Texture(part.BlinkPath);
+            part.Materials = new List<Material>();
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var material = new Material(materials[i]);
+                    materials[i] = material;
+                    part.Materials.Add(material);
+                    var emission = NativeAvatarMaterials.Bind(material, part.Category, primary, secondary, skin, skinTint, hairTint);
+                    if (emission.HasValue)
+                    {
+                        part.HairTints ??= new List<(Material, Color)>();
+                        part.HairTints.Add((material, emission.Value));
+                    }
+                    if (part.Category != "face" || material.GetTexture("_MainTex") != primary) continue;
+                    if (whiteIris && material.HasProperty("_IrisTint"))
+                    {
+                        material.SetTexture("_IrisWhite", whiteIris);
+                        material.SetVector("_IrisTint", UI.ColorPalette.Tint(eyeColor));
+                        part.Iris = material;
+                    }
+                    if (closedEyes) part.Blink = new FaceBlink(material, part.FaceTexture, closedEyes);
+                }
+                renderer.sharedMaterials = materials;
+            }
+        }
+
+        static void BindCreatorRig(GameObject model, Dictionary<string, Transform> bones, string actorRoot, JToken contract)
+        {
+            foreach (var renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                // Imported primitives can have generic names. The parent is the authored renderer.
+                string identity = renderer.transform.parent.name;
+                var remap = contract["skins"].SingleOrDefault(s => (string)s["rendererTrueName"] == identity);
+                if (remap == null) throw new InvalidDataException("Missing accepted skin remap: " + identity);
+                var sourcePaths = (JArray)remap["gltfJointPaths"];
+                var actorPaths = (JArray)remap["actorBonePaths"];
+                var joints = renderer.bones;
+                if (sourcePaths.Count != joints.Length || actorPaths.Count != joints.Length)
+                    throw new InvalidDataException("Accepted skin remap joint count differs: " + renderer.sharedMesh.name);
+                for (int i = 0; i < joints.Length; i++)
+                {
+                    if (RelativePath(joints[i], model.transform) != (string)sourcePaths[i])
+                        throw new InvalidDataException("Accepted skin remap joint order differs: " + renderer.sharedMesh.name);
+                    string actorPath = (string)actorPaths[i];
+                    if (!bones.TryGetValue(actorPath, out joints[i])) throw new InvalidDataException("Missing actor bone: " + actorPath);
+                }
+                renderer.bones = joints;
+                renderer.rootBone = bones[actorRoot];
+                renderer.updateWhenOffscreen = true;
+            }
+        }
+
+        void PublishParts(OutfitChange change)
+        {
+            bool garments = change.Parts[(int)PartSlot.Shirt] != null || change.Parts[(int)PartSlot.Pants] != null;
+            bool hair = change.Parts[(int)PartSlot.Hair] != null;
+            if (garments) waistLayers?.Unbind();
+            displayedParts.Clear();
+            ready = false;
+            for (int i = 0; i < playerParts.Length; i++)
+            {
+                var replacement = change.Parts[i];
+                if (replacement != null)
+                {
+                    playerParts[i]?.Dispose();
+                    playerParts[i] = replacement;
+                    change.Parts[i] = null;
+                    if (replacement.Instance)
+                    {
+                        replacement.Instance.SetActive(true);
+                        if (replacement.Instance.transform.parent != actor.transform) PlayAttachmentLoops(replacement.Instance);
+                    }
+                }
+                var part = playerParts[i];
+                if (!part.Instance) continue;
+                displayedParts.Add(part.Instance);
+                ready |= part.Materials.Count > 0;
+            }
+            blink = playerParts[(int)PartSlot.Face].Blink;
+            heelHeight = playerParts[(int)PartSlot.Shoes].HeelHeight;
+            if (hair) hairPose?.Bind(playerParts[(int)PartSlot.Hair].Instance);
+            if (garments)
+            {
+                var shirt = playerParts[(int)PartSlot.Shirt];
+                var pants = playerParts[(int)PartSlot.Pants];
+                waistLayers = null;
+                if (!shirt.BaseApparel && !pants.BaseApparel)
+                {
+                    var waist = new NativeAvatarMaterials.WaistLayers(actorBones, change.ActorRoot);
+                    foreach (var material in shirt.Materials) waist.Add(material, shirt.Category);
+                    foreach (var material in pants.Materials) waist.Add(material, pants.Category);
+                    waistLayers = waist.Bind();
+                }
+                skirtPose?.BindGarment(new[] { shirt.Instance, pants.Instance });
+            }
+        }
+
+        void ClearParts()
+        {
+            waistLayers = null;
+            if (playerParts != null)
+                foreach (var part in playerParts) part?.Dispose();
+            playerParts = null;
+            playerSkin = null;
+            displayedParts.Clear();
+            foreach (var material in hnpcMaterials) if (material) Release(material);
+            hnpcMaterials.Clear();
         }
 
         // XDT puts every face accessory in slot 5 with equipType 0. The published
@@ -284,15 +366,14 @@ namespace FFOne.Content
             int id = AppearanceItem(character, 5);
             if (id == 0) return false;
             string gender = character.Style.Gender == 1 ? "male" : "female";
-            var facewear = items["items"].Single(i => (string)i["category"] == "glasses" && (int)i["itemNumber"] == id);
+            var facewear = items[("glasses", id)];
             return IsFaceMask((string)facewear[gender]?["models"]?.First?["trueName"]);
         }
 
         static (int face, int hair, bool glasses) PlayerHatPolicy(CharacterInfo character)
         {
             int id = AppearanceItem(character, 4);
-            int type = id == 0 ? 0 : (int)items["items"]
-                .Single(i => (string)i["category"] == "hat" && (int)i["itemNumber"] == id)["equipType"];
+            int type = id == 0 ? 0 : (int)items[("hat", id)]["equipType"];
             return HatPolicy(type, type == 2 && WearingFaceMask(character));
         }
 
@@ -309,11 +390,6 @@ namespace FFOne.Content
             };
         }
 
-        static JToken HatBodyModel(JToken visual, string category, int faceVariant, int hairVariant)
-        {
-            if (!(category == "face" && faceVariant == 2 || category == "hair" && hairVariant == 2)) return null;
-            return visual["models"].Single(m => ((string)m["trueName"]).EndsWith("_type02", StringComparison.OrdinalIgnoreCase));
-        }
         // Some valid server items have no mesh for this rig. Only an explicit catalog
         // status permits the empty slot. Unknown IDs and broken references still fail.
         internal static bool UnavailableAppearance(JToken visual) =>
@@ -364,8 +440,6 @@ namespace FFOne.Content
             var row = rows[code - 1];
             return new Color((float)row[0], (float)row[1], (float)row[2], (float)row[3]);
         }
-        static Texture2D ResolveTexture(string trueName)
-            => Load<Texture2D>(TexturePath(trueName));
         static string BodyTexturePath(string category, JToken visual, string trueName)
         {
             if (string.IsNullOrEmpty(trueName)) return null;
@@ -382,15 +456,23 @@ namespace FFOne.Content
         {
             var replacement = customization["textures"]?.SingleOrDefault(t => (string)t["trueName"] == trueName);
             if (replacement != null) return (string)replacement["image"]!["path"];
-            var row = textureCatalog["textures"]!.SingleOrDefault(t => (string)t["trueName"] == trueName);
-            if (row == null) throw new InvalidDataException("Missing accepted texture identity: " + trueName);
-            return (string)row["nativeAsset"]!["path"];
+            if (!texturePaths.TryGetValue(trueName, out string path))
+                throw new InvalidDataException("Missing accepted texture identity: " + trueName);
+            return path;
         }
-        static T Load<T>(string relative) where T : UnityEngine.Object
+        void TakeAppearanceAssets(ref ContentAssets.Scope scope)
+        {
+            var previous = appearanceAssets;
+            appearanceAssets = scope;
+            scope = null;
+            previous?.Dispose();
+        }
+
+        static T Load<T>(string relative, ContentAssets.Scope scope) where T : UnityEngine.Object
         {
             string resource = relative.Substring(0, relative.LastIndexOf('.'));
             var asset = typeof(T) == typeof(GameObject)
-                ? NativeModelAssets.Load(resource) as T : FFOne.Content.ContentAssets.Load<T>(resource);
+                ? NativeModelAssets.Load(resource, scope) as T : scope.Load<T>(resource);
             return asset ? asset : throw new FileNotFoundException("Import required native asset: " + relative);
         }
         static JObject Read(string relative)
@@ -407,9 +489,40 @@ namespace FFOne.Content
         }
         void BindStance()
         {
+            TryGetComponent(out replica);
+            legPose = GroundLegPose.Bind(actor.transform, actorBones.Values);
             actorBones.TryGetValue(RigRoot + LeftToe, out leftFoot);
             actorBones.TryGetValue(RigRoot + LeftToe.Replace(" L ", " R "), out rightFoot);
             anchoredStance = 0;
+        }
+
+        internal bool WeaponHolstered { get; private set; }
+
+        internal void SetWeaponHolstered(bool hidden)
+        {
+            if (WeaponHolstered == hidden) return;
+            WeaponHolstered = hidden;
+            RefreshWeaponVisibility();
+        }
+
+        internal void RefreshWeaponVisibility()
+        {
+            if (actorBones == null) return;
+            bool visible = !WeaponHolstered && !HasActiveEmote && !HasTransportPose && ComputerId == 0 &&
+                (!replica || replica.Entity?.Hidden != true);
+            RefreshSocket(RightWeaponSocket);
+            RefreshSocket(Spine + LeftArm + "/Bip01 Lweapon01");
+
+            void RefreshSocket(string path)
+            {
+                if (!actorBones.TryGetValue(RigRoot + path, out var socket) || !socket) return;
+                // The zipline trolley shares the right weapon socket.
+                socket.GetComponentsInChildren(true, weaponRenderers);
+                foreach (var renderer in weaponRenderers)
+                    if (!ziplineTrolley || !renderer.transform.IsChildOf(ziplineTrolley.transform))
+                        renderer.enabled = visible;
+                weaponRenderers.Clear();
+            }
         }
 
         // The standing clips translate both feet together. Compensate only on the
@@ -532,9 +645,18 @@ namespace FFOne.Content
             return HeadAngles(origin.InverseTransformDirection(direction));
         }
 
+        internal PlayerPose CapturePose(byte nanoPercent)
+        {
+            bool tracking = trackingLook && (holdingLook || lookTarget);
+            return new PlayerPose(nanoPercent, WeaponHolstered, tracking,
+                tracking ? (sbyte)Mathf.RoundToInt(lastGoal.x) : (sbyte)0,
+                tracking ? (sbyte)Mathf.RoundToInt(lastGoal.y) : (sbyte)0);
+        }
+
         internal void TickHeadTracking(float delta)
         {
-            bool hasTarget = holdingLook || lookTarget;
+            var peer = replica && replica.Entity?.Kind == WorldEntityKind.Player ? replica.Entity : null;
+            bool hasTarget = peer != null ? peer.Pose.Tracking : holdingLook || lookTarget;
             if (!hasTarget && !trackingLook) return;
             if (!head || HasActiveEmote || playerAnimation.IsDying)
             {
@@ -548,7 +670,8 @@ namespace FFOne.Content
             var clipAngles = HeadAngles(origin.InverseTransformDirection(gaze));
             if (hasTarget)
             {
-                if (!holdingLook) lastGoal = LookGoal(origin);
+                if (peer != null) lastGoal = new Vector2(peer.Pose.Pitch, peer.Pose.Yaw);
+                else if (!holdingLook) lastGoal = LookGoal(origin);
                 lookAngles = TurnHead(trackingLook ? lookAngles : clipAngles, lastGoal, delta);
                 lookOffset = lookAngles - clipAngles;
                 trackingLook = true;
@@ -573,7 +696,7 @@ namespace FFOne.Content
             animatedHeadPose = null;
         }
 
-        sealed class FaceBlink
+        internal sealed class FaceBlink
         {
             readonly Material face;
             readonly Vector4 brow;
@@ -654,11 +777,13 @@ namespace FFOne.Content
         }
 
         internal void TickBlink(float delta) => blink?.Tick(delta, HasActiveEmote, playerAnimation);
-        internal void TickHair(float delta) => hairPose?.Tick(delta, transform, anchoredStance != 0);
+        internal void TickHair(float delta) => hairPose?.Tick(delta, transform, anchoredStance != 0,
+            trackingLook ? lookAngles : default);
 
         // Remove the previous procedural correction before Mecanim samples the next frame.
         void Update()
         {
+            legPose?.Restore();
             RestoreHeadPose();
             boardPose?.Restore();
         }
@@ -668,6 +793,13 @@ namespace FFOne.Content
             TickEmote();
             TickBlink(Time.deltaTime);
             FinishPose();
+            if ((AdaptFeet || heelHeight > 0) && playerAnimation && !HasTransportPose &&
+                !HasActiveEmote && !playerAnimation.IsDying)
+            {
+                legPose?.Apply(AdaptFeet && playerAnimation.CanPlantFeet, heelHeight, Time.deltaTime);
+                waistLayers?.Apply();
+            }
+            skirtPose?.ProjectSkirt(FixSkirt && !HasTransportPose);
             TickHeadTracking(Time.deltaTime);
             TickHair(Time.deltaTime);
             TickComputer();
@@ -675,6 +807,7 @@ namespace FFOne.Content
 
         void OnDisable()
         {
+            legPose?.Restore();
             RestoreHeadPose();
             ResetHeadTracking();
             blink?.Open();
@@ -691,20 +824,24 @@ namespace FFOne.Content
             SetLauncherPresentation(false);
             CancelEmote();
             ClearPersonalVehicle();
+            skirtPose?.Dispose();
+            skirtPose = null;
+            ClearParts();
             if (actor) { actor.SetActive(false); Release(actor); }
             actor = null;
-            waistLayers = null;
+            replica = null;
+            legPose = null;
+            heelHeight = 0;
             hairPose = null;
             blink = null;
-            previewHair = null;
-            previewIris = null;
+            previewing = false;
             HnpcWeaponIdle = null;
             anchoredStance = 0; leftFoot = rightFoot = head = null;
             ResetHeadTracking();
-            actorGender = null; playerAnimation = null; actorBones = null; skirtPose?.Dispose(); skirtPose = null; displayedParts.Clear();
+            actorGender = null; playerAnimation = null; actorBones = null;
             ready = false;
-            foreach (var material in ownedMaterials) if (material) Release(material);
-            ownedMaterials.Clear();
+            appearanceAssets?.Dispose();
+            appearanceAssets = null;
             LastError = null;
         }
         static void Release(UnityEngine.Object value)

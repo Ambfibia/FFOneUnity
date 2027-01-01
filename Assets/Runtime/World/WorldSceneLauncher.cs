@@ -5,11 +5,9 @@ namespace FFOne.World
 {
     // ES461 creates its renderers in WorldSceneEffect.OnEnable.
     [DefaultExecutionOrder(100), DisallowMultipleComponent]
-    public sealed class WorldSceneLauncher : MonoBehaviour
+    public sealed class WorldSceneLauncher : WorldTrigger
     {
         public int ObjectId;
-        public Vector3 Center;
-        [Min(0)] public float Radius;
         public Vector3 InitialRotation;
         public Vector2 AimLimits;
         public float MinimumPower, MaximumPower;
@@ -19,13 +17,12 @@ namespace FFOne.World
 
         void OnEnable()
         {
-            Launcher = new WorldLauncher(this, WorldStreamer.ViewFor(gameObject.scene));
-            WorldLauncher.Loaded.Add(Launcher);
+            Launcher = new WorldLauncher(this);
         }
 
-        void OnDisable()
+        protected override void OnDisable()
         {
-            WorldLauncher.Loaded.Remove(Launcher);
+            base.OnDisable();
             Launcher = null;
         }
     }

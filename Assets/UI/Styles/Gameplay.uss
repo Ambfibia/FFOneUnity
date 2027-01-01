@@ -1,17 +1,4 @@
-.gameplay-prompt { position:absolute; left:0; top:0; right:0; bottom:0; background-color:rgba(0,0,0,.55); }
-.gameplay-prompt-panel {
-    position:absolute; width:600px; height:164px; transform-origin:0 0;
-    background-image:url('../Artwork/en/gameplay/system/systemDialogBox.png');
-    -unity-background-scale-mode:stretch-to-fill;
-    -unity-slice-left:40; -unity-slice-right:40; -unity-slice-top:16; -unity-slice-bottom:40;
-}
-.gameplay-prompt-title, .gameplay-prompt-body {
-    position:absolute; left:140px; width:420px; -unity-text-align:upper-left; color:white; font-size:12px;
-}
-.gameplay-prompt-title { top:20px; height:23px; }
-.gameplay-prompt-body { top:48px; height:75px; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); }
 .gameplay-prompt--mission .gameplay-prompt-body { width:400px; }
-.gameplay-prompt-icon { position:absolute; left:60px; top:27px; width:62px; height:62px; }
 .gameplay-prompt-returned {
     display:none; position:absolute; left:371px; top:27px; flex-direction:row;
 }
@@ -32,19 +19,17 @@
 .gameplay-prompt--input .gameplay-prompt-value { display:flex; }
 .gameplay-prompt--input .gameplay-prompt-body { height:40px; }
 .gameplay-prompt--input .gameplay-prompt-body--error { color:yellow; }
+.gameplay-prompt--trade .gameplay-prompt-body { width:265px; }
+.gameplay-prompt--trade .vendor-keypad {
+    display:flex; position:absolute; left:420px; top:34px; width:135px; height:80px;
+    flex-direction:row; flex-wrap:wrap; align-content:flex-start;
+}
 .gameplay-prompt--redeem .gameplay-prompt-value { width:420px; font-size:14px; }
 .gameplay-prompt--redeem .gameplay-prompt-confirm:hover,
 .gameplay-prompt--redeem .gameplay-prompt-confirm:focus,
 .gameplay-prompt--redeem .gameplay-prompt-confirm:active { color:rgb(0,36,62); }
-.gameplay-prompt-cancel, .gameplay-prompt-confirm {
-    position:absolute; top:124px; height:25px; -unity-background-scale-mode:stretch-to-fill; font-size:12px;
-}
-.gameplay-prompt-cancel { left:44px; width:150px; background-image:url('../Artwork/en/character/selection/controls/CancelNormal.png'); -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; }
-.gameplay-prompt-confirm {
-    left:414px; width:150px; background-image:url('../Artwork/en/character/selection/controls/blue_button_normal.png');
-    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
-}
-.gameplay-prompt-confirm:hover, .gameplay-prompt-confirm:focus, .gameplay-prompt-confirm:active {
+.gameplay-prompt-cancel { left:44px; background-image:url('../Artwork/en/character/selection/controls/CancelNormal.png'); }
+.gameplay-prompt-confirm:focus {
     background-image:url('../Artwork/en/character/selection/controls/blue_button_over.png');
 }
 .gameplay-prompt--destructive .gameplay-prompt-confirm {
@@ -190,9 +175,6 @@
 
 /* Inventory and mail share the original five-column equipment cabinet. */
 .inventory-copy { margin:0; padding:0; white-space:nowrap; overflow:hidden; -unity-text-align:middle-left; }
-.inventory-trade .inventory-character,
-.inventory-trade .inventory-character-background,
-.inventory-trade .equipment-panel { display:none; }
 .inventory-screen Button:disabled { opacity:1; }
 /* The dragged icon belongs to the notification layer above the cabinet. */
 .inventory-drag-preview {
@@ -235,6 +217,8 @@
 .nanocom-shortcuts--photo > .nanocom-action-photo { display:flex; }
 .nanocom-shortcuts--future > .nanocom-action-time-lab { display:flex; }
 .nanocom-shortcuts--admin > .nanocom-action-admin { display:flex; }
+.nanocom-action-mark-point { display:none; }
+.nanocom-shortcuts--recording > .nanocom-action-mark-point { display:flex; }
 .nanocom-shortcuts--racing > .nanocom-action-race-cancel { display:flex; }
 .nanocom-window, .nanocom-drawer { position:absolute; left:0; top:0; width:187px; height:477px; overflow:visible; }
 .nanocom-drawer:disabled { opacity:1; }
@@ -1050,3 +1034,12 @@
 .ff-race-accept:hover, .ff-race-accept:focus { background-image:url('../Artwork/en/race/result/button_hover.png'); }
 .ff-button.ff-race-accept:active { background-image:url('../Artwork/en/race/result/button_normal.png'); }
 .ff-l10n-hover { background-color:rgba(27,217,245,.38); color:yellow; }
+
+.nanocom-drawer > .nanocom-actions, .nanocom-actions > .nanocom-action-mail { overflow:visible; }
+.nanocom-mail-alert {
+    display:none; position:absolute; left:-19px; top:3px; width:19px; height:20px;
+    margin:0; padding:0; color:white; font-size:15px; -unity-font-style:bold; -unity-text-align:middle-center;
+    background-image:url("../Artwork/en/bank-mode/locked-slot.png"); -unity-background-scale-mode:stretch-to-fill;
+}
+.nanocom-mail-alert--visible { display:flex; }
+.mail-row-unread .mail-row-subject { -unity-font-style:bold; }

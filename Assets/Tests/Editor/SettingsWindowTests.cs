@@ -75,10 +75,7 @@ namespace FFOne.Tests
             Assert.That(root.panel.Pick(new Vector2(4,4)), Is.SameAs(overlay), "The visible modal must absorb world clicks outside its window.");
             Assert.That(root.Q<Button>("settings-close").resolvedStyle.unitySliceLeft, Is.Zero,
                 "A circular close icon must render as a single image.");
-            var frameImage = root.Q("settings-frame").resolvedStyle.backgroundImage;
-            var frameTexture = FFOne.Content.ContentAssets.Load<Texture2D>("ui/en/option/outer-frame");
-            Assert.That(frameTexture, Is.Not.Null, "Option textures must import as Texture2D, never auto-detected cubemaps.");
-            Assert.That(frameImage.texture == frameTexture || frameImage.sprite != null && frameImage.sprite.texture == frameTexture, Is.True, "The frame must render its actual native artwork, not the missing-image warning texture.");
+            AssertArtwork(root.Q("settings-frame"), "ui/en/option/outer-frame");
             WritePreview("settings-en-graphics.png");
             yield return CheckUpscaling("en");
             yield return CheckTabs(root, "en", true);
@@ -139,6 +136,22 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("tab-controls")); yield return null; yield return null;
             WritePreview("settings-en-controls.png");
             AssertHeaders(root.Q("page-controls"), 1);
+            keyboard = InputSystem.AddDevice<Keyboard>();
+            yield return CheckDuplicateBinding(InputKey.W, "en");
+            root.style.width = 800; root.style.height = 681;
+            yield return null; yield return null;
+            var warning = root.Q(className: "option-popup-message");
+            var panelBounds = warning.Q(className: "ff-prompt-panel").worldBound;
+            Assert.That(panelBounds.center.x, Is.EqualTo(root.worldBound.center.x).Within(1));
+            Assert.That(panelBounds.width, Is.EqualTo(600).Within(1));
+            WritePreview("settings-en-duplicate-binding-narrow.png");
+            Submit(warning.Q<Button>(className: "option-message-ok"));
+            yield return null;
+            Assert.That(warning.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(root.Q<Button>("binding-Down-primary")));
+            WritePreview("settings-en-after-ok.png");
+            root.style.width = 1264;
+            yield return null; yield return null;
             Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
             var gameUi = root.Q("page-game-ui");
             var cameraOptions = gameUi.Q<Button>(className: "option-role-camera-settings");
@@ -153,6 +166,17 @@ namespace FFOne.Tests
             Submit(adminTab); yield return null; yield return null;
             Assert.That(admin.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(admin.Q<Slider>(className: "option-walk").worldBound.width, Is.GreaterThan(0));
+            foreach (string key in new[] { "graphics.day_cycle", "graphics.wind", "graphics.toon_objects",
+                "graphics.toon_ground", "display.technical_mission_sounds", "display.foot_ik", "display.skirt_fix" })
+            {
+                var on = admin.Q<Button>(key + "-on");
+                Assert.That(root.panel.Pick(on.worldBound.center), Is.SameAs(on), key);
+                Submit(on);
+                Assert.True(preferences.Get<bool>(key));
+            }
+            Submit(admin.Q<Button>(className: "option-role-default-trials"));
+            Assert.False(preferences.Get<bool>("graphics.toon_objects"));
+            Assert.False(preferences.Get<bool>("graphics.toon_ground"));
             WritePreview("settings-en-admin.png");
             yield return CheckMovementLayouts(root, admin, "en");
             Submit(root.Q<Button>("tab-social")); yield return null;
@@ -349,13 +373,13 @@ namespace FFOne.Tests
             walk.value = 173;
             speeds.Q<Slider>(className: "option-uphill").value = 1010;
             speeds.Q<Slider>(className: "option-rollback").value = 780;
-            Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(170));
+            Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(173));
             using (var move = NavigationMoveEvent.GetPooled(Vector2.right))
             {
                 move.target = walk;
                 walk.SendEvent(move);
             }
-            Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(180));
+            Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(174));
             Submit(admin.Q<Button>(className: "option-role-default-walk"));
             Assert.That(preferences.Get<int>("movement.walk_speed"), Is.EqualTo(170));
             Assert.That(preferences.Get<int>("movement.uphill_penalty"), Is.EqualTo(1010));
@@ -378,11 +402,16 @@ namespace FFOne.Tests
             Assert.False(preferences.Get<bool>("input.invert_y"));
             Assert.That(preferences.Get<int>("input.pad_sensitivity"), Is.EqualTo(5));
             Submit(cameraPanel.Q<Button>("camera.follow-on"));
+            var disableVehicleFollow = cameraPanel.Q<Button>("camera.vehicle_follow-off");
+            Assert.AreSame(disableVehicleFollow, root.panel.Pick(disableVehicleFollow.worldBound.center));
+            Assert.True(preferences.Get<bool>("camera.vehicle_follow"));
+            Submit(disableVehicleFollow);
             Submit(cameraPanel.Q<Button>("camera.combat_focus-on"));
             cameraPanel.Q<Slider>("camera.fov").value = 60;
             cameraPanel.Q<Slider>("camera.vehicle.near_x").value = 40;
             yield return null;
             Assert.That(preferences.Get<bool>("camera.follow"), Is.True);
+            Assert.False(preferences.Get<bool>("camera.vehicle_follow"));
             Assert.That(preferences.Get<bool>("camera.combat_focus"), Is.True);
             Assert.That(preferences.Get<int>("camera.fov"), Is.EqualTo(60));
             Assert.That(preferences.Get<int>("camera.vehicle.near_x"), Is.EqualTo(40));
@@ -398,10 +427,9 @@ namespace FFOne.Tests
             Assert.True(distance.enabledInHierarchy);
             Assert.That(root.panel.Pick(distance.worldBound.center).GetFirstAncestorOfType<Slider>(), Is.SameAs(distance));
             distance.value = 140;
-            var npcLook = adminCamera.Q<Button>("camera.npc_dialogue_look-on");
-            Assert.That(root.panel.Pick(npcLook.worldBound.center), Is.SameAs(npcLook));
-            Submit(npcLook);
-            Assert.True(preferences.Get<bool>("camera.npc_dialogue_look"));
+            Assert.IsNull(adminCamera.Q<Button>("camera.npc_dialogue_look-on"));
+            yield return null; yield return null;
+            WritePreview("settings-ru-shoulder-camera.png");
             Submit(adminCamera.Q<Button>("camera.secret-on"));
             Assert.That(preferences.Get<int>("camera.dialogue"), Is.EqualTo(1));
             Assert.That(preferences.Get<int>("camera.shoulder_distance"), Is.EqualTo(140));
@@ -419,13 +447,12 @@ namespace FFOne.Tests
             Assert.AreEqual(60, preferences.Get<int>("camera.fov"));
             Submit(adminCamera.Q<Button>("camera.secret-on"));
             Submit(gameUi.Q<Button>(className: "option-role-default-camera")); yield return null;
+            Assert.True(preferences.Get<bool>("camera.vehicle_follow"));
             Assert.That(preferences.Get<int>("camera.fov"), Is.EqualTo(45));
             Assert.That(preferences.Get<int>("camera.dialogue"), Is.Zero);
             Assert.True(preferences.Get<bool>("camera.secret"));
             Assert.AreEqual(140, preferences.Get<int>("camera.shoulder_distance"));
-            Assert.True(preferences.Get<bool>("camera.npc_dialogue_look"));
             Submit(adminCamera.Q<Button>(className: "option-role-default-admin-camera"));
-            Assert.False(preferences.Get<bool>("camera.npc_dialogue_look"));
             Assert.AreEqual(120, preferences.Get<int>("camera.shoulder_distance"));
             Assert.That(preferences.Get<bool>("camera.secret"), Is.False);
             Assert.True(cameraPanel.enabledInHierarchy);
@@ -434,8 +461,9 @@ namespace FFOne.Tests
             Assert.That(root.panel.focusController.focusedElement, Is.SameAs(cameraOptions));
             Submit(root.Q<Button>("tab-controls")); yield return null; yield return null;
             var forwardPrimary = root.Q<Button>("binding-Up-primary");
-            keyboard = InputSystem.AddDevice<Keyboard>();
             gamepad = InputSystem.AddDevice<Gamepad>();
+            yield return CheckLightBar(preferences);
+            yield return CheckBindingCapture(preferences);
             Assert.That(forwardPrimary, Is.Not.Null);
             Submit(forwardPrimary); yield return null;
             var prompt = root.Q<Label>("capture-prompt");
@@ -448,18 +476,17 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<string>("input.bindings.Up.primary"), Is.EqualTo("<Keyboard>/t"));
             var forward = GameplayInput.Map.FindAction("Up", true);
             Assert.That(forward.bindings[0].effectivePath, Is.EqualTo("<Keyboard>/w"), "A draft must not change the live action.");
-            Submit(root.Q<Button>("binding-Down-primary")); yield return Press(InputKey.T);
+            yield return CheckDuplicateBinding(InputKey.T, "ru");
             Assert.That(preferences.Get<string>("input.bindings.Down.primary"), Is.EqualTo("<Keyboard>/s"));
-            var message = root.Q<VisualElement>(className: "option-popup-message");
-            Assert.That(message.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "Duplicate input must open a blocking message.");
-            Assert.That(message.Q<Label>(className: "option-message-text").resolvedStyle.color, Is.EqualTo(Color.white));
-            Assert.That(root.panel.Pick(new Vector2(4,4)), Is.SameAs(message), "The modal backdrop must also cover the area outside settings.");
             Assert.That(forwardPrimary.enabledInHierarchy, Is.False, "Bindings beneath the modal must be inert.");
-            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(root.Q<Button>(className: "option-message-ok")));
-            WritePreview("settings-ru-duplicate-binding.png");
+            root.style.width = 1920; root.style.height = 1080;
+            yield return null; yield return null;
+            WritePreview("settings-ru-duplicate-binding-1920x1080.png");
             Key(overlay, KeyCode.Escape); yield return null;
             Assert.That(forwardPrimary.enabledInHierarchy, Is.True);
             Assert.That(root.panel.focusController.focusedElement, Is.SameAs(root.Q<Button>("binding-Down-primary")));
+            WritePreview("settings-ru-after-escape.png");
+            root.style.width = 1264; root.style.height = 681;
             Key(overlay, KeyCode.Escape); yield return null;
             Assert.That(settings.Visible, Is.False);
             Assert.That((string)preferences.Committed["input"]["bindings"]["Up"]["primary"], Is.EqualTo("<Keyboard>/w"), "Closing discards uncommitted mapping edits.");
@@ -511,24 +538,24 @@ namespace FFOne.Tests
             Submit(cameraOptions); yield return null; yield return null;
             Assert.That(adminCamera.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             Assert.That(adminCamera.Q<Button>("camera.secret-on").worldBound.width, Is.Zero);
-            Assert.That(adminCamera.Q<Button>("camera.npc_dialogue_look-on").worldBound.width, Is.Zero);
+            Assert.IsNull(adminCamera.Q<Button>("camera.npc_dialogue_look-on"));
             WritePreview("settings-ru-camera-player.png");
 
             Submit(root.Q<Button>("tab-graphics")); yield return null;
-            Submit(root.Q<Button>("graphics.toon_ground-on"));
+            Assert.That(root.Q<Button>("graphics.toon_ground-on").worldBound.width, Is.Zero);
             Submit(root.Q<Button>("graphics.cel_shading-on"));
             Submit(root.Q<Button>("settings-save"));
             Assert.False(settings.Visible);
             settings.Open();
             yield return null; yield return null;
-            Assert.True(root.Q<Button>("graphics.toon_ground-on").ClassListContains("selected"));
+            Assert.True(root.Q<Button>("graphics.toon_ground-off").ClassListContains("selected"));
             Assert.True(root.Q<Button>("graphics.cel_shading-on").ClassListContains("selected"));
             Assert.True(root.Q<Button>("graphics.toon_objects-off").ClassListContains("selected"));
             WritePreview("settings-ru-toon-reopened.png");
             Submit(root.Q<Button>("default-graphics"));
             Assert.False(preferences.Get<bool>("graphics.toon_ground"));
             Assert.False(preferences.Get<bool>("graphics.cel_shading"));
-            Assert.True((bool)preferences.Committed["graphics"]["toon_ground"]);
+            Assert.False((bool)preferences.Committed["graphics"]["toon_ground"]);
             Assert.True((bool)preferences.Committed["graphics"]["cel_shading"]);
             Submit(root.Q<Button>("settings-apply"));
             Assert.False((bool)preferences.Committed["graphics"]["toon_ground"]);
@@ -623,7 +650,7 @@ namespace FFOne.Tests
                 Assert.That(quality.Q<Button>("graphics." + key + "-on"), Is.Not.Null, key);
             foreach (string key in new[] { "glow", "ambient_occlusion", "speed_effect" })
                 Assert.That(right.Q<Button>("graphics." + key + "-on"), Is.Not.Null, key);
-            foreach (string key in new[] { "toon", "outline_objects", "outline_ground", "toon_objects", "toon_ground", "cel_shading" })
+            foreach (string key in new[] { "toon", "outline_objects", "outline_ground", "grass_npcs", "cel_shading" })
                 Assert.That(stylization.Q<Button>("graphics." + key + "-on"), Is.Not.Null, key);
         }
 
@@ -639,7 +666,7 @@ namespace FFOne.Tests
 
         IEnumerator CheckToonControls(VisualElement root, string locale)
         {
-            foreach (string key in new[] { "outline_objects", "outline_ground", "toon_objects", "toon_ground", "cel_shading" })
+            foreach (string key in new[] { "outline_objects", "outline_ground", "grass_npcs", "cel_shading" })
             {
                 var on = root.Q<Button>("graphics." + key + "-on");
                 var off = root.Q<Button>("graphics." + key + "-off");
@@ -668,12 +695,10 @@ namespace FFOne.Tests
             Assert.True(settings.Preferences.Get<bool>("graphics.outline_ground"));
             Assert.False(settings.Preferences.Get<bool>("graphics.outline_objects"));
             Submit(root.Q<Button>("graphics.outline_ground-off"));
-            Assert.True(settings.Preferences.Get<bool>("graphics.toon_objects"));
-            Submit(root.Q<Button>("graphics.toon_objects-off"));
-            Assert.True(settings.Preferences.Get<bool>("graphics.toon_ground"));
-            Submit(root.Q<Button>("graphics.toon_ground-off"));
-            Assert.False(settings.Preferences.Get<bool>("graphics.toon_objects"));
-            Assert.False(settings.Preferences.Get<bool>("graphics.toon_ground"));
+            Submit(root.Q<Button>("graphics.grass_npcs-off"));
+            Assert.False(settings.Preferences.Get<bool>("graphics.grass_npcs"));
+            Assert.IsNull(root.Q("page-graphics").Q<Button>("graphics.toon_objects-on"));
+            Assert.IsNull(root.Q("page-graphics").Q<Button>("graphics.toon_ground-on"));
             Assert.True(settings.Preferences.Get<bool>("graphics.cel_shading"));
             Submit(root.Q<Button>("graphics.cel_shading-off"));
             Assert.False(settings.Preferences.Get<bool>("graphics.cel_shading"));
@@ -755,7 +780,7 @@ namespace FFOne.Tests
 
         static void AssertMovementGeometry(VisualElement page)
         {
-            AssertHeaders(page, 2);
+            AssertHeaders(page, 3);
             var speeds = page.Q(className: "option-speed");
             Assert.That(speeds.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             var rows = speeds.Query(className: "option-camera-row").ToList()
@@ -801,6 +826,9 @@ namespace FFOne.Tests
             Assert.That(title.worldBound.xMax, Is.LessThanOrEqualTo(tab.worldBound.xMax - tab.resolvedStyle.unitySliceRight),
                 "The display header must end before the angled part of the tab.");
             var slider = page.Q<Slider>(className: "option-scale-factor");
+            var value = page.Q<Label>(className: "option-scale-value");
+            Assert.AreEqual(Mathf.RoundToInt(slider.value * 100) + "%", value.text);
+            Assert.That(value.worldBound.xMin, Is.GreaterThanOrEqualTo(slider.worldBound.xMax - 1));
             var track = slider.Q(className: "unity-base-slider__tracker");
             var thumb = slider.Q(className: "unity-base-slider__dragger");
             Assert.That(thumb.worldBound.center.y, Is.EqualTo(track.worldBound.center.y).Within(1f),
@@ -840,6 +868,131 @@ namespace FFOne.Tests
         {
             using (var evt = KeyDownEvent.GetPooled(new Event { type = EventType.KeyDown, keyCode = key })) { evt.target = element; element.SendEvent(evt); }
         }
+        IEnumerator CheckLightBar(SettingsPreferences preferences)
+        {
+            var brightness = root.Q<Slider>("input.light_bar");
+            Assert.That(brightness.value, Is.EqualTo(100));
+            // The Editor can route queued keys to its own buffer. Inject each tap
+            // into one player input update, before the focused slider reads it.
+            int step = 0;
+            void TapSlider()
+            {
+                if (InputState.currentUpdateType != InputUpdateType.Dynamic) return;
+                switch (step++)
+                {
+                    case 0: InputState.Change(keyboard, new KeyboardState(InputKey.LeftArrow)); break;
+                    case 1: InputState.Change(keyboard, new KeyboardState()); break;
+                    case 2:
+                        brightness.AddToClassList(SettingsWindow.EditingSlider);
+                        InputState.Change(gamepad, new GamepadState(GamepadButton.DpadLeft));
+                        break;
+                    case 3: InputState.Change(gamepad, new GamepadState()); break;
+                }
+            }
+            InputSystem.onAfterUpdate += TapSlider;
+            try
+            {
+                brightness.Focus();
+                Assert.AreSame(brightness, root.panel.focusController.focusedElement);
+                for (int i = 0; i < 30 && step < 4; i++)
+                {
+                    yield return null;
+                    if (step == 2) Assert.AreEqual(99, preferences.Get<int>("input.light_bar"));
+                }
+                Assert.GreaterOrEqual(step, 4);
+                Assert.AreSame(brightness, root.panel.focusController.focusedElement);
+            }
+            finally { InputSystem.onAfterUpdate -= TapSlider; }
+            Assert.AreEqual(98, preferences.Get<int>("input.light_bar"));
+            Assert.AreEqual("98%", brightness.parent.Q<Label>(className: "option-nano-percent").text);
+            WritePreview("settings-ru-light-bar.png");
+            Submit(root.Q<Button>(className: "option-role-default-light"));
+            Assert.AreEqual(100, preferences.Get<int>("input.light_bar"));
+        }
+
+        IEnumerator CheckBindingCapture(SettingsPreferences preferences)
+        {
+            Submit(root.Q<Button>("binding-Jump-pad"));
+            yield return Press(InputKey.Escape);
+            Assert.True(settings.Visible);
+            Assert.False(settings.CapturingBinding);
+            Assert.AreEqual("<Gamepad>/buttonSouth", preferences.Get<string>("input.bindings.Jump.pad"));
+            Submit(root.Q<Button>("binding-Jump-pad"));
+            yield return Press(InputKey.Backspace);
+            Assert.AreEqual("", preferences.Get<string>("input.bindings.Jump.pad"));
+            Submit(root.Q<Button>("binding-Jump-pad"));
+            InputSystem.QueueStateEvent(gamepad, new GamepadState(GamepadButton.DpadDown));
+            yield return null;
+            InputSystem.QueueStateEvent(gamepad, new GamepadState());
+            yield return null;
+            Assert.AreEqual("<Gamepad>/dpad/down", preferences.Get<string>("input.bindings.Jump.pad"));
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                Submit(root.Q<Button>("binding-ZoomIn-primary"));
+                InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up * 120 });
+                yield return null;
+                Assert.False(settings.CapturingBinding && root.Q<Label>("capture-prompt").text.Length > 0);
+                Assert.AreEqual("<Mouse>/scroll/up", preferences.Get<string>("input.bindings.ZoomIn.primary"));
+                yield return null;
+                Submit(root.Q<Button>("binding-CameraRight-alternate"));
+                InputSystem.QueueStateEvent(mouse, new MouseState { delta = Vector2.right });
+                yield return null;
+                Assert.True(settings.CapturingBinding);
+                InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Back));
+                yield return null;
+                Assert.AreEqual("<Mouse>/backButton", preferences.Get<string>("input.bindings.CameraRight.alternate"));
+                InputSystem.QueueStateEvent(mouse, new MouseState());
+                yield return null;
+                Submit(root.Q<Button>("binding-CameraRight-primary"));
+                yield return Press(InputKey.F);
+                Assert.AreEqual("<Keyboard>/f", preferences.Get<string>("input.bindings.CameraRight.primary"));
+                Submit(root.Q<Button>("binding-CameraRight-primary"));
+                InputSystem.QueueStateEvent(mouse, new MouseState { delta = Vector2.right * 30 });
+                yield return null;
+                Assert.AreEqual("<Mouse>/delta/right", preferences.Get<string>("input.bindings.CameraRight.primary"));
+                yield return null;
+                WritePreview("settings-ru-rebound.png");
+            }
+            finally { InputSystem.RemoveDevice(mouse); }
+        }
+
+        static void AssertArtwork(VisualElement element, string address)
+        {
+            var image = element.resolvedStyle.backgroundImage;
+            var texture = ContentAssets.Load<Texture2D>(address);
+            Assert.That(texture, Is.Not.Null, address);
+            Assert.That(image.texture == texture || image.sprite != null && image.sprite.texture == texture, Is.True, address);
+        }
+
+        IEnumerator CheckDuplicateBinding(InputKey key, string locale)
+        {
+            Submit(root.Q<Button>("binding-Down-primary"));
+            yield return Press(key);
+            var message = root.Q(className: "option-popup-message");
+            Assert.That(message.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "Duplicate input must open a blocking message.");
+            var title = message.Q<Label>(className: "ff-prompt-title");
+            var body = message.Q<Label>(className: "option-message-text");
+            var icon = message.Q(className: "ff-prompt-icon");
+            var ok = message.Query<Button>().ToList().Single();
+            Assert.That(title.text, Is.EqualTo(locale == "ru" ? "Внимание!" : "Warning!"));
+            Assert.That(body.text, Is.EqualTo(LocalizationCatalog.Lookup("ui.option.popup.duplicate_binding", locale)));
+            Assert.That(body.resolvedStyle.color, Is.EqualTo(Color.white));
+            AssertArtwork(icon, "ui/en/gameplay/journal/messicon_warning");
+            AssertArtwork(ok, "ui/en/character/selection/controls/blue_button_normal");
+            Assert.That(ok.text, Is.EqualTo(locale == "ru" ? "ОК" : "OK"));
+            Assert.That(icon.worldBound.xMax, Is.LessThan(title.worldBound.xMin));
+            Assert.That(title.worldBound.yMax, Is.LessThanOrEqualTo(body.worldBound.yMin));
+            Assert.That(body.worldBound.yMax, Is.LessThanOrEqualTo(ok.worldBound.yMin));
+            AssertCaption(title);
+            AssertCaption(body);
+            AssertCaption(ok);
+            Assert.That(root.panel.Pick(new Vector2(4,4)), Is.SameAs(message), "The modal backdrop must also cover the area outside settings.");
+            Assert.That(root.panel.Pick(ok.worldBound.center), Is.SameAs(ok));
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(ok));
+            WritePreview($"settings-{locale}-duplicate-binding.png");
+        }
+
         IEnumerator Press(InputKey key)
         {
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));

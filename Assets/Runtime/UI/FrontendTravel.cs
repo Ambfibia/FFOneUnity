@@ -18,7 +18,7 @@ namespace FFOne.UI
             cancellation.ThrowIfCancellationRequested();
             if (!networkWorld || !networkWorld.Player || networkWorld.Riding || networkWorld.Ziplining || networkWorld.Sliding || !Session.IsWorldLoaded) return false;
             // Recheck after the movement write using the same reach as opening the portal.
-            if (!InInteractionRange(npc)) return false;
+            if (!networkWorld.InInteractionRange(npc)) return false;
             var position = networkWorld.Player.position;
             var point = WorldCoordinates.ToServer(position);
             movementPending = lastMovementWasMoving = false;
@@ -65,7 +65,7 @@ namespace FFOne.UI
             var notices = layers.Host(UiLayer.Notification);
             var previousHud = hud.style.display;
             var previousNotices = notices.style.display;
-            var bars = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "world-warp-bars");
+            var bars = FFView.InstantiateRoot("ui/views/Retrobution/WorldWarpBars");
             layers.Add(bars, UiLayer.Cinematic);
             GameObject flash = null;
             try
@@ -121,7 +121,7 @@ namespace FFOne.UI
             // Later unrelated traffic should never extend a transfer.
             long tail = Session.EventTail;
             bool Ready() => Session.EventsRead >= tail && deferredGameplayEvents.Count == 0 &&
-                networkWorld.Stream.DestinationReady && (!worldShinies || !worldShinies.ModelsPending) &&
+                networkWorld.Stream.DestinationReady && (!networkWorld.Shinies || !networkWorld.Shinies.ModelsPending) &&
                 !networkWorld.Replicas.ModelsPending && !networkWorld.LocalNano.ModelPending;
             while (true)
             {

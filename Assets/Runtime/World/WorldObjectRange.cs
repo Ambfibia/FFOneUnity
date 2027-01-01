@@ -15,12 +15,10 @@ namespace FFOne.World
         internal const float DefaultHorizon = 340;
         const float NearDistance = 130;
         const float FadeDistance = 32; // NativeWorld's fade interval
-        const double PreparationSeconds = .002;
         static readonly ProfilerMarker prepareScenery = new("FFOne.World.PrepareScenery");
 
         sealed class Group
         {
-            internal Transform PendingModel;
             internal Renderer[] Renderers;
             internal Vector3 Minimum = Vector3.positiveInfinity;
             internal Vector3 Maximum = Vector3.negativeInfinity;
@@ -46,12 +44,6 @@ namespace FFOne.World
                 }
                 Accumulate(localMin, localMax, model.localToWorldMatrix, ref Minimum, ref Maximum);
             }
-
-            internal void HideUntilPrepared(bool hidden)
-            {
-                foreach (var renderer in Renderers)
-                    if (renderer) renderer.forceRenderingOff = hidden;
-            }
         }
 
         static class RangeProperties
@@ -63,67 +55,85 @@ namespace FFOne.World
         readonly Dictionary<Transform, Group> models = new();
         readonly HashSet<Group> groups = new();
         readonly HashSet<Renderer> near = new();
-        readonly WorldMaterialState.CellTextures textures = new();
-        readonly Queue<Group> pending = new();
-        internal bool Preparing => pending.Count != 0;
+        readonly WorldMaterialState.CellMaterials materials = new();
+        Renderer[] pending = Array.Empty<Renderer>();
+        int nextRenderer;
+        internal bool Preparing => nextRenderer < pending.Length;
         internal Exception PreparationError { get; private set; }
-        int activationFrame;
+        WorldStreamer.CellPreparation preparation;
         WorldStreamer stream;
         Camera view;
         Vector3 previousCamera;
-        bool contractsChanged, hasCamera, started;
+        bool contractsChanged, hasCamera, started, suspended;
         float horizon, visibility;
 
         void Awake()
         {
-            stream = WorldStreamer.ForScene(gameObject.scene);
+            preparation = WorldStreamer.PreparationFor(gameObject.scene);
+            stream = preparation?.Stream;
             view = stream ? stream.View : Camera.main;
-            activationFrame = Time.frameCount;
             CaptureModels();
-            if (!stream || stream.Tutorial || !stream.CanMove)
-                while (Preparing) Prepare(pending.Dequeue());
+            if (!Preparing) preparation = null;
+            if (!stream) PrepareBatch();
         }
 
-        // Capture the authored hierarchy before animation rigs and billboards reparent it.
+        // A single native query keeps unprepared scenery out of the first frame.
+        // Models that leave this branch call MarkDynamic before changing parent.
         void CaptureModels()
         {
-            foreach (Transform model in transform)
-            {
-                var renderers = model.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length == 0) continue;
-                var group = new Group { PendingModel = model, Renderers = renderers };
-                models.Add(model, group);
-                groups.Add(group);
-                group.HasNearParts = model.CompareTag("NearScenery");
-                if (group.HasNearParts) near.UnionWith(renderers);
-                pending.Enqueue(group);
-            }
+            pending = GetComponentsInChildren<Renderer>(true);
+            suspended = !isActiveAndEnabled;
+            if (suspended) return;
+            foreach (var renderer in pending) renderer.forceRenderingOff = true;
         }
 
-        void Prepare(Group group)
+        Transform ModelOf(Transform target)
         {
-            var model = group.PendingModel;
-            if (!model) return;
-            group.PendingModel = null;
-            bool supported = WorldMaterialState.Prepare(group.Renderers, textures, stream);
-            group.Unbounded = group.Unbounded || !supported || IsRailSegment(model.name) ||
+            var root = transform;
+            while (target)
+            {
+                var parent = target.parent;
+                if (parent == root) return target;
+                target = parent;
+            }
+            return null;
+        }
+
+        Group Prepare(Transform model, bool moving = false)
+        {
+            if (models.TryGetValue(model, out var existing))
+            {
+                if (moving)
+                {
+                    existing.Unbounded = true;
+                    if (existing.Applied) ClearRange(existing);
+                }
+                return existing;
+            }
+
+            var renderers = model.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return null;
+            var group = new Group { Renderers = renderers, HasNearParts = model.CompareTag("NearScenery") };
+            models.Add(model, group);
+            groups.Add(group);
+            if (group.HasNearParts) near.UnionWith(renderers);
+            bool supported = WorldMaterialState.Prepare(group.Renderers, materials, stream);
+            group.Unbounded = moving || !supported || (!group.HasNearParts && ReachesHorizon(model)) ||
                 model.GetComponentInChildren<Animation>(true) || model.GetComponentInChildren<Animator>(true);
             if (!group.Unbounded) group.Measure(model);
-            if (started)
-            {
-                group.HideUntilPrepared(false);
-                BindRange(group);
-            }
+            foreach (var renderer in renderers) renderer.forceRenderingOff = false;
+            if (started) BindRange(group);
+            return group;
         }
 
         // A barrier's own references define which renderers must fade together.
         internal void ShareBounds(Transform anchor, Transform part)
         {
-            if (started || !part || !models.TryGetValue(anchor, out var group) ||
-                !models.TryGetValue(part, out var other) || other == group) return;
+            if (started || !anchor || !part || anchor.parent != transform || part.parent != transform) return;
             // WorldBarrierPanel fits its planes in Start. Measure the original geometry now.
-            Prepare(group);
-            Prepare(other);
+            var group = Prepare(anchor);
+            var other = Prepare(part);
+            if (group == null || other == null || other == group) return;
             group.Minimum = Vector3.Min(group.Minimum, other.Minimum);
             group.Maximum = Vector3.Max(group.Maximum, other.Maximum);
             group.Unbounded |= other.Unbounded;
@@ -138,11 +148,7 @@ namespace FFOne.World
             started = true;
             horizon = view ? view.farClipPlane : DefaultHorizon;
             visibility = stream ? stream.Visibility : 5;
-            foreach (var group in groups)
-            {
-                if (group.PendingModel) group.HideUntilPrepared(true);
-                else BindRange(group);
-            }
+            foreach (var group in groups) BindRange(group);
         }
 
         void BindRange(Group group)
@@ -160,39 +166,58 @@ namespace FFOne.World
         void PrepareBatch()
         {
             using var marker = prepareScenery.Auto();
-            double until = Time.realtimeSinceStartupAsDouble + PreparationSeconds;
             try
             {
-                do
+                while (Preparing && (preparation == null || preparation.TryBegin()))
                 {
-                    Prepare(pending.Dequeue());
+                    var renderer = pending[nextRenderer++];
+                    if (!renderer) continue;
+                    var model = ModelOf(renderer.transform);
+                    if (model) Prepare(model);
+                    else if (renderer.transform == transform) renderer.forceRenderingOff = false;
                 }
-                while (Preparing && Time.realtimeSinceStartupAsDouble < until);
             }
             catch (Exception error)
             {
+                if (!stream) throw;
                 PreparationError = error;
-                pending.Clear();
             }
+            if (Preparing && PreparationError == null) return;
+            pending = Array.Empty<Renderer>();
+            preparation?.Unregister(PreparationError);
+            preparation = null;
         }
 
         void OnEnable()
         {
-            if (!started) return;
+            preparation?.Register();
+            if (!suspended) return;
+            suspended = false;
+            for (int i = nextRenderer; i < pending.Length; i++)
+                if (pending[i]) pending[i].forceRenderingOff = true;
             foreach (var group in groups)
-                if (group.PendingModel) group.HideUntilPrepared(true);
-                else if (!group.Unbounded) ApplyRange(group);
+            {
+                foreach (var renderer in group.Renderers)
+                    if (renderer) renderer.forceRenderingOff = false;
+                if (started && !group.Unbounded) ApplyRange(group);
+            }
         }
 
         void OnDisable()
         {
+            preparation?.Unregister();
             hasCamera = false;
+            // Retiring a whole root preserves its renderer state. Only removing
+            // the policy from a live hierarchy needs to undo the overrides.
+            if (!gameObject.activeInHierarchy) return;
+            suspended = true;
+            for (int i = nextRenderer; i < pending.Length; i++)
+                if (pending[i]) pending[i].forceRenderingOff = false;
             foreach (var group in groups)
                 if (group.Applied) ClearRange(group);
-                else if (group.PendingModel) group.HideUntilPrepared(false);
         }
 
-        void OnDestroy() => textures.Release();
+        void OnDestroy() => materials.Release();
 
         public static void MarkDynamic(Transform target) => PrepareModel(target, moving: true);
 
@@ -201,11 +226,8 @@ namespace FFOne.World
             if (!target) return;
             var range = target.GetComponentInParent<WorldObjectRange>(true);
             if (!range) return;
-            while (target && target.parent != range.transform) target = target.parent;
-            if (!target || !range.models.TryGetValue(target, out var group)) return;
-            group.Unbounded |= moving;
-            range.Prepare(group);
-            if (moving && group.Applied) ClearRange(group);
+            var model = range.ModelOf(target);
+            if (model) range.Prepare(model, moving);
         }
 
         static void ClearRange(Group group)
@@ -231,7 +253,7 @@ namespace FFOne.World
 
         void LateUpdate()
         {
-            if (Preparing && Time.frameCount != activationFrame) PrepareBatch();
+            if (Preparing) PrepareBatch();
             if (!view) view = stream ? stream.View : Camera.main;
             if (!view) return;
             if (view.farClipPlane != horizon || stream && stream.Visibility != visibility)
@@ -274,22 +296,14 @@ namespace FFOne.World
             return false;
         }
 
-        static bool IsRailSegment(string modelName)
+        static bool ReachesHorizon(Transform model)
         {
-            // Published names are model-material-texture. Roads also use monorail textures.
-            int end = modelName.IndexOf('-');
-            if (end < 0) end = modelName.Length;
-            const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-            return modelName.StartsWith("Rail_", comparison) ||
-                modelName.StartsWith("Monorail_", comparison) ||
-                modelName.StartsWith("MonorailBend_", comparison) ||
-                modelName.StartsWith("Slide_", comparison) ||
-                modelName.StartsWith("PartSlide_", comparison) ||
-                modelName.IndexOf("_rail_", 0, end, comparison) >= 0 ||
-                modelName.IndexOf("_monorail_", 0, end, comparison) >= 0 &&
-                modelName.IndexOf("_car_", 0, end, comparison) < 0 ||
-                modelName.StartsWith("ep_", comparison) &&
-                modelName.IndexOf("_slide_", 0, end, comparison) >= 0;
+            if (model.CompareTag("HorizonScenery")) return true;
+            // Assemblies share one fade group but keep their source prefabs as parts.
+            if (!model.TryGetComponent<EnvironmentCompound>(out var compound)) return false;
+            foreach (var part in compound.Parts)
+                if (part != null && part.Target && part.Target.CompareTag("HorizonScenery")) return true;
+            return false;
         }
 
         // Only scenery already in the outermost distance band moves with the horizon.
@@ -300,7 +314,7 @@ namespace FFOne.World
             this.visibility = visibility;
             foreach (var group in groups)
             {
-                if (group.Unbounded || group.PendingModel) continue;
+                if (group.Unbounded) continue;
                 float end = RangeEnd(group);
                 if (group.CenterEnd.w == end) continue;
                 group.CenterEnd.w = end;

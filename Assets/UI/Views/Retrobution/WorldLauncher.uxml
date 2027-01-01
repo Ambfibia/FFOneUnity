@@ -1,0 +1,19 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/WorldAnnotations.uss" />
+  <ui:VisualElement class="world-launcher" picking-mode="Ignore">
+    <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
+    <ui:VisualElement class="world-launcher-band" picking-mode="Ignore">
+      <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
+      <ui:VisualElement class="world-launcher-cross" picking-mode="Ignore">
+        <ui:VisualElement class="world-launcher-gauge" picking-mode="Ignore">
+          <ui:Label class="ff-label world-launcher-title" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:VisualElement class="world-launcher-power" picking-mode="Ignore" />
+          <ui:Label class="ff-label world-launcher-tip" picking-mode="Ignore" enable-rich-text="false" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:VisualElement class="world-launcher-shade" picking-mode="Ignore" />
+  </ui:VisualElement>
+</ui:UXML>

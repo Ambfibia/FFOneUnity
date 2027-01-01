@@ -144,7 +144,9 @@ namespace FFOne.World
                 ["frames"] = samples.Count, ["frameMs"] = JArray.FromObject(samples), ["readySeconds"] = initialReady,
                 ["totalReadySeconds"] = totalReady,
                 ["residentTileIds"] = JArray.FromObject(stream.LoadedTileIds), ["maximumRoots"] = stream.MaximumObservedRoots,
-                ["visualPlacements"] = stream.PresentedScenes.Sum(scene => scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<WorldObjectRange>(true)).Sum(range => range.transform.childCount)) + stream.NeighborWaterVisuals,
+                ["visualPlacements"] = stream.PresentedScenes.SelectMany(scene => scene.GetRootGameObjects())
+                    .SelectMany(root => root.GetComponentsInChildren<WorldObjectRange>(true))
+                    .Sum(range => range.transform.childCount) + stream.NeighborWaterVisuals,
                 ["neighborWaterVisuals"] = stream.NeighborWaterVisuals,
                 ["renderedVisualPlacements"] = stream.VisualCount + stream.NeighborWaterVisuals, ["colliders"] = stream.ColliderCount,
                 ["placementCountPolicy"] = "visualPlacements counts authored scenery roots. renderedVisualPlacements counts visual placements in the loaded scenes. Both include neighboring water.",

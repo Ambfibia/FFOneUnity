@@ -34,8 +34,8 @@ namespace FFOne.UI
 
     public sealed partial class FrontendController
     {
-        // Call after ReceiveInventory has reduced a server frame, and once after SetWorld. No request
-        // intent reaches this path; duplicate/foreign acknowledgements leave the snapshot unchanged.
+        // Only accepted session snapshots reach the renderer, after SetWorld or ApplyFrame.
+        // Duplicate and foreign acknowledgements leave the current equipment unchanged.
         void RefreshGameplayEquipmentAppearance()
         {
             var character = SelectedCharacter;

@@ -1,0 +1,12 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="ff-admin-line ff-dialogue-row">
+    <ui:VisualElement class="ff-admin-line ff-dialogue-who">
+      <ui:Image class="ff-admin-icon" scale-mode="ScaleToFit" picking-mode="Ignore" />
+      <ui:Label class="ff-dialogue-name" enable-rich-text="false" />
+    </ui:VisualElement>
+    <ui:TextField class="ff-input ff-dialogue-text ff-dialogue-en" multiline="true" max-length="240" />
+    <ui:TextField class="ff-input ff-dialogue-text ff-dialogue-ru" multiline="true" max-length="240" />
+    <ui:Button class="ff-button ff-button--primary ff-dialogue-flight" />
+    <ui:Button class="ff-button ff-button--primary ff-dialogue-save" />
+  </ui:VisualElement>
+</ui:UXML>

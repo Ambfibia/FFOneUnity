@@ -65,7 +65,7 @@ namespace FFOne.UI
             skillTarget = target.Entity.Id;
             var state = frontend.LiveState.Snapshot;
             var nano = state.Nanos.Single(n => n.Id == state.NanoSlots[state.ActiveNanoSlot]);
-            await frontend.SendNanoSkillAsync(state.ActiveNanoSlot, nano, WorldSkillCatalog.Load().Find(nano.SkillId),
+            await World.Nanos.SendSkillAsync(state.ActiveNanoSlot, nano, WorldSkillCatalog.Load().Find(nano.SkillId),
                 new[] { skillTarget }, skillTarget);
         }
 
@@ -91,7 +91,12 @@ namespace FFOne.UI
 
         void ObserveAudio(string address, AudioSource source)
         {
-            if (presentation == null || !source || !source.clip) return;
+            if (!source) return;
+            // A new take may reuse the same emitter. Freeze the preceding take's measurements.
+            foreach (var previous in audioCues)
+                if (previous.Source == source) previous.Source = null;
+            if (source.TryGetComponent<NanoAudioSourceTap>(out var tap)) tap.Recording = null;
+            if (presentation == null || !source.clip) return;
             Check(source.dopplerLevel == 0 && source.spatialBlend == 0,
                 presentation.Phase + " " + address + " is independent of camera velocity and pan");
             var recording = new NanoAudioRecording(AudioSettings.outputSampleRate);
@@ -99,9 +104,12 @@ namespace FFOne.UI
                 Source = source, Doppler = source.dopplerLevel, InitialSample = source.timeSamples, Recording = recording };
             audioCues.Add(cue);
             Debug.Log("NANO COMPANION " + role + " " + presentation.Phase + " live audio " + address);
-            // Each production Nano cue owns its own source and object. The filter only copies mixer data.
+            // Each concurrent cue has an isolated emitter. The filter only copies mixer data.
             if (source.GetComponents<AudioSource>().Length == 1)
-                source.gameObject.AddComponent<NanoAudioSourceTap>().Recording = recording;
+            {
+                if (!tap) tap = source.gameObject.AddComponent<NanoAudioSourceTap>();
+                tap.Recording = recording;
+            }
         }
 
         void LateUpdate()

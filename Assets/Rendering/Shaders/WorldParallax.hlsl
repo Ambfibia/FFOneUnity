@@ -23,24 +23,28 @@ float2 ReliefUV(TEXTURE2D_PARAM(heights, heightSampler), float2 uv, float3 posit
     float2 dx = ddx(uv), dy = ddy(uv);
     int steps;
     float2 ray = ReliefRay(positionWS, dx, dy, depth, steps);
-    UNITY_BRANCH if (dot(ray, ray) < 1e-9) return uv;
-
-    // White is the top of the surface. Search for the first intersection
-    // then interpolate between the samples on either side of it.
-    float stride = rcp((float)steps);
-    float gap = 1 - SAMPLE_TEXTURE2D_GRAD(heights, heightSampler, uv, dx, dy).b;
-    [loop] for (int i = 1; i <= steps; i++)
+    float2 result = uv;
+    UNITY_BRANCH if (dot(ray, ray) >= 1e-9)
     {
-        float t = i * stride;
-        float next = 1 - SAMPLE_TEXTURE2D_GRAD(heights, heightSampler, uv - ray * t, dx, dy).b - t;
-        if (next <= 0)
+        // White is the top of the surface. Search for the first intersection
+        // then interpolate between the samples on either side of it.
+        float stride = rcp((float)steps);
+        float gap = 1 - SAMPLE_TEXTURE2D_GRAD(heights, heightSampler, uv, dx, dy).b;
+        float hit = 1;
+        [loop] for (int i = 1; i <= steps; i++)
         {
-            float hit = t - stride * saturate(-next / max(gap - next, 1e-6));
-            return uv - ray * hit;
+            float t = i * stride;
+            float next = 1 - SAMPLE_TEXTURE2D_GRAD(heights, heightSampler, uv - ray * t, dx, dy).b - t;
+            if (next <= 0)
+            {
+                hit = t - stride * saturate(-next / max(gap - next, 1e-6));
+                break;
+            }
+            gap = next;
         }
-        gap = next;
+        result = uv - ray * hit;
     }
-    return uv - ray;
+    return result;
 }
 
 #endif

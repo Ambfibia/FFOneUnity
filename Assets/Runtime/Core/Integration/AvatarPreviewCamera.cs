@@ -38,6 +38,18 @@ namespace FFOne.Integration
             camera.fieldOfView = 45;
             camera.nearClipPlane = kind == AvatarPreviewView.Hud ? .001f : portrait ? .01f : .3f;
             camera.farClipPlane = kind == AvatarPreviewView.Hud ? 100 : 1000;
+            camera.ResetProjectionMatrix();
+            if (kind == AvatarPreviewView.Selection)
+            {
+                // Extend only the lower edge of the old 550 x 583 preview.
+                // Preserve both the pixel size of the actor and the top edge.
+                const float originalFraction = 583f / 631;
+                var lens = camera.projectionMatrix;
+                lens.m00 *= originalFraction;
+                lens.m11 *= originalFraction;
+                lens.m12 = originalFraction - 1;
+                camera.projectionMatrix = lens;
+            }
             camera.transform.position = target + angle * Vector3.forward * distance;
             camera.transform.LookAt(target);
             camera.transform.position += Vector3.up * height;

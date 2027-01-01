@@ -149,7 +149,7 @@ namespace FFOne.UI
         {
             string key = "content.location.world." + Regex.Replace(text.ToLowerInvariant(), "[^a-z0-9]+", "_").Trim('_');
             string value = LocalizationCatalog.Lookup(key, language);
-            return (value == key ? text : value).ToUpperInvariant();
+            return FFStyle.Caption(value == key ? text : value);
         }
         public static string Describe(CharacterInfo character, string language)
         {

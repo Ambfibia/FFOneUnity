@@ -1,4 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="Ratings" src="InventoryRatings.uxml" />
   <ui:VisualElement name="croc-panel" class="retro-control croc-panel" picking-mode="Ignore">
     <ui:VisualElement name="croc-background" class="ff-artwork croc-background" picking-mode="Ignore" />
     <ui:Image name="croc-npc" class="retro-control croc-npc" scale-mode="StretchToFill" picking-mode="Ignore" />
@@ -30,21 +31,7 @@
       <ui:Button name="croc-looks-drop" class="retro-control ff-button croc-drop-area croc-looks-drop" />
     </ui:VisualElement>
     <ui:VisualElement name="croc-stats-selection" class="retro-control croc-stats-selection" picking-mode="Ignore">
-      <ui:VisualElement name="stats-back" class="ff-artwork stats-back croc-details" picking-mode="Ignore">
-        <ui:Label class="retro-control ff-label croc-section croc-status-heading" picking-mode="Ignore" />
-        <ui:VisualElement class="retro-control croc-ratings" picking-mode="Ignore">
-          <ui:VisualElement class="inventory-detail-column" picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="inventory-rating-point-caption" /><ui:Label picking-mode="Ignore" class="inventory-rating-point" /></ui:VisualElement>
-          <ui:VisualElement class="inventory-detail-column" picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="inventory-rating-group-caption" /><ui:Label picking-mode="Ignore" class="inventory-rating-group" /></ui:VisualElement>
-          <ui:VisualElement class="inventory-detail-column" picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="inventory-rating-defense-caption" /><ui:Label picking-mode="Ignore" class="inventory-rating-defense" /></ui:VisualElement>
-        </ui:VisualElement>
-        <ui:Label class="retro-control ff-label croc-section croc-info-heading" picking-mode="Ignore" />
-        <ui:VisualElement class="retro-control croc-attributes" picking-mode="Ignore">
-          <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-type-caption" /><ui:Label picking-mode="Ignore" class="croc-type" /></ui:VisualElement>
-          <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-range-caption" /><ui:Label picking-mode="Ignore" class="croc-range" /></ui:VisualElement>
-          <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-rarity-caption" /><ui:Label picking-mode="Ignore" class="croc-rarity" /></ui:VisualElement>
-          <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-trade-caption" /><ui:Label picking-mode="Ignore" class="croc-trade" /></ui:VisualElement>
-        </ui:VisualElement>
-      </ui:VisualElement>
+      <ui:Instance template="Ratings" name="stats-back" class="ff-artwork stats-back croc-details" picking-mode="Ignore" />
       <ui:Label name="stats-empty" class="retro-control ff-label croc-copy croc-copy--center stats-empty" picking-mode="Ignore" enable-rich-text="false" />
       <ui:Image name="stats-selected-icon" class="retro-control stats-selected-icon" scale-mode="StretchToFill" picking-mode="Ignore" />
       <ui:Label name="stats-level" class="retro-control ff-label croc-copy stats-level" picking-mode="Ignore" enable-rich-text="false" />
@@ -77,21 +64,7 @@
         <ui:VisualElement class="ff-artwork croc-badge croc-result-badge" picking-mode="Ignore" />
         <ui:Label name="result-name" class="retro-control ff-label croc-copy result-name" picking-mode="Ignore" enable-rich-text="false" />
         <ui:Label class="retro-control ff-label croc-copy croc-result-level" picking-mode="Ignore" />
-        <ui:VisualElement class="retro-control croc-details croc-result-details" picking-mode="Ignore">
-          <ui:Label class="retro-control ff-label croc-section croc-status-heading" picking-mode="Ignore" />
-          <ui:VisualElement class="retro-control croc-ratings" picking-mode="Ignore">
-            <ui:VisualElement class="inventory-detail-column" picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="inventory-rating-point-caption" /><ui:Label picking-mode="Ignore" class="inventory-rating-point" /></ui:VisualElement>
-            <ui:VisualElement class="inventory-detail-column" picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="inventory-rating-group-caption" /><ui:Label picking-mode="Ignore" class="inventory-rating-group" /></ui:VisualElement>
-            <ui:VisualElement class="inventory-detail-column" picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="inventory-rating-defense-caption" /><ui:Label picking-mode="Ignore" class="inventory-rating-defense" /></ui:VisualElement>
-          </ui:VisualElement>
-          <ui:Label class="retro-control ff-label croc-section croc-info-heading" picking-mode="Ignore" />
-          <ui:VisualElement class="retro-control croc-attributes" picking-mode="Ignore">
-            <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-type-caption" /><ui:Label picking-mode="Ignore" class="croc-type" /></ui:VisualElement>
-            <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-range-caption" /><ui:Label picking-mode="Ignore" class="croc-range" /></ui:VisualElement>
-            <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-rarity-caption" /><ui:Label picking-mode="Ignore" class="croc-rarity" /></ui:VisualElement>
-            <ui:VisualElement picking-mode="Ignore"><ui:Label picking-mode="Ignore" class="croc-trade-caption" /><ui:Label picking-mode="Ignore" class="croc-trade" /></ui:VisualElement>
-          </ui:VisualElement>
-        </ui:VisualElement>
+        <ui:Instance template="Ratings" class="retro-control croc-details croc-result-details" picking-mode="Ignore" />
         <ui:Label name="croc-result-description" class="retro-control ff-label croc-copy croc-copy--body croc-result-description" picking-mode="Ignore" enable-rich-text="false" />
         <ui:Button name="combine-more" class="retro-control ff-button croc-action combine-more" />
         <ui:Button name="my-stuff" class="retro-control ff-button croc-action my-stuff" />

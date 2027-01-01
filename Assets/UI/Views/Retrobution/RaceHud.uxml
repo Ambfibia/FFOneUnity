@@ -1,0 +1,12 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/FFTheme.uss" />
+  <Style src="../../Styles/TutorialPresentation.uss" />
+  <ui:VisualElement name="race-hud" class="ff-race-hud" picking-mode="Ignore">
+    <ui:Image name="race-pod" class="ff-race-hud-pod" picking-mode="Ignore" scale-mode="StretchToFill" />
+    <ui:Label name="race-pods" class="ff-label ff-race-hud-copy ff-race-hud-count" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:Label class="ff-label ff-race-hud-copy ff-race-clock-prefix" picking-mode="Ignore" enable-rich-text="false" />
+    <ui:Label name="race-clock" class="ff-label ff-race-hud-copy ff-race-hud-clock" picking-mode="Ignore" />
+    <ui:Label name="race-limit" class="ff-label ff-race-hud-copy ff-race-hud-limit" picking-mode="Ignore" enable-rich-text="false" />
+  </ui:VisualElement>
+</ui:UXML>

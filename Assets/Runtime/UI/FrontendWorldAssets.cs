@@ -26,7 +26,7 @@ namespace FFOne.UI
         async Task PrepareWorldAssetsAsync(CharacterInfo character, CancellationToken cancellation)
         {
             var requests = new List<Task> {
-                NativeAvatarPreview.PreloadAsync(NativeAvatarPreview.Snapshot(character), cancellation),
+                NativeAvatarPreview.PreloadAsync(character, cancellation, scope: ContentAssets.Gameplay),
                 NativeAvatarPreview.PreloadMovementVoicesAsync(character, (string)preferences.Committed["voice_locale"], cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/player/character_info", cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/ru/gameplay/player/character_info", cancellation),
@@ -41,8 +41,23 @@ namespace FFOne.UI
                 requests.Add(ContentAssets.GetAsync<Texture2D>(NanoCooldownOverlay.Address(i), cancellation));
             foreach (int id in TutorialOniProjectile.EffectIds)
                 requests.Add(TutorialEffectAssets.PreloadAsync(id, cancellation));
-            foreach (string view in new[] { "GameplayHud", "GameplayNanoHud", "Chat", "ChatRow", "NanoCom", "MissionJournal", "MissionRow", "Inventory", "WorldMap", "QuitMenu" })
+            foreach (string view in new[] { "NanoCom", "MissionJournal", "MissionRow", "WorldMap", "QuitMenu" })
                 requests.Add(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/" + view, cancellation));
+            // The tutorial prepares its own HUD. The remaining windows are first used after entering the world.
+            if (character.Style.TutorialComplete)
+            {
+                foreach (string view in new[]
+                {
+                    "GameplayHud", "GameplayNanoHud", "GameplayBuffEffects", "CombatHud", "TargetHud", "TargetReticle",
+                    "GameplayMinimap", "Chat", "ChatRow", "WorldSpeech", "WorldAnnotations", "WorldNameplate",
+                    "WorldDamage", "WorldLocationCaption", "WorldUseTrigger", "WorldLauncher", "WorldWarpBars",
+                    "DialogueFade", "RaceHud", "RaceCountdown", "RaceFinish",
+                    "Inventory", "InventoryBag", "InventoryService", "InventoryItemSlot", "InventoryItemDetail", "NanoInventorySlot",
+                    "NanoStation", "NanoStationControls", "NanoPresetPicker", "Mail", "MailRow", "MailComposeItem",
+                    "CrocWorkshop", "BankSearch", "CashMallList", "Vendor", "VendorRow", "VendorItem"
+                })
+                    requests.Add(ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Retrobution/" + view, cancellation));
+            }
             foreach (string art in new[] { "mission/journal/fmicon", "mission/npc/npcicon_exit" })
                 requests.Add(ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/" + art, cancellation));
             foreach (string icon in GameplayNpcMissionView.OptionIcons)

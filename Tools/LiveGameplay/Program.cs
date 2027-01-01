@@ -15,6 +15,7 @@ static partial class Program
         try
         {
             if (args[0] == "create") await Create();
+            else if (args[0] == "nano-converter") await NanoConverter();
             else if (args[0] == "create-weapons") await CreateWeaponCombat();
             else if (args[0] == "exercise-weapons") await WeaponCombat();
             else if (args[0] == "create-buffs" || args[0] == "exercise-buffs") { await Buffs(args); return; }
@@ -192,10 +193,16 @@ static partial class Program
         }
     }
 
-    static async Task<Probe> Join(string name)
+    static async Task<Probe> Join(string name, int? expectedGuide = null)
     {
         var client = new FusionClient();
         var roster = await LoginForProbe(client, name);
+        if (expectedGuide.HasValue)
+        {
+            var raw = roster.Single().RawData;
+            Check(raw.Length == 204 && raw[1] == expectedGuide && Protocol0104.DecodeCharacter(raw).Guide == expectedGuide,
+                $"{name} roster byte 1 and DecodeCharacter agree on guide {expectedGuide}");
+        }
         var entry = await client.EnterWorldAsync(roster.Single().Uid); await client.CompleteLoadingAsync();
         var probe = new Probe { Name = name, Client = client, Entry = entry, World = new WorldEntitySession(entry.PlayerId), Hp = entry.Hp };
         probe.Taros = Protocol0104.Read32(entry.RawLoadData, 104);
@@ -211,6 +218,59 @@ static partial class Program
     }
     static async Task MoveTo(Probe p, WorldEntity npc)
     { await p.Client.SendMovementAsync(npc.X, npc.Y, npc.Z, 0, 0, 0, 0, 0, 0, true); p.Frames.Clear(); }
+    static async Task NanoConverter()
+    {
+        var owner = await Join("Alice", 4);
+        var peer = await Join("Bobby");
+        await Until(() => peer.World.TryGet(WorldEntityKind.Player, owner.Entry.PlayerId, out _),
+            "owner and observer share the same region");
+        var vendor = owner.World.Entities.First(e => e.Kind == WorldEntityKind.Npc && e.NpcType == 1982 &&
+            e.X == 632032 && e.Y == 187177);
+        await owner.Client.StartVendorAsync(vendor.Id, vendor.NpcType);
+        await Reply(owner, ProtocolServices.Started, "Power Shopkeeper is available");
+        await owner.Client.RequestVendorTableAsync(vendor.Id, vendor.NpcType);
+        var table = await Reply(owner, ProtocolServices.Listed, "Power Shopkeeper returns its catalog");
+        var row = table.Listings.Single(e => e.Item.ItemType == 7 && e.Item.ItemId == 184);
+        Check(row.Price == 200000 && table.Listings.Any(e => e.Item.ItemType == 7 && e.Item.ItemId == 183),
+            "Nano Converter costs 200000 Taros alongside the Summoner");
+        var item = row.Item;
+        item.Option = 3;
+        await owner.Client.BuyVendorItemAsync(vendor.Id, vendor.NpcType, row.SourceSlot, item, 46);
+        var purchase = await Reply(owner, ProtocolServices.Bought, "server accepts a three-unit stack");
+        Check(purchase.Taros == 0 && purchase.Item.ItemId == 184 && purchase.Item.Option == 3, "purchase charges 600000 Taros");
+        await owner.Client.ConvertNanoAsync(46, 1, 2, default);
+        await Until(() => owner.Frames.Any(f => f.PacketType == ProtocolItemUse.ConversionFailed),
+            "converter rejects an unsummoned Nano");
+        owner.Frames.Clear();
+        await owner.Client.ActivateNanoAsync(0);
+        await Until(() => owner.Frames.Any(f => f.PacketType == ProtocolGameplay.NanoActiveSuccess) &&
+            peer.World.TryGet(WorldEntityKind.Player, owner.Entry.PlayerId, out var avatar) && avatar.NanoId == 1,
+            "the observer sees the original summon");
+        await owner.Client.ConvertNanoAsync(46, 1, 1, default);
+        await Until(() => owner.Frames.Any(f => f.PacketType == ProtocolItemUse.ConversionFailed),
+            "converter rejects the original type");
+        await owner.Client.ConvertNanoAsync(46, 1, 2, default);
+        await Until(() => owner.Frames.Any(f => f.PacketType == ProtocolItemUse.NanoConverted) &&
+            peer.World.TryGet(WorldEntityKind.Player, owner.Entry.PlayerId, out var avatar) &&
+            avatar.NanoStyleOverride == 2 && avatar.NanoStamina is > 0 and <= 150,
+            "conversion updates the observer without dismissing the Nano");
+        var result = ProtocolItemUse.ReadConversion(owner.Frames.Single(f => f.PacketType == ProtocolItemUse.NanoConverted).Payload);
+        Check(result.id == 1 && result.style == 2 && result.item.Slot == 46 && result.item.Remaining.Option == 2,
+            "both rejections preserved the stack and conversion spent exactly one");
+        await owner.Client.LeaveWorldAsync();
+        await peer.Client.LeaveWorldAsync();
+        owner.Client.Dispose();
+        peer.Client.Dispose();
+        peers.Clear();
+        var again = await Join("Alice", 4);
+        var nano = ProtocolGameplay.ReadNanoAppearance(again.Entry.RawLoadData, 1444 + 6);
+        Check(nano.id == 1 && nano.skill == 1 && nano.style == 2 && nano.stamina is > 0 and <= 150,
+            "saved conversion and tuning survive reconnect");
+        Check(again.Inventory[46].ItemId == 184 && again.Inventory[46].Option == 2 && again.Taros == 0,
+            "stack and currency survive reconnect");
+        await again.Client.LeaveWorldAsync();
+    }
+
     static async Task Services()
     {
         foreach (var old in peers) old.Client.Dispose(); peers.Clear();

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.DualShock;
 using UnityEngine.UIElements;
 
 namespace FFOne.UI
@@ -16,12 +17,57 @@ namespace FFOne.UI
         float padNextMove, padNextSubmit;
         Button padMissionTracker;
         double padMissionSubmitTime;
-        bool padOwnsFocus, sendingPadEvent, padHooks;
+        bool padOwnsFocus, sendingPadEvent;
         string padControlName;
         GameplayUiController.PadCursor menuCursor;
         bool menuCursorActive;
         Vector2 menuCursorPosition;
         PadQuantity heldQuantity;
+        DualShockGamepad lightBarPad;
+        Color32 lastLightBar;
+
+        internal static Color ControllerColor(int guide, int? nanoStyle) => nanoStyle switch
+        {
+            0 => Color.blue,
+            1 => Color.red,
+            2 => Color.yellow,
+            _ => guide switch
+            {
+                1 => new Color(1, .32f, 0),
+                2 => new Color(0, .65f, 1),
+                3 => new Color(.6f, 0, 1),
+                4 => Color.green,
+                _ => Color.white
+            }
+        };
+
+        void ClearLightBar()
+        {
+            if (lightBarPad?.added == true) lightBarPad.SetLightBarColor(Color.black);
+            lightBarPad = null;
+        }
+
+        void UpdateLightBar()
+        {
+            var pad = Gamepad.current as DualShockGamepad;
+            if (lightBarPad != pad) ClearLightBar();
+            if (pad == null || !Application.isFocused) return;
+            int guide = SelectedCharacter?.Guide ?? 5;
+            int? style = null;
+            if (gameplayState?.Snapshot is { IsActive: true } state)
+            {
+                guide = state.Guide;
+                if (SelectedCharacter?.Uid == state.CharacterUid) SelectedCharacter.Guide = guide;
+                if ((uint)state.ActiveNanoSlot < state.NanoSlots.Count)
+                    style = state.NanoStyle(state.NanoSlots[state.ActiveNanoSlot]);
+            }
+            float brightness = ((int?)preferences?.Committed["input"]?["light_bar"] ?? 100) * .01f;
+            Color32 color = ControllerColor(guide, style) * brightness;
+            if (lightBarPad == pad && lastLightBar.Equals(color)) return;
+            pad.SetLightBarColor(color);
+            lightBarPad = pad;
+            lastLightBar = color;
+        }
 
         void HideMenuCursor()
         {
@@ -54,6 +100,7 @@ namespace FFOne.UI
             if (scope == gameplayUi?.Windows.View && gameplayUi.Windows.Current == GameplayWindow.Map)
                 gameplayUi.HoverPadMapMarker(hit, point);
             VisualElement button = hit as Button ?? hit?.GetFirstAncestorOfType<Button>();
+            button ??= hit as Slider ?? hit?.GetFirstAncestorOfType<Slider>();
             button ??= hit as DropdownField ?? hit?.GetFirstAncestorOfType<DropdownField>();
             var field = hit as TextField ?? hit?.GetFirstAncestorOfType<TextField>();
             if (field?.userData is PadQuantity) button = field;
@@ -262,15 +309,21 @@ namespace FFOne.UI
             // before the motor reads the same South press as Jump.
             if (networkWorld) networkWorld.ConsumeHudInput();
             if (tutorial) tutorial.ConsumeHudInput();
+            if (element is Slider slider)
+            {
+                slider.ToggleInClassList(SettingsWindow.EditingSlider);
+                slider.Focus();
+                return;
+            }
             if (element is DropdownField dropdown && dropdown.choices.Count > 0)
             {
                 // Native popup navigation is disabled while our gamepad owns menu focus.
                 dropdown.index = (dropdown.index + 1) % dropdown.choices.Count;
                 return;
             }
-            sendingPadEvent = true;
-            try { using var evt = NavigationSubmitEvent.GetPooled(); evt.target = element; element.SendEvent(evt); }
-            finally { sendingPadEvent = false; }
+            using var evt = NavigationSubmitEvent.GetPooled();
+            evt.target = element;
+            element.SendEvent(evt);
         }
 
         void MovePadControl(Vector2 dir)
@@ -346,41 +399,47 @@ namespace FFOne.UI
             return buttons.FirstOrDefault(button => button.ClassListContains("nanocom-action-map")) ?? buttons.FirstOrDefault();
         }
 
+        static readonly string[] TabRoles =
+        {
+            "option-tab", "database-tab", "ff-admin-tab", "vendor-tab", "mail-folder-tab",
+            "inventory-tab", "journal-tab", "creation-name-tab-button"
+        };
+
+        bool SwitchPadTab(VisualElement scope, int step)
+        {
+            if (settings?.BlocksTabNavigation == true) return false;
+            foreach (string role in TabRoles)
+            {
+                var tabs = scope.Query<Button>(className: role).ToList().Where(VisiblePadElement)
+                    .OrderBy(tab => tab.worldBound.center.x).ToList();
+                if (tabs.Count < 2) continue;
+                int current = tabs.FindIndex(tab => tab.ClassListContains("selected") || tab.ClassListContains("retro-on") ||
+                    tab.ClassListContains("ff-admin-current") || tab.ClassListContains("mail-tab-selected") ||
+                    tab.ClassListContains("inventory-tab-selected") || tab.ClassListContains("vendor-tab-selected"));
+                if (current < 0) current = Mathf.Max(0, tabs.FindIndex(tab => tab == padControl));
+                var target = tabs[(current + step + tabs.Count) % tabs.Count];
+                padScope = scope;
+                padOwnsFocus = true;
+                SelectPadControl(target);
+                SubmitPadControl(target);
+                if (role == "vendor-tab" && scope.Q<Button>(className: "vendor-row") is { enabledInHierarchy: true } row)
+                    SelectPadControl(row);
+                return true;
+            }
+            return false;
+        }
+
         void TickGamepadNavigation()
         {
-            if (!padHooks)
-            {
-                padHooks = true;
-                TryGetComponent(out padCreator);
-                var navigate = InputSystem.actions.FindAction("UI/Navigate");
-                if (navigate != null)
-                    for (int i = 0; i < navigate.bindings.Count; i++)
-                        if (navigate.bindings[i].path.StartsWith("<Gamepad>/", StringComparison.OrdinalIgnoreCase))
-                            navigate.ApplyBindingOverride(i, new InputBinding { overridePath = string.Empty });
-                Root.RegisterCallback<NavigationMoveEvent>(evt => {
-                    // InputForUI binds Tab and Shift+Tab independently of UI/Navigate.
-                    if (evt.direction is NavigationMoveEvent.Direction.Next or NavigationMoveEvent.Direction.Previous)
-                    {
-                        evt.StopImmediatePropagation();
-                        return;
-                    }
-                    var pad = Gamepad.current;
-                    if (pad != null && (pad.dpad.ReadValue().sqrMagnitude > .2f || pad.leftStick.ReadValue().sqrMagnitude > .2f || pad.rightStick.ReadValue().sqrMagnitude > .2f))
-                        evt.StopImmediatePropagation();
-                }, TrickleDown.TrickleDown);
-                Root.RegisterCallback<NavigationSubmitEvent>(evt => {
-                    if (!sendingPadEvent && Gamepad.current?.buttonSouth.wasPressedThisFrame == true) evt.StopImmediatePropagation();
-                }, TrickleDown.TrickleDown);
-                Root.RegisterCallback<NavigationCancelEvent>(evt => {
-                    if (Gamepad.current?.buttonEast.wasPressedThisFrame == true) evt.StopImmediatePropagation();
-                }, TrickleDown.TrickleDown);
-            }
+            if (settings?.CapturingBinding == true) return;
             var gamepad = Gamepad.current;
             if (gamepad == null || busy)
             {
                 if (padOwnsFocus) ReleasePadFocus();
                 return;
             }
+            if (Root.focusController?.focusedElement is Slider editing && editing.ClassListContains(SettingsWindow.EditingSlider) &&
+                VisiblePadElement(editing) && gamepad.dpad.x.ReadValue() != 0) return;
             var look = gamepad.rightStick.ReadValue();
             Vector2 raw = gamepad.dpad.ReadValue();
             if (raw.sqrMagnitude == 0) raw = gamepad.leftStick.ReadValue();
@@ -394,6 +453,7 @@ namespace FFOne.UI
             bool shoulders = gamepad.leftShoulder.wasPressedThisFrame || gamepad.rightShoulder.wasPressedThisFrame;
             bool openedMenu = gameplayUi?.Windows.Current == GameplayWindow.NanoCom && gamepad.startButton.wasPressedThisFrame;
             if (openedMenu) { padScope = null; padOwnsFocus = true; }
+            if (gameplayUi?.WindowChangedThisFrame == true) return;
             bool input = openedMenu || raw != Vector2.zero || look != Vector2.zero || south || rightClick || quickUse || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
             if (Mouse.current?.delta.ReadValue().sqrMagnitude > 4 && !input)
                 ReleasePadFocus();
@@ -411,6 +471,8 @@ namespace FFOne.UI
             if (scope == null) { padControl = padScope = null; return; }
             if (back)
             {
+                if (networkWorld) networkWorld.ConsumeHudInput();
+                if (tutorial) tutorial.ConsumeHudInput();
                 if (settings?.Visible == true) settings.GoBack();
                 else if (worldMenu != null) CloseWorldMenu();
                 else if (modal != null) CloseModal();
@@ -424,7 +486,11 @@ namespace FFOne.UI
             bool vendorMenu = gameplayUi?.Windows.Current == GameplayWindow.Service && scope == gameplayUi.Windows.View &&
                 scope.ClassListContains("vendor-screen");
             bool switchPanel = shoulders && (nanoMenu || vendorMenu);
-            if (switchPanel) HideMenuCursor();
+            if (shoulders)
+            {
+                HideMenuCursor();
+                if (!nanoMenu && SwitchPadTab(scope, gamepad.rightShoulder.wasPressedThisFrame ? 1 : -1)) return;
+            }
             if (ControlPadPreview(scope, look)) look = Vector2.zero;
             var returning = gameplayUi?.TakeDetailFocus(scope);
             if (returning != null) HideMenuCursor();
@@ -435,11 +501,16 @@ namespace FFOne.UI
                 padOwnsFocus = true; padScope = scope; padControl = null; return;
             }
             bool needsFocus = returning != null || !padOwnsFocus || newScope || padControl == null || !scope.Contains(padControl) || !VisiblePadElement(padControl);
+            // Trade keeps the D-pad bound to the offer while the keypad or OK has focus.
+            float cashAxis = gameplayUi?.PromptQuantity is { DecimalSteps: true } cash && scope.Contains(cash.Field)
+                ? gamepad.dpad.x.ReadValue() : 0;
+            if (cashAxis != 0) dir = Vector2.zero;
             bool move = dir != Vector2.zero && (dir != padDirection || Time.unscaledTime >= padNextMove);
             if (needsFocus || move || shoulders)
             {
                 padChoices.Clear();
                 scope.Query<Button>().ForEach(b => { if (VisiblePadElement(b) && b.focusable) padChoices.Add(b); });
+                scope.Query<Slider>(className: "option-slider").ForEach(slider => { if (VisiblePadElement(slider)) padChoices.Add(slider); });
                 scope.Query<DropdownField>().ForEach(field => { if (VisiblePadElement(field) && field.focusable) padChoices.Add(field); });
                 scope.Query<TextField>(className: "ff-pad-quantity").ForEach(field => { if (VisiblePadElement(field)) padChoices.Add(field); });
                 if (padChoices.Count == 0) return;
@@ -468,17 +539,7 @@ namespace FFOne.UI
             if (padControl?.panel != null && !ReferenceEquals(padControl, Root.panel.focusController.focusedElement) && padOwnsFocus)
                 padControl.Focus();
             padDirection = dir;
-            if (shoulders && gameplayUi != null)
-            {
-                var tabs = padChoices.Where(b => b.GetClasses().Any(c => c == "inventory-tab" || c == "mail-folder-tab" || c.StartsWith("ff-tab-", StringComparison.Ordinal) || c.StartsWith("ff-mail-tab-", StringComparison.Ordinal))).ToArray();
-                if (tabs.Length > 1)
-                {
-                    int from = Array.FindIndex(tabs, b => b == padControl || b.GetClasses().Any(c => c.EndsWith("--active", StringComparison.Ordinal) || c == "retro-on" || c.EndsWith("-selected", StringComparison.Ordinal)));
-                    int index = (Mathf.Max(0, from) + (gamepad.rightShoulder.wasPressedThisFrame ? 1 : -1) + tabs.Length) % tabs.Length;
-                    SelectPadControl(tabs[index]); SubmitPadControl(tabs[index]);
-                }
-            }
-            float scrollY = look.y;
+            float scrollY = cashAxis != 0 ? cashAxis : look.y;
             if (!AdjustPadQuantity(scope, padControl, scrollY) && Mathf.Abs(scrollY) > .32f)
             {
                 var scroll = padControl as ScrollView ?? padControl?.GetFirstAncestorOfType<ScrollView>();

@@ -45,8 +45,7 @@ namespace FFOne.Editor
         static void ConfigureActor(GameObject root, string path, AnimationClip[] clips, string first,
             List<string> created)
         {
-            var graph = AssetDatabase.LoadAssetAtPath<AnimatorController>(NpcAnimatorPublication.GraphPath);
-            if (!graph) throw new InvalidDataException("Missing actor graph: " + NpcAnimatorPublication.GraphPath);
+            var graph = NpcAnimatorPublication.Graph();
             var controller = AssetDatabase.LoadAssetAtPath<AnimatorOverrideController>(path);
             AnimationClip[] extra;
             if (!controller)
@@ -61,7 +60,7 @@ namespace FFOne.Editor
                     ?? motions.FirstOrDefault(c => c.isLooping) ?? motions[0];
                 // Absolute GLB attacks belong to the full-body layer. Only an
                 // authored additive delta may be assigned to an overlay slot.
-                extra = NpcAnimatorPublication.Bind(controller, motions, rest, new Dictionary<string, AnimationClip>());
+                extra = NpcAnimatorPublication.Bind(controller, motions, rest);
                 AssetDatabase.SaveAssetIfDirty(controller);
             }
             else

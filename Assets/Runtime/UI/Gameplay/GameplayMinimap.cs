@@ -37,7 +37,7 @@ namespace FFOne.UI
         internal void SetDistrict(string name)
         {
             District = name ?? "";
-            PlaceName.text = LocalizedText.Transform(District, WrapDistrict);
+            PlaceName.SetCopy(LocalizedText.Transform(District, WrapDistrict));
         }
 
         internal void SetFaceVisible(bool visible)
@@ -81,7 +81,7 @@ namespace FFOne.UI
         internal bool UpdateClockInput()
         {
             if (!faceVisible || !clockEnabled || lastClockInput == Time.frameCount ||
-                UnityEngine.InputSystem.Keyboard.current?.periodKey.wasPressedThisFrame != true) return false;
+                !GameplayInput.Pressed(GameplayAction.ToggleClock)) return false;
             lastClockInput = Time.frameCount;
             showPing = !showPing;
             displayedValue = int.MinValue;
@@ -119,21 +119,19 @@ namespace FFOne.UI
         public GameplayMinimap(VisualElement parent, string prefix, string title, bool tutorial = false)
         {
             this.tutorial = tutorial;
-            View = FFWidgets.Group(parent, prefix + "-minimap");
-            FFWidgets.Rect(View, 0, -4, 187, 183);
-            mapFace = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-face");
-            View.Add(mapFace);
-            clockPanel = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-minimap-clock");
+            View = FFView.InstantiateRoot("ui/views/Retrobution/GameplayMinimap");
+            View.name = prefix + "-minimap";
+            parent.Add(View);
+            mapFace = FFView.RequireClass<VisualElement>(View, "ff-minimap-face");
+            clockPanel = FFView.RequireClass<VisualElement>(mapFace, "ff-minimap-clock");
             clock = FFView.RequireClass<Label>(clockPanel, "ff-clock-time");
             signal = FFView.RequireClass<VisualElement>(clockPanel, "ff-clock-signal");
             signal.AddToClassList("ff-clock-empty");
-            mapFace.Add(clockPanel);
             meter = new TutorialFusionMeter(FFWidgets.Texture(Art + "fusionmeter/regular"), FFWidgets.Texture(Art + "fusionmeter/regular_right"));
             meter.name = prefix + "-fusion-matter-meter";
-            var track = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-fusion-meter-track");
+            var track = FFView.RequireClass<VisualElement>(mapFace, "ff-fusion-meter-track");
             meter.AddToClassList("ff-fusion-meter-fill");
             track.Add(meter);
-            mapFace.Add(track);
             FFWidgets.Image(mapFace, prefix + "-minimap-frame", Art + "fusionmatter_us", 7, -4, 187, 183);
             viewport = FFWidgets.Group(mapFace, prefix + "-minimap-viewport");
             FFWidgets.Rect(viewport, 26, 17, 148, 148); viewport.style.overflow = Overflow.Hidden;
@@ -157,7 +155,7 @@ namespace FFOne.UI
             PlaceName.AddToClassList("ff-minimap-district");
             PlaceName.style.color = Color.yellow;
 
-            objective = FFView.InstantiateClass("ui/views/Retrobution/GameplayHud", "ff-current-objective");
+            objective = FFView.RequireClass<VisualElement>(View, "ff-current-objective");
             objective.name = prefix + "-current-objective";
             objectiveTitle = FFView.RequireClass<Label>(objective, "ff-objective-title");
             objectiveBody = FFView.RequireClass<Label>(objective, "ff-objective-body");
@@ -165,7 +163,6 @@ namespace FFOne.UI
             objectiveBody.name = prefix + "-objective-body";
             FFWidgets.AutoFit(objectiveTitle);
             FFWidgets.AutoFit(objectiveBody);
-            View.Add(objective);
             SetObjective(null, false);
         }
 
@@ -238,13 +235,14 @@ namespace FFOne.UI
 
         async Task BindTileAsync(int index, int tile)
         {
+            var assets = ContentAssets.Gameplay;
             try
             {
-                var texture = await ContentAssets.GetAsync<Texture2D>(TileAddress(tile));
+                var texture = await assets.GetAsync<Texture2D>(TileAddress(tile));
                 if (tile is 15 or 16 && !futureMap)
-                    futureMap = await ContentAssets.GetAsync<Texture2D>(FutureAtlas);
-                if (!detailMap) detailMap = await ContentAssets.GetAsync<Texture2D>(WorldMapArt.Detail);
-                if (tutorial && !districtMap) districtMap = await ContentAssets.GetAsync<Texture2D>(WorldMapArt.TutorialArt);
+                    futureMap = await assets.GetAsync<Texture2D>(FutureAtlas);
+                if (!detailMap) detailMap = await assets.GetAsync<Texture2D>(WorldMapArt.Detail);
+                if (tutorial && !districtMap) districtMap = await assets.GetAsync<Texture2D>(WorldMapArt.TutorialArt);
                 if (tileIds[index] != tile) return;
                 var image = tiles[index];
                 // The player may have moved while this tile was loading. Use the latest crop.
@@ -252,6 +250,7 @@ namespace FFOne.UI
                 image.image = texture;
                 RetrobutionMapLayout.SetUv(image, crop);
             }
+            catch (OperationCanceledException) { }
             catch (Exception failure)
             {
                 if (tileIds[index] != tile) return;
@@ -285,9 +284,42 @@ namespace FFOne.UI
             return offset;
         }
 
+        readonly List<Vector2> markerOffsets = new();
+        static readonly Vector2[] Neighbours =
+        {
+            Vector2.right, Vector2.left, Vector2.up, Vector2.down,
+            new(1, 1), new(-1, 1), new(1, -1), new(-1, -1)
+        };
+
+        // A 16 px icon can share over half its width with a neighbour. The
+        // player arrow is drawn separately and never displaces a moving marker.
+        Vector2 PlaceMarker(Vector2 offset)
+        {
+            if (Crowded(offset))
+            {
+                foreach (var direction in Neighbours)
+                {
+                    var nearby = offset + direction * 7;
+                    if (nearby.sqrMagnitude > 66 * 66 || Crowded(nearby)) continue;
+                    offset = nearby;
+                    break;
+                }
+            }
+            markerOffsets.Add(offset);
+            return offset;
+        }
+
+        bool Crowded(Vector2 point)
+        {
+            foreach (var other in markerOffsets)
+                if ((point - other).sqrMagnitude < 6 * 6) return true;
+            return false;
+        }
+
         internal void AddMarker(Vector2 offset, Texture2D texture, float angle = 0)
         {
             if (!texture) return;
+            offset = PlaceMarker(offset);
             if (visibleMarkers == markers.Count)
                 markers.Add(FFWidgets.Image(Overlay, "minimap-marker-" + visibleMarkers, null, 0, 0, 17, 17));
             var marker = markers[visibleMarkers++];
@@ -299,6 +331,8 @@ namespace FFOne.UI
 
         internal void FinishMarkers()
         {
+            player.style.opacity = Crowded(Vector2.zero) ? .55f : 1;
+            markerOffsets.Clear();
             for (int i = visibleMarkers; i < markers.Count; i++) markers[i].style.display = DisplayStyle.None;
             visibleMarkers = 0;
         }
@@ -321,8 +355,8 @@ namespace FFOne.UI
                 if (i == groupMarkers.Count)
                     groupMarkers.Add(FFWidgets.Image(Overlay, "minimap-group-" + i, "ui/en/world-map/markers/map_icon_17", 0, 0, 16, 16));
                 var icon = groupMarkers[i];
-                Vector2 offset = Project(members[i].position - playerPosition, ratio);
-                offset = Vector2.ClampMagnitude(GroupOffset(offset, i), 66);
+                var projected = Project(members[i].position - playerPosition, ratio);
+                var offset = PlaceMarker(Vector2.ClampMagnitude(projected, 66));
                 icon.style.display = DisplayStyle.Flex;
                 icon.style.translate = new Translate(92 + offset.x, 83 + offset.y);
                 icon.tooltip = members[i].name;

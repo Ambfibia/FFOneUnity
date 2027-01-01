@@ -11,8 +11,15 @@ namespace FFOne.World
         VisualEffect effect;
         WorldStreamer stream;
         Vector2Int grid;
+        Quaternion authoredRotation;
+        float authoredRate;
 
-        void Awake() => effect = GetComponent<VisualEffect>();
+        void Awake()
+        {
+            effect = GetComponent<VisualEffect>();
+            authoredRotation = transform.rotation;
+            authoredRate = effect.playRate;
+        }
 
         void OnEnable()
         {
@@ -39,6 +46,23 @@ namespace FFOne.World
             transform.position = position;
             if (!effect.enabled) effect.enabled = true;
             if (restart) effect.Reinit();
+            // Particles remain in world space. Only the force vector in each
+            // graph is local, so a change of heading never rotates live leaves.
+            if (WorldWind.Enabled)
+            {
+                var wind = WorldWind.Velocity;
+                var force = requireInfection ? new Vector3(.07f, 0, -.06f) : new Vector3(-.38f, 0, .24f);
+                if (wind.sqrMagnitude > .0001f)
+                    transform.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(force, wind, Vector3.up), Vector3.up);
+                effect.pause = wind.sqrMagnitude < .0001f;
+                if (!effect.pause) effect.playRate = authoredRate * Mathf.Min(2, wind.magnitude * .5f);
+            }
+            else
+            {
+                transform.rotation = authoredRotation;
+                effect.playRate = authoredRate;
+                effect.pause = false;
+            }
         }
 
         internal static bool LargeInfectedArea(SurfaceInfection surface, Vector3 position)
@@ -61,7 +85,13 @@ namespace FFOne.World
         void OnDisable()
         {
             stream = null;
-            if (effect) effect.enabled = false;
+            if (effect)
+            {
+                effect.enabled = false;
+                effect.pause = false;
+                effect.playRate = authoredRate;
+                transform.rotation = authoredRotation;
+            }
         }
     }
 }

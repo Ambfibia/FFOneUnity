@@ -43,6 +43,11 @@ namespace FFOne.Content
         NativeSwordTrail swordTrail;
         int attackState;
         float attackLength, attackSoundAt;
+        Transform spine;
+        readonly Dictionary<string, Pose> standingHips = new(StringComparer.Ordinal);
+        Pose activeHips, originalSpine;
+        float aimWeight;
+        bool correctedSpine, rangedAttack;
         Action attackSound;
         float leftTurn, rightTurn;
         // The controller has a separate movement graph for each set of authored poses.
@@ -71,8 +76,11 @@ namespace FFOne.Content
         internal void Configure(NativePlayerAnimationProfile profile, int height, int body)
         {
             if (!profile || !profile.Controller || !profile.Avatar)
-                throw new InvalidOperationException("Missing player Animator Controllers. Run FFOne.Editor.PlayerAnimatorSetup.Rebuild in the editor.");
+                throw new InvalidOperationException("Missing player animation profile, Animator Controller or Avatar. Check the published player profile references.");
             animator = GetComponent<Animator>();
+            spine = transform.Find("m/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 Spine") ??
+                transform.Find("w/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 Spine");
+            standingHips.Clear();
             animator.runtimeAnimatorController = profile.Controller;
             animator.avatar = profile.Avatar;
             animator.applyRootMotion = false;
@@ -114,6 +122,8 @@ namespace FFOne.Content
             standingStates.Contains(animator.GetCurrentAnimatorStateInfo(0).shortNameHash)
             ? animator.GetCurrentAnimatorStateInfo(0).shortNameHash : 0;
         internal bool IsDying => BaseIs("die") || BaseIs("death");
+        internal bool CanPlantFeet => StandingState != 0 || BaseIs("walk") ||
+            animator.GetBool(Locomotion) && !animator.GetBool(Airborne) && animator.GetInteger(Stance) < 6;
         public float Duration(string clip) => clips.TryGetValue(clip, out var value) ? value.length : 0;
         public static bool IsDirectionalPose(string clip) => clip.EndsWith("turnleft", StringComparison.Ordinal)
             || clip.EndsWith("turnright", StringComparison.Ordinal);
@@ -293,6 +303,7 @@ namespace FFOne.Content
                 if (layer == 1 && clip.EndsWith("attack1upper", StringComparison.Ordinal))
                 {
                     attackState = hash;
+                    rangedAttack = clip != "stickattack1upper" && PrepareStandingShot(clip);
                     attackLength = Duration(clip);
                     attackSoundAt = WeaponSoundTime(clip, female);
                     if (bladeTip && bladeBase && clip == "stickattack1upper") swordTrail.Start(bladeTip, bladeBase);
@@ -315,11 +326,71 @@ namespace FFOne.Content
             return true;
         }
 
+        bool PrepareStandingShot(string attack)
+        {
+            if (!spine) return false;
+            if (standingHips.TryGetValue(attack, out activeHips)) return true;
+            if (!clips.TryGetValue(attack[..^"attack1upper".Length] + "ready", out var ready)) return false;
+            // Sample only the ancestry excluded by the upper-body mask. The
+            // animated arms, recoil, timings and additive damage remain live.
+            var sample = new GameObject("Standing shot reference");
+            try
+            {
+                Transform CopyPath(Transform source)
+                {
+                    if (source == transform) return sample.transform;
+                    var parent = CopyPath(source.parent);
+                    var copy = new GameObject(source.name).transform;
+                    copy.SetParent(parent, false);
+                    copy.SetLocalPositionAndRotation(source.localPosition, source.localRotation);
+                    copy.localScale = source.localScale;
+                    return copy;
+                }
+                var hips = CopyPath(spine.parent);
+                ready.SampleAnimation(sample, 0);
+                activeHips = new Pose(hips.position, hips.rotation);
+                standingHips.Add(attack, activeHips);
+                return true;
+            }
+            finally
+            {
+                if (Application.isPlaying) Destroy(sample);
+                else DestroyImmediate(sample);
+            }
+        }
+
+        void RestoreSpine()
+        {
+            if (correctedSpine && spine) spine.SetLocalPositionAndRotation(originalSpine.position, originalSpine.rotation);
+            correctedSpine = false;
+        }
+
+        void Update() => RestoreSpine();
+
+        void StabilizeShot()
+        {
+            bool firing = rangedAttack && animator.GetBool(Moving) && animator.GetBool(Locomotion) &&
+                !animator.GetBool(Airborne) && animator.GetInteger(Stance) is > 0 and < 6;
+            aimWeight = Mathf.MoveTowards(aimWeight, firing ? 1 : 0, Time.deltaTime * 12);
+            if (!spine || aimWeight <= 0) return;
+            originalSpine = new Pose(spine.localPosition, spine.localRotation);
+            correctedSpine = true;
+            var hips = spine.parent;
+            var delta = transform.rotation * activeHips.rotation * Quaternion.Inverse(hips.rotation);
+            // Keep the stride below the waist. Limit the vertical correction
+            // for height/shape poses that differ from the reference clip.
+            var lift = Mathf.Clamp(transform.TransformPoint(activeHips.position).y - hips.position.y, -.075f, .075f);
+            var target = hips.position + Vector3.up * lift + delta * (spine.position - hips.position);
+            spine.SetPositionAndRotation(Vector3.Lerp(spine.position, target, aimWeight),
+                Quaternion.Slerp(spine.rotation, delta * spine.rotation, aimWeight));
+        }
+
         void LateUpdate()
         {
             if (!animator || animator.layerCount < 2) return;
             TickMotionSound();
             TickWeaponAttack();
+            StabilizeShot();
             if (damageLayer >= 0)
             {
                 float weight = animator.GetCurrentAnimatorStateInfo(damageLayer).IsName(DamageLayer + ".Empty") ? 0 : 1;
@@ -407,11 +478,17 @@ namespace FFOne.Content
         void EndWeaponAttack()
         {
             attackState = 0;
+            rangedAttack = false;
             attackSound = null;
             swordTrail?.Stop();
         }
 
-        void OnDisable() => EndWeaponAttack();
+        void OnDisable()
+        {
+            RestoreSpine();
+            aimWeight = 0;
+            EndWeaponAttack();
+        }
         void OnDestroy() => swordTrail?.Dispose();
 
         internal void TickMotionSound()

@@ -60,8 +60,8 @@
       <ui:VisualElement name="journal-completed-state" class="ff-journal-completed-state" picking-mode="Ignore" style="position:absolute; left:0; top:0; right:0; bottom:0;">
       <ui:VisualElement name="journal-completed-background" class="retro-control retro-style-73645c681d1cec26" picking-mode="Ignore" style="left:597px; top:11px; width:382px; height:633px;"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="journal-completed-background-label" class="ff-journal-completed-background-label retro-text" text="Completed" picking-mode="Ignore" /></ui:VisualElement>
       </ui:VisualElement>
-      <ui:Button name="tab-active" class="ff-tab-active retro-control retro-style-d1fc51a1826e43f3 retro-on"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-active-label" class="ff-tab-active-label retro-text" text="Active" picking-mode="Ignore" /></ui:Button>
-      <ui:Button name="tab-completed" class="ff-tab-completed retro-control retro-style-65fa9f8f0b05b844"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-completed-label" class="ff-tab-completed-label retro-text" text="Completed" picking-mode="Ignore" /></ui:Button>
+      <ui:Button name="tab-active" class="journal-tab ff-tab-active retro-control retro-style-d1fc51a1826e43f3 retro-on"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-active-label" class="ff-tab-active-label retro-text" text="Active" picking-mode="Ignore" /></ui:Button>
+      <ui:Button name="tab-completed" class="journal-tab ff-tab-completed retro-control retro-style-65fa9f8f0b05b844"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="tab-completed-label" class="ff-tab-completed-label retro-text" text="Completed" picking-mode="Ignore" /></ui:Button>
       <ui:ScrollView name="journal-list" mode="Vertical" class="ff-journal-list retro-control retro-scrollbar">
         <ui:VisualElement class="ff-tutorial-mission-groups" />
       </ui:ScrollView>
@@ -134,7 +134,7 @@
       <ui:Label class="nano-reward-error" enable-rich-text="false" />
     </ui:VisualElement>
   </ui:VisualElement>
-  <ui:VisualElement class="npc-mission-screen" picking-mode="Position">
+  <ui:VisualElement class="npc-mission-screen ff-l10n-pass-through" picking-mode="Position">
     <ui:VisualElement class="npc-service-band npc-service-band--top" picking-mode="Ignore" />
     <ui:VisualElement class="npc-service-band npc-service-band--bottom" picking-mode="Ignore" />
     <ui:VisualElement class="npc-mission-panel">

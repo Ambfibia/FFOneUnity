@@ -14,7 +14,52 @@ namespace FFOne.Tests
     public sealed class GameplayMapTests
     {
         [Test]
-        public void CompassIncludesDistantOffersSharedTurnInsAndUntrackedEnemiesOnlyInTheCurrentArea()
+        public void PartyMarkerCrossesTheArrowAndStackedMarkersShareSpace()
+        {
+            var root = new VisualElement();
+            var map = new GameplayMinimap(root, "hud", "");
+            var arrow = root.Q<Image>("hud-minimap-player");
+            foreach (float x in new[] { -1f, 0f, 1f })
+            {
+                var point = Vector3.right * x;
+                map.SetGroup(new[] { (1, "A", point), (2, "B", point) }, Vector3.zero, 1);
+                map.FinishMarkers();
+                float first = root.Q<Image>("minimap-group-0").style.translate.value.x.value;
+                float second = root.Q<Image>("minimap-group-1").style.translate.value.x.value;
+                Assert.AreEqual(92 + GameplayMinimap.Project(point, 1).x, first, .001f);
+                Assert.That(Mathf.Abs(first - second), Is.GreaterThan(0).And.LessThan(16));
+                Assert.That(arrow.style.opacity.value, Is.GreaterThan(0).And.LessThan(1));
+            }
+            map.SetGroup(System.Array.Empty<(int, string, Vector3)>(), Vector3.zero, 1);
+            map.FinishMarkers();
+            Assert.AreEqual(1, arrow.style.opacity.value);
+        }
+
+        [Test]
+        public void CompassSharesABearingBeyondTheInitialPoolAndClearsOldMarkers()
+        {
+            var root = new VisualElement();
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "en", null, null);
+            var compass = ui.Hud.Compass;
+            var teammate = FFWidgets.Texture("ui/en/world-map/markers/map_icon_17");
+            compass.SetVisible(true);
+            compass.Begin(0, "en");
+            for (int i = 0; i < 18; i++) compass.Add(Vector3.forward * (100 + i), teammate, true);
+            compass.Finish(null, null, null, null);
+            var markers = root.Query<Image>(className: "ff-compass-icon").ToList()
+                .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
+            Assert.AreEqual(18, markers.Count);
+            var positions = markers.Select(icon => icon.style.translate.value.x.value).OrderBy(x => x).ToList();
+            for (int i = 1; i < positions.Count; i++)
+                Assert.That(positions[i] - positions[i - 1], Is.GreaterThan(0).And.LessThan(16));
+
+            compass.Begin(180, "en");
+            compass.Finish(null, null, null, null);
+            Assert.True(markers.All(icon => icon.style.display.value == DisplayStyle.None));
+        }
+
+        [Test]
+        public void CompassLimitsOffersButIncludesDistantTurnInsAndUntrackedEnemiesInTheCurrentArea()
         {
             var entry = GameplayUiValidationData.Entry();
             var load = entry.RawLoadData;
@@ -27,6 +72,8 @@ namespace FFOne.Tests
             Protocol0104.Write32(load, 2500, WorldMissionCatalog.Load().Find(5026).MissionId);
             var session = GameplayUiValidationData.Session();
             session.SetWorld(entry);
+            Assert.True(GameplayCompass.InRange(150 * 150, true, offer: true));
+            Assert.False(GameplayCompass.InRange(150 * 150 + 1, true, offer: true));
             var player = new Vector3(4200, 0, 4000);
             session.SetLocalPosition(player);
             var root = new VisualElement();
@@ -37,7 +84,7 @@ namespace FFOne.Tests
                 1, 3150, 350000, 500000, 0,
                 2, 3150, 410000, 500000, 0,
                 3, 55, 445000, 500000, 0,
-                4, 2671, 490000, 500000, 0,
+                4, 2671, 427000, 410000, 0,
                 5, 3150, 640000, 810000, 0, // a copy in the interior block
                 6, 3150, 350000, 650000, 0)))); // the Darklands
             compass.Begin(0, "en");

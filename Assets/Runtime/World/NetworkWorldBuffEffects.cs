@@ -39,14 +39,20 @@ namespace FFOne.World
         }
 
         public BuffState Buffs { get; private set; } = new();
+        NativeBuffPresentation playerBuffs;
         public bool BuffMovementBlocked => Buffs.Has(10) || Buffs.Has(11) || Buffs.Has(12);
         public void SetBuffState(BuffState value)
         {
             Buffs = value ?? new BuffState();
-            if (Player) { var presentation = Player.GetComponent<NativeBuffPresentation>() ?? Player.gameObject.AddComponent<NativeBuffPresentation>(); presentation.SetCondition(Buffs.Condition, View); }
+            if (!Player) return;
+            playerBuffs = Player.GetComponent<NativeBuffPresentation>() ?? Player.gameObject.AddComponent<NativeBuffPresentation>();
+            RefreshBuffPresentation();
         }
+
         public void RefreshBuffPresentation()
-        { if (Player) Player.GetComponent<NativeBuffPresentation>()?.SetCondition(Buffs.Condition, View); }
+        {
+            if (playerBuffs) playerBuffs.SetCondition(Buffs.Condition, View);
+        }
         public static float ResolveBuffSpeed(float baseSpeed, float positive, float negative, float vehicleSpeed = 0)
             => Mathf.Max(0, Mathf.Max(vehicleSpeed, baseSpeed + positive / 100f) - negative / 100f);
         public float BuffJumpVelocity => PersonalVehicleMounted ? NativePlayerMotor.JumpSpeed : Mathf.Max(0, jumpSpeed + Buffs.Value(3) / 100f);
@@ -67,7 +73,7 @@ namespace FFOne.World
         // resolver, CharacterController collision and normal movement notification.
         internal Vector3 AcceptBuffMotorStep(float forward, float delta)
         {
-            if (!IsReady || PersonalVehicleMounted || delta <= 0 || delta > .1f) throw new System.InvalidOperationException("Buff motor acceptance is not ready.");
+            if (!LocalReady || PersonalVehicleMounted || delta <= 0 || delta > .1f) throw new System.InvalidOperationException("Buff motor acceptance is not ready.");
             var horizontal = HorizontalMovement(0, forward, delta); var before = Player.position;
             motor.Move((horizontal + Vector3.down * .1f) * delta);
             Velocity = (Player.position - before) / delta; Stream.Anchor = Player.position;
@@ -75,7 +81,7 @@ namespace FFOne.World
         }
         internal Vector3 AcceptBuffJumpStep(float delta)
         {
-            if (!IsReady || PersonalVehicleMounted || BuffMovementBlocked || !motor.isGrounded || delta <= 0 || delta > .1f)
+            if (!LocalReady || PersonalVehicleMounted || BuffMovementBlocked || !motor.isGrounded || delta <= 0 || delta > .1f)
                 throw new System.InvalidOperationException("Buff jump acceptance is not grounded and ready.");
             var before = Player.position; LaunchJump();
             avatar.PlayLocomotion("jumpstart", true);

@@ -9,14 +9,16 @@ namespace FFOne.UI
     internal sealed class PadQuantity
     {
         internal readonly TextField Field;
+        internal readonly bool DecimalSteps;
         readonly int minimum;
         internal int Maximum { get; set; }
         int direction;
         float started, next;
 
-        internal PadQuantity(TextField field, int minimum, int maximum)
+        internal PadQuantity(TextField field, int minimum, int maximum, bool decimalSteps = false)
         {
             Field = field;
+            DecimalSteps = decimalSteps;
             this.minimum = minimum;
             Maximum = maximum;
             field.AddToClassList("ff-pad-quantity");
@@ -43,7 +45,7 @@ namespace FFOne.UI
             }
             if (sign == 0 || now < next) return;
             next = now + .12f;
-            int step = (now - started) switch
+            int step = DecimalSteps ? DecimalStep(now - started) : (now - started) switch
             {
                 < .8f => 1,
                 < 1.4f => 5,
@@ -53,6 +55,28 @@ namespace FFOne.UI
                 _ => 100
             };
             Adjust(direction * step);
+        }
+
+        static int DecimalStep(float seconds)
+        {
+            int step = 1;
+            while (seconds-- >= 1 && step < 1000000000) step *= 10;
+            return step;
+        }
+
+        internal static void BindKeypad(VisualElement keypad, TextField field, string language)
+        {
+            var clear = FFView.RequireClass<Button>(keypad, "vendor-clear");
+            clear.text = LocalizationCatalog.Lookup("ui.inventory.popup.clear_short", language);
+            clear.clicked += () => field.value = "";
+            bool replace = true;
+            field.RegisterValueChangedCallback(_ => replace = false);
+            keypad.Query<Button>(className: "vendor-digit").ForEach(button =>
+                button.clicked += () =>
+                {
+                    field.value = replace || field.value == "0" ? button.text : field.value + button.text;
+                    replace = false;
+                });
         }
     }
 
@@ -74,11 +98,8 @@ namespace FFOne.UI
             View.EnableInClassList("gameplay-prompt--destructive", deleteMission || deleteItem);
             View.EnableInClassList("gameplay-prompt--input", initialValue != null);
             var panel = FFView.RequireClass<VisualElement>(View, "gameplay-prompt-panel");
-            View.RegisterCallback<GeometryChangedEvent>(_ => {
-                float w = View.resolvedStyle.width, h = View.resolvedStyle.height;
-                if (w > 0 && h > 0) FFWidgets.ScaledRect(panel, new Rect(((int)w - 600) / 2, ((int)h - 164) / 2, 600, 164),
-                    Mathf.Min(RetrobutionLayout.Scale(h), w / 600f), new Vector2((int)w / 2, (int)h / 2));
-            });
+            View.RegisterCallback<GeometryChangedEvent>(evt =>
+                FFWidgets.LayoutPrompt(panel, evt.newRect.width, evt.newRect.height));
             FFView.RequireClass<Label>(View, "gameplay-prompt-title").text = title;
             var description = FFView.RequireClass<Label>(View, "gameplay-prompt-body");
             description.text = body;
@@ -169,6 +190,16 @@ namespace FFOne.UI
         internal void EnableQuantityInput(int maximum, int minimum = 1)
         {
             Quantity = new PadQuantity(FFView.RequireClass<TextField>(View, "gameplay-prompt-value"), minimum, maximum);
+        }
+
+        internal void EnableTradeTaros(int maximum, string language)
+        {
+            var field = FFView.RequireClass<TextField>(View, "gameplay-prompt-value");
+            Quantity = new PadQuantity(field, 0, maximum, decimalSteps: true);
+            var keypad = FFView.InstantiateClass("ui/views/Retrobution/VendorItem", "vendor-keypad");
+            View.AddToClassList("gameplay-prompt--trade");
+            field.parent.Add(keypad);
+            PadQuantity.BindKeypad(keypad, field, language);
         }
 
         public void Cancel() => cancelAction?.Invoke();

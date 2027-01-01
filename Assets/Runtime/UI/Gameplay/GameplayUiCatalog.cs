@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using FFOne.Content;
+using FFOne.World;
 
 namespace FFOne.UI
 {
@@ -89,6 +90,7 @@ namespace FFOne.UI
             public int NanoSortOrder;
             public float? AttackRange;
             public int VehicleSpeed, VehicleEquipType, GeneralKind, LinkedSkillId, ChestKind;
+            public VehicleMotionType VehicleType;
             public string VehicleEngineSound;
         }
         sealed class MissionRow
@@ -161,7 +163,12 @@ namespace FFOne.UI
         }
 
         public GameplayItemPresentation Nano(int id, string language = "en") => Item(19, id, language);
+        internal int? NanoStyle(int id) => items.TryGetValue((19, id), out var row) ? row.NanoStyle : null;
         internal IEnumerable<int> VehicleIds => items.Keys.Where(key => key.Item1 == 10).Select(key => key.Item2);
+
+        internal VehicleMotionType DefaultVehicleType(int id) =>
+            items.TryGetValue((10, id), out var row) ? row.VehicleType : VehicleMotionType.Board;
+
         public IEnumerable<int> NanoIds => items.Keys.Where(key => key.Item1 == 19).Select(key => key.Item2).OrderBy(id => id);
         int[] collectionOrder;
         public IEnumerable<GameplayItemPresentation> Nanos(string language = "en") => collectionOrder.Select(id => Nano(id, language));
@@ -434,7 +441,7 @@ namespace FFOne.UI
             string prefix = nano ? "Nano" : "Item";
             int[] strings = Rows(document, Child(document, table, "m_p" + prefix + "StringData"));
             int[] icons = Rows(document, Child(document, table, "m_p" + prefix + "IconData"));
-            int[] meshes = nano ? Rows(document, Child(document, table, "m_pNanoMeshData")) : Array.Empty<int>();
+            int[] meshes = nano || type == 10 ? Rows(document, Child(document, table, "m_p" + prefix + "MeshData")) : Array.Empty<int>();
             int[] sounds = type == 10 ? Rows(document, Child(document, table, "m_pItemSoundData")) : Array.Empty<int>();
             foreach (int row in Rows(document, Child(document, table, "m_p" + prefix + "Data")))
             {
@@ -445,7 +452,7 @@ namespace FFOne.UI
                 // Item icon row zero is empty. Nano icons use a separate table.
                 int iconIndex = Number(document, row, nano ? "m_iIcon1" : "m_iIcon");
                 int iconRow = !nano && iconIndex == 0 ? -1 : At(icons, iconIndex);
-                string model = nano ? Text(document, At(meshes, Number(document, row, "m_iMesh")), "m_pstrMMeshModelString") : null;
+                string model = nano || type == 10 ? Text(document, At(meshes, Number(document, row, "m_iMesh")), "m_pstrMMeshModelString") : null;
                 string nanoIconSlug = nano ? NanoIconSlug(model, iconRow < 0 ? -1 : Number(document, iconRow, "m_iIconType"),
                     iconRow < 0 ? -1 : Number(document, iconRow, "m_iIconNumber")) : null;
                 var value = new ItemRow { Type = type, Id = id,
@@ -464,13 +471,24 @@ namespace FFOne.UI
                         : iconRow < 0 ? null : IconAddress(Number(document, iconRow, "m_iIconType"), Number(document, iconRow, "m_iIconNumber")),
                     NanoReadyIcon = nano ? "icons/entities/nanos/ready/nanoready_" + nanoIconSlug : null,
                     NanoSortOrder = nano ? Number(document, row, "m_iNanoSet") : 0,
-                    NanoModel = string.IsNullOrEmpty(model) || model == "null" ? null : "characters/nanos/" + model + "/" + model,
+                    NanoModel = !nano || string.IsNullOrEmpty(model) || model == "null" ? null : "characters/nanos/" + model + "/" + model,
                     PointRating = Number(document, row, "m_iPointRat"), GroupRating = Number(document, row, "m_iGroupRat"),
                     DefenseRating = Number(document, row, "m_iDefenseRat"), Gender = Number(document, row, "m_iReqSex"), Guide = Number(document, row, "m_iMentor"),
                     CashItem = Number(document, row, "m_iCashAble") > 0,
                     Level = Number(document, row, "m_iMinReqLev"), Stack = Number(document, row, "m_iStackNumber"),
                     NanoStyle = nano && Child(document, row, "m_iStyle") >= 0 ? Number(document, row, "m_iStyle") : (int?)null,
                     NanoMaxStamina = nano && Child(document, row, "m_iNanoBattery1") >= 0 ? Number(document, row, "m_iNanoBattery1") : (int?)null };
+                // Equip type describes the rider pose. The same pose is shared
+                // by boards and gliders, and by scooters and cars.
+                if (type == 10)
+                    value.VehicleType = model switch
+                    {
+                        "vehicle_glider" or "vehicle_glider2" or "vehicle_bigchillglider" => VehicleMotionType.Glider,
+                        _ when value.VehicleEquipType == 1 => VehicleMotionType.Board,
+                        "vehicle_jetbike" or "vehicle_flyingmotorcycle" or "vehicle_rojo" or
+                            "vehicle_witchbroom" or "vehicle_witchbroom2" => VehicleMotionType.Scooter,
+                        _ => VehicleMotionType.Car
+                    };
                 if (items.TryGetValue((type, id), out var existing))
                 {
                     // Accepted XDT contains two identical Chest274 rows. Identical presentation is

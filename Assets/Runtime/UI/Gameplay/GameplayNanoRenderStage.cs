@@ -101,7 +101,7 @@ namespace FFOne.UI
                     slot.Model.name = "HUD Nano " + i;
                     slot.Model.transform.localPosition = new Vector3(i * 5, 0, 0);
                     slot.Model.transform.localRotation = Quaternion.identity;
-                    foreach (var child in slot.Model.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = 30;
+                    foreach (var child in slot.Model.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = CameraLayers.Nano;
                     foreach (var collider in slot.Model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                     // NanoMoveControllerClone.SetMatterial only repairs zero emission on
                     // its UI clones. Keep the library materials untouched.
@@ -146,15 +146,12 @@ namespace FFOne.UI
 #if UNITY_EDITOR
                     if (editing) slot.Camera.scene = previewScene;
 #endif
-                    slot.Camera.cullingMask = 1 << 30;
+                    slot.Camera.cullingMask = 1 << CameraLayers.Nano;
                     slot.Camera.fieldOfView = PortraitFov; slot.Camera.nearClipPlane = .3f; slot.Camera.farClipPlane = 1000;
                     // Retrobution renders straight into the framebuffer with Depth clear.
                     // A transparent target is required for UI Toolkit composition instead.
                     slot.Camera.clearFlags = CameraClearFlags.SolidColor; slot.Camera.backgroundColor = Color.clear;
-                    slot.Camera.allowHDR = false; slot.Camera.allowMSAA = true;
-                    slot.Camera.allowDynamicResolution = false;
-                    var pipeline = slot.Camera.GetUniversalAdditionalCameraData();
-                    pipeline.renderPostProcessing = false; pipeline.antialiasing = AntialiasingMode.None;
+                    PreviewRenderQuality.Configure(slot.Camera);
                 }
                 if (!slot.Camera) continue;
                 var target = slot.Target;

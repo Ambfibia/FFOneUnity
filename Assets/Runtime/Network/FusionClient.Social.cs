@@ -32,6 +32,8 @@ namespace FFOne.Network
         public Task SendGroupChatAsync(string text, CancellationToken token = default) => SendGameplayAsync(0x13000063, ProtocolChat.FreeChatPayload(text), token);
         public Task SendFriendChatAsync(int slot, long uid, string text, CancellationToken token = default)
             => SendGameplayAsync(0x13000037, ProtocolSocial.Whisper(slot, uid, text), token);
+        internal Task AcknowledgeWhisperAsync(long messageId, CancellationToken token)
+            => SendGameplayAsync(ProtocolSocial.WhisperAck, ProtocolSocial.Receipt(messageId), token);
         public Task SendMenuChatAsync(string text, int emote, CancellationToken token = default)
         {
             var payload = ProtocolChat.FreeChatPayload(text); Protocol0104.Write32(payload, 256, emote);

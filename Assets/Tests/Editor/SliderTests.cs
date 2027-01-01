@@ -169,6 +169,178 @@ namespace FFOne.Tests
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
+        static NetworkWorldController BoardVehicle(GameObject root, Collider deck, out CharacterController motor)
+        {
+            var world = root.AddComponent<NetworkWorldController>();
+            var stream = root.AddComponent<WorldStreamer>();
+            motor = new GameObject("passenger").AddComponent<CharacterController>();
+            motor.transform.SetParent(root.transform, false);
+            motor.transform.localPosition = Vector3.up;
+            NativePlayerMotor.Configure(motor);
+            motor.gameObject.AddComponent<SliderGroundContact>().Owner = world;
+            var type = typeof(NetworkWorldController);
+            type.GetProperty(nameof(world.Player)).SetValue(world, motor.transform);
+            type.GetProperty(nameof(world.Stream)).SetValue(world, stream);
+            type.GetField("motor", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(world, motor);
+            Physics.SyncTransforms();
+            Assert.That(motor.Move(Vector3.down * 2) & CollisionFlags.Below, Is.EqualTo(CollisionFlags.Below));
+            Assert.True(NativePlayerMotor.ProbeGround(motor, motor.skinWidth + .08f, out var hit));
+            Assert.AreSame(deck, hit.collider);
+            world.AttachSupport(deck);
+            return world;
+        }
+
+        [TestCase(WorldEntityKind.Transportation)]
+        [TestCase(WorldEntityKind.Npc)]
+        public void WallStopsPassengerWhileVehicleRoofSlidesOutFromUnderThem(WorldEntityKind kind)
+        {
+            var root = new GameObject("passenger at a wall");
+            try
+            {
+                root.transform.position = new Vector3(32, 0, 32);
+                bool bus = kind == WorldEntityKind.Transportation;
+                var vehicle = new GameObject("vehicle").AddComponent<NetworkEntityView>();
+                vehicle.transform.SetParent(root.transform, false);
+                vehicle.Entity = new WorldEntity { Kind = kind, Id = 7, TransportationType = bus ? 1 : 0 };
+                var roof = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                roof.transform.SetParent(vehicle.transform, false);
+                roof.transform.localPosition = Vector3.down * .25f;
+                roof.transform.localScale = new Vector3(6, .5f, 4);
+                UnityEngine.Object.DestroyImmediate(roof.GetComponent<BoxCollider>());
+                var deck = roof.AddComponent<MeshCollider>();
+                deck.sharedMesh = roof.GetComponent<MeshFilter>().sharedMesh;
+
+                // At the bus's new position this post lies between the passenger
+                // and the wall. It moves with the roof and must not block the carry.
+                BoxCollider post = null;
+                if (bus)
+                {
+                    post = new GameObject("rear post").AddComponent<BoxCollider>();
+                    post.transform.SetParent(vehicle.transform, false);
+                    post.center = new Vector3(-1.9f, 1, 0);
+                    post.size = new Vector3(.1f, 2, 1);
+                }
+                var excluded = vehicle.gameObject.AddComponent<BoxCollider>();
+                excluded.center = new Vector3(0, -1, 0);
+                var wall = root.AddComponent<BoxCollider>();
+                wall.center = new Vector3(1.6f, 1.5f, 0);
+                wall.size = new Vector3(.2f, 3, 5);
+
+                var world = BoardVehicle(root, deck, out var motor);
+                var support = typeof(NetworkWorldController).GetField("support", BindingFlags.Instance | BindingFlags.NonPublic);
+                Physics.IgnoreCollision(motor, excluded);
+                var reportedIds = new List<int>();
+                world.Moved += (_, _) => reportedIds.Add(world.SliderId);
+
+                float stop = wall.bounds.min.x - motor.radius;
+                CarryTo(2.5f);
+                Assert.That(world.Player.position.x, Is.EqualTo(stop).Within(.06f));
+                Assert.That(world.SliderId, Is.EqualTo(bus ? 7 : 0));
+                Assert.NotNull(support.GetValue(world));
+
+                // A blocked step changes the rider's local offset on the roof.
+                float blocked = world.Player.position.x;
+                CarryTo(2.3f);
+                Assert.That(world.Player.position.x, Is.EqualTo(blocked - .2f).Within(.01f));
+
+                CarryTo(6);
+                Assert.That(world.Player.position.x, Is.EqualTo(stop).Within(.06f));
+                Assert.Null(support.GetValue(world));
+                Assert.Zero(world.SliderId);
+                var released = world.Player.position;
+                CarryTo(7);
+                Assert.AreEqual(released, world.Player.position);
+                CollectionAssert.AreEqual(new[] { bus ? 7 : 0, bus ? 7 : 0, 0 }, reportedIds,
+                    "The last movement must report detachment before the vehicle drives away.");
+
+                void CarryTo(float x)
+                {
+                    vehicle.transform.localPosition = Vector3.right * x;
+                    Physics.SyncTransforms();
+                    LifecycleTest.Invoke(world, "CarrySlider");
+                    Assert.False(Physics.GetIgnoreCollision(motor, deck));
+                    if (post) Assert.False(Physics.GetIgnoreCollision(motor, post));
+                    Assert.True(Physics.GetIgnoreCollision(motor, excluded), "Preserve an existing exclusion.");
+                    Assert.False(Physics.GetIgnoreCollision(motor, wall));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        static BoxCollider CreateBus(GameObject root)
+        {
+            var bus = new GameObject("bus").AddComponent<NetworkEntityView>();
+            bus.transform.SetParent(root.transform, false);
+            bus.Entity = new WorldEntity { Kind = WorldEntityKind.Transportation, Id = 7, TransportationType = 1 };
+            var deck = bus.gameObject.AddComponent<BoxCollider>();
+            deck.size = new Vector3(4, .5f, 4);
+            deck.center = Vector3.down * .25f;
+            return deck;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void UnloadedDestinationOrRemovedBusReleasesStationaryPassenger(bool correction)
+        {
+            var root = new GameObject("stationary passenger");
+            try
+            {
+                var next = WorldTileReference.At(13, 3);
+                root.transform.position = new Vector3(next.Minimum.x - 32, 0, next.Minimum.z + WorldTileReference.Size / 2);
+                var deck = CreateBus(root);
+                var world = BoardVehicle(root, deck, out _);
+                var start = world.Player.position;
+                world.Stream.Anchor = start;
+                Assert.AreEqual(7, world.SliderId);
+                if (correction)
+                {
+                    deck.transform.position += Vector3.right * 64;
+                    Assert.True(NetworkWorldController.HasCoverage(world.MapNumber, deck.transform.position));
+                    Assert.False(world.Stream.TilePresented(next.Id));
+                }
+                else deck.gameObject.SetActive(false);
+                int reports = 0;
+                world.Moved += (position, _) =>
+                {
+                    Assert.Zero(world.SliderId);
+                    Assert.AreEqual(start, position);
+                    reports++;
+                };
+                LifecycleTest.Invoke(world, "CarrySlider");
+                LifecycleTest.Invoke(world, "CarrySlider");
+                Assert.AreEqual(1, reports);
+                Assert.AreEqual(start, world.Player.position);
+                Assert.AreEqual(start, world.Stream.Anchor);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void RisingBusCannotPushPassengerThroughCeiling()
+        {
+            var root = new GameObject("low clearance");
+            try
+            {
+                root.transform.position = new Vector3(32, 0, 32);
+                var deck = CreateBus(root);
+                var world = BoardVehicle(root, deck, out var motor);
+                Assert.AreEqual(7, world.SliderId);
+                var ceiling = root.AddComponent<BoxCollider>();
+                ceiling.center = Vector3.up * 2.1f;
+                ceiling.size = new Vector3(4, .4f, 4);
+                deck.transform.localPosition = Vector3.up * .5f;
+                Physics.SyncTransforms();
+                LifecycleTest.Invoke(world, "CarrySlider");
+                Assert.AreEqual(0, world.SliderId);
+                Assert.False(Physics.GetIgnoreCollision(motor, deck));
+                Assert.That(world.Player.position.y, Is.EqualTo(ceiling.bounds.min.y - motor.height).Within(.06f));
+                motor.Move(Vector3.down * .05f);
+                Assert.LessOrEqual(world.Player.position.y + motor.height, ceiling.bounds.min.y + .06f);
+                Assert.Zero(world.SliderId);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
         [Test] public void PassengerUsesExactPackedLocalAndAbsoluteCoordinates()
         {
             var p = ProtocolSlider.PassengerPayload(7, 11, 22, 33, 100, 200, 300, 45, 1, 2, 3, 1200, 1);

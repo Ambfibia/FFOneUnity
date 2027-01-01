@@ -10,11 +10,11 @@
     <ui:VisualElement class="ff-world-welcome-portrait" picking-mode="Ignore" />
     <ui:Button class="ff-world-welcome-dismiss" />
   </ui:VisualElement>
-  <ui:VisualElement name="gameplay-prompt" class="gameplay-prompt">
-    <ui:VisualElement class="gameplay-prompt-panel">
-      <ui:Label name="prompt-title" class="ff-label gameplay-prompt-title" enable-rich-text="false" />
-      <ui:Label name="prompt-body" class="ff-copy gameplay-prompt-body" enable-rich-text="false" />
-      <ui:Image class="gameplay-prompt-icon" picking-mode="Ignore" scale-mode="StretchToFill" />
+  <ui:VisualElement name="gameplay-prompt" class="ff-prompt-backdrop gameplay-prompt">
+    <ui:VisualElement class="ff-prompt-panel gameplay-prompt-panel">
+      <ui:Label name="prompt-title" class="ff-label ff-prompt-title gameplay-prompt-title" enable-rich-text="false" />
+      <ui:Label name="prompt-body" class="ff-copy ff-prompt-body gameplay-prompt-body" enable-rich-text="false" />
+      <ui:Image class="ff-prompt-icon gameplay-prompt-icon" picking-mode="Ignore" scale-mode="StretchToFill" />
       <ui:VisualElement class="gameplay-prompt-returned" picking-mode="Ignore">
         <ui:Image class="gameplay-prompt-look" scale-mode="ScaleToFit" picking-mode="Ignore">
           <ui:VisualElement class="gameplay-prompt-combined" picking-mode="Ignore" />
@@ -25,12 +25,12 @@
       </ui:VisualElement>
       <ui:Label class="ff-label gameplay-prompt-stack" picking-mode="Ignore" />
       <ui:TextField name="prompt-value" class="ff-input gameplay-prompt-value" max-length="10" />
-      <ui:Button name="prompt-cancel" class="ff-button gameplay-prompt-cancel" text="CANCEL" />
-      <ui:Button name="prompt-confirm" class="ff-button gameplay-prompt-confirm" text="ACCEPT" />
+      <ui:Button name="prompt-cancel" class="ff-button ff-prompt-action gameplay-prompt-cancel" text="CANCEL" />
+      <ui:Button name="prompt-confirm" class="ff-button ff-prompt-action ff-prompt-confirm gameplay-prompt-confirm" text="ACCEPT" />
     </ui:VisualElement>
   </ui:VisualElement>
   <ui:VisualElement name="resurrection" class="ff-screen ff-resurrection">
-    <ui:VisualElement name="resurrection-window" class="gameplay-prompt-panel ff-resurrection-window" picking-mode="Ignore">
+    <ui:VisualElement name="resurrection-window" class="ff-prompt-panel gameplay-prompt-panel ff-resurrection-window" picking-mode="Ignore">
       <ui:VisualElement name="grim" class="ff-resurrection-grim" picking-mode="Ignore" />
       <ui:VisualElement name="resurrect-em" class="ff-resurrection-emblem" picking-mode="Ignore" />
       <ui:Label name="resurrection-title" class="ff-label ff-resurrection-title" picking-mode="Ignore" />

@@ -30,10 +30,12 @@ namespace FFOne.Content
         public static string EditableResourcePath(string resource) => EditableRoot + "/" + Normalize(resource) + "/model";
         public static string PublishedResourcePath(string resource) => OverrideResource(Normalize(resource));
 
-        public static GameObject Load(string resource)
+        public static GameObject Load(string resource) => Load(resource, ContentAssets.Gameplay);
+
+        public static GameObject Load(string resource, ContentAssets.Scope scope)
         {
             resource = Normalize(resource);
-            return FFOne.Content.ContentAssets.Load<GameObject>(OverrideResource(resource)) ?? FFOne.Content.ContentAssets.Load<GameObject>(resource);
+            return scope.Load<GameObject>(OverrideResource(resource)) ?? scope.Load<GameObject>(resource);
         }
 
         static string OverrideResource(string resource)
@@ -58,12 +60,15 @@ namespace FFOne.Content
 
         public static Request LoadAsync(string resource) => new Request(Normalize(resource));
 
-        public static async System.Threading.Tasks.Task<GameObject> PreloadAsync(string resource, System.Threading.CancellationToken cancellation = default)
+        public static async System.Threading.Tasks.Task<GameObject> PreloadAsync(string resource,
+            System.Threading.CancellationToken cancellation = default, ContentAssets.Scope scope = null)
         {
             resource = Normalize(resource);
+            scope ??= ContentAssets.Gameplay;
             await ContentAssets.GetAsync<NativeModelCatalog>(EditableRoot + "/Index", cancellation);
-            var prefab = await ContentAssets.GetAsync<GameObject>(OverrideResource(resource), cancellation);
-            return prefab ? prefab : await ContentAssets.GetAsync<GameObject>(resource, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            var prefab = await scope.GetAsync<GameObject>(OverrideResource(resource), cancellation);
+            return prefab ? prefab : await scope.GetAsync<GameObject>(resource, cancellation);
         }
 
         static string Normalize(string resource)

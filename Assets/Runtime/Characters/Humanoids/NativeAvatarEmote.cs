@@ -192,7 +192,7 @@ namespace FFOne.Content
             if (emoteDuration <= 0) emoteDuration = playerAnimation.Duration(cue.clip);
             emoteLocale = locale == "ru" ? "ru" : "en";
             firstEmoteSound = cue.first; secondEmoteSound = cue.second;
-            SetWeaponVisible(false);
+            RefreshWeaponVisibility();
         }
 
         void TickEmote()
@@ -414,7 +414,7 @@ namespace FFOne.Content
             skirtPose?.Restore();
             danceShuffle = null;
             emoteCode = 0; firstEmoteSound = secondEmoteSound = null; continueEmote = null;
-            SetWeaponVisible(PersonalVehicleId == 0);
+            RefreshWeaponVisibility();
             return true;
         }
     }

@@ -148,9 +148,12 @@ namespace FFOne.UI
                 if (!disposed) RefreshCommandHints();
             }
             LocalizationTarget.Refresh(parent, key, language);
+            if (nanoComSlide != null && nanoComSlide.Root.parent == null)
+                LocalizationTarget.Refresh(nanoComSlide.Root, key, language);
             worldAnnotations?.RefreshSpeech(key, language);
             if (!disposed && Windows.Current == GameplayWindow.Journal) RefreshJournal();
-            objectiveLanguage = minimapLanguage = null;
+            objectiveLanguage = null;
+            districtHud.InvalidateLanguage();
         }
 
         void CloseTranslation()

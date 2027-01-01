@@ -4536,6 +4536,7 @@ GameObject:
   m_Component:
   - component: {fileID: 38416522}
   - component: {fileID: 4201000000000}
+  - component: {fileID: 4201000000117}
   m_Layer: 0
   m_Name: Environment
   m_TagString: Untagged
@@ -326555,6 +326556,38 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 46a3070727b2c28468c2694c7fcad509, type: 3}
   m_Name:
   m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldObjectRange
+--- !u!114 &4201000000117
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 38416521}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2195aa0e8be8435d99e3c9b8a0551f7f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: FFOne.Runtime::FFOne.World.WorldCellLighting
+  settings:
+    night: 0
+    districtTint: {r: 1, g: 1, b: 1, a: 1}
+    instanceTint: {r: 0.68, g: 0.78, b: 0.82, a: 1}
+    instanceIds:
+    roomFog: {r: 0.035, g: 0.045, b: 0.08, a: 1}
+    roomDensity: 0.014
+    rooms:
+    - bounds:
+        m_Center: {x: 328, y: -120, z: 256}
+        m_Extent: {x: 184, y: 80, z: 256}
+      extendDown: 1
+      openFaces: 1
+      exposure: 1
+    - bounds:
+        m_Center: {x: 72, y: -120, z: 168}
+        m_Extent: {x: 72, y: 80, z: 168}
+      extendDown: 1
+      openFaces: 32
+      exposure: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

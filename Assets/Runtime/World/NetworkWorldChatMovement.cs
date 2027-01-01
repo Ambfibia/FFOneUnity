@@ -11,6 +11,8 @@ namespace FFOne.World
         float runSpeed = NativePlayerMotor.RunSpeed;
         float jumpSpeed = NativePlayerMotor.JumpSpeed;
         bool chatFlight;
+        bool flightBeforeNoClip;
+        internal bool NoClip { get; private set; }
         internal int ChatRunSpeed => Mathf.RoundToInt(runSpeed * 100);
         internal int ChatJumpSpeed => Mathf.RoundToInt(jumpSpeed * 100);
         internal bool ChatFlight => chatFlight;
@@ -31,6 +33,7 @@ namespace FFOne.World
             if (requested == chatFlight || requested && !CanFly) return chatFlight;
 
             chatFlight = requested;
+            if (!requested) DisableNoClip();
             StopSlope();
             LeaveSlider();
             ResetJumpPad();
@@ -41,19 +44,48 @@ namespace FFOne.World
             return chatFlight;
         }
 
+        internal bool SetNoClip(bool enabled)
+        {
+            if (NoClip == enabled) return NoClip;
+            if (!enabled)
+            {
+                DisableNoClip();
+                if (!flightBeforeNoClip) SetChatFlight(false);
+                return false;
+            }
+            if (!motor || !CanFly) return false;
+            flightBeforeNoClip = chatFlight;
+            SetChatFlight(true);
+            NoClip = true;
+            motor.detectCollisions = false;
+            if (contacts) contacts.enabled = false;
+            return true;
+        }
+
+        void DisableNoClip()
+        {
+            if (!NoClip) return;
+            NoClip = false;
+            if (motor) motor.detectCollisions = true;
+            if (contacts && !Riding) contacts.enabled = true;
+        }
+
         internal CollisionFlags StepChatFlight(Vector3 horizontal, bool canInput, bool ascend, bool descend, float delta)
         {
             vertical = canInput && ascend != descend ? GroundSpeed(1) * (ascend ? 1 : -1) : 0;
             if (!canInput || delta <= 0 || horizontal == Vector3.zero && vertical == 0)
                 return CollisionFlags.None;
 
-            // Keep the authored capsule and collision sweeps. A stationary hover
-            // needs neither the walking motor's gravity nor its ground contact bias.
             var before = motor.transform.position;
-            int steps = Mathf.CeilToInt(delta * 60);
-            var step = (horizontal + Vector3.up * vertical) * (delta / steps);
+            var displacement = (horizontal + Vector3.up * vertical) * delta;
             var flags = CollisionFlags.None;
-            for (int i = 0; i < steps; i++) flags |= motor.Move(step);
+            // detectCollisions affects other bodies. Move still sweeps the controller itself.
+            if (NoClip) motor.transform.position = before + displacement;
+            else
+            {
+                int steps = Mathf.CeilToInt(delta * 60);
+                for (int i = 0; i < steps; i++) flags |= motor.Move(displacement / steps);
+            }
             if (RevertUncoveredStep(before))
             {
                 autoRun = false;
