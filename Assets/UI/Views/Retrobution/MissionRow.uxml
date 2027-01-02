@@ -1,5 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
-  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/GameplayControls.uss" />
   <Style src="../../Styles/Gameplay.uss" />
   <ui:VisualElement name="mission-row" class="ff-mission-row" style="position:relative; width:350px; flex-shrink:0;">
       <ui:Button name="select-mission" class="ff-select-mission retro-control retro-style-f21f87afd85253b0"><ui:VisualElement class="retro-background" picking-mode="Ignore" /><ui:Label name="select-mission-label" class="retro-text" text="" picking-mode="Ignore" /></ui:Button>
@@ -15,7 +15,7 @@
       <ui:VisualElement class="ff-mission-row-current" picking-mode="Ignore">
         <ui:Label class="ff-mission-row-current-caption" picking-mode="Ignore" enable-rich-text="false" />
       </ui:VisualElement>
-      <ui:VisualElement class="ff-mission-row-portrait retro-control retro-style-f0c14a646566184f" picking-mode="Ignore">
+      <ui:VisualElement class="ff-mission-row-portrait retro-control" picking-mode="Ignore">
         <ui:VisualElement class="retro-background" picking-mode="Ignore" />
         <ui:Image class="ff-mission-row-icon" picking-mode="Ignore" scale-mode="ScaleToFit" />
       </ui:VisualElement>

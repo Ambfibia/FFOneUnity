@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using FFOne.Tutorial;
 using FFOne.UI;
 using FFOne.World;
@@ -8,6 +9,24 @@ using UnityEngine;
 
 namespace FFOne.Content
 {
+    // All actors of one XDT type share a single interval, including alternate
+    // takes, localized voices and replacement actors streamed into the world.
+    internal sealed class MobSoundCooldown
+    {
+        readonly Dictionary<int, double> next = new();
+
+        internal bool CanPlay(int type, double now) => type <= 0 || !next.TryGetValue(type, out var time) || now >= time;
+
+        internal bool TryPlay(int type, double now)
+        {
+            if (!CanPlay(type, now)) return false;
+            if (type > 0) next[type] = now + 30;
+            return true;
+        }
+
+        internal void Clear() => next.Clear();
+    }
+
     [DisallowMultipleComponent, RequireComponent(typeof(Animator))]
     public sealed class NativeNpcAnimator : MonoBehaviour
     {
@@ -18,6 +37,9 @@ namespace FFOne.Content
         public const string LoopSuffix = " (Loop)";
         public const string SpeedParameter = "MotionSpeed";
         static readonly int SpeedId = UnityEngine.Animator.StringToHash(SpeedParameter);
+        static readonly int ImmediateId = UnityEngine.Animator.StringToHash("Immediate");
+        static readonly int ReturnToReadyId = UnityEngine.Animator.StringToHash("ReturnToReady");
+        static readonly int GaitId = UnityEngine.Animator.StringToHash("Gait");
         static readonly int EmptyStateId = UnityEngine.Animator.StringToHash("Empty");
         const string ReadySlot = "Motion.ready (Loop)";
         static readonly int ReadyId = UnityEngine.Animator.StringToHash(ReadySlot);
@@ -62,8 +84,13 @@ namespace FFOne.Content
         }
 
         [SerializeField] Animator animator;
+        [Tooltip("The model rests on its origin even when its skeleton has no usable foot markers.")]
+        [UnityEngine.Serialization.FormerlySerializedAs("chassisSupport")]
+        [SerializeField] bool rootSupport;
+        internal bool RootSupport => rootSupport;
         [SerializeField] Transform groundAnchor;
         [SerializeField] float groundAnchorHeight;
+        const float TrafficClearance = .08f;
         [Serializable]
         struct Wheel
         {
@@ -78,7 +105,10 @@ namespace FFOne.Content
         [SerializeField, Min(0)] float speechClearance;
         internal float SpeechClearance => speechClearance * transform.lossyScale.y;
         [SerializeField, Min(.1f)] float dialogueDistanceScale = 1;
-        internal float DialogueDistanceScale => dialogueDistanceScale;
+        // Shared rigs may need a different shot for just one of their NPC variants.
+        [SerializeField] int[] dialogueDistanceTypes = Array.Empty<int>();
+        internal float DialogueDistanceScale(int npcType) =>
+            dialogueDistanceTypes.Length == 0 || Array.IndexOf(dialogueDistanceTypes, npcType) >= 0 ? dialogueDistanceScale : 1;
         public TutorialAnimationSound[] AnimationSounds = Array.Empty<TutorialAnimationSound>();
         public TutorialFaceTexture[] Faces = Array.Empty<TutorialFaceTexture>();
         [SerializeField] AnimationClip[] sequenceMotions = Array.Empty<AnimationClip>();
@@ -86,7 +116,8 @@ namespace FFOne.Content
         readonly Dictionary<string, AnimationClip> clips = new(StringComparer.Ordinal);
         readonly Dictionary<string, string> slots = new(StringComparer.Ordinal);
         AnimationClip rest;
-        AnimatorOverrideController sequence;
+        AnimatorOverrideController sequence, sequenceSource;
+        GeneratedRenderResources sequenceOwner;
         bool nextSlot;
         string pendingMotion;
         internal TutorialAnimationEffectReceiver TutorialEvents { get; set; }
@@ -97,6 +128,8 @@ namespace FFOne.Content
         bool reachedEnd;
         AudioSource audioSource, animationVoice;
         ContentAssets.Scope soundAssets;
+        CancellationTokenSource soundLifetime;
+        Dictionary<int, CancellationTokenSource> effectLoads;
         readonly Dictionary<(Renderer Renderer, int Slot), Texture> replacedFaces = new();
 
         public Animator Animator => animator ? animator : animator = GetComponent<Animator>();
@@ -109,7 +142,7 @@ namespace FFOne.Content
                 var info = Animator.GetCurrentAnimatorStateInfo(currentLayer);
                 if (info.fullPathHash != state && Animator.IsInTransition(currentLayer)) info = Animator.GetNextAnimatorStateInfo(currentLayer);
                 if (info.fullPathHash == state && CurrentMotion) return info.normalizedTime * CurrentMotion.length;
-                return CurrentMotion && (currentLayer > 0 || info.fullPathHash == ReadyId && Animator.GetBool("ReturnToReady"))
+                return CurrentMotion && (currentLayer > 0 || info.fullPathHash == ReadyId && Animator.GetBool(ReturnToReadyId))
                     ? CurrentMotion.length : 0;
             }
         }
@@ -197,7 +230,9 @@ namespace FFOne.Content
             // the Animator blends into the next shot.
             if (!sequence)
             {
-                sequence = Instantiate((AnimatorOverrideController)Animator.runtimeAnimatorController);
+                sequenceSource = (AnimatorOverrideController)Animator.runtimeAnimatorController;
+                sequenceOwner = GeneratedRenderResources.For(gameObject);
+                sequence = sequenceOwner.Own(Instantiate(sequenceSource));
                 Animator.runtimeAnimatorController = sequence;
             }
             string slot = nextSlot ? "Motion.Cinematic.B" : "Motion.Cinematic.A";
@@ -208,12 +243,13 @@ namespace FFOne.Content
 
         void OnDestroy()
         {
-            if (audioSource) audioSource.Stop();
-            if (animationVoice) animationVoice.Stop();
-            soundAssets?.Dispose();
-            if (!sequence) return;
-            if (Application.isPlaying) Destroy(sequence);
-            else DestroyImmediate(sequence);
+            StopAnimationEvents();
+            if (audioSource) Destroy(audioSource);
+            if (animationVoice) Destroy(animationVoice);
+            if (!sequence || !sequenceOwner) return;
+            if (animator && animator.runtimeAnimatorController == sequence)
+                animator.runtimeAnimatorController = sequenceSource;
+            sequenceOwner.Release(sequence);
         }
 
         public static string ActionLayer(string name) => name is "wound" ? WoundLayer
@@ -250,7 +286,7 @@ namespace FFOne.Content
             // Only an ordinary full-body combat action can return on its own.
             if (currentLayer == 0 && GetClip("ready", true))
             {
-                Animator.SetBool("ReturnToReady", true);
+                Animator.SetBool(ReturnToReadyId, true);
                 // A queued attack from ready must already own the movement hold
                 // when the network view checks it again in the same frame.
                 if (BaseMotion() == ReadyId && Animator.isActiveAndEnabled) Animator.Update(0);
@@ -303,7 +339,7 @@ namespace FFOne.Content
             string slot = layer > 0 ? overlay : slots.TryGetValue(motion, out var world) ? world : SequenceSlot(clip);
             int next = UnityEngine.Animator.StringToHash(slot);
             bool resumeBase = layer == 0 && !restart && (sourceDeltaActions && currentLayer > 0 ||
-                next == ReadyId && Animator.GetBool("ReturnToReady")) && BaseMotion() == next;
+                next == ReadyId && Animator.GetBool(ReturnToReadyId)) && BaseMotion() == next;
             if (sourceDeltaActions && layer > 0 && action == AttackLayer &&
                 CurrentClip is not ("walk" or "run") && GetClip("ready", true))
             {
@@ -334,14 +370,21 @@ namespace FFOne.Content
 
         void Request(int layer, string slot, bool immediate)
         {
+            // Restarting the same clip also invalidates its old cues. Other layers
+            // (for example locomotion during a melee attack) keep playing.
+            if (effectLoads != null && effectLoads.Remove(layer, out var previous))
+            {
+                previous.Cancel();
+                previous.Dispose();
+            }
             var request = Requests[slot];
             if (layer == 0)
             {
                 if (pendingMotion != null) Animator.ResetTrigger(pendingMotion);
                 pendingMotion = request.Trigger;
-                Animator.SetBool("Immediate", immediate);
-                Animator.SetBool("ReturnToReady", false);
-                if (request.Selector == "Stand") Animator.SetInteger("Gait", 0);
+                Animator.SetBool(ImmediateId, immediate);
+                Animator.SetBool(ReturnToReadyId, false);
+                if (request.Selector == "Stand") Animator.SetInteger(GaitId, 0);
             }
             if (request.Selector != null) Animator.SetInteger(request.Selector, request.Value);
             // Within locomotion the graph changes gait directly, preserving the
@@ -352,8 +395,10 @@ namespace FFOne.Content
             if (immediate && Animator.isActiveAndEnabled) Animator.Update(0);
         }
 
-        int BaseMotion() => (Animator.IsInTransition(0)
-            ? Animator.GetNextAnimatorStateInfo(0) : Animator.GetCurrentAnimatorStateInfo(0)).fullPathHash;
+        int BaseMotion() => ActiveMotion(0);
+
+        int ActiveMotion(int layer) => (Animator.IsInTransition(layer)
+            ? Animator.GetNextAnimatorStateInfo(layer) : Animator.GetCurrentAnimatorStateInfo(layer)).fullPathHash;
 
         internal void ClearWorldActions()
         {
@@ -382,21 +427,52 @@ namespace FFOne.Content
         internal void BindLegs(Transform root, Transform[] bones) => legPose = GroundLegPose.Bind(root, bones);
 
         void Update() => legPose?.Restore();
-        void OnDisable() => legPose?.Restore();
+        void OnDisable()
+        {
+            legPose?.Restore();
+            StopAnimationEvents();
+        }
+
+        void StopAnimationEvents()
+        {
+            if (effectLoads != null)
+            {
+                foreach (var load in effectLoads.Values)
+                {
+                    load.Cancel();
+                    load.Dispose();
+                }
+                effectLoads.Clear();
+            }
+            soundLifetime?.Cancel();
+            soundLifetime?.Dispose();
+            soundLifetime = null;
+            if (audioSource) audioSource.Stop();
+            if (animationVoice) animationVoice.Stop();
+            soundAssets?.Dispose();
+            soundAssets = null;
+        }
 
         void LateUpdate()
         {
-            if (legPose != null && CurrentClip is "stand1" or "stand2" or "stand3" or "stand4" or "walk" or "run")
+            if (legPose != null && CurrentClip is "stand1" or "stand2" or "stand3" or "stand4" or "stand" or "idle" or "nif-default" or "walk" or "run" &&
+                Animator.isInitialized && !Animator.IsInTransition(0))
             {
-                var viewer = EventWorld && EventWorld.UseFootIk ? EventWorld.Player :
-                    TutorialEvents && TutorialEvents.Owner && TutorialEvents.Owner.UseFootIk ? TutorialEvents.Owner.Player : null;
-                if (viewer && (viewer.position - transform.position).sqrMagnitude <= 35 * 35)
+                var viewer = EventWorld && EventWorld.UseNpcFootIk ? EventWorld.Player :
+                    TutorialEvents && TutorialEvents.Owner && TutorialEvents.Owner.UseNpcFootIk ? TutorialEvents.Owner.Player : null;
+                if (viewer && (viewer.position - transform.position).sqrMagnitude <= 35 * 35 && legPose.HasGroundSupport)
                     legPose.Apply(true, 0, Time.deltaTime);
             }
-            // The parked vehicle clips lift the chassis and roll the axles.
-            // Keep the body motion, but plant each tyre independently.
+            // Keep the road contact on the actor. Raise the entire visual rig
+            // while moving, including all four independently placed wheels.
             if (groundAnchor)
             {
+                if (EventActor)
+                {
+                    var origin = transform.position;
+                    origin.y = EventActor.transform.position.y + (EventActor.NpcMoving ? TrafficClearance : 0);
+                    transform.position = origin;
+                }
                 var point = transform.InverseTransformPoint(groundAnchor.position);
                 point.y = groundAnchorHeight;
                 groundAnchor.position = transform.TransformPoint(point);
@@ -437,7 +513,8 @@ namespace FFOne.Content
         {
             // Fit the chassis to the road along its wheelbase. The rear axle
             // can still be on level ground when the front is already downhill.
-            var origin = transform.position;
+            // Fit only the grade. The moving rig's clearance is not a slope.
+            var origin = EventActor ? EventActor.transform.position : transform.position;
             var forward = EventActor ? EventActor.transform.forward : transform.forward;
             float cross = 0, span = 0;
             for (int i = 0; i < wheels.Length; i++)
@@ -446,7 +523,7 @@ namespace FFOne.Content
                 if (!wheel.Hub) continue;
                 var point = wheel.Hub.position;
                 point.y = origin.y;
-                float? height = stream.StandingNpcFloor(point, 2f);
+                float? height = stream.StandingNpcFloor(point, 2f, vehicle: true);
                 wheel.SurfaceOffset = (height ?? origin.y) - origin.y;
                 if (!height.HasValue) continue;
                 float distance = Vector3.Dot(point - origin, forward);
@@ -465,17 +542,16 @@ namespace FFOne.Content
             return true;
         }
 
-        bool Owns(AnimationEvent cue)
+        bool Owns(AnimationEvent cue) => EventLayer(cue) >= 0;
+
+        int EventLayer(AnimationEvent cue)
         {
-            if (!cue.isFiredByAnimator) return false;
+            if (!cue.isFiredByAnimator) return -1;
             int hash = cue.animatorStateInfo.fullPathHash;
-            if (hash == state) return true;
+            if (hash == state) return currentLayer;
             for (int i = 0; i < Animator.layerCount; i++)
-            {
-                var active = Animator.IsInTransition(i) ? Animator.GetNextAnimatorStateInfo(i) : Animator.GetCurrentAnimatorStateInfo(i);
-                if (active.fullPathHash == hash) return true;
-            }
-            return false;
+                if (ActiveMotion(i) == hash) return i;
+            return -1;
         }
 
         public void FFOneAnimationEnd(AnimationEvent cue)
@@ -491,7 +567,9 @@ namespace FFOne.Content
 
         public void FFOneAttachedEffect(AnimationEvent cue)
         {
-            if (!Owns(cue)) return;
+            if (!isActiveAndEnabled) return;
+            int layer = EventLayer(cue);
+            if (layer < 0) return;
             string key = cue.stringParameter;
             if (TutorialEvents) { TutorialEvents.ApplyAttachedEffect(key); return; }
             if (!EventWorld) return;
@@ -499,23 +577,38 @@ namespace FFOne.Content
             if (separator < 1 || !int.TryParse(key.Substring(0, separator), out int id)) return;
             string node = key.Substring(separator + 1);
             var bone = GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == node);
-            if (bone) SpawnEffect(id, bone, Quaternion.Euler(90, 0, 0));
+            if (bone) SpawnEffect(id, bone, Quaternion.Euler(90, 0, 0), layer, cue.animatorStateInfo.fullPathHash);
         }
 
         public void FFOneParticleEffect(AnimationEvent cue)
         {
-            if (!Owns(cue)) return;
+            if (!isActiveAndEnabled) return;
+            int layer = EventLayer(cue);
+            if (layer < 0) return;
             if (TutorialEvents) TutorialEvents.ApplyParticleEffect(cue.stringParameter);
-            else if (EventWorld && int.TryParse(cue.stringParameter, out int id)) SpawnEffect(id, transform, Quaternion.identity);
+            else if (EventWorld && int.TryParse(cue.stringParameter, out int id))
+                SpawnEffect(id, transform, Quaternion.identity, layer, cue.animatorStateInfo.fullPathHash);
         }
 
-        async void SpawnEffect(int id, Transform anchor, Quaternion rotation)
+        CancellationToken EffectToken(int layer)
+        {
+            effectLoads ??= new();
+            if (!effectLoads.TryGetValue(layer, out var load))
+                effectLoads.Add(layer, load = new CancellationTokenSource());
+            return load.Token;
+        }
+
+        async void SpawnEffect(int id, Transform anchor, Quaternion rotation, int layer, int motion)
         {
             try
             {
-                var definition = await EffectPrefabs.GetAsync(EffectPrefabs.Resource(id), destroyCancellationToken);
-                if (!this || !anchor || !isActiveAndEnabled || !definition) return;
-                var instance = NativeCombatEffect.Spawn(anchor, id, 1, false, EventWorld ? EventWorld.View : Camera.main, 0);
+                var world = EventWorld;
+                var token = EffectToken(layer);
+                var definition = await EffectPrefabs.GetAsync(EffectPrefabs.Resource(id), token);
+                if (token.IsCancellationRequested || !this || !isActiveAndEnabled || !anchor || !definition ||
+                    !world || world != EventWorld || !Animator || !Animator.isActiveAndEnabled ||
+                    !Animator.isInitialized || layer >= Animator.layerCount || ActiveMotion(layer) != motion) return;
+                var instance = NativeCombatEffect.Spawn(anchor, definition, world.View, null);
                 instance.transform.localRotation = rotation;
             }
             catch (OperationCanceledException) { }
@@ -524,22 +617,28 @@ namespace FFOne.Content
 
         public void FFOneAnimationSound(AnimationEvent cue)
         {
-            if (!Owns(cue)) return;
-            if (TutorialEvents) { TutorialEvents.ApplyAnimationSound(cue.stringParameter); return; }
-            if (!EventWorld) return;
+            if (!isActiveAndEnabled || !Owns(cue)) return;
             string key = cue.stringParameter;
+            bool step = IsMobFootstep(key, cue.animatorStateInfo.IsTag("Moving"));
+            int type = LimitedSoundType(cue, step);
+            if (TutorialEvents)
+            {
+                if (TutorialEvents.Owner) TutorialEvents.ApplyAnimationSound(key, type);
+                return;
+            }
+            if (!EventWorld) return;
             foreach (var sound in AnimationSounds)
             {
                 if (sound.Cue != key) continue;
                 var clip = sound.SelectClip((string)EventWorld.Preferences?["voice_locale"] == "ru");
-                PlaySound(clip, IsMobFootstep(key, cue.animatorStateInfo.IsTag("Moving")));
+                PlaySound(clip, step, type);
                 break;
             }
         }
 
         public async void FFOneNpcSound(AnimationEvent cue)
         {
-            if (!Owns(cue) || !TutorialEvents && !EventWorld) return;
+            if (!isActiveAndEnabled || !Owns(cue) || (TutorialEvents ? !TutorialEvents.Owner : !EventWorld)) return;
             var listener = TutorialEvents ? TutorialEvents.Owner.Player : EventWorld.Player;
             if (listener && (listener.position - transform.position).sqrMagnitude >= 40 * 40) return;
             bool moving = cue.animatorStateInfo.IsTag("Moving");
@@ -549,6 +648,10 @@ namespace FFOne.Content
                 var variants = address.Split('|');
                 address = variants[UnityEngine.Random.Range(0, variants.Length)];
             }
+            bool step = IsMobFootstep(address, moving);
+            int type = LimitedSoundType(cue, step);
+            var sounds = TutorialEvents ? TutorialEvents.Owner.MobSounds : EventWorld.MobSounds;
+            if (!sounds.CanPlay(type, Time.unscaledTimeAsDouble)) return;
             try
             {
                 if (address.StartsWith("audio/voice/en/", StringComparison.Ordinal) &&
@@ -558,26 +661,48 @@ namespace FFOne.Content
                     if (ContentAssets.Known(russian)) address = russian;
                 }
                 // Tutorial one-shots play on the world root and can outlive this actor.
-                var clip = TutorialEvents
-                    ? await ContentAssets.Gameplay.GetAsync<AudioClip>(address, destroyCancellationToken)
-                    : await (soundAssets ??= new ContentAssets.Scope()).GetAsync<AudioClip>(address, destroyCancellationToken);
-                if (!this || !isActiveAndEnabled || !clip) return;
+                var token = (soundLifetime ??= new CancellationTokenSource()).Token;
+                var assets = TutorialEvents ? ContentAssets.Gameplay : (soundAssets ??= new ContentAssets.Scope());
+                var clip = await assets.GetAsync<AudioClip>(address, token);
+                if (token.IsCancellationRequested || !this || !isActiveAndEnabled || !clip ||
+                    (TutorialEvents ? !TutorialEvents.Owner : !EventWorld)) return;
+                // Another actor may have won the interval while this clip was loading.
                 if (listener && address.StartsWith("audio/voice/", StringComparison.Ordinal) &&
                     (EventWorld || TutorialEvents && TutorialEvents.Owner && !TutorialEvents.Owner.IsCinematic))
-                    PlayVoice(clip, listener);
-                else if (TutorialEvents && TutorialEvents.Owner) TutorialEvents.PlayAnimationSound(clip);
-                else PlaySound(clip, IsMobFootstep(address, moving));
+                    PlayVoice(clip, listener, type, sounds);
+                else if (TutorialEvents) TutorialEvents.PlayAnimationSound(clip, type);
+                else PlaySound(clip, step, type);
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { Debug.LogException(error, this); }
         }
+
+        int LimitedSoundType(AnimationEvent cue, bool step)
+        {
+            if (step) return 0;
+            int type = 0;
+            if (TutorialEvents && TutorialEvents.Definition is { Hostile: true } actor) type = actor.NpcType;
+            else if (EventActor && EventActor.Hostile) type = EventActor.Entity?.NpcType ?? 0;
+            if (type == 0) return 0;
+            // An attack overlay and locomotion can emit events in the same frame.
+            // The firing clip owns the event even when CurrentClip has changed.
+            var motion = cue.animatorClipInfo.clip;
+            return IsMobAttack(motion ? motion.name : CurrentClip) ? 0 : type;
+        }
+
+        internal static bool IsMobAttack(string motion) => !string.IsNullOrEmpty(motion) &&
+            (motion.Contains("melee") || motion.Contains("attack") ||
+            motion.StartsWith("range", StringComparison.Ordinal) || motion.StartsWith("skill", StringComparison.Ordinal) ||
+            motion.StartsWith("corruptak", StringComparison.Ordinal) || motion.StartsWith("megatak", StringComparison.Ordinal) ||
+            motion.StartsWith("readyspell", StringComparison.Ordinal));
 
         // Some combat events reuse walk samples, and some gaits also play voices.
         internal static bool IsMobFootstep(string cue, bool moving)
         {
             if (!moving) return false;
             if (cue.StartsWith("audio/", StringComparison.Ordinal))
-                return cue.StartsWith("audio/sfx/creatures/", StringComparison.Ordinal) &&
+                return (cue.StartsWith("audio/sfx/creatures/", StringComparison.Ordinal) ||
+                    cue.StartsWith("audio/sfx/characters/", StringComparison.Ordinal)) &&
                     (cue.Contains("/walk") || cue.Contains("/run"));
             // Embedded events retain the original WAV cue instead of a catalog address.
             return cue.Contains("_Walk") || cue.Contains("_Run");
@@ -591,7 +716,7 @@ namespace FFOne.Content
             return hostile && stepGain == 1 ? MobSoundGain : stepGain;
         }
 
-        void PlayVoice(AudioClip clip, Transform listener)
+        void PlayVoice(AudioClip clip, Transform listener, int type, MobSoundCooldown sounds)
         {
             // Animation cues can include voices and footsteps on the same actor.
             // Preserve the linear 2..40 m attenuation without repanning the voice.
@@ -599,19 +724,22 @@ namespace FFOne.Content
             bool hostile = EventWorld ? EventActor && EventActor.Hostile : TutorialEvents.Definition.Hostile;
             gain *= SoundGain(hostile, 1) * (EventWorld
                 ? FrontendController.AudioGain(EventWorld.Preferences, "voice") : TutorialEvents.Owner.AnimationVoiceGain);
-            if (gain <= 0) return;
+            if (gain <= 0 || !sounds.TryPlay(type, Time.unscaledTimeAsDouble)) return;
             if (!animationVoice) animationVoice = GameAudio.AddCenteredSource(gameObject, AudioBus.Voice);
             animationVoice.PlayOneShot(clip, gain);
         }
 
-        void PlaySound(AudioClip clip, bool footstep)
+        void PlaySound(AudioClip clip, bool footstep, int type)
         {
             var world = EventWorld;
             if (!clip || !world) return;
+            float volume = FrontendController.AudioGain(world.Preferences, "effects");
+            if (volume <= 0 || world.Player && (world.Player.position - transform.position).sqrMagnitude >= 40 * 40 ||
+                !world.MobSounds.TryPlay(type, Time.unscaledTimeAsDouble)) return;
             if (!audioSource) audioSource = GameAudio.AddSource(gameObject);
             float offset = world.View && world.Player ? Vector3.Distance(world.Player.position, world.View.transform.position) : 0;
             TutorialAnimationSound.ConfigureSpatialAudio(audioSource, 40, offset);
-            audioSource.volume = FrontendController.AudioGain(world.Preferences, "effects");
+            audioSource.volume = volume;
             float gain = footstep && world.Replicas ? world.Replicas.MobFootstepGain(EventActor) : 1;
             audioSource.PlayOneShot(clip, SoundGain(EventActor && EventActor.Hostile, gain));
         }
@@ -631,7 +759,8 @@ namespace FFOne.Content
                     var material = materials[i];
                     if (!material || !material.name.Contains("face") || !material.name.Contains("sub")) continue;
                     WorldNpcSkins.GetSurfaceProperties(renderer, i, block);
-                    replacedFaces.TryAdd((renderer, i), block.GetTexture("_MainTex") ?? material.mainTexture);
+                    var previous = block.GetTexture("_MainTex");
+                    replacedFaces.TryAdd((renderer, i), previous ? previous : material.mainTexture);
                     block.SetTexture("_MainTex", texture);
                     renderer.SetPropertyBlock(block, i);
                 }

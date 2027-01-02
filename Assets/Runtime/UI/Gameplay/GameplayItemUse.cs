@@ -14,6 +14,10 @@ namespace FFOne.UI
         bool CanUseNanoTool(GameplayItemState item) => PersonalInventoryOpen && stationRequest == null && CanEditInventory &&
             !InventoryDeleteMode && prompt == null && gameGuide == null && dragOwner == null && session.Inventory.CanUseNanoTool(item);
 
+        bool CanUseVoucher(GameplayItemState item) => PersonalInventoryOpen && CanEditInventory && !InventoryDeleteMode &&
+            prompt == null && gameGuide == null && dragOwner == null && session.Snapshot.Hp > 0 &&
+            session.Inventory.Target(item) == ItemTarget.Player && !session.Inventory.VoucherActive(item);
+
         internal void QuickUsePadItem(VisualElement slot)
         {
             bool vendor = Windows.Current == GameplayWindow.Service && !serviceBank && vendorView?.Opening == false;
@@ -28,6 +32,11 @@ namespace FFOne.UI
             }
             var item = ItemAt(source.container, source.slot);
             if (item.IsEmpty || QuickEquip(source.container, source.slot, item)) return;
+            if (source.container == ItemContainer.Inventory && InventoryActions.IsVoucher(item))
+            {
+                if (CanUseVoucher(item)) _ = RunInventoryAction(session.Inventory.UseAsync(item, 0));
+                return;
+            }
             if (source.container == ItemContainer.Inventory && InventoryActions.IsNanoTool(item) && slot is Button opener)
             {
                 PickNanoToolTarget(opener, item);
@@ -123,7 +132,8 @@ namespace FFOne.UI
                 }
                 var target = session.Inventory.Target(item);
                 if (target == ItemTarget.None) return;
-                var status = interactionSuspended || prompt != null || itemUsePending || inventoryPending || servicePending != 0 || TradeWindowActive || session.Snapshot.Hp <= 0
+                var status = interactionSuspended || prompt != null || itemUsePending || inventoryPending || servicePending != 0 ||
+                    TradeWindowActive || session.Snapshot.Hp <= 0 || session.Inventory.VoucherActive(item)
                     ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal;
                 if (target == ItemTarget.Nano)
                 {

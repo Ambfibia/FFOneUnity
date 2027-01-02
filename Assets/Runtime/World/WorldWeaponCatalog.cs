@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using FFOne.Content;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -120,13 +122,31 @@ namespace FFOne.World
     {
         readonly Dictionary<int, WorldWeaponDefinition> weapons = new();
         readonly Dictionary<int, WorldBulletDefinition> bullets = new();
+        const string WeaponTable = "data/tables/xdt";
+        const string ProjectileTable = "map/shared/projectiles/catalog";
         static WorldWeaponCatalog cached;
         public IEnumerable<WorldWeaponDefinition> Weapons => weapons.Values;
         public IEnumerable<WorldBulletDefinition> Bullets => bullets.Values;
         public WorldWeaponDefinition Find(int id) => weapons.TryGetValue(id, out var weapon) ? weapon : null;
         public WorldBulletDefinition Bullet(int id) => bullets.TryGetValue(id, out var bullet) ? bullet : null;
-        public static WorldWeaponCatalog Load() => cached ??= ContentAssets.Read<NativeDataDocument, WorldWeaponCatalog>(NativeData.Resource("data/tables/xdt"), Read);
-        public static WorldWeaponCatalog Read(NativeDataDocument document)
+        public static WorldWeaponCatalog Load() => cached ??= ContentAssets.Read<NativeDataDocument, WorldWeaponCatalog>(NativeData.Resource(WeaponTable), Read);
+
+        internal static async Task<WorldWeaponCatalog> LoadAsync(CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (cached != null) return cached;
+            var weapons = ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource(WeaponTable), cancellation);
+            var projectiles = NativeData.ObjectAsync(ProjectileTable, cancellation);
+            await Task.WhenAll(weapons, projectiles);
+            cancellation.ThrowIfCancellationRequested();
+            // ObjectAsync releases the Addressable after parsing. Build from its result
+            // before synchronous combat consumers need the catalog.
+            return cached ??= Read(await weapons, await projectiles);
+        }
+
+        public static WorldWeaponCatalog Read(NativeDataDocument document) => Read(document, NativeData.Object(ProjectileTable));
+
+        static WorldWeaponCatalog Read(NativeDataDocument document, JObject projectiles)
         {
             var result = new WorldWeaponCatalog();
             int Child(int parent, string key) => parent < 0 ? -1 : document.Children(parent).Where(i => document.Nodes[i].Key == key).DefaultIfEmpty(-1).First();
@@ -151,8 +171,7 @@ namespace FFOne.World
                     Duration = Number(row, "m_iDurationTime") * .1f, GrenadeVerticalSpeed = Number(row, "m_iDeliverTime") * .5f,
                     AttackSounds = Sounds(Number(row, "m_iSound1")), ChargedAttackSounds = Sounds(Number(row, "m_iSound2")) };
             }
-            var catalog = NativeData.Object("map/shared/projectiles/catalog");
-            foreach (var row in catalog["rows"])
+            foreach (var row in projectiles["rows"])
             {
                 var p = row["parameters"]; int id = (int)row["bulletType"];
                 result.bullets[id] = new WorldBulletDefinition { Id = id, Fire = (int)p["fireScript"], FireScale = (float)p["fireModelScale"],

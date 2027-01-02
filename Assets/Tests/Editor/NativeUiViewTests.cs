@@ -21,6 +21,18 @@ namespace FFOne.Tests
         RenderTexture target;
 
         [Test]
+        public void GameplayControlsResolveThroughTheirPublishedAddress()
+        {
+            const string path = "Assets/UI/Styles/GameplayControls.uss";
+            var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(path);
+            Assert.That(sheet, Is.Not.Null);
+            var settings = UnityEditor.AddressableAssets.AddressableAssetSettingsDefaultObject.Settings;
+            var entry = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path));
+            Assert.That(entry, Is.Not.Null);
+            Assert.That(ContentAssets.Load<StyleSheet>(entry.address), Is.SameAs(sheet));
+        }
+
+        [Test]
         public void MissingBindingFailsWithTheScreenAndControlName()
         {
             var root = new VisualElement { name = "example-screen" };
@@ -35,6 +47,59 @@ namespace FFOne.Tests
         {
             Assert.That(RetrobutionLayout.Scale(height), Is.EqualTo(expected).Within(.00001));
             Assert.That(RetrobutionLayout.Scale(height, 0), Is.EqualTo(1));
+        }
+
+        [UnityTest]
+        public IEnumerator FrontendInputFollowsControllerEnableState()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            settings = Object.Instantiate(AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset")));
+            owner = new GameObject("Frontend input lifecycle", typeof(AudioListener));
+            owner.SetActive(false);
+            var rig = new PanelTestRig(owner, settings);
+            yield return rig.WaitForRoot();
+            var controller = owner.AddComponent<FrontendController>();
+            // Exercise the real startup and form without probing the user's saved servers.
+            typeof(FrontendController).GetField("nextServerProbe", BindingFlags.NonPublic | BindingFlags.Instance)
+                .SetValue(controller, float.PositiveInfinity);
+            var root = controller.Root;
+            SendKey(root, KeyCode.Return);
+            yield return null;
+            controller.enabled = false;
+            float deadline = Time.realtimeSinceStartup + 30;
+            while (!controller.LiveFrontendReady && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.True(controller.LiveFrontendReady);
+            Assert.False(FFView.RequireClass<Button>(root, "ff-login-registration").enabledInHierarchy);
+
+            for (int i = 0; i < 2; i++)
+            {
+                controller.enabled = true;
+                var registration = FFView.RequireClass<Button>(root, "ff-login-registration");
+                Assert.True(registration.enabledInHierarchy);
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = registration;
+                    registration.SendEvent(submit);
+                }
+                var dialog = FFView.RequireClass<VisualElement>(root, "ff-frontend-dialog--registration");
+                controller.enabled = false;
+                Assert.False(registration.enabledInHierarchy);
+                SendKey(root, KeyCode.Escape);
+                Assert.True(root.Contains(dialog), "An inactive controller must ignore Escape on the live panel.");
+                controller.enabled = true;
+                SendKey(root, KeyCode.Escape);
+                Assert.False(root.Contains(dialog), "Re-enabling must restore the keyboard handler.");
+                controller.enabled = false;
+            }
+
+            static void SendKey(VisualElement element, KeyCode code)
+            {
+                using var key = KeyDownEvent.GetPooled(new Event { type = EventType.KeyDown, keyCode = code });
+                key.target = element;
+                element.SendEvent(key);
+            }
         }
 
         [UnityTest]
@@ -58,6 +123,7 @@ namespace FFOne.Tests
             target = new RenderTexture(1280, 720, 24);
             target.Create();
             var renderer = owner.GetComponent<PanelRenderer>();
+            var original = renderer.panelSettings;
             settings = controller.CreateCapturePanel(target);
             yield return null;
             Assert.That(button.panel, Is.Not.Null);
@@ -71,6 +137,73 @@ namespace FFOne.Tests
             Assert.That(PanelRenderer.FindPanelRenderer(button), Is.SameAs(renderer));
             Assert.That(button.panel, Is.Not.Null);
             Assert.That(root.parent.childCount, Is.EqualTo(1));
+            FrontendController.ReleaseCapturePanel(controller, settings);
+            yield return null;
+            Assert.False(settings);
+            Assert.AreSame(original, renderer.panelSettings);
+            Assert.AreSame(renderer, PanelRenderer.FindPanelRenderer(button));
+            Assert.True(target, "The smoke owns the render texture separately from the panel.");
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyingPortraitCameraReleasesItsTexturesAndComposite()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Needs a graphics device.");
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            settings = Object.Instantiate(AssetDatabase.LoadAssetAtPath<PanelSettings>(ContentPaths.Resolve("Assets/UI/MainPanel.asset")));
+            owner = new GameObject("Portrait panel");
+            owner.SetActive(false);
+            var rig = new PanelTestRig(owner, settings);
+            yield return rig.WaitForRoot();
+            var image = new Image();
+            rig.Root.Add(image);
+            using var portrait = new GameplayNpcPortrait(image, () => owner.transform, 64, 64, 1, 0, 0, includeEffects: true);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var view = (Camera)typeof(GameplayNpcPortrait).GetField("camera", flags).GetValue(portrait);
+            var material = (Material)typeof(GameplayNpcPortrait).GetField("compositor", flags).GetValue(portrait);
+            var source = view.targetTexture;
+            var output = image.image;
+            Assert.True(source && output && material);
+            Assert.AreNotSame(source, output);
+            Object.Destroy(view.gameObject);
+            yield return null;
+            yield return null;
+            Assert.False(source || output || material);
+            Assert.IsNull(image.image);
+            image.RemoveFromHierarchy();
+            rig.Root.Add(image);
+            Assert.True(image.image, "Reattaching must create a new portrait.");
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyingOnlyTheNanoStageReleasesItsCameraAndTexture()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            owner = new GameObject("Nano portrait");
+            var stage = owner.AddComponent<GameplayNanoRenderStage>();
+            var view = new GameObject("Nano camera").AddComponent<Camera>();
+            view.transform.SetParent(owner.transform);
+            view.enabled = false;
+            target = new RenderTexture(16, 16, 0);
+            view.targetTexture = target;
+            var image = new Image { image = target };
+            stage.Bind(0, image, null, 0);
+            var slots = (Array)typeof(GameplayNanoRenderStage).GetField("slots", BindingFlags.NonPublic | BindingFlags.Instance)
+                .GetValue(stage);
+            var slot = slots.GetValue(0);
+            slot.GetType().GetField("Texture").SetValue(slot, target);
+            slot.GetType().GetField("Camera").SetValue(slot, view);
+            Object.Destroy(stage);
+            yield return null;
+            yield return null;
+            Assert.True(owner);
+            Assert.False(view || target);
+            Assert.IsNull(image.image);
         }
 
         [UnityTest]
@@ -149,10 +282,16 @@ namespace FFOne.Tests
                 var nameField = creation.Q<TextField>("custom-character-name");
                 if (nameField != null)
                 {
-                    Assert.That(nameField.resolvedStyle.unitySliceLeft, Is.EqualTo(2));
-                    Assert.That(nameField.resolvedStyle.unitySliceRight, Is.EqualTo(2));
-                    Assert.That(nameField.resolvedStyle.unitySliceTop, Is.EqualTo(2));
-                    Assert.That(nameField.resolvedStyle.unitySliceBottom, Is.EqualTo(2));
+                    var style = nameField.resolvedStyle;
+                    Assert.True(nameField.ClassListContains("ff-input"));
+                    Assert.That(style.backgroundImage, Is.EqualTo(default(Background)));
+                    Assert.That(style.backgroundColor, Is.EqualTo(Color.black));
+                    Assert.That(new[] { style.unitySliceLeft, style.unitySliceRight, style.unitySliceTop, style.unitySliceBottom },
+                        Is.All.EqualTo(0));
+                    Assert.That(new[] { style.borderLeftWidth, style.borderRightWidth, style.borderTopWidth, style.borderBottomWidth },
+                        Is.All.EqualTo(1f));
+                    Assert.That(new Color32[] { style.borderLeftColor, style.borderRightColor, style.borderTopColor, style.borderBottomColor },
+                        Is.All.EqualTo(new Color32(0, 153, 255, 255)));
                 }
                 var bodySection = creation.Q("body-section");
                 if (bodySection != null)

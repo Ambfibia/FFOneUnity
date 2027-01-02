@@ -37,9 +37,10 @@ namespace FFOne.World
         }
         void Awake()
         {
-            actor = GetComponent<NetworkEntityView>();
-            avatar = GetComponent<NativeAvatarPreview>();
-            actorHeight = actor?.Definition?.Height ?? GetComponent<FFOne.Tutorial.TutorialActor>()?.Height ?? 0;
+            TryGetComponent(out actor);
+            TryGetComponent(out avatar);
+            if (actor && actor.Definition != null) actorHeight = actor.Definition.Height;
+            else if (TryGetComponent<FFOne.Tutorial.TutorialActor>(out var tutorialActor)) actorHeight = tutorialActor.Height;
         }
         void LateUpdate()
         {
@@ -145,7 +146,11 @@ namespace FFOne.World
             if (name == null) return transform;
             var nodes = GetComponentsInChildren<Transform>(true);
             var target = nodes.FirstOrDefault(t => string.Equals(t.name, name, StringComparison.OrdinalIgnoreCase));
-            if (!target && id == 19) target = nodes.FirstOrDefault(t => t.name == "Bip01 spine") ?? nodes.FirstOrDefault(t => t.name == "Bip01 spine1");
+            if (!target && id == 19)
+            {
+                target = nodes.FirstOrDefault(t => t.name == "Bip01 spine");
+                if (!target) target = nodes.FirstOrDefault(t => t.name == "Bip01 spine1");
+            }
             return target ? target : transform;
         }
         void OnDestroy() { foreach (var value in loops.Values) if (value) Destroy(value); loops.Clear(); }

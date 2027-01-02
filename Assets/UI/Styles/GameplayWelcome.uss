@@ -7,6 +7,51 @@
     -unity-text-outline-width:2px;
     -unity-text-outline-color:rgb(0,35,58);
 }
+.ff-journal-update {
+    position:absolute; left:0; top:50%; translate:0 -50%;
+    transform-origin:0 50%; width:215px;
+}
+.ff-journal-update-frame {
+    margin-left:7px; padding:8px;
+    background-image:url("../Artwork/en/gameplay/mission/journal/window.png");
+    -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10;
+}
+.ff-journal-update-header { flex-direction:row; flex-shrink:0; margin-bottom:7px; }
+.ff-journal-update-portrait {
+    width:55px; height:55px; flex-shrink:0; margin-top:7px;
+    background-color:rgb(1,13,25); border-width:1px; border-color:rgb(61,201,216);
+}
+.ff-journal-update-contact { flex-basis:0; flex-grow:1; min-width:0; margin-left:5px; justify-content:space-between; }
+.ff-journal-update-title { color:rgb(146,228,237); font-size:10px; height:15px; -unity-text-align:upper-right; }
+.ff-journal-update-name {
+    color:rgb(255,235,4); font-size:13px; height:32px;
+    white-space:normal; -unity-text-align:lower-left;
+}
+.ff-journal-update-paper {
+    padding:6px;
+    background-image:url("../Artwork/en/email/data-box.png");
+    -unity-background-image-tint-color:rgb(145,255,255);
+    -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:4; -unity-slice-bottom:4;
+}
+.ff-journal-update-body {
+    overflow:hidden; text-overflow:ellipsis; color:rgb(6,37,49); font-size:13px;
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset");
+    -unity-text-align:upper-left;
+}
+.ff-journal-update-lines {
+    position:absolute; left:3px; right:3px; top:3px; bottom:3px;
+    background-image:url("../Artwork/en/world-map/overlays/line_main.png");
+    background-size:100% 512px; background-position-y:top; background-repeat:no-repeat;
+    -unity-background-image-tint-color:rgba(154,241,248,0.4);
+}
+.ff-mail-update .ff-journal-update-frame {
+    background-image:url("../Artwork/en/email/data-back.png");
+    -unity-background-image-tint-color:rgba(255,255,255,0.75);
+    -unity-slice-left:11; -unity-slice-right:8; -unity-slice-top:11; -unity-slice-bottom:11;
+}
+.ff-mail-update .ff-journal-update-paper { -unity-background-image-tint-color:white; }
+.ff-mail-update .ff-journal-update-body { color:rgb(25,25,25); }
+.ff-mail-update .ff-journal-update-lines { display:none; }
 .ff-world-welcome {
     position: absolute;
     left: 0;

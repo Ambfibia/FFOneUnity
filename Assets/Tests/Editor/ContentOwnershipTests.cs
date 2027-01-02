@@ -104,6 +104,49 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(707, 3)]
+        [TestCase(746, 3)]
+        [TestCase(981, 1)]
+        [TestCase(2882, 2)]
+        [TestCase(2883, 2)]
+        [TestCase(3076, 1)]
+        [TestCase(3398, 3)]
+        [TestCase(3629, 3)]
+        public void NpcRigsKeepUnitScaleForTheirOutlinesInEveryIdle(int type, int idleCount)
+        {
+            var model = FFOne.World.WorldNpcCatalog.Load().Find(type).Model;
+            var actor = Object.Instantiate(NativeModelAssets.Load(model));
+            var pose = new Mesh();
+            try
+            {
+                var rig = actor.GetComponentInChildren<NativeNpcAnimator>(true);
+                var skins = actor.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                Assert.That(skins, Is.Not.Empty);
+                foreach (var skin in skins)
+                    Assert.That(skin.rootBone.localScale, Is.EqualTo(Vector3.one), skin.name);
+                for (int i = 1; i <= idleCount; i++)
+                {
+                    string motion = "stand" + i;
+                    var clip = rig.GetClip(motion, true);
+                    Assert.IsNotNull(clip, motion);
+                    clip.SampleAnimation(actor, clip.length * .5f);
+                    foreach (var skin in skins)
+                    {
+                        // A unit conversion above the skeleton also scales the skinned
+                        // normals used to extrude the outline.
+                        Assert.Less(Vector3.Distance(skin.rootBone.lossyScale, Vector3.one), .0001f, motion);
+                        skin.BakeMesh(pose);
+                        Assert.That(pose.normals.Average(n => n.magnitude), Is.EqualTo(1).Within(.05f), motion);
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(pose);
+                Object.DestroyImmediate(actor);
+            }
+        }
+
         [TestCase(728, "npc_dexter")]
         [TestCase(2668, "npc_dexter_pistol")]
         [TestCase(2902, "npc_dexter_sword")]

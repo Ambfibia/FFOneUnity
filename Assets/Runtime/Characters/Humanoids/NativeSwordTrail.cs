@@ -17,7 +17,6 @@ namespace FFOne.Content
         readonly Vector3[] vertices = new Vector3[EdgeCount * 2];
         readonly Transform root;
         readonly Mesh mesh;
-        readonly Material material;
         Transform top, bottom;
 
         internal static async Task PreloadAsync(CancellationToken token)
@@ -39,14 +38,15 @@ namespace FFOne.Content
             var shader = ContentAssets.Load<Shader>(ShaderAddress);
             var texture = ContentAssets.Load<Texture2D>(TextureAddress);
             Validate(shader, texture);
-            material = new Material(shader) { name = "Sword trail", mainTexture = texture };
+            root = new GameObject("Sword trail").transform;
+            var resources = GeneratedRenderResources.For(root.gameObject);
+            root.gameObject.layer = parent.gameObject.layer;
+            root.SetParent(parent, false);
+            var material = resources.Own(new Material(shader) { name = "Sword trail", mainTexture = texture });
             material.SetColor("_TintColor", new Color(1, .73f, .95f, 1));
             material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             material.SetFloat("_DstBlend", (float)BlendMode.One);
-            root = new GameObject("Sword trail").transform;
-            root.gameObject.layer = parent.gameObject.layer;
-            root.SetParent(parent, false);
-            mesh = new Mesh { name = "Sword trail" };
+            mesh = resources.Own(new Mesh { name = "Sword trail" });
             mesh.MarkDynamic();
             root.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = root.gameObject.AddComponent<MeshRenderer>();
@@ -137,8 +137,6 @@ namespace FFOne.Content
         {
             Stop();
             if (root) TutorialEffectAssets.Release(root.gameObject);
-            TutorialEffectAssets.Release(mesh);
-            TutorialEffectAssets.Release(material);
         }
     }
 }

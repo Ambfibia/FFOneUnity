@@ -402,6 +402,7 @@ namespace FFOne.UI
         {
             readonly Image preview, cooking;
             NativeModelAssets.Request request;
+            IVisualElementScheduledItem loading;
             GameObject actor;
             NativeNpcAnimator animator;
             GameplayNpcPortrait portrait;
@@ -420,23 +421,34 @@ namespace FFOne.UI
             {
                 if (!Application.isPlaying || request != null) return;
                 request = NativeModelAssets.LoadAsync(WorldNpcCatalog.Load().Find(3219).Model);
-                preview.schedule.Execute(Load).Every(16).Until(() => request == null || request.isDone && actor);
+                loading = preview.schedule.Execute(Load).Every(16);
             }
 
             void Load()
             {
-                if (request == null || !request.isDone || actor) return;
-                if (request.asset is not GameObject prefab)
+                try
+                {
+                    if (request == null || !request.isDone || actor) return;
+                    loading?.Pause();
+                    loading = null;
+                    var prefab = request.asset as GameObject;
+                    if (!prefab)
+                    {
+                        Release();
+                        Debug.LogError("Croc Pot preview model could not load.");
+                        return;
+                    }
+                    actor = UnityEngine.Object.Instantiate(prefab, new Vector3(0, -5100, 0), Quaternion.identity);
+                    actor.hideFlags = HideFlags.HideAndDontSave;
+                    foreach (var collider in actor.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                    animator = actor.GetComponentInChildren<NativeNpcAnimator>();
+                    Present();
+                }
+                catch
                 {
                     Release();
-                    Debug.LogError("Croc Pot preview model could not load.");
-                    return;
+                    throw;
                 }
-                actor = UnityEngine.Object.Instantiate(prefab, new Vector3(0, -5100, 0), Quaternion.identity);
-                actor.hideFlags = HideFlags.HideAndDontSave;
-                foreach (var collider in actor.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
-                animator = actor.GetComponentInChildren<NativeNpcAnimator>();
-                Present();
             }
 
             public void SetWaiting(bool value)
@@ -457,6 +469,8 @@ namespace FFOne.UI
 
             void Release()
             {
+                loading?.Pause();
+                loading = null;
                 portrait?.Dispose();
                 portrait = null;
                 if (actor) UnityEngine.Object.Destroy(actor);
@@ -602,7 +616,8 @@ namespace FFOne.UI
                 var state = CrocItem(slot);
                 var item = state.IsEmpty ? null : catalog.Item(state.ItemType, state.ItemId, language);
                 var display = looks ? CrocRecipe.Appearance(catalog, state, language) ?? item : item;
-                side.Icon.image = Texture(display?.IconAddress) ?? Texture(item?.IconAddress);
+                var icon = Texture(display?.IconAddress);
+                side.Icon.image = icon ? icon : Texture(item?.IconAddress);
                 side.Empty.EnableInClassList("croc-hidden", slot >= 0);
                 side.Background.EnableInClassList("croc-hidden", item == null || error != null);
                 side.Badge.EnableInClassList("croc-hidden", state.AppearanceId == 0);

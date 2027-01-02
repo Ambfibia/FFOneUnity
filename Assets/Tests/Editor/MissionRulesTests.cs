@@ -57,8 +57,10 @@ namespace FFOne.Tests
             var current = session.MissionDefinition(2249);
             current.MissionType = WorldMissionDefinition.Nano;
             Assert.False(MissionRules.CanAbandon(current, session.Snapshot));
+            Assert.True(MissionRules.CanAbandon(current, session.Snapshot, administrator: true));
             session.ApplyFrame(new ProtocolFrame(0x3100002d, ProtocolTravel.Words(2249)));
             Assert.IsNull(session.TrackedQuest());
+            Assert.False(MissionRules.CanAbandon(current, session.Snapshot, administrator: true));
         }
 
         [Test]

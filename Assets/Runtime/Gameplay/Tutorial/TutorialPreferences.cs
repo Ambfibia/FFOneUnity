@@ -8,6 +8,7 @@ namespace FFOne.Tutorial
         Characters.PlayerContactShadow playerShadow;
         bool useContactShadows;
         internal bool UseFootIk { get; private set; }
+        internal bool UseNpcFootIk { get; private set; }
         bool fixSkirt;
         bool showComputressHints = true;
         bool tutorialBalloons = true;
@@ -27,6 +28,7 @@ namespace FFOne.Tutorial
             if (projection) projection.ApplyGraphics(options["graphics"]);
             useContactShadows = (int?)options["graphics"]?["shadow"] == 0;
             UseFootIk = cameraInput.Admin && (bool?)options["display"]?["foot_ik"] == true;
+            UseNpcFootIk = cameraInput.Admin && (bool?)options["display"]?["npc_foot_ik"] == true;
             fixSkirt = cameraInput.Admin && (bool?)options["display"]?["skirt_fix"] == true;
             if (avatar)
             {
@@ -37,6 +39,7 @@ namespace FFOne.Tutorial
             foreach (var actor in actors.Values)
                 if (actor && actor.ContactShadow) actor.ContactShadow.enabled = useContactShadows;
             showComputressHints = (bool?)options["display"]?["game_hint"] ?? true;
+            journalNotice.NewTextOnly = (bool?)options["display"]?["journal_new_text_only"] ?? true;
             tutorialBalloons = (bool?)options["display"]?["balloon"] ?? true;
             tutorialAnimatedNanos = (bool?)options["display"]?["animated_nanos"] ?? true;
             summonedNanoScale = SettingsPreferences.NanoScale(options);

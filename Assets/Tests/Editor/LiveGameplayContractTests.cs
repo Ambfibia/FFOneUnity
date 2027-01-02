@@ -354,7 +354,8 @@ namespace FFOne.Tests
                 int count = actor.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
                 Assert.AreEqual(1, AttachmentSocket(actor, "glasses").childCount);
                 Assert.True(actor.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials)
-                    .Any(m => m.GetTexture("_MainTex")?.name.IndexOf("TDWT", StringComparison.OrdinalIgnoreCase) >= 0));
+                    .Select(m => m.GetTexture("_MainTex"))
+                    .Any(texture => texture && texture.name.IndexOf("TDWT", StringComparison.OrdinalIgnoreCase) >= 0));
 
                 character.Equipment[4] = new EquipmentItem { ItemType = 4, ItemId = 44 };
                 avatar.Apply(character);
@@ -380,7 +381,9 @@ namespace FFOne.Tests
                 "rightWeapon" => "Bip01 Rweapon01", "leftWeapon" => "Bip01 Lweapon01",
                 _ => throw new ArgumentException(kind)
             };
-            var rig = actor.Find("m") ?? actor.Find("w");
+            var rig = actor.Find("m");
+            if (!rig) rig = actor.Find("w");
+            Assert.IsTrue(rig, "Missing avatar rig");
             return rig.GetComponentsInChildren<Transform>(true).First(t => t.name == suffix);
         }
 

@@ -69,14 +69,14 @@ namespace FFOne.Tutorial
             catch { DetachHud(); throw; }
         }
 
-        bool TutorialHudCanInteract => IsReady && !ending && !IsCinematic && hiddenHud == 0 && !ExternalInputBlocked;
+        bool TutorialHudCanInteract => IsReady && !suspended && !ending && !IsCinematic && hiddenHud == 0 && !ExternalInputBlocked;
 
         void TickHud()
         {
             if (tutorialHudRoot == null) return;
             TickTutorialMovementMarker();
             // Timeline returns the HUD during the FM and Nano lessons while it still owns input.
-            bool visible = IsReady && !ending && hiddenHud == 0 && (!IsCinematic || !cinematicScreen);
+            bool visible = IsReady && !suspended && !ending && hiddenHud == 0 && (!IsCinematic || !cinematicScreen);
             bool opening = visible && tutorialHudRoot.style.display == DisplayStyle.None;
             tutorialHudRoot.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (opening) tutorialHudRoot.schedule.Execute(LayoutTutorialHud);

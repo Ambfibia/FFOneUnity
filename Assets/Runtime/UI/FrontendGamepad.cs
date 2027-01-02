@@ -23,8 +23,7 @@ namespace FFOne.UI
         bool menuCursorActive;
         Vector2 menuCursorPosition;
         PadQuantity heldQuantity;
-        DualShockGamepad lightBarPad;
-        Color32 lastLightBar;
+        PlayStationLightBar lightBar;
 
         internal static Color ControllerColor(int guide, int? nanoStyle) => nanoStyle switch
         {
@@ -43,15 +42,15 @@ namespace FFOne.UI
 
         void ClearLightBar()
         {
-            if (lightBarPad?.added == true) lightBarPad.SetLightBarColor(Color.black);
-            lightBarPad = null;
+            lightBar?.Clear();
+            lightBar = null;
         }
 
         void UpdateLightBar()
         {
-            var pad = Gamepad.current as DualShockGamepad;
-            if (lightBarPad != pad) ClearLightBar();
-            if (pad == null || !Application.isFocused) return;
+            var pad = DualShockGamepad.current;
+            if (lightBar?.Pad != pad) ClearLightBar();
+            if (pad == null || !pad.added || !pad.enabled || !Application.isFocused) return;
             int guide = SelectedCharacter?.Guide ?? 5;
             int? style = null;
             if (gameplayState?.Snapshot is { IsActive: true } state)
@@ -61,12 +60,10 @@ namespace FFOne.UI
                 if ((uint)state.ActiveNanoSlot < state.NanoSlots.Count)
                     style = state.NanoStyle(state.NanoSlots[state.ActiveNanoSlot]);
             }
-            float brightness = ((int?)preferences?.Committed["input"]?["light_bar"] ?? 100) * .01f;
-            Color32 color = ControllerColor(guide, style) * brightness;
-            if (lightBarPad == pad && lastLightBar.Equals(color)) return;
-            pad.SetLightBarColor(color);
-            lightBarPad = pad;
-            lastLightBar = color;
+            var options = settings?.Visible == true ? preferences.Draft : preferences?.Committed;
+            float brightness = ((int?)options?["input"]?["light_bar"] ?? 100) * .01f;
+            lightBar ??= new PlayStationLightBar(pad, Time.unscaledTime);
+            lightBar.Apply(ControllerColor(guide, style) * brightness, Time.unscaledTime);
         }
 
         void HideMenuCursor()
@@ -75,7 +72,7 @@ namespace FFOne.UI
             if (menuCursor != null) menuCursor.RemoveFromHierarchy();
         }
 
-        bool NavigateMenuCursor(Gamepad pad, VisualElement scope, float scrollAxis, bool submit, bool quickUse)
+        bool NavigateMenuCursor(Gamepad pad, VisualElement scope, float scrollAxis, bool submit, bool quickUse, bool moveItem)
         {
             // The stick click switches between the established button navigation and a freely positioned cursor.
             if (pad.leftStickButton.wasPressedThisFrame)
@@ -116,6 +113,7 @@ namespace FFOne.UI
                 if (hit != null && scope.Contains(hit)) RightClickPadControl(hit, point);
             }
             else if (quickUse) QuickUsePadControl(padControl);
+            else if (moveItem) gameplayUi.MovePadItem(padControl);
             else if (submit) SubmitPadControl(padControl);
             padOwnsFocus = true; padScope = scope;
             return true;
@@ -146,7 +144,7 @@ namespace FFOne.UI
 
         VisualElement GamepadScope()
         {
-            if (settings?.ActivePalette is VisualElement palette) return palette;
+            if (settings?.ActiveDialog is VisualElement dialog) return dialog;
             var layers = UiLayers.For(Root);
             foreach (var layer in new[] { UiLayer.Settings, UiLayer.Dialog, UiLayer.Guide })
             {
@@ -188,6 +186,7 @@ namespace FFOne.UI
         void ReleasePadFocus()
         {
             ResetPadQuantity();
+            gameplayUi?.CancelPadItemMove();
             gameplayUi?.HidePadMapCursor();
             HideMenuCursor();
             if (padOwnsFocus && padControl is Button or DropdownField && padControl.focusController?.focusedElement == padControl)
@@ -359,6 +358,12 @@ namespace FFOne.UI
 
         VisualElement InitialPadControl(VisualElement scope, bool newScope)
         {
+            // Switching mail folders rebuilds the entire window, including the tab we just submitted.
+            if (newScope && padControl?.ClassListContains("mail-folder-tab") == true)
+            {
+                var folder = padChoices.FirstOrDefault(b => b.ClassListContains("mail-tab-selected"));
+                if (folder != null) return folder;
+            }
             if (gameplayUi?.Windows.Current == GameplayWindow.NanoCom && scope == gameplayUi.Windows.View.parent)
             {
                 var action = NanoComPadAction(padChoices, false);
@@ -417,9 +422,19 @@ namespace FFOne.UI
                     tab.ClassListContains("ff-admin-current") || tab.ClassListContains("mail-tab-selected") ||
                     tab.ClassListContains("inventory-tab-selected") || tab.ClassListContains("vendor-tab-selected"));
                 if (current < 0) current = Mathf.Max(0, tabs.FindIndex(tab => tab == padControl));
-                var target = tabs[(current + step + tabs.Count) % tabs.Count];
                 padScope = scope;
                 padOwnsFocus = true;
+                int next = (current + step + tabs.Count) % tabs.Count;
+                var bag = GameplayUiController.EmbeddedBagTarget(scope, out var cabinet);
+                if (cabinet != null && padControl != null && cabinet.Contains(padControl))
+                    next = step > 0 ? 0 : tabs.Count - 1;
+                else if (step > 0 && next == 0 && VisiblePadElement(bag))
+                {
+                    // Enter the bag without activating the item under the new focus.
+                    SelectPadControl(bag);
+                    return true;
+                }
+                var target = tabs[next];
                 SelectPadControl(target);
                 SubmitPadControl(target);
                 if (role == "vendor-tab" && scope.Q<Button>(className: "vendor-row") is { enabledInHierarchy: true } row)
@@ -449,17 +464,20 @@ namespace FFOne.UI
             bool rightClick = gamepad.buttonWest.wasPressedThisFrame;
             bool quickUse = gamepad.leftTrigger.wasPressedThisFrame &&
                 gameplayUi?.Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos or GameplayWindow.Service;
+            bool moveItem = gamepad.buttonNorth.wasPressedThisFrame && gameplayUi?.PadInventoryOpen == true;
             bool back = gamepad.buttonEast.wasPressedThisFrame;
             bool shoulders = gamepad.leftShoulder.wasPressedThisFrame || gamepad.rightShoulder.wasPressedThisFrame;
             bool openedMenu = gameplayUi?.Windows.Current == GameplayWindow.NanoCom && gamepad.startButton.wasPressedThisFrame;
             if (openedMenu) { padScope = null; padOwnsFocus = true; }
             if (gameplayUi?.WindowChangedThisFrame == true) return;
-            bool input = openedMenu || raw != Vector2.zero || look != Vector2.zero || south || rightClick || quickUse || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
+            bool input = openedMenu || raw != Vector2.zero || look != Vector2.zero || south || rightClick || quickUse || moveItem || back || shoulders || gamepad.leftStickButton.wasPressedThisFrame;
             if (Mouse.current?.delta.ReadValue().sqrMagnitude > 4 && !input)
                 ReleasePadFocus();
             if (!padOwnsFocus && !input) { padDirection = Vector2.zero; return; }
             var scope = GamepadScope();
             bool newScope = padScope != scope;
+            if (newScope || south || rightClick || quickUse) gameplayUi?.CancelPadItemMove();
+            if (moveItem && (scope != gameplayUi.Windows.View || south)) moveItem = false;
             if (newScope)
             {
                 ResetPadQuantity();
@@ -485,16 +503,17 @@ namespace FFOne.UI
             if (nanoMenu && !gameplayUi.NanoComDrawerReady) return;
             bool vendorMenu = gameplayUi?.Windows.Current == GameplayWindow.Service && scope == gameplayUi.Windows.View &&
                 scope.ClassListContains("vendor-screen");
-            bool switchPanel = shoulders && (nanoMenu || vendorMenu);
+            bool bankMenu = gameplayUi?.BankInventoryOpen == true && scope == gameplayUi.Windows.View;
+            bool switchPanel = shoulders && (nanoMenu || vendorMenu || bankMenu);
             if (shoulders)
             {
                 HideMenuCursor();
-                if (!nanoMenu && SwitchPadTab(scope, gamepad.rightShoulder.wasPressedThisFrame ? 1 : -1)) return;
+                if (!nanoMenu && !bankMenu && SwitchPadTab(scope, gamepad.rightShoulder.wasPressedThisFrame ? 1 : -1)) return;
             }
             if (ControlPadPreview(scope, look)) look = Vector2.zero;
             var returning = gameplayUi?.TakeDetailFocus(scope);
             if (returning != null) HideMenuCursor();
-            if (NavigateMenuCursor(gamepad, scope, look.y, south, quickUse)) return;
+            if (NavigateMenuCursor(gamepad, scope, look.y, south, quickUse, moveItem)) return;
             if (scope == gameplayUi?.Windows.View && gameplayUi.NavigateMap(gamepad, Time.unscaledDeltaTime, SubmitPadControl))
             {
                 HidePadFocus();
@@ -523,6 +542,12 @@ namespace FFOne.UI
             if (switchPanel)
             {
                 bool left = gamepad.leftShoulder.wasPressedThisFrame;
+                if (bankMenu)
+                {
+                    string role = left ? "ff-bank-slot" : "inventory-bag-slot";
+                    if (!padControl.ClassListContains(role)) SelectPadControl(padChoices.Find(b => b.ClassListContains(role)));
+                    return;
+                }
                 var action = vendorMenu ? gameplayUi.VendorPadAction(padChoices, left, padControl)
                     : NanoComPadAction(padChoices, left, padControl);
                 if (action != null) SelectPadControl(action);
@@ -530,7 +555,9 @@ namespace FFOne.UI
             }
             if (move)
             {
-                if (!needsFocus && padControl is TextField { userData: PadQuantity amount } && dir.x != 0)
+                // In a grid the left stick also needs to reach neighbouring columns.
+                if (!needsFocus && padControl is TextField { userData: PadQuantity amount } && dir.x != 0 &&
+                    (!padControl.ClassListContains("ff-pad-grid-value") || gamepad.dpad.x.ReadValue() != 0))
                     amount.Adjust(dir.x > 0 ? 1 : -1);
                 else if (!needsFocus) MovePadControl(dir);
                 else padControl?.Focus();
@@ -551,6 +578,7 @@ namespace FFOne.UI
             bool repeat = padControl != null && padControl.ClassListContains("ff-pad-repeat");
             if (rightClick) RightClickPadControl(padControl, padControl.worldBound.center);
             else if (quickUse) QuickUsePadControl(padControl);
+            else if (moveItem) gameplayUi.MovePadItem(padControl);
             else if (south || repeat && gamepad.buttonSouth.isPressed && Time.unscaledTime >= padNextSubmit)
             {
                 padNextSubmit = Time.unscaledTime + (south ? .35f : .12f);

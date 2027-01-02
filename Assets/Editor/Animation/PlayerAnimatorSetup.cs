@@ -114,7 +114,7 @@ namespace FFOne.Editor
             // Gameplay addresses the two motion layers by index and the other layers by name.
             AnimatorGraphLayout.RequireLayer(graph, NativePlayerAnimator.BaseLayer, 0);
             AnimatorGraphLayout.RequireLayer(graph, NativePlayerAnimator.UpperLayer, 1);
-            foreach (string layer in new[] { NativePlayerAnimator.CombatWalkLayer, NativePlayerAnimator.DamageLayer,
+            foreach (string layer in new[] { NativePlayerAnimator.WalkingShotLayer, NativePlayerAnimator.CombatWalkLayer, NativePlayerAnimator.DamageLayer,
                 NativePlayerAnimator.LeftTurnLayer, NativePlayerAnimator.RightTurnLayer, "height_Add", "height", "shape_Add", "shape" })
                 AnimatorGraphLayout.RequireLayer(graph, layer);
             AnimatorGraphLayout.RequireParameters(graph, AnimatorControllerParameterType.Bool, "Locomotion", "Moving", "Ready", "Airborne");

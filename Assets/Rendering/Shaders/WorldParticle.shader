@@ -10,6 +10,7 @@ Shader "FFOne/WorldParticle"
         _Cull("Cull", Float) = 0
         _LegacyAccumulationGain("Accumulation gain", Float) = 1
         [PerRendererData] _FFLateGlow("Draw with late transparent surfaces", Float) = 0
+        [PerRendererData] _FFOverhead("Overhead icon", Float) = 0
     }
     SubShader
     {
@@ -22,7 +23,7 @@ Shader "FFOne/WorldParticle"
             CBUFFER_START(UnityPerMaterial)
             half4 _TintColor;
             float _LegacyAccumulationGain, _DstBlend;
-            float _FFSteppedPalette, _FFLateGlow;
+            float _FFSteppedPalette, _FFLateGlow, _FFOverhead;
             float4 _FFParticleColor0, _FFParticleColor1, _FFParticleColor2, _FFParticleColor3, _FFParticleColor4;
             CBUFFER_END
             void ApplySteppedPalette(float fraction, inout float4 color)
@@ -36,6 +37,7 @@ Shader "FFOne/WorldParticle"
                     : lerp(_FFParticleColor3, _FFParticleColor4, key - 3);
             }
             float4 _FFWorldFog;
+            float _FFOverheadDimming;
             struct Input { float4 position:POSITION; float4 uv:TEXCOORD0; float4 color:COLOR; };
             struct Output { float4 position:SV_POSITION; float2 uv:TEXCOORD0; float eyeDepth:TEXCOORD1; float4 color:COLOR; };
             Output ParticleVertex(Input value, bool latePass)
@@ -63,6 +65,7 @@ Shader "FFOne/WorldParticle"
             {
                 half4 texel = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, value.uv);
                 half3 encoded = saturate(LinearToSRGB(texel.rgb) * value.color.rgb);
+                encoded *= 1 - _FFOverhead * _FFOverheadDimming;
                 half alpha = saturate(texel.a * value.color.a);
                 if (alpha <= .01) discard;
                 // Additive lights fade to black. Alpha-blended cards fade out

@@ -29,6 +29,23 @@ Choose checks according to the affected behavior and risk.
     [interactive UI review](#interactive-ui-review) for each affected window
     and share the screenshots with the user.
 
+## Shader checks in an isolated editor
+
+For a clean import, start with the project sources and no `Library`. To reuse
+the import cache on Windows, close the source editor and run
+`Tools/Validation/copy_editor_project.ps1 -Destination <new-directory>` from the
+project root. Open the copy only after the command succeeds. Unity 6000.7
+resolves shader names through `Library/ScriptMapper` during startup. Copying
+the asset databases without that registry can produce missing dependencies for
+both `FFOne/Ground` and URP Terrain/Lit.
+
+Use a fresh `-logFile` and check it from the first line for missing dependencies,
+unsupported shaders and compiler warnings. Run the EditMode tests
+`FFOne.Tests.EnvironmentLibraryTests.Ground` (prefix) and
+`FFOne.Tests.WorldCameraProjectionTests.TerrainUsesWorldFogAcrossLayerPasses`.
+The registry can recover before these tests run, so a passing XML report alone
+cannot rule out startup warnings.
+
 ## Interactive UI review
 
 For each affected window, list every applicable action and distinct visible

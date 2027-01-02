@@ -258,6 +258,61 @@ namespace FFOne.Tests
 
         }
 
+        static System.Collections.IEnumerator VerifyBuddyWarp(VisualElement root, RenderTexture target)
+        {
+            using var client = new FusionClient();
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "ru", null, null);
+            ui.ConfigureSocial(client, default, null, null);
+            const long uid = 9876543210;
+            ProtocolSocial.TryDecode(Frame(ProtocolSocial.Added, Friend(uid)), out var friend);
+            ui.Social.Apply(friend);
+            int calls = 0;
+            ui.RequestBuddyWarp = (slot, buddy) =>
+            {
+                Assert.AreEqual(7, slot);
+                Assert.AreEqual(uid, buddy);
+                calls++;
+                return System.Threading.Tasks.Task.CompletedTask;
+            };
+            Assert.True(ui.Windows.Open(GameplayWindow.NanoCom));
+            Submit(FFView.RequireClass<Button>(root, "ff-chat-friend"));
+            yield return null;
+            yield return new WaitForSeconds(.6f);
+            Submit(FFView.RequireClass<Button>(root, "social-buddy-row"));
+            yield return null;
+            var warp = FFView.RequireClass<Button>(root, "buddy-warp");
+            Assert.True(warp.enabledInHierarchy);
+            Assert.That(root.panel.Pick(warp.worldBound.center), Is.SameAs(warp));
+            Submit(warp);
+            yield return null;
+            Assert.Zero(calls);
+            SavePreview(target, "buddy-warp-confirm-ru");
+            Submit(FFView.RequireClass<Button>(root, "gameplay-prompt-confirm"));
+            Assert.AreEqual(1, calls);
+            Assert.True(ui.AwaitingTransport);
+            var failure = new byte[12];
+            Protocol0104.Write64(failure, 0, uid);
+            Protocol0104.Write32(failure, 8, 7);
+            ui.ReceiveSocial(Frame(0x310000c9, failure));
+            yield return null;
+            Assert.False(ui.AwaitingTransport);
+            Assert.True(warp.enabledInHierarchy);
+            Assert.True(FFView.RequireClass<ScrollView>(root, "ff-chat-history").Query<Label>().ToList()
+                .Any(label => label.text?.Contains(LocalizationCatalog.Lookup("ui.buddy.warp_timeline", "ru")) == true));
+            SavePreview(target, "buddy-warp-timeline-ru");
+            Submit(warp);
+            yield return null;
+            Submit(FFView.RequireClass<Button>(root, "gameplay-prompt-confirm"));
+            Assert.AreEqual(2, calls);
+            ui.ReceiveSocial(Frame(0x31000101, new byte[1]));
+            yield return null;
+            Assert.True(ui.AwaitingTransport, "Do not send movement from the origin before the destination arrives.");
+            ui.ReceiveSocial(Frame(PacketId.GotoSuccess, ProtocolTravel.Words(101, 202, 303)));
+            Assert.False(ui.AwaitingTransport);
+            Assert.False(ui.Windows.IsOpen);
+            Assert.False(warp.enabledSelf);
+        }
+
         static void Submit(Button button)
         {
             using var evt = NavigationSubmitEvent.GetPooled();
@@ -287,6 +342,12 @@ namespace FFOne.Tests
                 ui.Windows.Close();
                 Assert.True(ui.Windows.Open(GameplayWindow.Mail));
                 Assert.AreEqual("252", PlayerPrefs.GetString(key));
+                var body = FFView.RequireClass<Label>(ui.Windows.View, "mail-detail-body");
+                var title = FFView.RequireClass<Label>(ui.Windows.View, "mail-detail-subject");
+                var row = FFView.RequireClass<Label>(ui.Windows.View, "mail-row-subject");
+                Assert.AreEqual("content.tabledata.mission.mission_string.252.str_name_string", LocalizationTarget.Key(body));
+                Assert.IsNotEmpty(LocalizationTarget.Key(title));
+                Assert.AreEqual(LocalizationTarget.Key(title), LocalizationTarget.Key(row));
             }
 
             try
@@ -526,9 +587,11 @@ namespace FFOne.Tests
             yield return new UnityEngine.TestTools.EnterPlayMode();
             var settings = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<PanelSettings>(
                 ContentPaths.Resolve("Assets/UI/MainPanel.asset")));
-            var target = new RenderTexture(1280, 720, 0);
+            var target = new RenderTexture(1280, 720, 24);
             target.Create();
             settings.targetTexture = target;
+            settings.clearColor = true;
+            settings.colorClearValue = Color.clear;
             settings.scaleMode = PanelScaleMode.ConstantPixelSize;
             settings.scale = 1;
             var owner = new GameObject("Mail acceptance");
@@ -537,6 +600,7 @@ namespace FFOne.Tests
             yield return panel.WaitForRoot();
             var root = panel.Root;
             yield return VerifyGroupChatEntry(root);
+            yield return VerifyBuddyWarp(root, target);
             VerifyGuideReceipts(root);
             yield return VerifyMailDraft(root, target);
             yield return VerifyStationPreset(root, target);

@@ -117,8 +117,8 @@ namespace FFOne.UI
                     if (item.ItemType == 0) playSound?.Invoke("weapon_unequipped");
                     else if (item.ItemType is >= 1 and <= 3) playSound?.Invoke("clothing_unequipped");
                 }
-                if (item.ItemType == 9 && GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.ChestKind == 0)
-                    crates.Enqueue(1);
+                bool crate = item.ItemType == 9 && GameplayUiCatalog.Load().Item(item.ItemType, item.ItemId, language)?.ChestKind == 0;
+                crates.Enqueue(1, crate ? null : "ui.gameplay.reward.item");
             }
             if (potionOnly) playSound?.Invoke("nano_potion");
             potions.Enqueue(reward.NanoBattery - previous.NanoBattery);
@@ -241,7 +241,7 @@ namespace FFOne.UI
             readonly Label label;
             readonly string textKey;
             readonly Image powerIcon;
-            readonly Queue<(int count, int skill, int buff, Healing healing)> drops = new();
+            readonly Queue<(int count, int skill, int buff, Healing healing, string caption)> drops = new();
             float remaining;
             string drawnLanguage;
             public bool Active => drops.Count != 0;
@@ -255,18 +255,18 @@ namespace FFOne.UI
                 if (label != null) FFWidgets.AutoFit(label);
             }
 
-            public void Enqueue(int count)
+            public void Enqueue(int count, string caption = null)
             {
                 if (count <= 0 || label == null) return;
                 if (!Active) remaining = 2;
-                drops.Enqueue((count, 0, 0, null));
+                drops.Enqueue((count, 0, 0, null, caption ?? textKey));
             }
 
             public void EnqueuePower(int skill, int buff, bool fullHealth)
             {
                 if (!Active) remaining = 2;
                 var healing = buff == ProtocolBuff.Heal ? new Healing { StartedFull = fullHealth } : null;
-                drops.Enqueue((0, skill, buff, healing));
+                drops.Enqueue((0, skill, buff, healing, null));
             }
 
             public void RecordHealing(int amount)
@@ -304,7 +304,7 @@ namespace FFOne.UI
                 if (powerIcon != null) panel.EnableInClassList("reward-drop--egg-stacked", stacked);
                 if (drawnLanguage != language)
                 {
-                    var (count, skill, buff, healing) = drops.Peek();
+                    var (count, skill, buff, healing, caption) = drops.Peek();
                     if (powerIcon != null)
                     {
                         var catalog = GameplayUiCatalog.Load();
@@ -315,7 +315,7 @@ namespace FFOne.UI
                     }
                     else
                     {
-                        label.text = LocalizationCatalog.Lookup(textKey, language).TrimEnd()
+                        label.text = LocalizationCatalog.Lookup(caption, language).TrimEnd()
                             .Substitute("{count}", count.ToString(CultureInfo.InvariantCulture));
                     }
                     FFWidgets.FitTree(panel);

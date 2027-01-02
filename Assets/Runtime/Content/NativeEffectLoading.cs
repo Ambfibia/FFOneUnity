@@ -11,13 +11,14 @@ namespace FFOne.Content
     {
         public static async Task PrepareWorldAsync(CancellationToken cancellation)
         {
+            var weapons = WorldWeaponCatalog.LoadAsync(cancellation);
             var skillCatalog = NativeData.ObjectAsync("effects/skills/catalog", cancellation);
             await Task.WhenAll(ContentAssets.GetAsync<NpcAnimationCues>(NpcAnimationCues.Catalog, cancellation),
-                NativeData.ObjectAsync("map/shared/projectiles/catalog",cancellation), skillCatalog,
+                weapons, skillCatalog,
                 WorldNanoEffectLibrary.PrepareAsync(cancellation));
             var addresses=new HashSet<string>();
             void Add(int id,bool projectile=false){if(id>0)addresses.Add(EffectPrefabs.Resource(id,projectile));}
-            foreach (var bullet in WorldWeaponCatalog.Load().Bullets)
+            foreach (var bullet in (await weapons).Bullets)
             {
                 Add(bullet.Fire);
                 Add(bullet.Particle, true);

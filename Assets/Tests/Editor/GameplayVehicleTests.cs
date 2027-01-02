@@ -339,8 +339,9 @@ namespace FFOne.Tests
         static bool DisplaysTexture(NativeAvatarPreview avatar, string name) =>
             avatar.DisplayedParts.SelectMany(part => part.GetComponentsInChildren<Renderer>())
                 .SelectMany(renderer => renderer.sharedMaterials)
-                .Any(material => material.HasProperty("_MainTex") &&
-                    material.GetTexture("_MainTex")?.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
+                .Where(material => material && material.HasProperty("_MainTex"))
+                .Select(material => material.GetTexture("_MainTex"))
+                .Any(texture => texture && texture.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
 
         [Test]
         public async Task MissingMountStillShowsThePlayerAndAReplacementOnlyChangesTheVehicle()
@@ -802,6 +803,36 @@ namespace FFOne.Tests
             }
         }
 
+        [TestCase(4, false)]
+        [TestCase(15, true)]
+        public void WheeledAutoRunKeepsGasAndSteeringAfterNeutral(int id, bool isometric)
+        {
+            var camera = new LegacyGameplayCameraInput();
+            var prefs = new SettingsPreferences();
+            prefs.Set("camera.secret", isometric);
+            prefs.Apply();
+            camera.Configure(prefs, ChatCommandCatalog.Developer);
+            var profile = new MotionProfiles().For(id);
+            float side = 0, gas = 0;
+            bool running = camera.UpdateWorldAutoRun(false, true, 30, profile.Wheeled, ref side, ref gas);
+            foreach (float steer in new[] { -1f, 0, .35f, -.75f, 1, 0 })
+            {
+                side = steer;
+                gas = 0;
+                running = camera.UpdateWorldAutoRun(running, false, 40, profile.Wheeled, ref side, ref gas);
+                Assert.True(running);
+                Assert.AreEqual(steer, side);
+                Assert.AreEqual(1, gas);
+            }
+            gas = -1;
+            Assert.False(camera.UpdateWorldAutoRun(true, false, 40, profile.Wheeled, ref side, ref gas));
+            Assert.AreEqual(-1, gas);
+            side = 1;
+            gas = 0;
+            Assert.False(camera.UpdateWorldAutoRun(true, true, 40, profile.Wheeled, ref side, ref gas));
+            Assert.False(camera.UpdateWorldAutoRun(true, false, 40, false, ref side, ref gas), "On foot or on a board");
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void IdleBrakeWithinDeadzoneDoesNotBlockVehicleStart(bool keyboard)
@@ -1006,9 +1037,11 @@ namespace FFOne.Tests
             {
                 Assert.That(motion.Heading, Is.EqualTo(360 - 2 * firstTurn).Within(.001f));
                 Drive(1, 0);
+                float release = motion.Heading;
                 Drive(0, 0);
+                Assert.That(motion.Heading, Is.EqualTo(release), "A short turn ends on release.");
             }
-            Assert.That(Mathf.DeltaAngle(0, motion.Heading), Is.EqualTo(0).Within(.001f));
+            else Assert.That(Mathf.DeltaAngle(0, motion.Heading), Is.EqualTo(0).Within(.001f));
             motion.Reset();
             var launch = Drive(0, 1);
             Assert.That(cameraStart ? launch.x : launch.z, Is.GreaterThan(0));
@@ -1042,32 +1075,67 @@ namespace FFOne.Tests
             Assert.That(motion.Heading, Is.EqualTo(330).Within(.001f));
         }
 
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(120)]
+        public void InstantTurnSmoothlyFacesTheNewHeadingAcrossNorthWithoutRedirectingTheCoast(int fps)
+        {
+            var profile = new MotionProfile();
+            profile.Set(MotionField.InstantTurn, 1);
+            profile.Set(MotionField.Brake, 0);
+            var motion = new PersonalVehicleMotion();
+            motion.Reset(Vector3.forward * 10, 350, true);
+            float facing = motion.Heading;
+            for (int i = 0; i < fps / 2; i++)
+            {
+                var coast = motion.Drive(i == 0 ? 1 : 0, 0, 350, 10, true, 1f / fps,
+                    Vector3.up, false, false, 0, 5, profile, false);
+                Assert.That(motion.Heading, Is.EqualTo(80).Within(.001f));
+                Assert.That(coast, Is.EqualTo(Vector3.forward * 10));
+                float next = motion.Facing(facing, profile, 1f / fps);
+                Assert.That(Mathf.DeltaAngle(facing, next), Is.EqualTo(180f / fps).Within(.001f));
+                facing = next;
+            }
+            Assert.That(Mathf.DeltaAngle(facing, motion.Heading), Is.EqualTo(0).Within(.001f));
+            profile.Set(MotionField.InstantTurn, 0);
+            Assert.That(motion.Facing(350, profile, 1f / fps), Is.EqualTo(motion.Heading));
+        }
+
         [TestCase(0, 90, 0)]
         [TestCase(2, 90, 0)]
+        [TestCase(1, 45, 0)]
         [TestCase(3, 45, 0)]
+        [TestCase(1, 46, 4)]
+        [TestCase(3, 46, 8)]
         [TestCase(1, 90, 6)]
         [TestCase(3, 90, 11)]
         [TestCase(1, 165, 8)]
         [TestCase(3, 165, 15)]
-        public void SharpTurnsOvershootVisuallyWhileOnlyWheelsRealignMomentum(int type, int angle, int extra)
+        public void SharpTurnsChangeCourseOnlyAfterReleaseThenRecoverTheHeading(int type, int angle, int extra)
         {
             var profile = new MotionProfile((VehicleMotionType)type);
             profile.Set(MotionField.InstantTurn, 1);
+            profile.Set(MotionField.Brake, 0);
             var motion = new PersonalVehicleMotion();
             motion.Reset(Vector3.forward * 10);
             void Drive(float side) => motion.Drive(side, 0, 90 - angle, 10, true, 1f / 60,
                 Vector3.up, false, false, 0, 5, profile, false);
-            Drive(-1);
+            for (int i = 0; i < 30; i++) Drive(-1);
             Assert.That(motion.Heading, Is.EqualTo(360 - angle).Within(.001f));
-            Assert.That(motion.VisualHeading, Is.EqualTo(360 - angle - extra).Within(.001f));
+            float release = motion.Heading;
             Drive(0);
-            if (extra != 0) Assert.That(motion.Heading - motion.VisualHeading, Is.InRange(.01f, extra - .01f));
+            if (extra != 0) Assert.That(release - motion.Heading, Is.InRange(.01f, extra - .01f));
+            for (int i = 1; i < 6; i++) Drive(0);
+            Assert.That(release - motion.Heading, Is.EqualTo(extra).Within(.001f));
+            float Course() => Vector3.SignedAngle(Vector3.forward, motion.Momentum, Vector3.up);
+            if (extra != 0) Assert.That(Mathf.DeltaAngle(release, Course()), Is.LessThan(-1));
+            Drive(0);
+            if (extra != 0) Assert.That(release - motion.Heading, Is.InRange(.01f, extra - .01f));
             for (int i = 0; i < 20; i++) Drive(0);
-            Assert.That(motion.VisualHeading, Is.EqualTo(motion.Heading));
+            Assert.That(motion.Heading, Is.EqualTo(release).Within(.001f));
             if (profile.Wheeled)
             {
-                float course = Vector3.SignedAngle(Vector3.forward, motion.Momentum, Vector3.up);
-                Assert.That(Mathf.DeltaAngle(course, motion.Heading), Is.EqualTo(0).Within(.1f));
+                Assert.That(Mathf.DeltaAngle(Course(), motion.Heading), Is.EqualTo(0).Within(.1f));
             }
             else Assert.That(motion.Momentum.normalized, Is.EqualTo(Vector3.forward));
         }
@@ -1146,13 +1214,30 @@ namespace FFOne.Tests
             void Drive(float side) => motion.Drive(side, 0, 0, 10, true, 1f / fps,
                 Vector3.up, false, false, 0, 5, profile, false);
             for (int i = 0; i < fps * 2 / 3; i++) Drive(1);
-            Assert.AreEqual(90 - 135 * ramp * .5f, motion.VisualHeading, .001f);
-            for (int i = 0; i < Mathf.CeilToInt(fps * ramp) + 1; i++) Drive(0);
-            Assert.AreEqual(90, motion.Heading, .001f);
-            Assert.Greater(motion.VisualHeading, motion.Heading);
+            float release = 90 - 135 * ramp * .5f;
+            Assert.AreEqual(release, motion.Heading, .001f);
+            for (int i = 0; i < fps / 10; i++) Drive(0);
+            Assert.AreEqual(release + (type == 3 ? 9 : 5), motion.Heading, .001f);
             for (int i = 0; i < fps / 4; i++) Drive(0);
-            Assert.AreEqual(90, motion.VisualHeading, .001f);
+            Assert.AreEqual(release, motion.Heading, .001f);
             Assert.AreEqual(Vector3.zero, motion.Momentum);
+        }
+
+        [Test]
+        public void NewSteeringTakesOverMidRecoveryAcrossNorth()
+        {
+            var profile = new MotionProfile(VehicleMotionType.Car);
+            profile.Set(MotionField.InstantTurn, 1);
+            var motion = new PersonalVehicleMotion();
+            motion.Reset(heading: 268);
+            void Drive(float side, float yaw) => motion.Drive(side, 0, yaw, 10, true, .1f,
+                Vector3.up, false, false, 0, 5, profile, false);
+            Drive(1, 268);
+            Drive(0, 268);
+            Assert.That(motion.Heading, Is.EqualTo(9).Within(.001f));
+            Drive(-1, 85);
+            for (int i = 0; i < 5; i++) Drive(0, 0);
+            Assert.That(motion.Heading, Is.EqualTo(355).Within(.001f));
         }
 
         [Test]
@@ -1366,6 +1451,137 @@ namespace FFOne.Tests
             Assert.That(air.magnitude, Is.EqualTo(coast.magnitude * .997f).Within(.00001));
             motion.Reset(); Assert.AreEqual(Vector3.zero, motion.Momentum);
         }
+        [TestCase(4, .68f, 1.63f)]
+        [TestCase(15, 2.72f, 3.55f)]
+        public void VehicleFootprintComesFromTheChassisBeforeExhaust(int id, float width, float length)
+        {
+            MountedEntry(1, id, out var character);
+            var owner = new GameObject("Vehicle footprint");
+            try
+            {
+                owner.transform.rotation = Quaternion.Euler(0, 47, 0);
+                var avatar = owner.AddComponent<NativeAvatarPreview>();
+                avatar.Apply(character);
+                Assert.True(avatar.SetPersonalVehicle(id), avatar.LastError);
+                Assert.That(avatar.VehicleBounds.size.x, Is.EqualTo(width).Within(.04f));
+                Assert.That(avatar.VehicleBounds.size.z, Is.EqualTo(length).Within(.04f));
+                Assert.True(avatar.SetPersonalVehicle(0));
+                Assert.AreEqual(Vector3.zero, avatar.VehicleBounds.size);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(0, 1f)]
+        [TestCase(90, 2f)]
+        public void ChassisStopsBeforeTheCapsuleAndReleasesItOnFoot(float yaw, float travel)
+        {
+            var root = new GameObject("Vehicle course");
+            try
+            {
+                root.transform.position = Vector3.up * 1000;
+                var floor = root.AddComponent<BoxCollider>();
+                floor.center = Vector3.down;
+                floor.size = new Vector3(12, 2, 12);
+                var wall = root.AddComponent<BoxCollider>();
+                wall.center = new Vector3(0, 2, 3.5f);
+                wall.size = new Vector3(12, 4, 1);
+                var trigger = root.AddComponent<BoxCollider>();
+                trigger.center = new Vector3(0, 2, 2.5f);
+                trigger.isTrigger = true;
+                var motor = new GameObject("Driver").AddComponent<CharacterController>();
+                motor.transform.SetParent(root.transform, false);
+                motor.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                NativePlayerMotor.Configure(motor);
+                var vehicle = new PersonalVehicleMotion();
+                var profile = new MotionProfile(VehicleMotionType.Car);
+                var speed = Vector3.forward * 40;
+                vehicle.Reset(speed, yaw, true);
+                vehicle.FitBody(motor, motor.transform, new Bounds(Vector3.zero, new Vector3(2, 1, 4)), 2, true);
+                Physics.SyncTransforms();
+                float vertical = 0, age = 0;
+                var flags = NativePlayerMotor.Step(motor, speed, ref vertical, ref age, .1f, false, false, vehicle: vehicle);
+                Assert.True((flags & CollisionFlags.Sides) != 0);
+                Assert.True(vehicle.ResolveImpact(profile));
+                Assert.That(motor.transform.localPosition.z, Is.EqualTo(travel - motor.skinWidth).Within(.01f));
+                Assert.True(NativePlayerMotor.IsGrounded(motor, vertical));
+                vehicle.ReleaseBody();
+                Assert.False(motor.GetComponent<BoxCollider>().enabled);
+                NativePlayerMotor.Step(motor, speed, ref vertical, ref age, .1f, false, false);
+                Assert.That(motor.transform.localPosition.z, Is.InRange(2.6f, 2.8f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [TestCase(1.9f, 2.2f)]
+        [TestCase(2.4f, 2.4f)]
+        public void ChassisFollowsOffsetFootSocketAndEnclosesRider(float riderHeight, float top)
+        {
+            var root = new GameObject("Offset garage");
+            try
+            {
+                root.transform.SetPositionAndRotation(Vector3.up * 1000, Quaternion.Euler(0, 47, 0));
+                var wall = root.AddComponent<BoxCollider>();
+                wall.center = new Vector3(2.5f, 2, 0);
+                wall.size = new Vector3(1, 4, 10);
+                var front = root.AddComponent<BoxCollider>();
+                front.center = new Vector3(0, 2, 4.5f);
+                front.size = new Vector3(10, 4, 1);
+                var motor = new GameObject("Driver").AddComponent<CharacterController>();
+                motor.transform.SetParent(root.transform, false);
+                NativePlayerMotor.Configure(motor);
+                var chassis = new GameObject("Vehicle").transform;
+                chassis.SetParent(motor.transform, false);
+                chassis.localPosition = new Vector3(.2f, .7f, .5f);
+                var model = new Bounds(new Vector3(.15f, .8f, .1f), new Vector3(2, 1.4f, 4));
+                var vehicle = new PersonalVehicleMotion();
+                vehicle.FitBody(motor, chassis, model, riderHeight, true);
+                Physics.SyncTransforms();
+                var box = motor.GetComponent<BoxCollider>();
+                Assert.That(box.center.y + box.size.y * .5f, Is.EqualTo(top).Within(.001f));
+                var side = motor.transform.right * 3;
+                var ahead = motor.transform.forward * 3;
+                Assert.AreEqual(CollisionFlags.Sides, vehicle.SweepBody(motor, ref side));
+                Assert.AreEqual(CollisionFlags.Sides, vehicle.SweepBody(motor, ref ahead));
+                Assert.That(side.magnitude, Is.EqualTo(.65f - motor.skinWidth).Within(.01f));
+                Assert.That(ahead.magnitude, Is.EqualTo(1.4f - motor.skinWidth).Within(.01f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void ChassisRespectsCornerClearanceDuringTurnsAndHeadroomDuringJumps()
+        {
+            var root = new GameObject("Tight garage");
+            try
+            {
+                root.transform.position = Vector3.up * 1000;
+                var wall = root.AddComponent<BoxCollider>();
+                wall.center = new Vector3(1.7f, 2, 0);
+                wall.size = new Vector3(1, 4, 10);
+                var roof = root.AddComponent<BoxCollider>();
+                roof.center = new Vector3(0, 2.6f, 1.8f);
+                roof.size = Vector3.one;
+                var motor = new GameObject("Driver").AddComponent<CharacterController>();
+                motor.transform.SetParent(root.transform, false);
+                NativePlayerMotor.Configure(motor);
+                var vehicle = new PersonalVehicleMotion();
+                var profile = new MotionProfile(VehicleMotionType.Scooter);
+                vehicle.Reset(heading: 45);
+                vehicle.FitBody(motor, motor.transform, new Bounds(Vector3.zero, new Vector3(2, 1, 4)), 2, true);
+                Physics.SyncTransforms();
+                float angle = vehicle.Facing(0, profile, .1f, motor);
+                Assert.That(angle, Is.InRange(0, 6));
+                Assert.AreEqual(angle, vehicle.Heading);
+                float vertical = 5, age = 0;
+                var flags = NativePlayerMotor.Step(motor, Vector3.zero, ref vertical, ref age, 1f / 60, false, true,
+                    vehicle: vehicle);
+                Assert.True((flags & CollisionFlags.Above) != 0);
+                Assert.That(motor.transform.localPosition.y, Is.InRange(.055f, .09f));
+                Assert.That(vertical, Is.LessThanOrEqualTo(0));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
         [TestCase(0)]
         [TestCase(50)]
         [TestCase(100)]

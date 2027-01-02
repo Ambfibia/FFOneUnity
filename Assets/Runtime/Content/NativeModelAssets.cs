@@ -20,7 +20,10 @@ namespace FFOne.Content
 #if UNITY_EDITOR
             string path = ContentPaths.Legacy(UnityEditor.AssetDatabase.GetAssetPath(original));
             if (path.StartsWith("Assets/Resources/", StringComparison.Ordinal) && path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
-                return Load(path.Substring("Assets/Resources/".Length)) ?? original;
+            {
+                var replacement = Load(path.Substring("Assets/Resources/".Length));
+                return replacement ? replacement : original;
+            }
 #endif
             // Serialized consumers are rebound to published prefabs by publication.
             // No global catalogue of loaded GameObjects is needed in a player.
@@ -35,7 +38,8 @@ namespace FFOne.Content
         public static GameObject Load(string resource, ContentAssets.Scope scope)
         {
             resource = Normalize(resource);
-            return scope.Load<GameObject>(OverrideResource(resource)) ?? scope.Load<GameObject>(resource);
+            var replacement = scope.Load<GameObject>(OverrideResource(resource));
+            return replacement ? replacement : scope.Load<GameObject>(resource);
         }
 
         static string OverrideResource(string resource)

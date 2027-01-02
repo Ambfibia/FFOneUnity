@@ -21,30 +21,46 @@ namespace FFOne.Tutorial
         }
         internal static Result Verify(TutorialEffectAssets assets, string output = null)
         {
-            var root=new GameObject("Wound trail comparison");
-            var cameraObject=new GameObject("Wound trail comparison camera");var camera=cameraObject.AddComponent<Camera>();
-            camera.enabled=false;camera.orthographic=true;camera.orthographicSize=2.4f;camera.aspect=1;
-            camera.nearClipPlane=.01f;camera.farClipPlane=100;camera.clearFlags=CameraClearFlags.SolidColor;
-            camera.backgroundColor=Color.black;camera.allowHDR=false;camera.allowMSAA=false;camera.cullingMask=1<<31;
-            var target=new RenderTexture(384,384,24,RenderTextureFormat.ARGB32);target.Create();camera.targetTexture=target;
-            var readback=new Texture2D(384,384,TextureFormat.RGB24,false);
-            var referenceMaterial=new Material(assets.TrailMaterial);referenceMaterial.DisableKeyword(NativeWoundTrail.Keyword);
-            var mesh=new Mesh();var reference=new GameObject("Former ribbon reference");reference.layer=31;
-            reference.AddComponent<MeshFilter>().sharedMesh=mesh;var referenceRenderer=reference.AddComponent<MeshRenderer>();referenceRenderer.sharedMaterial=referenceMaterial;
-            var vertices=new Vector3[assets.TrailLength*2];var colors=new Color[vertices.Length];var uv=new Vector2[vertices.Length];var triangles=new int[(assets.TrailLength-1)*6];
-            var result=new Result {effect=assets.Id,points=assets.TrailLength,shader=assets.TrailMaterial.shader.name};long error=0;long components=0;
             var previousFog=Shader.GetGlobalVector("_FFWorldFog");
-            if(result.shader=="FFOne/WorldParticle")Shader.SetGlobalVector("_FFWorldFog",new Vector4(0,0,0,.12f));
+            var previousTarget = RenderTexture.active;
+            GameObject root = null;
+            Camera camera = null;
+            RenderTexture target = null;
+            Texture2D readback = null;
             NativeWoundTrail trail=null;
             try
             {
+                root = new GameObject("Wound trail comparison");
+                var resources = GeneratedRenderResources.For(root);
+                var trailRoot = new GameObject("Trail transform").transform;
+                trailRoot.SetParent(root.transform, false);
+                var cameraObject = new GameObject("Wound trail comparison camera");
+                cameraObject.transform.SetParent(root.transform, false);
+                camera = cameraObject.AddComponent<Camera>();
+                camera.enabled=false;camera.orthographic=true;camera.orthographicSize=2.4f;camera.aspect=1;
+                camera.nearClipPlane=.01f;camera.farClipPlane=100;camera.clearFlags=CameraClearFlags.SolidColor;
+                camera.backgroundColor=Color.black;camera.allowHDR=false;camera.allowMSAA=false;camera.cullingMask=1<<31;
+                target = new RenderTexture(384,384,24,RenderTextureFormat.ARGB32) { name = "Wound trail comparison target" };
+                target.Create();
+                camera.targetTexture = target;
+                readback = new Texture2D(384,384,TextureFormat.RGB24,false) { name = "Wound trail comparison readback" };
+                var referenceMaterial = resources.Own(new Material(assets.TrailMaterial));
+                referenceMaterial.DisableKeyword(NativeWoundTrail.Keyword);
+                var mesh = resources.Own(new Mesh { name = "Wound trail comparison mesh" });
+                var reference = new GameObject("Former ribbon reference");
+                reference.transform.SetParent(root.transform, false);
+                reference.layer=31;
+                reference.AddComponent<MeshFilter>().sharedMesh=mesh;var referenceRenderer=reference.AddComponent<MeshRenderer>();referenceRenderer.sharedMaterial=referenceMaterial;
+                var vertices=new Vector3[assets.TrailLength*2];var colors=new Color[vertices.Length];var uv=new Vector2[vertices.Length];var triangles=new int[(assets.TrailLength-1)*6];
+                var result=new Result {effect=assets.Id,points=assets.TrailLength,shader=assets.TrailMaterial.shader.name};long error=0;long components=0;
+                if(result.shader=="FFOne/WorldParticle")Shader.SetGlobalVector("_FFWorldFog",new Vector4(0,0,0,.12f));
                 for(int scenario=0;scenario<5;scenario++)
                 {
                     float scale=scenario==3?2.3f:scenario==4?.4f:1;
-                    trail=new NativeWoundTrail(root.transform,assets.TrailMaterial,assets.TrailLength,assets.TrailHeight*scale,assets.TrailStep,Vector3.zero);
+                    trail=NativeWoundTrail.Create(trailRoot,assets.TrailMaterial,assets.TrailLength,assets.TrailHeight*scale,assets.TrailStep,Vector3.zero);
                     trail.Renderer.gameObject.layer=31;
-                    if(scenario==3) {root.transform.position=new Vector3(9,-3,2);root.transform.rotation=Quaternion.Euler(23,47,13);root.transform.localScale=new Vector3(-2,3,4);}
-                    else {root.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);root.transform.localScale=Vector3.one;}
+                    if(scenario==3) {trailRoot.SetPositionAndRotation(new Vector3(9,-3,2),Quaternion.Euler(23,47,13));trailRoot.localScale=new Vector3(-2,3,4);}
+                    else {trailRoot.SetPositionAndRotation(Vector3.zero,Quaternion.identity);trailRoot.localScale=Vector3.one;}
                     camera.transform.SetPositionAndRotation(scenario==4?new Vector3(1,1,-7):new Vector3(0,0,-7),Quaternion.identity);
                     camera.transform.LookAt(Vector3.zero);
                     Vector3 current=Vector3.zero;float age=0;
@@ -55,14 +71,14 @@ namespace FFOne.Tutorial
                             :scenario==1?new Vector3(Mathf.Sin(frame*.3f)*1.3f,Mathf.Cos(frame*.23f)*.7f,Mathf.Sin(frame*.19f)*.4f)
                             :scenario==2?(frame<12?new Vector3((frame-12)*.12f,0,0):Vector3.zero)
                             :new Vector3(Mathf.Sin(frame*.22f)*.8f,(frame-12)*.08f,Mathf.Cos(frame*.2f)*.5f);
-                        trail.Update(current,age,camera);
+                        trail.Advance(current,age,camera);
                         if(frame!=11 && frame!=17 && frame!=23)continue;
                         Vector3 direction=(current-trail.Points[trail.Points.Length-2]).normalized;
                         for(int i=0;i<trail.Points.Length;i++)
                         {
                             float fraction=(float)i/(trail.Points.Length-1);
                             var axis=direction==Vector3.zero?camera.transform.right:Quaternion.AngleAxis(fraction*360+age*720,direction)*camera.transform.right;
-                            var half=axis*assets.TrailHeight*scale*.5f;
+                            var half=axis*(assets.TrailHeight*scale*.5f);
                             vertices[i*2]=trail.Points[i]+half;vertices[i*2+1]=trail.Points[i]+(i+1==trail.Points.Length?half:-half);
                             float u=i+1==trail.Points.Length?0:1-(float)(i+1)/trail.Points.Length;
                             uv[i*2]=new Vector2(u,0);uv[i*2+1]=new Vector2(u,1);
@@ -70,7 +86,11 @@ namespace FFOne.Tutorial
                             colors[i*2]=colors[i*2+1]=new Color(shade,shade,shade,shade);
                             if(i+1<trail.Points.Length){int t=i*6,n=i*2;triangles[t]=n;triangles[t+1]=n+1;triangles[t+2]=n+2;triangles[t+3]=n+2;triangles[t+4]=n+1;triangles[t+5]=n+3;}
                         }
-                        mesh.Clear();mesh.vertices=vertices;mesh.uv=uv;mesh.colors=colors;mesh.triangles=triangles;mesh.RecalculateBounds();
+                        mesh.Clear();
+                        mesh.SetVertices(vertices);
+                        mesh.SetUVs(0, uv);
+                        mesh.SetColors(colors);
+                        mesh.SetTriangles(triangles, 0);
                         Color32[] Capture(bool native)
                         {
                             trail.Renderer.enabled=native;referenceRenderer.enabled=!native;
@@ -107,9 +127,14 @@ namespace FFOne.Tutorial
             finally
             {
                 Shader.SetGlobalVector("_FFWorldFog",previousFog);
-                referenceRenderer.enabled=false;
-                trail?.Dispose();TutorialEffectAssets.Release(reference);TutorialEffectAssets.Release(mesh);TutorialEffectAssets.Release(referenceMaterial);
-                TutorialEffectAssets.Release(root);TutorialEffectAssets.Release(cameraObject);target.Release();TutorialEffectAssets.Release(target);TutorialEffectAssets.Release(readback);
+                RenderTexture.active = previousTarget;
+                if (camera) camera.targetTexture = null;
+                if (trail) trail.Dispose();
+                if (root) root.SetActive(false);
+                TutorialEffectAssets.Release(root);
+                if (target) target.Release();
+                TutorialEffectAssets.Release(target);
+                TutorialEffectAssets.Release(readback);
             }
         }
     }

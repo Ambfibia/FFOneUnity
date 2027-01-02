@@ -82,8 +82,10 @@ namespace FFOne.Tutorial
 
         internal Material MeshMaterial(Material source)
         {
-            if(!source)return source;
-            return Definition.MeshMaterials.FirstOrDefault(m=>m.SourceName==source.name.Replace(" (Instance)",""))?.Material??source;
+            if (!source) return null;
+            var name = source.name.Replace(" (Instance)", "");
+            var replacement = Definition.MeshMaterials.FirstOrDefault(m => m.SourceName == name)?.Material;
+            return replacement ? replacement : source;
         }
         internal static void Release(Object item){if(!item)return;if(Application.isPlaying)Object.Destroy(item);else Object.DestroyImmediate(item);}
         public void Dispose() { }

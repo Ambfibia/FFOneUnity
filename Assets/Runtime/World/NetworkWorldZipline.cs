@@ -35,7 +35,8 @@ namespace FFOne.World
         {
             if (!LocalReady || !MovementEnabled || InputBlocked || playerDead || BuffMovementBlocked ||
                 Riding || PersonalVehicleMounted || Ziplining) return null;
-            var route = contacts.Nearest<WorldSceneZipline>(Stream)?.Route;
+            var target = contacts.Nearest<WorldSceneZipline>(Stream);
+            var route = target ? target.Route : null;
             return route != null && Stream.CanMoveTo(route.Start) ? route : null;
         }
 
@@ -58,8 +59,8 @@ namespace FFOne.World
             Stream.Anchor = Player.position;
             vertical = 0; Jumping = false; MoveDirection = 0;
             Velocity = ziplineDirection * route.Speed;
-            avatar?.SetZiplinePresentation(true);
-            LocalNano?.SetNano(0);
+            if (avatar) avatar.SetZiplinePresentation(true);
+            if (LocalNano) LocalNano.SetNano(0);
             PublishZipline(started: true);
             return true;
         }

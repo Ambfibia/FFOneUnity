@@ -2,6 +2,7 @@ using ContentPaths = FFOne.Content.ContentPaths;
 using FFOne.Content;
 using FFOne.Editor;
 using FFOne.Network;
+using FFOne.UI;
 using FFOne.World;
 using System;
 using System.Collections.Generic;
@@ -33,6 +34,32 @@ namespace FFOne.Tests
                 Assert.AreEqual(interactive, actor.CanInteract);
             }
             finally { Object.DestroyImmediate(actor.gameObject); }
+        }
+
+        [Test]
+        public void RadarCoversAnimatedMaterialSlotsAndClearsWithoutChangingOtherEffects()
+        {
+            var owner = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                var surface = owner.GetComponent<Renderer>();
+                var properties = new MaterialPropertyBlock();
+                properties.SetFloat("_FusionBoss", 1);
+                surface.SetPropertyBlock(properties);
+                properties.SetTexture("_MainTex", Texture2D.whiteTexture);
+                surface.SetPropertyBlock(properties, 0);
+                foreach (bool marked in new[] { true, false })
+                {
+                    WorldNpcSkins.SetRadarMark(new[] { surface }, marked);
+                    surface.GetPropertyBlock(properties);
+                    Assert.AreEqual(marked ? 1 : 0, properties.GetFloat("_RadarMark"));
+                    Assert.AreEqual(1, properties.GetFloat("_FusionBoss"));
+                    surface.GetPropertyBlock(properties, 0);
+                    Assert.AreEqual(marked ? 1 : 0, properties.GetFloat("_RadarMark"));
+                    Assert.AreSame(Texture2D.whiteTexture, properties.GetTexture("_MainTex"));
+                }
+            }
+            finally { Object.DestroyImmediate(owner); }
         }
 
         [TestCase(0f)]
@@ -80,6 +107,41 @@ namespace FFOne.Tests
                 Assert.AreEqual(0f, body.sharedMaterial.GetFloat("_FusionBoss"));
             }
             finally { Object.DestroyImmediate(model); Object.DestroyImmediate(camera); }
+        }
+
+        [Test]
+        public void GroundedEscortCompletesTurnsWhenPacketHeightsDifferFromTerrain()
+        {
+            var host = new GameObject("Escort world");
+            host.SetActive(false);
+            var actor = new GameObject("Escort");
+            try
+            {
+                var world = host.AddComponent<NetworkWorldController>();
+                var view = actor.AddComponent<NetworkEntityView>();
+                view.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = 2567, Hp = 100, Interactable = false };
+                view.Definition = WorldNpcCatalog.Load().Find(view.Entity.NpcType);
+                var model = Object.Instantiate(NativeModelAssets.Load(view.Definition.Model), actor.transform, false);
+                view.NpcAnimator = model.GetComponentInChildren<NativeNpcAnimator>();
+                view.BindNpcRig(world, model.transform);
+                Assert.That(view.FollowsFloor, Is.True);
+                view.Speed = 4;
+                view.Destination = new Vector3(1, 2, 0);
+                view.RecordNpcWaypoint(0);
+                view.Destination = new Vector3(1, -3, 1);
+                view.RecordNpcWaypoint(0);
+                actor.transform.position = view.StepPath(Vector3.zero, .25f, out _);
+                Assert.That(actor.transform.position, Is.EqualTo(Vector3.right));
+                actor.transform.position = view.StepPath(new Vector3(1, .5f, 0), .25f, out _);
+                Assert.That(actor.transform.position, Is.EqualTo(new Vector3(1, .5f, 1)));
+                Assert.That(view.HasPath, Is.False);
+                Assert.That(view.Destination.y, Is.EqualTo(-3));
+            }
+            finally
+            {
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(host);
+            }
         }
 
         [TestCase(1007)]
@@ -245,6 +307,7 @@ namespace FFOne.Tests
         }
 
         [TestCase("audio/sfx/creatures/almonster/walk", true, true)]
+        [TestCase("audio/sfx/characters/fusionace/run", true, true)]
         [TestCase("audio/sfx/creatures/ghost_s/run_1_1", true, true)]
         [TestCase("OilMonster_OO_Walk_LOOP.wav", true, true)]
         [TestCase("Spawn_CS_Run1_(RAND:1-2).wav", true, true)]
@@ -254,6 +317,42 @@ namespace FFOne.Tests
         public void MobFootstepsOnlyMatchGaitEffects(string cue, bool moving, bool expected)
         {
             Assert.That(NativeNpcAnimator.IsMobFootstep(cue, moving), Is.EqualTo(expected));
+        }
+
+        [TestCase("melee1 (Once)", true)]
+        [TestCase("melee2upper", true)]
+        [TestCase("attack1", true)]
+        [TestCase("range1", true)]
+        [TestCase("corruptak", true)]
+        [TestCase("megatak_readyspell (Loop)", true)]
+        [TestCase("skill1", true)]
+        [TestCase("stand3 (Loop)", false)]
+        [TestCase("ready (Loop)", false)]
+        [TestCase("walk (Loop)", false)]
+        [TestCase("death", false)]
+        [TestCase("woundupper", false)]
+        public void MobAttackExemptionFollowsTheFiringClip(string motion, bool attack)
+        {
+            Assert.AreEqual(attack, NativeNpcAnimator.IsMobAttack(motion));
+        }
+
+        [Test]
+        public void MobSoundsShareThirtySecondsPerTypeOnlyAfterAudiblePlayback()
+        {
+            var sounds = new MobSoundCooldown();
+            // Both actors can begin loading, but only one can play after the awaits.
+            Assert.True(sounds.CanPlay(59, 1));
+            Assert.True(sounds.CanPlay(59, 1));
+            Assert.True(sounds.TryPlay(59, 2));
+            Assert.False(sounds.TryPlay(59, 2));
+            Assert.True(sounds.TryPlay(60, 2));
+            Assert.True(sounds.TryPlay(0, 3));
+            Assert.True(sounds.TryPlay(0, 3));
+            Assert.False(sounds.CanPlay(59, 31.999));
+            Assert.True(sounds.TryPlay(59, 32));
+            Assert.False(sounds.TryPlay(59, 33));
+            sounds.Clear();
+            Assert.True(sounds.TryPlay(59, 33));
         }
 
         [Test]
@@ -475,8 +574,64 @@ namespace FFOne.Tests
         public void MentorRoomSpeakerUsesTheActualInstanceFloor()
             => AssertNpcGrounding(1183, 742514, 743581, -4965, -50.163f, "npc_numbuh_two_future", 14);
 
+        [TestCase(3107, 148563, 624133, -6472, -63.070f, null, 0)]
+        [TestCase(3270, 683700, 122900, -5684, -52.518f, null, 0)]
+        [TestCase(3128, 749808, 653852, -7500, -77.713f, "npc_schnitzel", 130)]
+        [TestCase(691, 298900, 404500, -1700, -17.744f, "npc_dog", 0)]
+        [TestCase(3054, 501406, 627427, -4287, -42.392f, "npc_bear", 0)]
+        [TestCase(3049, 554565, 587861, -5109, -51.668f, "npc_turtle_blue", 0)]
+        [TestCase(2842, 288311, 267851, -2602, -26.158f, "npc_mutant_eggplant", 0)]
+        public void GroundedCharactersUseTheTerrainRegardlessOfTheirService(
+            int type, int x, int y, int z, float floor, string rig, int map)
+            => AssertNpcGrounding(type, x, y, z, floor, rig, map);
+
+        [TestCase(2863, 332807, 195392, -5045, -50.441f, null, 0)]
+        [TestCase(3029, 567600, 70857, -5736, -57.101f, null, 0)]
+        [TestCase(1932, 529917, 480035, -5702, -56.296f, "npc_dexbot_tracks", 77)]
+        [TestCase(1929, 518619, 546629, -4877, -47.960f, "npc_dexbot_tracks", 0)]
+        [TestCase(1934, 735925, 384036, 14636, 146.929f, "npc_dexbot_tracks", 78)]
+        [TestCase(3274, 731577, 128703, -5221, -51.825f, "npc_mandroid_spring", 0)]
+        [TestCase(2133, 286011, 642735, 1255, 12.555f, "npc_dexbot_tracks", 117)]
+        [TestCase(1933, 603467, 451754, 6458, 64.788f, "npc_dexbot_tracks", 0)]
+        [TestCase(3095, 326261, 162505, -1944, -20.206f, "npc_space_chicken_variant", 74)]
+        public void SpeakerStandsOnTheSidewalkOrPlatformAboveTheLowerSurface(
+            int type, int x, int y, int z, float floor, string rig, int map)
+            => AssertNpcGrounding(type, x, y, z, floor, rig, map, fullCell: true);
+
+        [TestCase(610, 468100, 582100, -2394, -46.878f)]
+        [TestCase(264, 672500, 128600, -3400, -47.391f)]
+        [TestCase(249, 637665, 118787, -5900, -57.139f)]
+        [TestCase(55, 640761, 188983, -5600, -56.937f)]
+        [TestCase(64, 627579, 68708, -5800, -57.659f)]
+        public void HostilesSettleOnTheFirstFrameEvenAtExtremeHeightsAndBesideTrees(
+            int type, int x, int y, int z, float floor)
+            => AssertNpcGrounding(type, x, y, z, floor, null, fullCell: true);
+
+        // Channel 1 entities 820 and 2017 are placements 1735 and 2812.
+        // Both belong on the ship's lower deck, well above the terrain.
+        [TestCase(3281, 324513, 531288, 719, 1.869f, null)]
+        [TestCase(981, 323500, 532400, 100, 1.876f, "npc_mandroid_disguise")]
+        public void MandarkShipVendorsUseTheDeckWhenSpawningAboveOrBelowIt(
+            int type, int x, int y, int z, float floor, string rig)
+            => AssertNpcGrounding(type, x, y, z, floor, rig, fullCell: true);
+
+        [Test]
+        public void NpcScalePreservesWorldSizeAfterRigConversion()
+        {
+            var catalog = WorldNpcCatalog.Load();
+            var courage = catalog.Find(746);
+            var alternate = catalog.Find(3391);
+            Assert.AreEqual(courage.Model, alternate.Model);
+            Assert.AreEqual(1f, courage.Scale);
+            Assert.AreEqual(1f, alternate.Scale);
+            Assert.AreEqual(.01f, catalog.Find(1175).Scale, "Object NPC");
+            Assert.AreEqual(.01f, catalog.Find(2568).Scale, "Mob");
+            Assert.AreEqual(1.5f, catalog.Find(981).Scale, "Mandroid");
+            Assert.AreEqual(.95f, catalog.Find(3398).Scale, "Kiva");
+        }
+
         static void AssertNpcGrounding(int type, int x, int y, int z, float floor, string rig, int map = 0,
-            bool checkSlope = false)
+            bool checkSlope = false, bool fullCell = false)
         {
             var host = new GameObject("Overworld");
             host.SetActive(false);
@@ -502,16 +657,17 @@ namespace FFOne.Tests
                 }
                 else
                 {
-                    model = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
-                        $"Assets/Characters/NPCs/{rig}/Prefabs/{rig}.prefab"), npc.transform, false);
+                    var prefab = view.Definition.Hostile ? NativeModelAssets.Load(view.Definition.Model) :
+                        AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Characters/NPCs/{rig}/Prefabs/{rig}.prefab");
+                    model = Object.Instantiate(prefab, npc.transform, false);
                     view.NpcAnimator = model.GetComponent<NativeNpcAnimator>();
                 }
-                int column = x / 51200, row = y / 51200;
-                using var cell = new GroundingTestCell();
-                cell.AddTerrain($"map_{column:00}_{row:00}");
+                string tile = $"map_{x / 51200:00}_{y / 51200:00}";
+                using var cell = fullCell ? new GroundingTestCell(EnvironmentWorldWorkspace.ScenePath(tile)) : new GroundingTestCell();
+                if (!fullCell) cell.AddTerrain(tile);
                 cell.Present(stream);
                 view.BindNpcRig(world, model ? model.transform : null);
-                if (model) Assert.That(model.transform.localScale.x, Is.EqualTo(type == 746 ? 1f : view.Definition.Scale));
+                if (model) Assert.That(model.transform.localScale.x, Is.EqualTo(view.Definition.Scale));
                 Assert.That(view.FollowsFloor, Is.True);
                 Assert.That(npc.transform.position.y, Is.EqualTo(floor).Within(.02f));
                 Assert.That(view.FloorHeight(stream, npc.transform.position), Is.EqualTo(floor).Within(.02f));
@@ -537,12 +693,52 @@ namespace FFOne.Tests
                         Assert.That(road, Is.EqualTo(hub.position.y - radius).Within(.08f), hub.name);
                     }
                 }
+                if (view.NpcAnimator && view.NpcAnimator.HasGroundAnchor)
+                    AssertTrafficClearance(view, world);
+                else if (view.Definition.BlocksPlayer)
+                    Assert.That(view.Body && view.Body.enabled, Is.True, rig);
             }
             finally
             {
                 UnityEngine.Random.state = random;
                 Object.DestroyImmediate(npc);
                 Object.DestroyImmediate(host);
+            }
+        }
+
+        static void AssertTrafficClearance(NetworkEntityView view, NetworkWorldController world)
+        {
+            var animator = view.NpcAnimator;
+            Assert.That(view.Body, Is.Null);
+            var chassis = animator.GetComponentsInChildren<MeshCollider>(true).Single();
+            Assert.That(chassis.sharedMesh, Is.Not.Null);
+            animator.EventWorld = world;
+            animator.EventActor = view;
+            animator.Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            animator.Animator.Rebind();
+            animator.Animator.Update(0);
+            using var data = new SerializedObject(animator);
+            var wheels = data.FindProperty("wheels");
+            var hubs = Enumerable.Range(0, wheels.arraySize).Select(i =>
+                (Transform)wheels.GetArrayElementAtIndex(i).FindPropertyRelative("Hub").objectReferenceValue).ToArray();
+            Assert.AreEqual(4, hubs.Length);
+            LifecycleTest.Invoke(animator, "LateUpdate");
+            var parked = hubs.Select(hub => hub.position.y).ToArray();
+            var origin = view.transform.position;
+            view.Destination += Vector3.forward;
+            foreach (float speed in new[] { 4f, 4f, 0f })
+            {
+                view.Speed = speed;
+                view.RecordNpcWaypoint(0);
+                view.RefreshNpcAnimation(0);
+                LifecycleTest.Invoke(animator, "LateUpdate");
+                var solids = view.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger);
+                Assert.That(solids, Is.EqualTo(new[] { chassis }), $"Traffic speed {speed}");
+                float lift = speed > 0 ? .08f : 0;
+                Assert.That(view.transform.position, Is.EqualTo(origin));
+                Assert.That(animator.transform.position.y, Is.EqualTo(origin.y + lift).Within(.001f));
+                for (int i = 0; i < hubs.Length; i++)
+                    Assert.That(hubs[i].position.y, Is.EqualTo(parked[i] + lift).Within(.001f), hubs[i].name);
             }
         }
 
@@ -560,7 +756,10 @@ namespace FFOne.Tests
                 npc.transform.SetParent(host.transform);
                 var view = npc.AddComponent<NetworkEntityView>();
                 view.Definition = WorldNpcCatalog.Load().Find(771);
-                view.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = 771, Hp = 1, X = 596200, Y = 80900, Z = -5600 };
+                var session = new WorldEntitySession(1);
+                Assert.True(session.Apply(new ProtocolFrame(ProtocolWorld.NpcEnter,
+                    ProtocolTravel.Words(71, 771, 1, 0, 596200, 80900, -5600, 0, 0))));
+                view.Entity = session.Entities.Single();
                 view.Destination = npc.transform.position = WorldCoordinates.FromServer(596200, 80900, -5600);
                 Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
                     "Assets/Characters/NPCs/npc_mandark/Prefabs/npc_mandark.prefab"), npc.transform, false);
@@ -586,18 +785,171 @@ namespace FFOne.Tests
                 Physics.SyncTransforms();
                 Assert.IsTrue(stream.Owns(canopy.GetComponent<MeshCollider>()));
                 Assert.That(view.FloorHeight(stream, position), Is.EqualTo(-56.70f).Within(.02f));
+                var raised = position + Vector3.up * 20;
+                Assert.That(stream.NpcFloor(raised, 2), Is.Null, "A long probe cannot cross a deck.");
+                canopy.layer = SurfaceInfection.WaterLayer;
+                Assert.That(stream.NpcFloor(raised, 2), Is.Null, "A long probe cannot cross water.");
                 canopy.SetActive(false);
+                Physics.SyncTransforms();
+                Assert.That(stream.NpcFloor(raised, 2), Is.EqualTo(position.y).Within(.02f));
+                terrain.position = origin + Vector3.down;
+                Physics.SyncTransforms();
+                Assert.That(view.FloorHeight(stream, position), Is.EqualTo(-57.70f).Within(.02f),
+                    "A missing nearby surface can leave a speaker more than half a body height above terrain.");
                 foreach (float offset in new[] { 2f, -3f })
                 {
                     terrain.position = origin + Vector3.up * offset;
                     Physics.SyncTransforms();
-                    Assert.That(view.FloorHeight(stream, position), Is.EqualTo(-56f), "Do not move a speaker to another storey.");
+                    position.y = view.FloorHeight(stream, position);
+                    Assert.That(position.y, Is.EqualTo(-56f), "Do not move a speaker to another storey.");
+                    Assert.That(view.FloorHeight(stream, position), Is.EqualTo(-56f), "The next check must keep the same floor.");
+                }
+                foreach (bool temporary in new[] { true, false })
+                {
+                    var data = ProtocolTravel.Words(71, temporary ? 18 : 2, BitConverter.SingleToInt32Bits(1));
+                    Assert.True(session.Apply(new ProtocolFrame(0x3100013c, data)));
+                    view.Entity = session.Entities.Single();
+                    Assert.AreEqual(temporary, view.Entity.Summoned);
+                    Assert.True(view.Entity.Interactable && view.Entity.MapIcon);
+                    Assert.That(view.FloorHeight(stream, position), Is.EqualTo(temporary ? -59.70f : -56f).Within(.02f));
+                    Assert.AreEqual(-5600, view.Entity.Z);
                 }
             }
             finally { Object.DestroyImmediate(host); }
         }
 
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(false, false, true)]
+        public void NpcAndPlayerFootPlacementHaveIndependentAdminSwitches(bool player, bool moving, bool npc)
+        {
+            var host = new GameObject("Foot placement switches");
+            try
+            {
+                var world = host.AddComponent<NetworkWorldController>();
+                var avatar = host.AddComponent<NativeAvatarPreview>();
+                var settings = new SettingsPreferences();
+                settings.Set("display.foot_ik", player);
+                settings.Set("display.moving_foot_ik", moving);
+                settings.Set("display.npc_foot_ik", npc);
+                settings.Apply();
+                world.Preferences = settings.Committed;
+                world.ConfigureCamera(settings, ChatCommandCatalog.Developer);
+                world.ConfigureAvatarPose(avatar);
+                Assert.AreEqual(player, avatar.AdaptFeet);
+                Assert.AreEqual(moving, avatar.AdaptMovingFeet);
+                world.ConfigureAvatarPose(avatar, new WorldNpcDefinition { Team = 1 });
+                Assert.AreEqual(npc, avatar.AdaptFeet);
+                Assert.AreEqual(npc, avatar.AdaptMovingFeet);
+                world.ConfigureAvatarPose(avatar, new WorldNpcDefinition { Team = 2 });
+                Assert.False(avatar.AdaptFeet);
+                Assert.False(avatar.AdaptMovingFeet);
+                world.ConfigureCamera(settings, 100);
+                Assert.False(world.UseFootIk);
+                Assert.False(world.UseMovingFootIk);
+                Assert.False(world.UseNpcFootIk);
+            }
+            finally { Object.DestroyImmediate(host); }
+        }
+
+        [TestCase("npc_numbuh_two", true)]
+        [TestCase("npc_numbuh_two_future", true)]
+        [TestCase("npc_big_chill", false)]
+        [TestCase("npc_mandark", true)]
+        [TestCase("npc_dexter", true)]
+        [TestCase("npc_bubbles", true)]
+        [TestCase("npc_bubbles_tutorial", false)]
+        [TestCase("npc_numbuh_one", false)]
+        [TestCase("npc_blossom", false)]
+        [TestCase("npc_buttercup", false)]
+        [TestCase("npc_computress", false)]
+        [TestCase("npc_demongo", false)]
+        public void FootPlacementUsesTheAnimatedFeetInsteadOfTheGroundHelper(string rig, bool supported)
+        {
+            string folder = $"Assets/Characters/NPCs/{rig}";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{folder}/Prefabs/{rig}.prefab");
+            var model = Object.Instantiate(prefab);
+            try
+            {
+                var pose = GroundLegPose.Bind(model.transform, model.GetComponentsInChildren<Transform>(true));
+                Assert.NotNull(pose);
+                var clip = AssetDatabase.LoadAllAssetsAtPath($"{folder}/Models/{rig}.glb").OfType<AnimationClip>()
+                    .First(c => c.name.StartsWith("stand1", StringComparison.Ordinal));
+                foreach (float time in new[] { 0f, .25f, .5f, .75f })
+                {
+                    clip.SampleAnimation(model, time * clip.length);
+                    Assert.AreEqual(supported, pose.HasGroundSupport, $"{rig} at {time}");
+                }
+            }
+            finally { Object.DestroyImmediate(model); }
+        }
+
+        [TestCase("Player/Base/Female/Skeleton", "female_skeleton")]
+        [TestCase("NPCs/npc_numbuh_two", "npc_numbuh_two")]
+        [TestCase("NPCs/npc_mandark", "npc_mandark")]
+        public void FootPlacementAlignsWithASlopeAndRestoresThePose(string folder, string rig)
+        {
+            string path = $"Assets/Characters/{folder}";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{path}/Prefabs/{rig}.prefab");
+            var model = Object.Instantiate(prefab);
+            var floor = new GameObject("Inclined floor").AddComponent<BoxCollider>();
+            try
+            {
+                var clip = AssetDatabase.LoadAllAssetsAtPath($"{path}/Models/{rig}.glb").OfType<AnimationClip>()
+                    .First(c => c.name.StartsWith("stand1", StringComparison.Ordinal));
+                clip.SampleAnimation(model, 0);
+                var origin = new Vector3(6100, 1000, 6100);
+                model.transform.position = origin;
+                var bones = model.GetComponentsInChildren<Transform>(true);
+                var pose = GroundLegPose.Bind(model.transform, bones);
+                Assert.NotNull(pose);
+                var left = bones.First(b => b.name == "Bip01 L Foot");
+                var right = bones.First(b => b.name == "Bip01 R Foot");
+                var originalLeft = left.rotation;
+                var originalRight = right.rotation;
+                floor.size = new Vector3(8, .2f, 8);
+                foreach (float bank in new[] { 12f, -12f })
+                {
+                    var tilt = Quaternion.Euler(0, 0, bank);
+                    floor.transform.SetPositionAndRotation(origin - tilt * Vector3.up * .1f, tilt);
+                    Physics.SyncTransforms();
+                    pose.Apply(true, 0, 1);
+                    Assert.That(Quaternion.Angle(left.rotation, bank > 0 ? originalLeft : tilt * originalLeft), Is.LessThan(.1f));
+                    Assert.That(Quaternion.Angle(right.rotation, bank < 0 ? originalRight : tilt * originalRight), Is.LessThan(.1f));
+                    Assert.AreEqual(origin, model.transform.position);
+                    pose.Restore();
+                    Assert.That(Quaternion.Angle(left.rotation, originalLeft), Is.LessThan(.1f));
+                    Assert.That(Quaternion.Angle(right.rotation, originalRight), Is.LessThan(.1f));
+                    pose.Apply(false, 0, .016f);
+                    pose.Apply(true, 0, 0);
+                    Assert.That(Quaternion.Angle(left.rotation, originalLeft), Is.LessThan(.1f));
+                    Assert.That(Quaternion.Angle(right.rotation, originalRight), Is.LessThan(.1f));
+                    pose.Restore();
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor.gameObject);
+                Object.DestroyImmediate(model);
+            }
+        }
+
+        [TestCase(1046, "npc_dexbot_tracks", 0, true)]
+        [TestCase(2617, "npc_monkey_skyway_agent_purple", 0, true)]
+        [TestCase(3111, "npc_monkey_skyway_agent_black", 0, false)]
+        [TestCase(714, "npc_frankie", 0, true)]
+        [TestCase(726, "npc_bloo", 0, true)]
+        [TestCase(3298, "npc_jeff", 0, true)]
+        [TestCase(1598, "npc_penguin", 0, true)]
+        [TestCase(3274, "npc_mandroid_spring", 0, true)]
+        [TestCase(3339, "npc_mandroid_tracks", 0, true)]
         [TestCase(771, "npc_mandark", 0, true)]
+        [TestCase(728, "npc_dexter", 0, true)]
+        [TestCase(1004, "npc_dexbot_spring", 0, true)]
+        [TestCase(1005, "npc_mandroid_tracks", 0, true)]
+        [TestCase(1773, "npc_mandroid_wheel", 0, true)]
+        [TestCase(3206, "npc_mandroid_chef", 0, true)]
+        [TestCase(981, "npc_mandroid_disguise", 0, true)]
         [TestCase(704, "npc_numbuh_two", 0, true)]
         [TestCase(715, "npc_mr_herriman", 0, true)]
         [TestCase(769, "npc_numbuh_two_future", 0, true)]
@@ -611,7 +963,8 @@ namespace FFOne.Tests
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Characters/NPCs/{rig}/Prefabs/{rig}.prefab");
             var definition = WorldNpcCatalog.Load().Find(type);
             var bones = prefab.GetComponentsInChildren<Transform>(true);
-            Assert.That(NetworkEntityView.IsStandingSpeaker(definition, map, prefab.transform, bones), Is.EqualTo(expected));
+            var animator = prefab.GetComponentInChildren<NativeNpcAnimator>(true);
+            Assert.That(NetworkEntityView.IsStandingSpeaker(definition, map, prefab.transform, bones, animator), Is.EqualTo(expected));
         }
 
         [TestCase("npc_passenger_car")]
@@ -1234,8 +1587,6 @@ namespace FFOne.Tests
                 if (symbol)
                 {
                     LifecycleTest.Invoke(symbol, "OnDisable");
-                    foreach (var playback in symbol.GetComponentsInChildren<FFOne.Tutorial.TutorialEffectPlayback>(true))
-                        LifecycleTest.Invoke(playback, "OnDestroy");
                     LifecycleTest.Invoke(symbol, "OnDestroy");
                 }
                 Object.DestroyImmediate(root);

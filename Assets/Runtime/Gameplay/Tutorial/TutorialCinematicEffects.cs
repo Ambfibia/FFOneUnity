@@ -16,9 +16,7 @@ namespace FFOne.Tutorial
         public int RootAnimationEffectsPlayed { get; private set; }
         public int NativeProjectileTrailsSpawned { get; private set; }
         readonly Dictionary<int, TutorialEffectAssets> assets = new Dictionary<int, TutorialEffectAssets>();
-        readonly List<GameObject> instances = new List<GameObject>();
-        readonly List<GameObject> tracked = new List<GameObject>();
-        readonly Dictionary<string, GameObject> named = new Dictionary<string, GameObject>();
+        readonly List<(GameObject Instance, bool Tracked, string Name)> instances = new();
         Camera view;
 
         public static System.Threading.Tasks.Task PreloadAnimationEffectsAsync(System.Threading.CancellationToken cancellation)
@@ -99,9 +97,10 @@ namespace FFOne.Tutorial
             root.transform.localScale = Vector3.one * scale;
             try { playback.Initialize(assets[id], scale, view, pickup: id is 15 or 391); }
             catch { TutorialEffectAssets.Release(root); throw; }
-            instances.Add(root);
-            if (track) tracked.Add(root);
-            if (instanceName != null) { DestroyNamed(instanceName); named[instanceName] = root; root.name = instanceName; }
+            // One-shots and projectiles can destroy themselves between animation events.
+            instances.RemoveAll(entry => !entry.Instance);
+            if (instanceName != null) DestroyNamed(instanceName);
+            instances.Add((root, track, instanceName));
             return root;
         }
         public void AttachAnimationEffect(Transform model, string parameter)
@@ -114,35 +113,42 @@ namespace FFOne.Tutorial
             if (!bone) throw new InvalidOperationException("Tutorial animation effect bone is absent: " + node);
             var instance = Spawn(id, bone.position, track: true);
             instance.transform.SetParent(bone, true);
-            instance.transform.localPosition = Vector3.zero;
             // AnimationEventHandler.PlayCharacterEffect supplies this basis
             // whenever tag_p resolves a named attachment node.
-            instance.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            instance.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.Euler(90, 0, 0));
         }
         public void AttachRootAnimationEffect(Transform model, int id)
         {
             if (!AnimationEffectIds.Contains(id)) throw new InvalidOperationException("Unsupported root animation effect: " + id);
             var instance = Spawn(id, model.position, track: true);
             instance.transform.SetParent(model, true);
-            instance.transform.localPosition = Vector3.zero;
-            instance.transform.localRotation = Quaternion.identity;
+            instance.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             RootAnimationEffectsPlayed++;
         }
         public void DestroyNamed(string instanceName)
         {
-            if (!named.TryGetValue(instanceName, out var instance)) return;
-            TutorialEffectAssets.Release(instance);
-            named.Remove(instanceName);
+            if (instanceName == null) return;
+            for (int i = 0; i < instances.Count; i++)
+            {
+                if (instances[i].Name != instanceName) continue;
+                TutorialEffectAssets.Release(instances[i].Instance);
+                instances.RemoveAt(i);
+                return;
+            }
         }
         public void ClearTracked()
         {
-            foreach (var instance in tracked) TutorialEffectAssets.Release(instance);
-            tracked.Clear();
+            for (int i = instances.Count - 1; i >= 0; i--)
+            {
+                if (!instances[i].Tracked && instances[i].Instance) continue;
+                TutorialEffectAssets.Release(instances[i].Instance);
+                instances.RemoveAt(i);
+            }
         }
         public void ClearAll()
         {
-            foreach (var instance in instances) TutorialEffectAssets.Release(instance);
-            instances.Clear(); tracked.Clear(); named.Clear();
+            foreach (var entry in instances) TutorialEffectAssets.Release(entry.Instance);
+            instances.Clear();
         }
         internal GameObject PresentNanoMissionAccent(Transform player)
         {
@@ -222,7 +228,7 @@ namespace FFOne.Tutorial
             Vector3 previous = transform.position;
             if (reverse)
             {
-                velocity *= 1 - dt * 2; velocity += delta * dt * 4;
+                velocity *= 1 - dt * 2; velocity += delta * (dt * 4);
                 transform.position += velocity * dt;
             }
             // Preserve the initial flyby, then settle on the avatar even at low frame rates.
@@ -234,7 +240,7 @@ namespace FFOne.Tutorial
             {
                 delta.y = 0; speed += dt * 5;
                 velocity.x *= 1 - dt * 2; velocity.z *= 1 - dt * 2;
-                velocity += delta * dt * 2; velocity.y -= 9.8f * dt;
+                velocity += delta * (dt * 2); velocity.y -= 9.8f * dt;
                 Vector3 planar = new Vector3(velocity.x, 0, velocity.z).normalized * speed;
                 planar.y = velocity.y; transform.position += planar * dt;
                 if (velocity.y < 0 && transform.position.y < floor)

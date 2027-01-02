@@ -55,9 +55,10 @@ namespace FFOne.Editor
                 AssetDatabase.CreateAsset(controller, path);
                 created.Add(path);
                 var motions = Motions(clips, controller, true);
-                var rest = motions.FirstOrDefault(c => NativeNpcAnimator.MotionName(c) == first + NativeNpcAnimator.LoopSuffix)
-                    ?? motions.FirstOrDefault(c => NativeNpcAnimator.MotionName(c) == first)
-                    ?? motions.FirstOrDefault(c => c.isLooping) ?? motions[0];
+                var rest = motions.FirstOrDefault(c => NativeNpcAnimator.MotionName(c) == first + NativeNpcAnimator.LoopSuffix);
+                if (!rest) rest = motions.FirstOrDefault(c => NativeNpcAnimator.MotionName(c) == first);
+                if (!rest) rest = motions.FirstOrDefault(c => c.isLooping);
+                if (!rest) rest = motions[0];
                 // Absolute GLB attacks belong to the full-body layer. Only an
                 // authored additive delta may be assigned to an overlay slot.
                 extra = NpcAnimatorPublication.Bind(controller, motions, rest);

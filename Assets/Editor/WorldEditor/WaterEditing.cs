@@ -27,8 +27,12 @@ namespace FFOne.Editor
             return material;
         }
 
-        internal static Scene EditingScene(GameObject parent) => parent ? parent.scene :
-            PrefabStageUtility.GetCurrentPrefabStage()?.scene ?? SceneManager.GetActiveScene();
+        internal static Scene EditingScene(GameObject parent)
+        {
+            if (parent) return parent.scene;
+            var stage = PrefabStageUtility.GetCurrentPrefabStage();
+            return stage ? stage.scene : SceneManager.GetActiveScene();
+        }
 
         static WaterShape NewShape(Kind kind, GameObject parent, Scene scene, bool infected = false)
         {

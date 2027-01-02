@@ -209,7 +209,7 @@ namespace FFOne.UI
         }
 
         internal void AimAt(Camera camera, Vector3 feet, float actorHeight, bool hostile, bool nanoReady = false,
-            float? overheadTop = null, int slot = 0)
+            float? overheadTop = null, int slot = 0, bool night = false)
         {
             if (!Visible || !camera) return;
             // PrintName projects the attack and conversation icons at different heights.
@@ -238,7 +238,8 @@ namespace FFOne.UI
             }
             FFWidgets.Rect(reticle, rect);
             float pulse = .5f + (Mathf.Sin(Time.time * 5) + 1) * .25f;
-            reticle.tintColor = new Color(pulse, pulse, pulse, pulse);
+            float brightness = night && overheadTop.HasValue ? pulse * (1 - WorldDaylight.OverheadDimming) : pulse;
+            reticle.tintColor = new Color(brightness, brightness, brightness, pulse);
             reticle.style.display = DisplayStyle.Flex;
             if (nanoReady) ShowNanoReticle(point, width, height);
         }

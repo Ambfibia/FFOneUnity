@@ -19,6 +19,7 @@ namespace FFOne.World
         float nextPoseAt;
 
         internal NativeWorldShinies Shinies { get; private set; }
+        internal int RadarTargetId => playerSession?.Snapshot.RadarTarget?.Id ?? 0;
         internal GameplayCommands Commands { get; private set; }
         internal PlayerCombat Weapons { get; private set; }
         internal NanoActions Nanos { get; private set; }

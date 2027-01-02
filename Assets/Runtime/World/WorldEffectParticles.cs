@@ -135,29 +135,30 @@ namespace FFOne.World
             foreach (var emitter in emitters)
             {
                 if (!emitter.System) continue;
-                float step = delta;
+                float emissionStep = delta;
                 if (emitter.Definition.WindDrift > 0 && WorldWind.Enabled)
                 {
-                    if (WorldWind.Speed < .001f) continue;
-                    step *= Mathf.Min(1, WorldWind.Speed);
-                    ApplyWind(emitter, step);
+                    float speed = WorldWind.Speed;
+                    emissionStep = speed < .001f ? 0 : delta * Mathf.Min(1, speed);
+                    if (emissionStep > 0) ApplyWind(emitter, delta);
                 }
-                int expired = Step(emitter.System, step);
+                // Wind controls drift and new bursts. Live particles still fall and expire in calm air.
+                int expired = Step(emitter.System, delta);
                 int released = Math.Min(removals, emitter.Expired + expired);
                 ParticleCount -= expired;
                 RetainedExpiredParticles += expired - released;
                 emitter.Expired += expired - released;
                 BudgetParticles -= released;
                 removals -= released;
-                if (step <= 0) continue;
+                if (emissionStep <= 0) continue;
 
-                emitter.Age += step;
+                emitter.Age += emissionStep;
                 bool emit = emitter.DisableUpdate ||
                     NativeParticleEmitter.Sample(emitter.Keys, emitter.Age, emitter.MaximumTimer, out emitter.Translation);
                 if (!emit || quality == 0 && !emitter.Persistent) continue;
-                if (emitter.Timer + step < emitter.Interval)
+                if (emitter.Timer + emissionStep < emitter.Interval)
                 {
-                    emitter.Timer += step * (quality == 3 && !emitter.Persistent ? 1.25f : 1);
+                    emitter.Timer += emissionStep * (quality == 3 && !emitter.Persistent ? 1.25f : 1);
                     continue;
                 }
 

@@ -20,8 +20,8 @@ namespace FFOne.World
                 foreach (var effect in library.Effects) if (effect && effect.Id == id) return effect;
             var published = WorldNanoEffectLibrary.Find(id);
             if (published) return published;
-            var definition = EffectPrefabs.Load(EffectPrefabs.Resource(id)) ??
-                EffectPrefabs.Load(EffectPrefabs.Resource(id, projectile: true));
+            var definition = EffectPrefabs.Load(EffectPrefabs.Resource(id));
+            if (!definition) definition = EffectPrefabs.Load(EffectPrefabs.Resource(id, projectile: true));
             if (definition && definition.Id == id) return definition;
             return fallback > 0 ? Find(fallback) : null;
         }
@@ -69,7 +69,7 @@ namespace FFOne.World
             if (!caster) return;
             if (casterKind == WorldEntityKind.Player)
             {
-                var nano = caster == Player ? LocalNano : caster.GetComponent<NetworkEntityView>()?.Nano;
+                var nano = SkillNano(caster);
                 if (nano && nano.Model)
                 {
                     caster = nano.Model.transform;
@@ -86,7 +86,7 @@ namespace FFOne.World
                 // MakeCorruptionSkillBullet follows the struck Nano. A recall leaves the avatar as target.
                 if (result.Corruption != CorruptionOutcome.None)
                 {
-                    var nano = target == Player ? LocalNano : target.GetComponent<NetworkEntityView>()?.Nano;
+                    var nano = SkillNano(target);
                     if (nano && nano.NanoId == result.NanoId && nano.Model)
                     {
                         target = nano.Model.transform;
@@ -97,6 +97,12 @@ namespace FFOne.World
             }
         }
 
+        WorldNanoCompanion SkillNano(Transform target)
+        {
+            if (target == Player) return LocalNano;
+            return target.TryGetComponent<NetworkEntityView>(out var actor) ? actor.Nano : null;
+        }
+
         Transform SkillTarget(WorldEntityKind kind, int id, out float height)
         {
             height = .8f;
@@ -105,8 +111,8 @@ namespace FFOne.World
                 if (motor) height = motor.center.y;
                 return Player;
             }
-            var view = Replicas?.FindActor(kind, id);
-            if (view?.Definition != null) height = view.Definition.Height * .5f;
+            var view = Replicas ? Replicas.FindActor(kind, id) : null;
+            if (view && view.Definition != null) height = view.Definition.Height * .5f;
             return view ? view.transform : null;
         }
 
@@ -164,7 +170,8 @@ namespace FFOne.World
                 if (!effect.Hp.HasValue) continue;
                 var target = SkillTarget(effect.Kind, effect.Id, out float height);
                 if (!target) continue;
-                float scale = target.GetComponent<NetworkEntityView>()?.Definition?.Radius * 2 ?? 1;
+                float scale = target.TryGetComponent<NetworkEntityView>(out var actor) && actor.Definition != null
+                    ? actor.Definition.Radius * 2 : 1;
                 NativeCombatEffect.Spawn(target, 54, scale, false, View, -1, target.position + Vector3.up * height);
             }
         }

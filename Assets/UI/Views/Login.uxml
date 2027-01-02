@@ -32,14 +32,14 @@
             <ui:VisualElement name="account-controls" class="ff-account-controls" picking-mode="Ignore">
                 <ui:Label name="account-caption" class="ff-label ff-account-caption" picking-mode="Ignore" />
                 <ui:Label name="auto-login" class="ff-label ff-auto-login" picking-mode="Ignore" enable-rich-text="false" />
-                <ui:Button name="new-account" text="+" class="ff-button ff-profile-button ff-account-new" />
-                <ui:VisualElement name="saved-account-frame" class="ff-saved-account-frame" picking-mode="Ignore">
+                <ui:Button name="new-account" text="+" class="ff-button ff-input-frame ff-profile-button ff-account-new" />
+                <ui:VisualElement name="saved-account-frame" class="ff-input-frame ff-saved-account-frame" picking-mode="Ignore">
                     <ui:ScrollView name="saved-accounts" class="ff-account-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Hidden" />
                     <ui:VisualElement name="account-scroll-track" class="ff-account-scroll-track">
                         <ui:VisualElement name="account-scroll-thumb" class="ff-account-scroll-thumb" picking-mode="Ignore" />
                     </ui:VisualElement>
                 </ui:VisualElement>
-                <ui:Button name="back-to-accounts" class="ff-button ff-profile-button ff-account-back">
+                <ui:Button name="back-to-accounts" class="ff-button ff-input-frame ff-profile-button ff-account-back">
                     <ui:VisualElement name="icon-back" class="ff-profile-icon ff-profile-icon--back" picking-mode="Ignore">
                         <ui:VisualElement name="stroke" class="ff-profile-icon-stroke ff-back-line" picking-mode="Ignore" />
                         <ui:VisualElement name="stroke" class="ff-profile-icon-stroke ff-back-upper" picking-mode="Ignore" />
@@ -58,7 +58,7 @@
         </ui:VisualElement>
         <ui:VisualElement name="server-browser" class="ff-server-browser" picking-mode="Ignore">
             <ui:Label name="server-browser-title" class="ff-label ff-server-browser-title" picking-mode="Ignore" />
-            <ui:Button name="refresh-servers" class="ff-button ff-profile-button ff-server-refresh">
+            <ui:Button name="refresh-servers" class="ff-button ff-input-frame ff-profile-button ff-server-refresh">
                 <ui:VisualElement name="icon-refresh" class="ff-profile-icon ff-profile-icon--refresh" picking-mode="Ignore">
                     <ui:VisualElement name="stroke" class="ff-profile-icon-stroke ff-refresh-line-1" picking-mode="Ignore" />
                     <ui:VisualElement name="stroke" class="ff-profile-icon-stroke ff-refresh-line-2" picking-mode="Ignore" />
@@ -73,10 +73,10 @@
                     <ui:VisualElement name="stroke" class="ff-profile-icon-stroke ff-refresh-tip-side" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:Button>
-            <ui:Button name="add-server-page" class="ff-button ff-profile-button ff-server-page-toggle" />
+            <ui:Button name="add-server-page" class="ff-button ff-input-frame ff-profile-button ff-server-page-toggle" />
             <ui:VisualElement class="ff-server-list" picking-mode="Ignore">
                 <ui:VisualElement class="ff-server-rows" picking-mode="Ignore" />
-                <ui:Button name="more-servers" class="ff-button ff-profile-button ff-server-more" />
+                <ui:Button name="more-servers" class="ff-button ff-input-frame ff-profile-button ff-server-more" />
             </ui:VisualElement>
             <ui:VisualElement class="ff-server-form" picking-mode="Ignore">
                 <ui:TextField name="server-address" class="ff-input ff-server-address" max-length="240" />

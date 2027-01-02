@@ -124,7 +124,7 @@ namespace FFOne.UI
             AudioClip clip = null;
             void ObserveVoice(Transform speaker, string key, AudioSource playing)
             {
-                if (speaker.GetComponent<NetworkEntityView>()?.Entity.NpcType != npcType) return;
+                if (!speaker || !speaker.TryGetComponent<NetworkEntityView>(out var actor) || actor.Entity.NpcType != npcType) return;
                 if (key != prefix + "01" && key != prefix + "02" && key != prefix + "03") return;
                 address = key;
                 source = playing;
@@ -335,8 +335,12 @@ namespace FFOne.UI
                 frontend.LiveState.Snapshot.Nanos.Any(n => n.Id == id && n.Stamina > 0));
             Check(carriedSlot >= 0, "Skyway fixture has a Nano with stamina");
             await frontend.Session.ActivateNanoAsync(carriedSlot);
-            await Wait(() => frontend.LiveState.Snapshot.ActiveNanoSlot == carriedSlot && frontend.LiveWorld.LocalNano?.Model,
-                "Nano is visibly carried before boarding Skyway");
+            await Wait(() =>
+            {
+                if (frontend.LiveState.Snapshot.ActiveNanoSlot != carriedSlot) return false;
+                var nano = frontend.LiveWorld.LocalNano;
+                return nano && nano.Model;
+            }, "Nano is visibly carried before boarding Skyway");
             Capture(worldTexture, "skyway-before-boarding");
             wallet = frontend.LiveState.Snapshot.Taros;
             var departures = new System.Collections.Generic.List<string>();
@@ -360,9 +364,12 @@ namespace FFOne.UI
                 Check(departures.SequenceEqual(new[] { "ClickMove" }), "Skyway departure plays one take without a farewell");
             }
             finally { boardingUi.ServiceVoice = playDeparture; }
-            await Wait(() => frontend.LiveWorld.Riding && frontend.LiveState.Snapshot.ActiveNanoSlot < 0 &&
-                frontend.LiveWorld.LocalNano?.NanoId == 0 && !frontend.LiveWorld.LocalNano.Model,
-                "Skyway boarding recalls the visible Nano in the client and on the server");
+            await Wait(() =>
+            {
+                if (!frontend.LiveWorld.Riding || frontend.LiveState.Snapshot.ActiveNanoSlot >= 0) return false;
+                var nano = frontend.LiveWorld.LocalNano;
+                return nano && nano.NanoId == 0 && !nano.Model;
+            }, "Skyway boarding recalls the visible Nano in the client and on the server");
             await Frames(2); Capture(worldTexture, "skyway-nano-recalled");
             var rider = frontend.LiveWorld;
             var departurePoint = rider.Player.position;
@@ -535,9 +542,10 @@ namespace FFOne.UI
             var background = icon.resolvedStyle.backgroundImage;
             var art = background.texture ? background.texture : background.sprite ? background.sprite.texture : null;
             Check(art && art.width > 1 && art.height > 1, "race HUD binds the original pod artwork");
+            var previous = RenderTexture.active;
             var target = RenderTexture.GetTemporary(art.width, art.height, 0);
             try { Graphics.Blit(art, target); Capture(target, "race-hud-pod"); }
-            finally { RenderTexture.ReleaseTemporary(target); }
+            finally { RenderTexture.active = previous; RenderTexture.ReleaseTemporary(target); }
         }
     }
 }

@@ -99,7 +99,8 @@ namespace FFOne.Editor
                     float height = width * 9 / 16;
                     window.position = new Rect(main.xMax - width - 24, main.yMax - height - 48, width, height);
                 }
-                SceneView.lastActiveSceneView?.Frame(new Bounds(instance.PlayerStart.position, Vector3.one * 8), true);
+                var view = SceneView.lastActiveSceneView;
+                if (view && instance.PlayerStart) view.Frame(new Bounds(instance.PlayerStart.position, Vector3.one * 8), true);
                 timeline.Focus();
             };
         }
@@ -140,8 +141,13 @@ namespace FFOne.Editor
                 var timeline = TimelineEditor.GetWindow();
                 if (timeline) timeline.locked = false;
             }
+            if (frame)
+            {
+                frame.Release();
+                DestroyImmediate(frame);
+                frame = null;
+            }
             if (environment.IsValid()) EditorSceneManager.ClosePreviewScene(environment);
-            if (frame) DestroyImmediate(frame);
         }
 
         void Update()
@@ -168,6 +174,7 @@ namespace FFOne.Editor
 
         static void Render(Camera shot, RenderTexture target)
         {
+            var previous = RenderTexture.active;
             var oldTarget = shot.targetTexture;
             var oldMask = shot.overrideSceneCullingMask;
             try
@@ -180,8 +187,12 @@ namespace FFOne.Editor
             }
             finally
             {
-                shot.targetTexture = oldTarget;
-                shot.overrideSceneCullingMask = oldMask;
+                RenderTexture.active = previous;
+                if (shot)
+                {
+                    shot.targetTexture = oldTarget;
+                    shot.overrideSceneCullingMask = oldMask;
+                }
             }
         }
 

@@ -46,6 +46,7 @@ Shader "FFOne/NativeWater"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "WaterClock.hlsl"
+            #include "WorldLighting.hlsl"
             TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
             TEXTURE2D(_FusionMasks); SAMPLER(sampler_FusionMasks);
             TEXTURE2D(_ReflectiveColor); SAMPLER(sampler_ReflectiveColor);
@@ -236,6 +237,7 @@ Shader "FFOne/NativeWater"
                     shine = saturate(shine * _Sparkle * detail * flatness);
                     color = lerp(color, half3(.96, 1, .96), shine);
                     color = lerp(color, _FoamColor.rgb * 1.2, foam);
+                    color *= WorldSkyAttenuation();
                     alpha = saturate(.54 + .34 * deep + fresnel * .16 + foam + shine);
                 }
                 alpha *= _Color.a;

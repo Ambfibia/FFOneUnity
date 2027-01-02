@@ -23,7 +23,8 @@ namespace FFOne.World
         readonly WeaponAttackCooldown weaponCooldown = new();
         readonly ProjectileAttackInput projectileInput = new();
         readonly Vector3[] grenadeAimPoints = new Vector3[GrenadeAimArc.PointCount];
-        readonly RaycastHit[] projectileAimHits = new RaycastHit[16];
+        readonly WorldCastBuffer projectileAimHits = new();
+        Vector3 grenadeViewDirection;
         float nextWeaponChange;
 
         internal bool CanAttackPlayers { get; }
@@ -166,7 +167,8 @@ namespace FFOne.World
 
         internal void CancelProjectileInput()
         {
-            if (ProjectileWeapon?.Mode == 6 && world) world.SetGrenadeAim(null);
+            if (ProjectileWeapon?.Mode == 6 && world) world.SetGrenadeAim(grenadeAimPoints, 0);
+            grenadeViewDirection = default;
             projectileInput.Cancel();
             ProjectileWeapon = null;
             QueuedProjectileDirection = null;
@@ -198,8 +200,9 @@ namespace FFOne.World
             bool aiming = phase == ProjectileAttackPhase.Aiming;
             if (weapon.Mode == 6)
             {
-                if (aiming) PreviewGrenade(start, ProjectileDirection(weapon, start, direct), weapon);
-                world.SetGrenadeAim(aiming ? grenadeAimPoints : null);
+                int count = aiming ? PreviewGrenade(start, ProjectileDirection(weapon, start, direct), weapon) : 0;
+                if (!aiming) grenadeViewDirection = default;
+                world.SetGrenadeAim(grenadeAimPoints, count);
             }
             else if (aiming && !world.SecretCamera)
                 rocketDepth = RocketTargetDistance(direct);
@@ -240,8 +243,19 @@ namespace FFOne.World
             return depth > 0 ? depth : float.PositiveInfinity;
         }
 
-        void PreviewGrenade(Vector3 start, Vector3 direction, WorldWeaponDefinition weapon)
+        int PreviewGrenade(Vector3 start, Vector3 direction, WorldWeaponDefinition weapon)
         {
+            // Follow turns and the player's translation immediately. Stabilize
+            // only the preview, keeping the firing packet and sweep independent.
+            var motion = world.Velocity;
+            if (!world.SecretCamera && motion.x * motion.x + motion.z * motion.z > .001f)
+            {
+                var camera = world.View.transform;
+                grenadeViewDirection = GrenadeAimArc.SteadyDirection(grenadeViewDirection,
+                    camera.InverseTransformDirection(direction.normalized), Time.deltaTime);
+                direction = camera.TransformDirection(grenadeViewDirection);
+            }
+            else grenadeViewDirection = default;
             grenadeAimPoints[0] = start;
             var target = start + direction * weapon.Range;
             var velocity = NetworkProjectileMotor.InitialVelocity(start, target, weapon.Mode, weapon);
@@ -252,11 +266,12 @@ namespace FFOne.World
                 if (NetworkProjectileMotor.Trace(grenadeAimPoints[i - 1], next, projectileAimHits, out var hit,
                     NetworkProjectileMotor.GrenadeCollisionRadius))
                 {
-                    Array.Fill(grenadeAimPoints, hit.point, i, grenadeAimPoints.Length - i);
-                    return;
+                    grenadeAimPoints[i] = hit.point;
+                    return i + 1;
                 }
                 grenadeAimPoints[i] = next;
             }
+            return grenadeAimPoints.Length;
         }
 
         void FireProjectile(WorldWeaponDefinition weapon, Vector3 direction)

@@ -62,9 +62,11 @@ namespace FFOne.Tests
             string path = EnvironmentWorldWorkspace.ScenePath(TutorialController.WorldTileId);
             var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
             GameObject player = null;
+            TerrainData rotated;
             try
             {
                 var ground = PlaceTutorialGeometry(scene);
+                rotated = ground.terrainData;
                 var colliders = scene.GetComponentsInChildren<Collider>(true);
                 Assert.That(colliders.Count(c => c is MeshCollider || c == ground), Is.GreaterThanOrEqualTo(442));
                 int apartments = 0;
@@ -114,6 +116,7 @@ namespace FFOne.Tests
                 Assert.That(Vector3.Distance(player.transform.position, destination), Is.LessThan(3), "Saved native colliders must admit the ledge route.");
             }
             finally { Object.DestroyImmediate(player); EditorSceneManager.CloseScene(scene, true); }
+            Assert.False(rotated, "Closing a preview scene must release the private terrain copy.");
         }
 
         static void VerifyBridgeApproach(CharacterController motor, UnityEngine.SceneManagement.Scene scene)

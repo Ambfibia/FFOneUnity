@@ -349,16 +349,19 @@ namespace FFOne.UI
                 nextName = wheelRows[4].text;
                 FrontendAvatarSmokeEvidence.PointerClick(FFView.RequireClass<Button>(wheel, "creation-wheel-down"));
             })) yield break;
-            yield return new WaitForSecondsRealtime(.1f); yield return new WaitForEndOfFrame();
+            var wheelWait = new WaitForSecondsRealtime(.1f);
+            yield return wheelWait; yield return new WaitForEndOfFrame();
             if (!Step(() => Capture("name-wheel-moving"))) yield break;
-            yield return new WaitForSecondsRealtime(.15f); yield return new WaitForEndOfFrame();
+            wheelWait.waitTime = .15f;
+            yield return wheelWait; yield return new WaitForEndOfFrame();
             if (!Step(() => {
                 if (wheelRows[3].text != nextName || Mathf.Abs(wheelRows[3].resolvedStyle.translate.y) > .01f)
                     throw new InvalidOperationException("A name wheel click did not settle on the next row.");
                 Capture("name-wheel-next");
                 Submit(FFView.RequireClass<Button>(root, "creation-wheel-up"));
             })) yield break;
-            yield return new WaitForSecondsRealtime(.25f); yield return new WaitForEndOfFrame();
+            wheelWait.waitTime = .25f;
+            yield return wheelWait; yield return new WaitForEndOfFrame();
             if (!Step(() => {
                 if (wheelRows[3].text != originalName) throw new InvalidOperationException("Name wheel navigation did not restore the selection.");
                 Capture("name-wheel-previous");
@@ -622,7 +625,7 @@ namespace FFOne.UI
 
         void OnDestroy()
         {
-            if (panel) Destroy(panel);
+            FrontendController.ReleaseCapturePanel(frontend, panel);
             if (target) { target.Release(); Destroy(target); }
         }
     }
@@ -770,20 +773,15 @@ namespace FFOne.UI
             if (!source || !source.IsCreated()) throw new InvalidOperationException("Avatar has no live render target: " + name);
             if (binding.panel == null || binding.resolvedStyle.display == DisplayStyle.None || binding.worldBound.width <= 0 || binding.worldBound.height <= 0)
                 throw new InvalidOperationException("Avatar is not displayed in the selection panel: " + name);
-            var resolved = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32);
-            var image = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
-            var previous = RenderTexture.active;
+            var image = UiSmokeCapture.Resolve(source);
             Color32[] pixels;
             try
             {
-                // Read a resolved target so MSAA does not conceal an empty or stale camera frame.
-                Graphics.Blit(source, resolved); RenderTexture.active = resolved;
-                image.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0); image.Apply();
                 pixels = image.GetPixels32();
                 // Preserve failed camera targets as well as successful ones for framing QA.
                 File.WriteAllBytes(Path.Combine(directory, name + ".png"), image.EncodeToPNG());
             }
-            finally { RenderTexture.active = previous; UnityEngine.Object.Destroy(image); RenderTexture.ReleaseTemporary(resolved); }
+            finally { UnityEngine.Object.Destroy(image); }
             int foreground = 0, transparent = 0, left = source.width, right = -1, bottom = source.height, top = -1;
             var colors = new System.Collections.Generic.HashSet<int>();
             for (int i = 0; i < pixels.Length; i++)

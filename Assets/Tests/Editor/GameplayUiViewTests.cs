@@ -79,8 +79,12 @@ namespace FFOne.Tests
             Assert.AreEqual(2, strip.childCount);
             var first = strip[0];
             var second = strip[1];
-            hud.StartVehicleCooldown(null);
+            hud.StartVehicleCooldown();
             var vehicle = strip[2];
+            var sign = FFOne.Content.EffectPrefabs.Load(FFOne.Content.EffectPrefabs.Resource(824));
+            var texture = sign.Emitters[0].WorldMaterial.GetTexture("_MainTex");
+            Assert.True(texture);
+            Assert.AreSame(texture, FFView.RequireClass<Image>(vehicle, "gameplay-buff-icon").image);
             hud.ShowConditions(4);
             CollectionAssert.AreEqual(new[] { second, vehicle }, strip.Children());
             hud.ShowConditions(5);
@@ -89,7 +93,7 @@ namespace FFOne.Tests
             CollectionAssert.AreEqual(new[] { vehicle }, strip.Children());
             hud.UpdateVehicleCooldown(0);
             Assert.AreEqual(0, strip.childCount);
-            hud.StartVehicleCooldown(null);
+            hud.StartVehicleCooldown();
             Assert.AreSame(vehicle, strip[0]);
         }
 
@@ -359,8 +363,8 @@ namespace FFOne.Tests
             var chat = root.Query<Label>(className: "ff-chat-message").ToList();
             Assert.That(chat[^2].text, Does.EndWith(catalog.MissionLine(15387)));
             Assert.That(chat[^1].text, Does.EndWith(catalog.MissionLine(15442)));
-            Assert.That(LocalizationTarget.IsExcluded(chat[^2]), Is.True);
-            Assert.That(LocalizationTarget.IsExcluded(chat[^1]), Is.True);
+            Assert.AreEqual("content.tabledata.mission.mission_string.15387.str_name_string", LocalizationTarget.Key(chat[^2]));
+            Assert.AreEqual("content.tabledata.mission.mission_string.15442.str_name_string", LocalizationTarget.Key(chat[^1]));
             Assert.That(root.Q<NanoComMessageCard>(), Is.Null);
             ui.ApplyWorldDisplayPreferences(Newtonsoft.Json.Linq.JObject.Parse("{'display':{'balloon':false}}"));
             ui.QueueMissionDialogue(2250, GameplayMissionEdge.Success);
@@ -485,8 +489,10 @@ namespace FFOne.Tests
             Assert.That(ChatLines() - initial, Is.EqualTo(expectedLines + 1));
             Assert.That(root.Query<Label>(className: "world-speech-copy").ToList().Select(LocalizationTarget.Key),
                 Does.Contain("content.tabledata.mission.mission_string.12.str_name_string"));
-            Assert.That(root.Query<Label>(className: "ff-chat-message").ToList().Skip(initial)
-                .All(line => LocalizationTarget.IsExcluded(line)), Is.True);
+            var messages = root.Query<Label>(className: "ff-chat-message").ToList().Skip(initial)
+                .Select(LocalizationTarget.Key).ToArray();
+            Assert.That(messages, Does.Contain("content.tabledata.npc.npc_barker.129.str_comment"));
+            Assert.AreEqual("content.tabledata.mission.mission_string.12.str_name_string", messages[^1]);
         }
 
         [Test]
@@ -935,7 +941,246 @@ namespace FFOne.Tests
             }
         }
 
-        IEnumerator ExerciseStreetScene(bool checkPresentation = false, bool checkOffers = false)
+        [TestCase("A line.\n\nNext line.", "A line.", true, "Next line.")]
+        [TestCase("A line.\n\nNext line.", "A line.", false, "A line.\n\nNext line.")]
+        [TestCase("Another line.", "A line.", true, "Another line.")]
+        [TestCase("Collect ten items.", "Collect two items.", true, "Collect ten items.")]
+        [TestCase("Arrival", "Arrive", true, "Arrival")]
+        [TestCase("Same line. ", "Same line.", false, null)]
+        [TestCase("Same line. ", "Same line.", true, null)]
+        public void JournalPopupOnlyOmitsAnEntirePreviousEntry(string current, string previous, bool newTextOnly, string expected)
+        {
+            Assert.AreEqual(expected, GameplayJournalNotice.UpdateText(current, previous, newTextOnly));
+        }
+
+        [UnityTest]
+        public IEnumerator JournalUpdateShowsTheNewStageWithoutTakingInput()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            yield return ExerciseStreetScene(checkJournalUpdate: true);
+        }
+
+        IEnumerator CheckJournalUpdate(VisualElement root)
+        {
+            var entry = GameplayUiValidationData.Entry();
+            entry.CharacterUid = System.DateTime.UtcNow.Ticks;
+            Protocol0104.Write64(entry.RawLoadData, 4, entry.CharacterUid);
+            string receipts = "FFOne.GuideMail.Read." + entry.CharacterUid;
+            var session = new GameplayUiSession(_ => new GameplayLevelLimits(1000, 10000));
+            session.SetWorld(entry);
+            session.ApplyFrame(new ProtocolFrame(0x3100001c, ProtocolTravel.Words(546, 0)));
+            using var client = new FusionClient();
+            int arrivals = 0;
+            ui = new GameplayUiController(root, session, "ru", null, null,
+                cue => { if (cue == "email_arrived") arrivals++; });
+            ui.ConfigureSocial(client, default, null, null);
+            session.MissionEdge += ui.QueueMissionDialogue;
+            var catalog = GameplayUiCatalog.Load();
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            VisualElement Card() => root.Q(className: "ff-journal-update-frame");
+            IEnumerator Draw(float delta)
+            {
+                ui.Tick(delta, null, false);
+                yield return null;
+                ui.Tick(0, null, false);
+                yield return null;
+            }
+            IEnumerator Press(Key key)
+            {
+                bool sent = false;
+                void AfterInput()
+                {
+                    if (sent || InputState.currentUpdateType != InputUpdateType.Dynamic) return;
+                    sent = true;
+                    InputState.Change(keyboard, new KeyboardState(key));
+                    ui.Tick(0, null, false);
+                    InputState.Change(keyboard, new KeyboardState());
+                }
+                InputSystem.onAfterUpdate += AfterInput;
+                try
+                {
+                    for (int i = 0; i < 30 && !sent; i++) yield return null;
+                    Assert.True(sent);
+                }
+                finally { InputSystem.onAfterUpdate -= AfterInput; }
+                yield return null;
+            }
+            try
+            {
+                yield return Draw(1);
+                Assert.IsNull(Card(), "Restoring running quests must not replay old journal entries.");
+                SavePreview("journal-update-before");
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001c, ProtocolTravel.Words(5127, 0))));
+                ui.QueueMissionDialogue(2249, GameplayMissionEdge.Complete);
+                yield return Draw(1);
+                Assert.IsNull(Card(), "Accepting and turning in missions should not show a journal update.");
+
+                ui.QueueMissionDialogue(461, GameplayMissionEdge.Start);
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001e, ProtocolTravel.Words(546))));
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001c, ProtocolTravel.Words(548, 0))));
+                var firstCall = root.Q<NanoComMessageCard>();
+                Assert.NotNull(firstCall);
+                yield return WaitForGameTime(GameplayNanoComMessage.NpcLifetime);
+                yield return WaitForGameTime(.7f);
+                yield return Draw(1);
+                Assert.AreNotSame(firstCall, root.Q<NanoComMessageCard>());
+                Assert.IsNotNull(root.Q<NanoComMessageCard>());
+                Assert.IsNull(Card(), "Wait until the NanoCom has finished speaking.");
+                SavePreview("journal-update-call");
+                yield return WaitForGameTime(GameplayNanoComMessage.NpcLifetime);
+                yield return Draw(.15f);
+                var card = Card();
+                Assert.NotNull(card);
+                Assert.That(card.worldBound.xMin, Is.LessThan(0));
+                Assert.That(card.worldBound.xMax, Is.GreaterThan(0));
+                SavePreview("journal-update-slide");
+                yield return Draw(1);
+                Assert.That(card.worldBound.center.y, Is.EqualTo(root.worldBound.center.y).Within(2));
+                Assert.That(card.worldBound.xMin, Is.InRange(1f, 20f));
+                Assert.That(card.Q<Label>(className: "ff-journal-update-title").text, Is.EqualTo("ЖУРНАЛ ОБНОВЛЕН"));
+                Assert.That(card.Q<Label>(className: "ff-journal-update-name").text, Is.EqualTo("ЭДДИ"));
+                Assert.That(card.Q<Label>(className: "ff-journal-update-name").resolvedStyle.fontSize, Is.EqualTo(13).Within(.1));
+                var lines = card.Q(className: "ff-journal-update-lines").resolvedStyle.backgroundImage;
+                Assert.That(lines.sprite ? lines.sprite.texture : lines.texture,
+                    Is.SameAs(AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/UI/Artwork/en/world-map/overlays/line_main.png")));
+                Assert.Zero(arrivals, "Mail must wait until both calls and the journal have finished.");
+                Assert.That(card.Q<Image>().image, Is.SameAs(FFWidgets.Texture(catalog.NpcPortrait(774, "ru"))));
+                var description = card.Q<Label>(className: "ff-journal-update-body");
+                Assert.That(description.text, Is.EqualTo(catalog.Mission(548, "ru").ActiveDescription));
+                Assert.That(description.layout.height, Is.LessThanOrEqualTo(description.parent.layout.height + 1));
+                Assert.IsNull(root.Q<NanoComMessageCard>());
+                Assert.False(ui.InputBlocked);
+                Assert.False(card.Contains(root.panel.Pick(description.worldBound.center)));
+                SavePreview("journal-update-ru");
+
+                yield return Press(Key.Enter);
+                yield return WaitForGameTime(.7f);
+                yield return Draw(.7f);
+                Assert.That(ui.Windows.Current, Is.EqualTo(GameplayWindow.NanoCom));
+                Assert.That(card.parent.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                SavePreview("journal-update-menu");
+                Assert.True(ui.CloseWindow());
+                yield return WaitForGameTime(.7f);
+                Assert.AreSame(card, Card());
+                ui.SetLanguage("en");
+                yield return Draw(1);
+                Assert.That(Card().Q<Label>(className: "ff-journal-update-title").text, Is.EqualTo("JOURNAL UPDATED"));
+                Assert.That(Card().Q<Label>(className: "ff-journal-update-body").text,
+                    Is.EqualTo(catalog.Mission(548, "en").ActiveDescription));
+                SavePreview("journal-update-en");
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x31000034, ProtocolTravel.Words(1))));
+                yield return Press(Key.R);
+                Assert.IsNull(Card());
+                Assert.False(ui.Windows.IsOpen);
+                ui.SetLanguage("ru");
+                yield return Draw(1);
+                var mail = root.Q(className: "ff-mail-update");
+                Assert.NotNull(mail);
+                var letter = GameplayUiController.GuideLetters(session.Snapshot, "ru").Single(m => m.BodyId == 10825);
+                Assert.AreEqual(1, arrivals);
+                Assert.AreEqual("НОВОЕ ПИСЬМО", mail.Q<Label>(className: "ff-journal-update-title").text);
+                Assert.AreEqual(letter.Body, mail.Q<Label>(className: "ff-journal-update-body").text);
+                var sender = FFWidgets.Texture(catalog.NpcPortrait(letter.Npc, "ru"));
+                Assert.That(mail.Q<Image>().image, Is.SameAs(sender ? sender : FFWidgets.Texture(GameplayMinimap.Art + "new-mail")));
+                Assert.That(mail.Q(className: "ff-journal-update-lines").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                Assert.False(PlayerPrefs.HasKey(receipts), "A preview must not mark a letter read.");
+                SavePreview("journal-update-mail");
+                yield return Press(Key.P);
+                Assert.That(ui.Windows.Current, Is.EqualTo(GameplayWindow.Mail));
+                Assert.IsNull(Card());
+                yield return Draw(.7f);
+                Assert.AreEqual(letter.Body, ui.Windows.View.Q<Label>(className: "mail-detail-body").text);
+                Assert.AreEqual("10825", PlayerPrefs.GetString(receipts));
+                SavePreview("journal-update-mail-open");
+                ui.CloseWindow();
+                yield return Draw(1);
+                Assert.IsNull(Card(), "A kill counter change must not replay the description.");
+                Assert.AreEqual(1, arrivals);
+                SavePreview("journal-update-dismissed");
+
+                ui.QueueMissionDialogue(415, GameplayMissionEdge.Success);
+                ui.QueueMissionDialogue(416, GameplayMissionEdge.Start);
+                yield return Draw(1);
+                Assert.IsNull(Card(), "Identical stage descriptions should be silent.");
+
+                ui.QueueMissionDialogue(5214, GameplayMissionEdge.Success);
+                ui.QueueMissionDialogue(5215, GameplayMissionEdge.Start);
+                yield return WaitForGameTime(GameplayNanoComMessage.NpcLifetime + .5f);
+                root.style.width = 1280;
+                root.style.height = 720;
+                ui.SetLanguage("ru");
+                yield return null;
+                yield return Draw(1);
+                yield return Draw(0);
+                description = Card().Q<Label>(className: "ff-journal-update-body");
+                var transcript = catalog.Mission(5215, "ru").ActiveDescription;
+                string previous = catalog.Mission(5214, "ru").ActiveDescription;
+                Assert.AreEqual(transcript.Substring(previous.Length).TrimStart(), description.text);
+                var options = SettingsPreferences.Defaults();
+                options["display"]["journal_new_text_only"] = false;
+                SavePreview("journal-update-new-only", 1280, 720);
+                ui.ApplyDisplayPreferences(options);
+                yield return Draw(.1f);
+                yield return Draw(0);
+                description = Card().Q<Label>(className: "ff-journal-update-body");
+                Assert.AreEqual(transcript, description.text);
+                Assert.AreEqual(transcript, catalog.Mission(5215, "ru").ActiveDescription);
+                SavePreview("journal-update-long-ru", 1280, 720);
+                Assert.That(Card().worldBound.yMin, Is.EqualTo(216).Within(2));
+                Assert.That(Card().worldBound.yMax, Is.LessThan(root.Q(className: "ff-chat-window").worldBound.yMin));
+                Assert.True(description.isElided || description.text.EndsWith("…"));
+                using var navigation = new GamepadNavigation(root, ui);
+                yield return navigation.Press(new GamepadState(GamepadButton.DpadLeft));
+                Assert.IsNull(Card());
+                Assert.False(ui.Windows.IsOpen);
+                yield return navigation.Press(new GamepadState(GamepadButton.DpadLeft));
+                Assert.That(ui.Windows.Current, Is.EqualTo(GameplayWindow.Journal));
+                SavePreview("journal-update-pad-journal", 1280, 720);
+                ui.CloseWindow();
+
+                ui.OpenNpcConversation(new WorldEntity { Kind = WorldEntityKind.Npc, NpcType = 774, Id = 12, Hp = 1 });
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001e, ProtocolTravel.Words(5127))));
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001c, ProtocolTravel.Words(5128, 0))));
+                yield return Draw(12);
+                Assert.IsNull(Card());
+                SavePreview("journal-update-npc", 1280, 720);
+                ui.CloseWindow();
+                yield return WaitForGameTime(.7f);
+                yield return Draw(5);
+                SavePreview("journal-update-resumed", 1280, 720);
+                ui.SetLanguage("en");
+                yield return Draw(4.4f);
+                Assert.IsNotNull(Card());
+                yield return Draw(.61f);
+                Assert.IsNull(Card());
+                SavePreview("journal-update-expired", 1280, 720);
+
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x3100001c, ProtocolTravel.Words(462, 0))));
+                yield return Draw(5);
+                Assert.NotNull(root.Q(className: "ff-mail-update"));
+                Assert.AreEqual(2, arrivals);
+                ui.SetLanguage("ru");
+                yield return Draw(4.5f);
+                Assert.NotNull(root.Q(className: "ff-mail-update"));
+                yield return Draw(.51f);
+                Assert.IsNull(Card());
+                Assert.AreEqual(2, arrivals, "A language change must not signal another delivery.");
+                Assert.AreEqual("10825", PlayerPrefs.GetString(receipts));
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                session.MissionEdge -= ui.QueueMissionDialogue;
+                ui.Dispose();
+                ui = null;
+                PlayerPrefs.DeleteKey(receipts);
+            }
+            Assert.IsNull(Card());
+        }
+
+        IEnumerator ExerciseStreetScene(bool checkPresentation = false, bool checkOffers = false, bool checkJournalUpdate = false)
         {
             var panel = CreateOffscreenPanel();
             yield return panel.WaitForRoot();
@@ -951,7 +1196,7 @@ namespace FFOne.Tests
                 sceneWorld.SetActive(false);
                 sceneWorld.transform.SetParent(owner.transform, false);
                 var stream = sceneWorld.AddComponent<WorldStreamer>();
-                if (checkPresentation || checkOffers)
+                if (checkPresentation || checkOffers || checkJournalUpdate)
                 {
                     stream.terrainMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
                     stream.sun = sceneWorld.AddComponent<Light>();
@@ -975,11 +1220,14 @@ namespace FFOne.Tests
                 var image = new Image { image = background, pickingMode = PickingMode.Ignore };
                 image.StretchToParentSize();
                 root.Insert(0, image);
+                // Journal and mail use protocol events and don't need a nearby NPC to spawn.
+                if (checkJournalUpdate) yield return CheckJournalUpdate(root);
                 // Spawn relative to the street, after the player has fallen from the entry point.
                 var motor = world.Player.GetComponent<CharacterController>();
                 deadline = Time.realtimeSinceStartup + 10;
                 while (!motor.isGrounded && Time.realtimeSinceStartup < deadline) yield return null;
                 Assert.That(motor.isGrounded, Is.True);
+                if (checkJournalUpdate) yield break;
                 var position = WorldCoordinates.ToServer(world.Player.position + world.Player.forward * 2 + world.Player.right);
                 var spawn = ProtocolTravel.Words(1001, checkOffers ? 704 : 795, 100, 0, position.x, position.y, position.z, 135, 0);
                 world.Replicas.Receive(new ProtocolFrame(ProtocolWorld.NpcEnter, spawn));
@@ -1280,6 +1528,55 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator NightTintsPlayerNpcAndQuestBubblesWithoutFadingText()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var root = panel.Root;
+            using var annotations = new GameplayWorldAnnotations(root);
+            annotations.ShowPlayerBubble(1, "Встречаемся у фонтана!");
+            annotations.ShowNpcBubble(new WorldEntity { Kind = WorldEntityKind.Npc, Id = 2 }, "Привет!");
+            annotations.ShowNpcBubble(new WorldEntity { Kind = WorldEntityKind.Npc, Id = 3 }, "Пора в путь!", quest: true);
+            var views = root.Query<VisualElement>(className: "world-speech").ToList();
+            Assert.AreEqual(3, views.Count);
+            for (int i = 0; i < views.Count; i++)
+            {
+                var view = views[i];
+                view.AddToClassList("world-annotation--visible");
+                GameplayWorldAnnotations.PlaceAnnotation(view, root, new Vector3(.3f + i * .2f, .5f, 1), 0,
+                    FFView.RequireClass<VisualElement>(view, "world-speech-tail"));
+            }
+            foreach (bool night in new[] { false, true, false })
+            {
+                annotations.ApplyNight(night);
+                yield return null; yield return null;
+                foreach (var view in views)
+                {
+                    var tail = FFView.RequireClass<VisualElement>(view, "world-speech-tail");
+                    var tint = view.resolvedStyle.unityBackgroundImageTintColor;
+                    Assert.AreEqual(night ? .7f : 1, tint.r, .005f);
+                    Assert.AreEqual(tint, tail.resolvedStyle.unityBackgroundImageTintColor);
+                    Assert.AreEqual(1, tint.a);
+                    Assert.AreEqual(Color.black, FFView.RequireClass<Label>(view, "world-speech-copy").resolvedStyle.color);
+                }
+                SavePreview(night ? "speech-night" : "speech-day");
+            }
+
+            var camera = owner.AddComponent<Camera>();
+            camera.enabled = false;
+            var hud = new GameplayTargetHud(root, "overhead");
+            hud.Bind(new object(), "NPC", null, false, null, -1, null, null, "ru");
+            var icon = FFView.RequireClass<Image>(root, "ff-target-reticle");
+            hud.AimAt(camera, Vector3.forward * 6, 1, false, overheadTop: 1, night: true);
+            Assert.AreEqual(.7f, icon.tintColor.r / icon.tintColor.a, .001f);
+            hud.AimAt(camera, Vector3.forward * 6, 1, true, night: true);
+            Assert.AreEqual(icon.tintColor.a, icon.tintColor.r, "Attack reticles are not overhead signs.");
+        }
+
+        [UnityTest]
         public IEnumerator NpcSpeechFitsTheSkinAndPointsToTheSpeakerAtScreenEdges()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -1572,6 +1869,35 @@ namespace FFOne.Tests
                     CollectionAssert.AreEquivalent(new[] { districtKey, speechKey }, new LocalizationPatch(file, LocalizationCatalog.Original).Keys);
                     Capture("greeting-saved");
                     Assert.True(ui.CloseWindow());
+
+                    const string messageKey = "content.tabledata.mission.mission_string.15442.str_name_string";
+                    ui.QueueMissionDialogue(5234, GameplayMissionEdge.Start);
+                    yield return WaitForGameTime(.7f);
+                    var call = panel.Root.Q<NanoComMessageCard>();
+                    Assert.NotNull(call);
+                    var line = panel.Root.Query<Label>(className: "ff-chat-message").ToList().Last();
+                    var original = LocalizationCatalog.Original(messageKey, locale);
+                    Assert.AreEqual(messageKey, LocalizationTarget.Key(line));
+                    string prefix = line.text.Substring(0, line.text.Length - original.Length);
+                    ShiftClick(line);
+                    yield return null; yield return null;
+                    Assert.AreEqual(messageKey, Find<Label>("key").text);
+                    Capture("npc-message-edit");
+                    en.value = "Meet me by the bridge!";
+                    ru.value = "Встретимся у моста!";
+                    Press("save");
+                    yield return null; yield return null;
+                    string edited = locale == "ru" ? ru.value : en.value;
+                    Assert.AreEqual(prefix + edited, line.text);
+                    Assert.AreEqual(edited, call.Body.text);
+                    Capture("npc-message-saved");
+                    ShiftClick(call.Body);
+                    yield return null; yield return null;
+                    Assert.AreEqual(messageKey, Find<Label>("key").text);
+                    Press("original");
+                    yield return null; yield return null;
+                    Assert.AreEqual(original, call.Body.text);
+                    Assert.AreEqual(prefix + original, line.text);
                     ui.ConfigureChatCommands(100, null);
                     ui.Tick(.01f, null, false);
                     Assert.IsNull(LocalizationCatalog.Preview);
@@ -1826,6 +2152,287 @@ namespace FFOne.Tests
                 PlayerPrefs.Save();
                 File.Delete(file);
                 Directory.Delete(folder);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AchievementWindowsRespectSecrecyAndAnnounceOnlyNewUnlocks()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            const string tab = "FFOne.Admin.Tab";
+            int? saved = PlayerPrefs.HasKey(tab) ? PlayerPrefs.GetInt(tab) : null;
+            var folder = Directory.CreateDirectory(Path.Combine(Application.temporaryCachePath, Path.GetRandomFileName())).FullName;
+            try
+            {
+                foreach (string locale in new[] { "ru", "en" })
+                {
+                    PlayerPrefs.SetInt(tab, 2);
+                    settings.scale = locale == "ru" ? 1.5f : 1;
+                    using var client = new FusionClient();
+                    int chimes = 0;
+                    var prefs = new SettingsPreferences();
+                    prefs.SetLocale("text_locale", locale);
+                    ui = new GameplayUiController(panel.Root, GameplayUiValidationData.Session(), locale, null, null,
+                        sound => { if (sound == "wineffect") chimes++; });
+                    ui.AdminOutputDirectory = folder;
+                    ui.AdminPreferences = prefs;
+                    ui.ConfigureSocial(client, default, null, null);
+                    ui.ConfigureChatCommands(30, null);
+                    var root = panel.Root;
+                    T Find<T>(string role) where T : VisualElement => FFView.RequireClass<T>(root, role);
+                    void Click(string role) => Submit(Find<Button>(role));
+                    void Reply(uint type, object data) => ui.ReceiveChatGameplay(new ProtocolFrame(type,
+                        System.Text.Encoding.UTF8.GetBytes(Newtonsoft.Json.JsonConvert.SerializeObject(data))));
+                    void Sync(object item, bool earned, bool notify) => Reply(ProtocolAdministration.Achievement,
+                        new { achievement = item, count = earned ? 1 : 0, unlocked = earned, notify });
+                    object added = null;
+                    ui.SendEditorCommand = bytes =>
+                    {
+                        var request = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+                        added = request["achievement"];
+                        Sync(added, false, false);
+                        Reply(ProtocolAdministration.EditReply, new { id = (int)request["id"], more = false });
+                        return System.Threading.Tasks.Task.CompletedTask;
+                    };
+                    Assert.True(ui.Windows.Open(GameplayWindow.Admin));
+                    yield return null; yield return null;
+                    var window = Find<VisualElement>("ff-admin-window");
+                    Assert.LessOrEqual(Find<Button>("ff-admin-close").worldBound.xMax, window.worldBound.xMax + 1);
+                    Click("ff-admin-export");
+                    Assert.True(File.Exists(Path.Combine(folder, "PlayerSettings.txt")));
+                    Click("ff-admin-import");
+                    var right = Find<Button>("ff-admin-scroll-right");
+                    for (int i = 0; i < 5 && right.enabledSelf; i++) Submit(right);
+                    yield return null;
+                    Assert.False(right.enabledSelf);
+                    Assert.IsTrue(Find<Button>("ff-admin-scroll-left").enabledSelf);
+                    var tabs = root.Query<Button>(className: "ff-admin-tab").ToList()
+                        .Where(b => b.resolvedStyle.display != DisplayStyle.None).ToList();
+                    Assert.That(tabs.Count, Is.EqualTo(8));
+                    Assert.That(tabs.All(b => Mathf.Abs(b.layout.width - tabs[0].layout.width) < 1));
+                    Click("ff-admin-achievements");
+                    Click("ff-achievement-add");
+                    yield return null;
+                    Click("ff-achievement-cancel");
+                    Click("ff-achievement-add");
+                    var title = Find<TextField>("ff-achievement-title");
+                    title.value = locale == "ru" ? "Старые знакомые" : "Old friends";
+                    Find<TextField>("ff-achievement-copy").value = locale == "ru" ? "Поговорите с жителем города." : "Talk to a resident.";
+                    Find<DropdownField>("ff-achievement-secrecy").index = 1;
+                    var condition = Find<DropdownField>("ff-achievement-event");
+                    condition.index = 1;
+                    Assert.That(Find<DropdownField>("ff-achievement-npc").choices.Count, Is.GreaterThan(1));
+                    condition.index = 0;
+                    Find<DropdownField>("ff-achievement-icon-choice").index = 1;
+                    yield return null; yield return null;
+                    SavePreview("achievement-editor-" + locale);
+                    Click("ff-achievement-save");
+                    yield return null; yield return null;
+                    Assert.NotNull(added, Find<Label>("ff-admin-status").text);
+                    Click("ff-achievement-export");
+                    Click("ff-achievement-import");
+                    yield return null; yield return null;
+                    var known = new { key = "1234567890abcdef1234567890abcdef", title = locale == "ru" ? "Первая победа" : "First victory",
+                        description = locale == "ru" ? "Победите противника." : "Defeat an enemy.",
+                        npc = 253, icon = 0, comparison = 0, value = 1, defeat = true, secret = false };
+                    Sync(known, false, false);
+                    Sync(added, true, false);
+                    yield return null; yield return null;
+                    SavePreview("achievement-admin-" + locale);
+                    Assert.Zero(chimes);
+                    Submit(root.Query<Button>(className: "ff-achievement-reset").ToList().First(b => b.enabledSelf));
+                    yield return null; yield return null;
+                    ui.Windows.Close();
+                    Assert.True(ui.Windows.Open(GameplayWindow.NanoCom));
+                    var guide = Find<Button>("nanocom-action-guide");
+                    float until = Time.realtimeSinceStartup + 3;
+                    while (!guide.enabledInHierarchy && Time.realtimeSinceStartup < until) yield return null;
+                    Assert.True(guide.enabledInHierarchy);
+                    Submit(guide);
+                    var tabsInGuide = root.Query<Button>(className: "database-tab").ToList();
+                    Assert.AreEqual(6, tabsInGuide.Count);
+                    Submit(tabsInGuide[4]);
+                    yield return null; yield return null;
+                    var database = Find<VisualElement>("database-achievements");
+                    Assert.AreEqual(1, database.Q<ListView>().itemsSource.Count);
+                    Sync(added, true, true);
+                    Sync(added, true, true);
+                    yield return null; yield return null;
+                    Assert.AreEqual(2, database.Q<ListView>().itemsSource.Count);
+                    SavePreview("achievement-database-" + locale);
+                    ui.CloseWindow();
+                    ui.Windows.Close();
+                    ui.Tick(.1f, null, false);
+                    Assert.Zero(chimes, "The NanoCom drawer is still closing.");
+                    until = Time.realtimeSinceStartup + 3;
+                    while (chimes == 0 && Time.realtimeSinceStartup < until)
+                    {
+                        yield return null;
+                        ui.Tick(Time.deltaTime, null, false);
+                    }
+                    Assert.IsNull(root.Q<VisualElement>(className: "nanocom-drawer"));
+                    ui.Hud.StartVehicleCooldown();
+                    yield return null; yield return null;
+                    SavePreview("vehicle-cooldown-" + locale);
+                    ui.Hud.UpdateVehicleCooldown(Gameplay.VehicleActions.Cooldown * .5f);
+                    Assert.AreEqual(1, chimes);
+                    yield return null; yield return null;
+                    SavePreview("achievement-toast-" + locale);
+                    ui.Tick(5, null, false);
+                    ui.Tick(.1f, null, false);
+                    Assert.AreEqual(1, chimes);
+                    ui.Dispose();
+                    ui = null;
+                }
+            }
+            finally
+            {
+                if (saved.HasValue) PlayerPrefs.SetInt(tab, saved.Value); else PlayerPrefs.DeleteKey(tab);
+                PlayerPrefs.Save();
+                File.Delete(Path.Combine(folder, "PlayerSettings.txt"));
+                File.Delete(Path.Combine(folder, "Achievements.txt"));
+                Directory.Delete(folder);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AdminWindValidatesAndRestoresEachDistrict()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            const string tab = "FFOne.Admin.Tab";
+            int? savedTab = PlayerPrefs.HasKey(tab) ? PlayerPrefs.GetInt(tab) : null;
+            string directory = Directory.CreateDirectory(Path.Combine(Application.temporaryCachePath, Path.GetRandomFileName())).FullName;
+            try
+            {
+                foreach (string locale in new[] { "ru", "en" })
+                {
+                    PlayerPrefs.SetInt(tab, 2);
+                    settings.scale = locale == "ru" ? 1.5f : 1;
+                    using var client = new FusionClient();
+                    ui = new GameplayUiController(panel.Root, GameplayUiValidationData.Session(), locale, null, null);
+                    ui.AdminOutputDirectory = Path.Combine(directory, locale);
+                    ui.ConfigureSocial(client, default, null, null);
+                    ui.ConfigureChatCommands(30, null);
+                    Assert.True(ui.Windows.Open(GameplayWindow.Admin));
+                    yield return null; yield return null;
+                    var root = ui.Windows.View;
+                    var open = FFView.RequireClass<Button>(root, "ff-admin-wind");
+                    var popup = FFView.RequireClass<VisualElement>(root, "ff-wind-editor");
+                    T Find<T>(string role) where T : VisualElement => FFView.RequireClass<T>(popup, "ff-wind-" + role);
+                    void Preview(string step) => SavePreview("admin-wind-" + locale + "-" + step);
+                    Assert.AreSame(open, open.panel.Pick(open.worldBound.center));
+                    Assert.That(open.text, Does.Not.Contain("ui.wind"));
+                    Preview("menu");
+                    Submit(open);
+                    yield return null; yield return null;
+                    var search = Find<TextField>("search");
+                    var list = Find<ListView>("list");
+                    var save = Find<Button>("save");
+                    var total = Find<Label>("total");
+                    var fields = popup.Query<TextField>(className: "ff-wind-percent").ToList();
+                    Assert.AreEqual(11, fields.Count);
+                    Assert.AreEqual(CharacterLocations.Districts.Count() + WorldTravelCatalog.Load().InfectedZones.Count, list.itemsSource.Count);
+                    Assert.AreEqual("100 / 100 %", total.text);
+                    Assert.False(open.enabledInHierarchy);
+                    Assert.AreSame(save, save.panel.Pick(save.worldBound.center));
+                    Preview("open");
+                    search.value = "no such district";
+                    Assert.False(save.enabledInHierarchy);
+                    yield return null; yield return null;
+                    Preview("empty");
+                    search.value = "Candy Cove";
+                    Assert.AreEqual(2, list.itemsSource.Count);
+                    list.selectedIndex = 0;
+                    var place = (CharacterLocations.Location)list.selectedItem;
+                    string path = WindDistribution.FilePath(ui.AdminOutputDirectory, place);
+                    fields[0].value = "101";
+                    Assert.False(save.enabledInHierarchy);
+                    yield return null; yield return null;
+                    Preview("invalid");
+                    fields[0].value = locale == "ru" ? "5,5" : "5.5";
+                    Assert.False(save.enabledInHierarchy);
+                    Assert.AreEqual("90.5 / 100 %", total.text.Replace(',', '.'));
+                    yield return null; yield return null;
+                    Preview("subtotal");
+                    fields[10].value = "9.5";
+                    Assert.True(save.enabledInHierarchy);
+                    Assert.False(File.Exists(path));
+                    list.selectedIndex = 1;
+                    Assert.AreEqual("0", fields[10].value);
+                    list.selectedIndex = 0;
+                    Assert.AreEqual("9.5", fields[10].value);
+                    Submit(save);
+                    yield return null; yield return null;
+                    Assert.True(File.Exists(path));
+                    Assert.AreEqual(9.5m, WindDistribution.Load(path, out var error)[10]);
+                    Assert.IsNull(error);
+                    Preview("saved");
+                    Submit(Find<Button>("defaults"));
+                    Assert.AreEqual("0", fields[10].value);
+                    yield return null; yield return null;
+                    Preview("reset");
+                    Assert.True(ui.CloseWindow());
+                    Assert.AreSame(root, ui.Windows.View);
+                    Assert.True(open.enabledInHierarchy);
+                    Submit(open);
+                    search.value = "Candy Cove";
+                    list.selectedIndex = 0;
+                    yield return null; yield return null;
+                    Assert.AreEqual("9.5", fields[10].value.Replace(',', '.'));
+                    Preview("reopened");
+                    fields[10].value = "10";
+                    Assert.False(save.enabledInHierarchy);
+                    Assert.AreEqual("100.5 / 100 %", total.text.Replace(',', '.'));
+                    Submit(Find<Button>("defaults"));
+                    Submit(save);
+                    Assert.Zero(WindDistribution.Load(path, out error)[10]);
+                    Assert.IsNull(error);
+                    search.value = locale == "ru" ? "Заражённая зона" : "Infected zone";
+                    Assert.AreEqual(WorldTravelCatalog.Load().InfectedZones.Count, list.itemsSource.Count);
+                    yield return null; yield return null;
+                    Preview("infected");
+                    search.value = "Mandark's House";
+                    Assert.AreEqual(2, list.itemsSource.Count);
+                    list.selectedIndex = 0;
+                    var infected = (CharacterLocations.Location)list.selectedItem;
+                    fields[0].value = "5";
+                    fields[10].value = "10";
+                    Submit(save);
+                    string infectedPath = WindDistribution.FilePath(ui.AdminOutputDirectory, infected);
+                    Assert.AreEqual(10m, WindDistribution.Load(infectedPath, out error)[10]);
+                    Assert.IsNull(error);
+                    list.selectedIndex = 1;
+                    Assert.AreEqual("0", fields[10].value);
+                    list.selectedIndex = 0;
+                    Assert.AreEqual("10", fields[10].value);
+                    yield return null; yield return null;
+                    Preview("infected-saved");
+                    Submit(Find<Button>("close"));
+                    Assert.True(popup.ClassListContains("ff-admin-hidden"));
+                    Assert.True(ui.CloseWindow());
+                    File.WriteAllText(path, "[100, 100]");
+                    Assert.AreSame(WindDistribution.Default, WindDistribution.Load(path, out error));
+                    Assert.NotNull(error);
+                    ui.Dispose();
+                    ui = null;
+                }
+            }
+            finally
+            {
+                ui?.Dispose();
+                ui = null;
+                if (savedTab.HasValue) PlayerPrefs.SetInt(tab, savedTab.Value);
+                else PlayerPrefs.DeleteKey(tab);
+                PlayerPrefs.Save();
+                Directory.Delete(directory, true);
             }
         }
 
@@ -2142,7 +2749,8 @@ namespace FFOne.Tests
                         lastAction = (string)request["action"];
                         var rows = lastAction switch
                         {
-                            "catalog" => new[] { new { ty = 253, kind = 2, group = -2 }, new { ty = 60, kind = 1, group = -1 } } as object,
+                            "catalog" => new[] { new { ty = 253, kind = 2, group = -2 }, new { ty = 60, kind = 1, group = -1 },
+                                new { ty = 141, kind = 1, group = -1 } } as object,
                             "routes" => new[] { new { key = "npc:0", name = "#0", count = 3, x = 390034, y = 371673, z = -5956 } },
                             "renameRoute" => new[] { new { key = "npc:0" } },
                             "nearby" => new[]
@@ -2263,6 +2871,14 @@ namespace FFOne.Tests
                     Submit(Control<Button>(catalog, "next"));
                     yield return null; yield return null;
                     SavePreview("admin-eggs-" + locale);
+                    Control<TextField>(catalog, "search").value = locale == "ru" ? "белое Коко" : "white Coco";
+                    yield return null; yield return null;
+                    var whiteEntries = Control<ListView>(catalog, "list").itemsSource;
+                    Assert.AreEqual(1, whiteEntries.Count);
+                    var white = (GameplayUiController.AdminNpcEntry)whiteEntries[0];
+                    Assert.AreEqual((1, 141), (white.Kind, white.Type));
+                    Assert.AreEqual(locale == "ru" ? "Белое яйцо Коко" : "White Coco's Egg", white.Name);
+                    SavePreview("admin-white-coco-" + locale);
                     Submit(Tab("nearby"));
                     yield return null; yield return null;
                     var nearby = Control<VisualElement>(ui.Windows.View, "near-panel");
@@ -2435,6 +3051,100 @@ namespace FFOne.Tests
             Assert.IsNull(ui.ActiveInventoryDetail);
             AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), shirt);
             SavePreview("gamepad-inventory-x");
+        }
+
+        [UnityTest]
+        public IEnumerator InventoryGamepadYMovesBetweenBagAndBank()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            yield return ExerciseInventoryPadMove();
+        }
+
+        IEnumerator ExerciseInventoryPadMove()
+        {
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var session = GameplayUiValidationData.Session();
+            ui = new GameplayUiController(panel.Root, session, "ru", null, null);
+            var moves = new System.Collections.Generic.List<(ItemContainer, int, ItemContainer, int)>();
+            session.Inventory.SetItemMover((from, slot, to, destination) =>
+            {
+                moves.Add((from, slot, to, destination));
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            Assert.True(ui.Windows.Open(GameplayWindow.Inventory));
+            var first = FFView.Require<Button>(ui.Windows.View, "inventory-slot-0");
+            var second = FFView.Require<Button>(ui.Windows.View, "inventory-slot-1");
+            first.AddToClassList("ff-pad-default");
+            yield return null; yield return null;
+            using var navigation = new GamepadNavigation(panel.Root, ui);
+            var select = new GamepadState(GamepadButton.North);
+            yield return navigation.Press(select);
+            var frame = FFView.RequireClass<VisualElement>(first, "inventory-move-frame");
+            Assert.AreEqual(PickingMode.Ignore, frame.pickingMode);
+            Assert.AreEqual(2, frame.resolvedStyle.borderTopWidth);
+            Assert.AreEqual(6, frame.resolvedStyle.borderTopLeftRadius);
+            Assert.AreEqual(new Color32(0, 248, 248, 255), (Color32)frame.resolvedStyle.borderTopColor);
+            Assert.AreEqual(DisplayStyle.Flex, frame.resolvedStyle.display);
+            Assert.AreEqual(DisplayStyle.None, panel.Root.Q("gamepad-focus-frame").resolvedStyle.display);
+            yield return navigation.Press(new GamepadState(GamepadButton.DpadRight));
+            Assert.AreSame(first, frame.parent);
+            AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), second);
+            Assert.IsEmpty(moves);
+            SavePreview("gamepad-inventory-y");
+            yield return navigation.Press(select);
+            Assert.IsNull(frame.parent);
+            Assert.IsNull(ui.ActiveInventoryDetail);
+            Assert.AreEqual((ItemContainer.Inventory, 0, ItemContainer.Inventory, 1), moves.Single());
+            Assert.True(session.Snapshot.Inventory[1].IsEmpty, "Wait for the server before repainting the destination.");
+            session.ApplyFrame(GameplayUiValidationData.MoveAcknowledgement());
+            yield return null; yield return null;
+            SavePreview("gamepad-inventory-y-moved");
+            yield return navigation.Press(new GamepadState(GamepadButton.LeftStick));
+            yield return navigation.Press(select);
+            Assert.AreSame(second, frame.parent, "The free cursor uses the same selection.");
+            yield return navigation.Press(select);
+            Assert.IsNull(frame.parent);
+
+            var bank = new byte[ProtocolServices.BankCapacity * 12 + 4];
+            GameplayInventoryTests.Item(bank, 0, 2, 1, 1);
+            session.ApplyFrame(new ProtocolFrame(ProtocolServices.BankOpened, bank));
+            SetServiceField("serviceNpc", new WorldEntity { Kind = WorldEntityKind.Npc, Id = 9, NpcType = 686, Hp = 1 });
+            SetServiceField("serviceBank", true);
+            Assert.True(ui.Windows.Open(GameplayWindow.Service));
+            var bag = FFView.Require<Button>(ui.Windows.View, "inventory-slot-1");
+            bag.AddToClassList("ff-pad-default");
+            yield return null; yield return null;
+            yield return navigation.Press(select);
+            yield return navigation.Press(new GamepadState(GamepadButton.LeftShoulder));
+            AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), FFView.Require<Button>(ui.Windows.View, "bank-slot-0"));
+            Assert.IsNotNull(bag.Q(className: "inventory-move-frame"));
+            SavePreview("gamepad-bank-y");
+            yield return navigation.Press(select);
+            Assert.AreEqual((ItemContainer.Inventory, 1, ItemContainer.Bank, 0), moves[1]);
+            var reply = ProtocolTravel.Words((int)ItemContainer.Inventory, 1, 0, 0, 0, (int)ItemContainer.Bank, 0, 0, 0, 0);
+            GameplayInventoryTests.Item(reply, 8, 2, 1, 1);
+            GameplayInventoryTests.Item(reply, 28, 1, 1, 1);
+            session.ApplyFrame(new ProtocolFrame(ProtocolInventory.MoveSuccess, reply));
+            yield return null; yield return null;
+            yield return navigation.Press(select);
+            yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
+            AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), FFView.Require<Button>(ui.Windows.View, "inventory-slot-0"));
+            var bankSlot = FFView.Require<Button>(ui.Windows.View, "bank-slot-0");
+            Assert.IsNotNull(bankSlot.Q(className: "inventory-move-frame"));
+            SavePreview("gamepad-bank-y-withdraw");
+            yield return navigation.Press(select);
+            Assert.AreEqual((ItemContainer.Bank, 0, ItemContainer.Inventory, 0), moves[2]);
+            Assert.AreEqual(3, moves.Count);
+            var withdrawn = ProtocolTravel.Words((int)ItemContainer.Bank, 0, 0, 0, 0, (int)ItemContainer.Inventory, 0, 0, 0, 0);
+            GameplayInventoryTests.Item(withdrawn, 28, 1, 1, 1);
+            session.ApplyFrame(new ProtocolFrame(ProtocolInventory.MoveSuccess, withdrawn));
+            yield return null; yield return null;
+            Assert.IsTrue(session.Snapshot.Bank[0].IsEmpty);
+            Assert.IsNull(ui.Windows.View.Q(className: "inventory-move-frame"));
+            SavePreview("gamepad-bank-y-withdrawn");
         }
 
         [UnityTest]
@@ -2908,7 +3618,7 @@ namespace FFOne.Tests
                     Assert.That(second.childCount, Is.Zero);
                     Assert.That(detail.Query(className: "inventory-detail-window").ToList().Count, Is.EqualTo(1));
                     var art = FFView.RequireClass<VisualElement>(detail, "inventory-detail-art").resolvedStyle.backgroundImage;
-                    Assert.That(AssetDatabase.GetAssetPath((Object)art.texture ?? art.sprite), Does.EndWith("/" + frame + ".png"));
+                    Assert.That(AssetDatabase.GetAssetPath(art.texture ? (Object)art.texture : art.sprite), Does.EndWith("/" + frame + ".png"));
                     var action = FFView.RequireClass<Button>(detail, "inventory-detail-action");
                     var trash = FFView.RequireClass<Button>(detail, "inventory-detail-trash");
                     Assert.That(action.enabledInHierarchy, Is.True);
@@ -2980,6 +3690,9 @@ namespace FFOne.Tests
                     CollectionAssert.AreEqual(order.Where(item => item.NanoStyle == type).Select(item => "inventory-nano-" + item.ItemId),
                         nanos[type].Query<Button>().ToList().Select(button => button.name));
                 var filter = FFView.RequireClass<DropdownField>(root, "nano-power-filter");
+                Assert.That(FFView.RequireClass<VisualElement>(root, "inventory-grid-shadow").resolvedStyle.display,
+                    Is.EqualTo(DisplayStyle.None));
+                SavePreview("nanos-filter-all-" + locale);
                 filter.value = locale == "ru" ? "Возврат" : "Recall";
                 yield return null;
                 var filtered = nanos.Query<Button>().ToList().Where(b => b.resolvedStyle.display == DisplayStyle.Flex).ToList();
@@ -3134,6 +3847,22 @@ namespace FFOne.Tests
             var up = new GamepadState { rightStick = Vector2.up };
             var down = new GamepadState { rightStick = Vector2.down };
             Assert.True(ui.Windows.Open(GameplayWindow.Mail));
+            yield return null; yield return null;
+            yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
+            navigation.Tick();
+            yield return null;
+            Assert.True(FFView.RequireClass<Button>(ui.Windows.View, "mail-player-tab").ClassListContains("mail-tab-selected"));
+            AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), FFView.RequireClass<Button>(ui.Windows.View, "mail-player-tab"));
+            SavePreview("gamepad-mail-player");
+            yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
+            AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), FFView.Require<Button>(ui.Windows.View, "inventory-slot-0"));
+            SavePreview("gamepad-mail-inventory");
+            yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
+            navigation.Tick();
+            yield return null;
+            Assert.True(FFView.RequireClass<Button>(ui.Windows.View, "mail-guide-tab").ClassListContains("mail-tab-selected"));
+            AssertPadFocus(panel.Root.Q("gamepad-focus-frame"), FFView.RequireClass<Button>(ui.Windows.View, "mail-guide-tab"));
+            SavePreview("gamepad-mail-guide");
             Submit(FFView.RequireClass<Button>(ui.Windows.View, "mail-compose"));
             yield return null; yield return null;
             var taros = FFView.RequireClass<TextField>(ui.Windows.View, "mail-taros");
@@ -3242,6 +3971,16 @@ namespace FFOne.Tests
                 Assert.That(root.Q(className: "world-speech--ordinary"), Is.Null, "Vendor greeting");
                 SavePreview("vendor-dialogue-" + locale);
                 ui.Windows.Close();
+                var dexbot = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 4, NpcType = 3283, Hp = 1 };
+                Assert.True(ui.OpenNpcTravel(dexbot, WorldNpcCatalog.Load().Find(dexbot.NpcType)));
+                yield return new WaitForSecondsRealtime(.8f);
+                var originalRoute = ui.Windows.View.Q<Button>("npc-warp-291");
+                var alternate = ui.Windows.View.Q<Button>("npc-warp-322");
+                Assert.AreNotEqual(originalRoute.text, alternate.text);
+                AssertFits(originalRoute);
+                AssertFits(alternate);
+                SavePreview("dexbot-dialogue-" + locale);
+                ui.Windows.Close();
                 var portal = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 2, NpcType = 681, Hp = 1 };
                 Assert.That(ui.OpenNpcTravel(portal, WorldNpcCatalog.Load().Find(portal.NpcType)), Is.True);
                 yield return new WaitForSecondsRealtime(.8f);
@@ -3348,8 +4087,20 @@ namespace FFOne.Tests
                 Assert.That(shop.Q<Button>(className: "vendor-row"), Is.Null);
                 SavePreview("vendor-buyback-" + locale);
                 yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
+                Assert.That(shop.ClassListContains("vendor-panel--buyback"), Is.True);
+                var bagTarget = GameplayUiController.EmbeddedBagTarget(ui.Windows.View, out var cabinet);
+                Assert.That(cabinet.Contains(bagTarget), Is.True);
+                AssertPadFocus(focus, bagTarget);
+                Assert.That(root.Q(className: "vendor-item-card"), Is.Null);
+                SavePreview("vendor-gamepad-inventory-" + locale);
+                yield return navigation.Press(new GamepadState(GamepadButton.LeftShoulder));
+                AssertPadFocus(focus, restore);
+                yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
+                AssertPadFocus(focus, bagTarget);
+                yield return navigation.Press(new GamepadState(GamepadButton.RightShoulder));
                 Assert.That(shop.ClassListContains("vendor-panel--buyback"), Is.False);
                 Assert.That(root.Q("gamepad-focus-frame")?.parent, Is.SameAs(shop.Q<Button>(className: "vendor-row")));
+                SavePreview("vendor-gamepad-first-" + locale);
                 yield return navigation.Press(new GamepadState(GamepadButton.LeftShoulder));
                 Assert.That(root.Q("gamepad-focus-frame")?.parent, Is.SameAs(restore));
                 Assert.That(shop.ClassListContains("vendor-panel--buyback"), Is.True);
@@ -3404,12 +4155,12 @@ namespace FFOne.Tests
                 ui.Dispose();
                 ui = null;
             }
+        }
 
-            void SetServiceField(string field, object data)
-            {
-                typeof(GameplayUiController).GetField(field, System.Reflection.BindingFlags.Instance |
-                    System.Reflection.BindingFlags.NonPublic).SetValue(ui, data);
-            }
+        void SetServiceField(string field, object data)
+        {
+            typeof(GameplayUiController).GetField(field, System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic).SetValue(ui, data);
         }
 
         [UnityTest]
@@ -4327,6 +5078,52 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator WorldMapWooshFilterUsesTheSameSymbolForAllOperators()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            foreach (string locale in new[] { "ru", "en" })
+            {
+                var session = GameplayUiValidationData.Session();
+                session.SetLocalPosition(new Vector3(4096, 0, 4096));
+                ui = new GameplayUiController(panel.Root, session, locale, null, null);
+                ui.ReceiveMapPresence(new ProtocolFrame(0x31000137, ProtocolTravel.Words(1, 4, 973, 974, 975, 976)));
+                ui.ReceiveMapPresence(new ProtocolFrame(0x3100013b, ProtocolTravel.Words(3, 4,
+                    1, 973, 450632, 346414, -5200, 2, 974, 213003, 107143, -5695,
+                    3, 975, 634236, 552730, -7982, 4, 976, 491439, 726842, -8394)));
+                ui.PresentMap(0);
+                Assert.True(ui.Windows.Open(GameplayWindow.Map));
+                yield return null; yield return null;
+                var texture = FFWidgets.Texture("ui/en/world-map/markers/map_icon_woosh");
+                Assert.True(texture);
+                var filter = ui.Windows.View.Query<Button>(className: "ff-world-map-filter").ToList()
+                    .Single(b => b.Q<Image>(className: "ff-world-map-filter-icon").image == texture);
+                static int Visible(VisualElement view, Texture2D icon) =>
+                    view.Query<Image>(className: "ff-world-map-npc-marker").ToList()
+                        .Count(m => m.image == icon && m.resolvedStyle.display != DisplayStyle.None);
+                Assert.AreEqual(4, Visible(ui.Windows.View, texture));
+                SavePreview("woosh-" + locale);
+                Submit(filter);
+                yield return null; yield return null;
+                Assert.AreEqual(0, Visible(ui.Windows.View, texture));
+                SavePreview("woosh-hidden-" + locale);
+                Submit(filter);
+                yield return null; yield return null;
+                Assert.AreEqual(4, Visible(ui.Windows.View, texture));
+                ui.Windows.Close();
+                Assert.True(ui.Windows.Open(GameplayWindow.Map));
+                yield return null; yield return null;
+                Assert.AreEqual(4, Visible(ui.Windows.View, texture));
+                SavePreview("woosh-reopened-" + locale);
+                ui.Dispose();
+                ui = null;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator WorldMapUpdatesTheNumberWhenOneObjectiveRemains()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -4610,7 +5407,7 @@ namespace FFOne.Tests
             void ExpectFrame(string kind, string file)
             {
                 var art = message.Q(className: "nanocom-message-frame-" + kind).resolvedStyle.backgroundImage;
-                Assert.That(AssetDatabase.GetAssetPath((Object)art.texture ?? art.sprite), Does.EndWith("/" + file + ".png"));
+                Assert.That(AssetDatabase.GetAssetPath(art.texture ? (Object)art.texture : art.sprite), Does.EndWith("/" + file + ".png"));
             }
             ExpectFrame("npc", "nanocom_message_npc_nominimap");
             SavePreview("nanocom-npc-no-map");
@@ -4628,6 +5425,9 @@ namespace FFOne.Tests
             message.RemoveFromHierarchy();
             yield return null;
             yield return null;
+            var background = clock.resolvedStyle.backgroundImage;
+            Assert.AreEqual(FFWidgets.Texture(GameplayMinimap.Art + "pingbar_bg"),
+                background.sprite ? background.sprite.texture : background.texture);
             SavePreview("nanocom-clock");
         }
 
@@ -5036,6 +5836,18 @@ namespace FFOne.Tests
             yield return null; yield return null;
             SavePreview("hud-auto-idle");
 
+            ui.WelcomeToWorld(false);
+            Step(4.99f, talking: true);
+            Assert.AreEqual(1f, objective.style.opacity.value);
+            yield return null; yield return null;
+            SavePreview("hud-login-objective");
+            Step(.11f, talking: true);
+            Assert.That(objective.style.opacity.value, Is.EqualTo(.5f).Within(.01f));
+            Step(.2f, talking: true);
+            Assert.AreEqual(DisplayStyle.None, objective.style.display.value);
+            yield return null; yield return null;
+            SavePreview("hud-login-objective-hidden");
+
             session.ApplyFrame(new ProtocolFrame(0x31000034, ProtocolTravel.Words(mission.KillTypes[0])));
             session.SetTutorialHealth(749, 1000);
             ui.ShowNanoCooldown(2, .4f);
@@ -5107,6 +5919,103 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator ConversationShowsCurrencyAndItemRewards()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var session = GameplayUiValidationData.Session();
+            var preferences = SettingsPreferences.Defaults();
+            ui = new GameplayUiController(panel.Root, session, "ru", null, null);
+            var npc = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 1001, NpcType = 795, Hp = 100 };
+            ui.OpenNpcConversation(npc);
+            yield return new WaitForSecondsRealtime(.8f);
+            Assert.AreEqual(npc.Id, ui.ConversationNpcId);
+            var before = session.Snapshot;
+            var packet = new byte[56];
+            Protocol0104.Write32(packet, 0, before.Taros + 12);
+            Protocol0104.Write32(packet, 4, before.FusionMatter + 8);
+            Protocol0104.Write32(packet, 8, before.NanoBattery);
+            Protocol0104.Write32(packet, 12, before.WeaponBattery);
+            packet[16] = 1;
+            Protocol0104.Write16(packet, 36, 185);
+            Protocol0104.Write16(packet, 38, 7);
+            Protocol0104.Write32(packet, 40, 1);
+            Protocol0104.Write32(packet, 48, 1);
+            Protocol0104.Write32(packet, 52, before.Inventory.First(item => item.IsEmpty).Slot);
+            Assert.True(session.ApplyFrame(new ProtocolFrame(ProtocolGameplay.Reward, packet)));
+            ui.Tick(.2f, preferences, false);
+            yield return null;
+            yield return null;
+            var lane = FFView.RequireClass<VisualElement>(panel.Root, "reward-drop--crate");
+            Assert.True(lane.ClassListContains("reward-drop--visible"));
+            Assert.AreEqual("+1 Предмет", FFView.RequireClass<Label>(lane, "reward-drop-text").text);
+            Assert.True(lane.resolvedStyle.backgroundImage.texture || lane.resolvedStyle.backgroundImage.sprite);
+            foreach (string role in new[] { "taros", "fusion" })
+                Assert.True(panel.Root.Q(className: "reward-counter--" + role).ClassListContains("reward-counter--visible"));
+            SavePreview("conversation-item-ru");
+            ui.SetLanguage("en");
+            ui.Tick(.1f, preferences, false);
+            yield return null;
+            yield return null;
+            Assert.AreEqual("+1 Item", FFView.RequireClass<Label>(lane, "reward-drop-text").text);
+            SavePreview("conversation-item-en");
+        }
+
+        static Image[] VisibleMarkers(VisualElement parent, Texture2D texture) =>
+            parent.Query<Image>().ToList()
+                .Where(mark => mark.image == texture && mark.resolvedStyle.display == DisplayStyle.Flex).ToArray();
+
+        [UnityTest]
+        public IEnumerator FindersKeeperTracksPrivateEggOnMinimapAndCompass()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var replicas = owner.AddComponent<NetworkWorldEntities>();
+            var session = GameplayUiValidationData.Session();
+            ui = new GameplayUiController(panel.Root, session, "ru", null, null);
+            var options = SettingsPreferences.Defaults();
+            options["display"]["compass"] = true;
+            options["display"]["minimap"] = true;
+            ui.ApplyDisplayPreferences(options);
+            var icon = FFWidgets.Texture("ui/en/world-map/markers/map_icon_26");
+            Assert.IsNotNull(icon);
+            var compass = panel.Root.Q(className: "ff-compass");
+            var minimap = panel.Root.Q(className: "ff-minimap-face");
+
+            void Draw(uint packet, int x)
+            {
+                var frame = new ProtocolFrame(packet, ProtocolTravel.Words(101, 141, 0, x, 0, 0));
+                Assert.True(ProtocolShiny.TryDecode(frame, out var values));
+                bool visible = GameplayUiController.TryShinyMarker(values[0], 0, Vector3.zero, out var delta);
+                ui.Hud.Compass.Begin(0, "ru");
+                ui.FinishMapMarkers(replicas, null, null, visible ? delta : null);
+            }
+
+            Draw(ProtocolShiny.New, 15000);
+            yield return null; yield return null;
+            var egg = VisibleMarkers(compass, icon).Single();
+            Assert.That(egg.worldBound.center.x, Is.GreaterThan(compass.worldBound.center.x));
+            Assert.That(compass.worldBound.Contains(egg.worldBound.center), Is.True);
+            Assert.That(VisibleMarkers(minimap, icon).Single().worldBound.center.x, Is.GreaterThan(minimap.worldBound.center.x));
+            SavePreview("hud-finders-edge-ru");
+            Draw(ProtocolShiny.New, 15001);
+            yield return null; yield return null;
+            Assert.IsEmpty(VisibleMarkers(compass, icon));
+            Assert.IsEmpty(VisibleMarkers(minimap, icon));
+            Draw(ProtocolShiny.Enter, 1500);
+            yield return null; yield return null;
+            Assert.IsEmpty(VisibleMarkers(compass, icon));
+            Assert.IsEmpty(VisibleMarkers(minimap, icon));
+            SavePreview("hud-finders-manual-ru");
+        }
+
+        [UnityTest]
         public IEnumerator RadarTracksOneTargetOnMinimapAndCompass()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -5126,8 +6035,6 @@ namespace FFOne.Tests
             var objective = FFWidgets.Texture(GameplayMinimap.Art + "map_icon_02");
             var compass = root.Q(className: "ff-compass");
             var minimap = root.Q(className: "ff-minimap-face");
-            Image[] Visible(VisualElement parent, Texture2D texture) => parent.Query<Image>().ToList()
-                .Where(icon => icon.image == texture && icon.resolvedStyle.display == DisplayStyle.Flex).ToArray();
 
             var goal = session.Snapshot.WorldPosition + Vector3.forward * 90;
             void Draw(int id, Vector3 position)
@@ -5145,25 +6052,30 @@ namespace FFOne.Tests
             yield return null; yield return null;
             foreach (var panelPart in new[] { compass, minimap })
             {
-                var mark = Visible(panelPart, radar).Single();
-                var quest = Visible(panelPart, objective).Single();
-                Assert.That(mark.worldBound.Overlaps(quest.worldBound), Is.False);
+                var mark = VisibleMarkers(panelPart, radar).Single();
+                var quest = VisibleMarkers(panelPart, objective).Single();
+                if (panelPart == compass)
+                {
+                    Assert.That(mark.worldBound.center.x, Is.EqualTo(quest.worldBound.center.x).Within(.1f));
+                    Assert.That(mark.parent.IndexOf(mark), Is.LessThan(quest.parent.IndexOf(quest)));
+                }
+                else Assert.That(mark.worldBound.Overlaps(quest.worldBound), Is.False);
             }
             SavePreview("hud-radar-ru");
 
             Draw(74, session.Snapshot.WorldPosition + Vector3.right * 90);
             yield return null; yield return null;
-            var edge = Visible(compass, radar).Single();
+            var edge = VisibleMarkers(compass, radar).Single();
             Assert.That(edge.worldBound.center.x, Is.GreaterThan(compass.worldBound.center.x));
             Assert.That(compass.worldBound.Contains(edge.worldBound.center), Is.True);
-            Assert.That(Visible(minimap, radar).Single().worldBound.center.x, Is.GreaterThan(minimap.worldBound.center.x));
+            Assert.That(VisibleMarkers(minimap, radar).Single().worldBound.center.x, Is.GreaterThan(minimap.worldBound.center.x));
 
             Draw(0, Vector3.zero);
             yield return null; yield return null;
             foreach (var panelPart in new[] { compass, minimap })
             {
-                Assert.That(Visible(panelPart, radar), Is.Empty);
-                Assert.That(Visible(panelPart, objective), Has.Length.EqualTo(1));
+                Assert.That(VisibleMarkers(panelPart, radar), Is.Empty);
+                Assert.That(VisibleMarkers(panelPart, objective), Has.Length.EqualTo(1));
             }
             SavePreview("hud-radar-cleared-ru");
         }
@@ -5191,7 +6103,7 @@ namespace FFOne.Tests
             var compass = ui.Hud.Compass;
             compass.Begin(45, "ru");
             Texture2D Icon(int i) => FFWidgets.Texture(GameplayMinimap.Art + "map_icon_" + i.ToString("00"));
-            compass.Add(Vector3.left * 120, Icon(15), true);
+            compass.Add(Vector3.left * 120, 15, Icon(15));
             compass.Finish(Vector3.forward, Icon(2), Vector3.right,
                 FFWidgets.Texture("ui/en/world-map/markers/map_icon_27"));
             var buffs = new BuffState();
@@ -5239,9 +6151,9 @@ namespace FFOne.Tests
             {
                 compass.Begin(359, "ru");
                 Vector3 Point(float bearing) => Quaternion.Euler(0, 359 + bearing, 0) * Vector3.forward * 2800;
-                compass.Add(Point(-18), Icon(15), true);
-                compass.Add(Point(18), Icon(16), true);
-                compass.Add(Point(Mathf.Sign(angle) * 44), Icon(2), true, secondary: true);
+                compass.Add(Point(-18) * .04f, 15, Icon(15));
+                compass.Add(Point(18), 16, Icon(16));
+                compass.Add(Point(Mathf.Sign(angle) * 44), 16, Icon(16), secondary: true);
                 compass.Finish(Point(angle), Icon(2), null, null);
                 yield return null; yield return null;
                 icons = bar.Query<Image>(className: "ff-compass-icon").ToList()
@@ -5251,6 +6163,8 @@ namespace FFOne.Tests
                 Assert.That(bar.Query<Image>(className: "ff-compass-active").ToList().Single(), Is.SameAs(tracked));
                 var secondary = icons.Single(icon => icon.ClassListContains("ff-compass-secondary"));
                 Assert.That(tracked.image, Is.SameAs(Icon(2)));
+                Assert.That(secondary.image, Is.SameAs(Icon(16)));
+                Assert.That(icons.Count(icon => icon.image == Icon(2)), Is.EqualTo(1));
                 Assert.That(tracked.worldBound.Overlaps(secondary.worldBound), Is.True);
                 Assert.That(bar.worldBound.Contains(tracked.worldBound.center), Is.True);
                 Assert.That(Mathf.Sign(tracked.worldBound.center.x - bar.worldBound.center.x), Is.EqualTo(Mathf.Sign(angle)));
@@ -5555,6 +6469,53 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator GameplayPortraitResumesWithoutASelectedRosterCharacter()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            var frontend = owner.AddComponent<FrontendController>();
+            frontend.enabled = false;
+            var stage = owner.AddComponent<FFOne.Integration.PreviewStage>();
+            yield return panel.WaitForRoot();
+            var portrait = new Image { style = { width = 144, height = 144 } };
+            frontend.Root.Add(portrait);
+            var character = PreviewCharacter();
+            character.Slot = 1;
+            stage.RefreshGameplayAppearance(character);
+            stage.SetGameplayPortrait(portrait);
+            Assert.That(frontend.SelectedCharacter, Is.Null);
+            owner.SetActive(false);
+            owner.SetActive(true);
+            float deadline = Time.realtimeSinceStartup + 45;
+            while ((!portrait.image || !stage.GameplayPortraitReady) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            var texture = portrait.image as RenderTexture;
+            Assert.True(texture && texture.IsCreated(), stage.SelectionError);
+            Assert.True(stage.GameplayPortraitReady);
+            var camera = stage.GetComponentsInChildren<Camera>().Single(c => c.isActiveAndEnabled);
+            Assert.AreSame(texture, camera.targetTexture);
+
+            stage.enabled = false;
+            Assert.False(camera.enabled);
+            Assert.False(stage.GameplayPortraitReady);
+            camera.targetTexture = null;
+            texture.Release();
+            stage.enabled = true;
+            yield return null;
+            yield return null;
+            Assert.AreSame(texture, camera.targetTexture);
+            Assert.True(texture.IsCreated() && stage.GameplayPortraitReady);
+            Object.Destroy(stage);
+            yield return null;
+            yield return null;
+            Assert.False(camera);
+            Assert.False(texture);
+            Assert.IsNull(portrait.image);
+        }
+
+        [UnityTest]
         public IEnumerator BarberPaletteChangesOnlyTheDraftAndSurvivesAvatarPreload()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -5593,6 +6554,25 @@ namespace FFOne.Tests
             var view = ui.Windows.View;
             yield return WaitForDraft(stage);
             SavePreview("barber-default");
+            var camera = stage.DraftCamera;
+            var texture = stage.Texture;
+            stage.enabled = false;
+            Assert.That(stage.DraftReady, Is.False);
+            Assert.That(camera.enabled, Is.False);
+            Assert.That(camera.gameObject.activeInHierarchy, Is.False);
+            Assert.That(camera.targetTexture, Is.Null);
+            Assert.That(stage.Texture, Is.Null);
+            Assert.False(texture.IsCreated());
+            yield return null;
+            Assert.True(texture == null);
+            stage.enabled = true;
+            Assert.That(stage.DraftReady, Is.False, "Wait for a new frame after reactivation.");
+            yield return WaitForDraft(stage);
+            Assert.That(stage.DraftCamera, Is.SameAs(camera));
+            Assert.That(stage.Texture, Is.Not.SameAs(texture));
+            Assert.True(stage.Texture && stage.Texture.IsCreated());
+            Assert.That(camera.targetTexture, Is.SameAs(stage.Texture));
+            SavePreview("barber-reactivated");
             var voice = FFView.RequireClass<DropdownField>(view, "ff-character-voice");
             var personality = FFView.RequireClass<DropdownField>(view, "ff-character-personality");
             Assert.That(personality.choices, Is.EqualTo(new[] { "Герой" }));
@@ -5677,6 +6657,114 @@ namespace FFOne.Tests
             Assert.That(original.Voice, Is.EqualTo(AvatarVoice.Male));
             Assert.That(original.Style.Gender, Is.EqualTo(1));
             Assert.That(ui.Windows.Current, Is.Not.EqualTo(GameplayWindow.Barber));
+        }
+
+        [UnityTest]
+        public IEnumerator TravelVoucherPrices()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var session = GameplayUiValidationData.Session();
+            ui = new GameplayUiController(panel.Root, session, "ru", () => { }, () => { });
+            using var client = new FusionClient();
+            var travel = WorldTravelCatalog.Load();
+            foreach (var language in new[] { "ru", "en" })
+            foreach (var (id, mask) in new[] { (5, 1), (78, 2), (89, 4) })
+            {
+                ui.SetLanguage(language);
+                var trip = travel.Trips.Single(t => t.Id == id);
+                var hub = travel.Locations.Single(l => l.Type == trip.Type && l.Id == trip.From);
+                var entry = GameplayUiValidationData.Entry();
+                entry.X = hub.X; entry.Y = hub.Y; entry.Z = hub.Z;
+                Protocol0104.Write32(entry.RawLoadData, 104, trip.Cost * 4 / 5);
+                if (trip.Type == 1) Protocol0104.Write32(entry.RawLoadData, 2504, -1);
+                else Protocol0104.Write64(entry.RawLoadData, 2508, -1);
+                session.SetWorld(entry);
+                ui.ConfigureTravel(client, default, entry);
+                var npc = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 10, NpcType = trip.Npc, Hp = 1 };
+                Assert.True(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(trip.Npc)));
+                yield return new WaitForSecondsRealtime(.8f);
+                Submit(ui.Windows.View.Q<Button>("npc-use-service"));
+                yield return null;
+                yield return null;
+                var view = ui.Windows.View;
+                var row = view.Q<Button>("transport-trip-" + id);
+                FFView.RequireClass<ScrollView>(view, "transport-routes").ScrollTo(row);
+                Submit(row);
+                yield return new WaitForSecondsRealtime(.65f);
+                var go = FFView.RequireClass<Button>(view, "transport-go");
+                var original = FFView.RequireClass<Label>(row, "transport-original-fare");
+                var price = FFView.RequireClass<Label>(row, "transport-route-fare");
+                Assert.False(go.enabledInHierarchy);
+                Assert.AreEqual(trip.Cost.ToString(), price.text);
+                Assert.AreEqual(DisplayStyle.None, original.parent.resolvedStyle.display);
+                string capture = $"voucher-{language}-{id}";
+                SavePreview(capture + "-original");
+                Assert.True(session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.TravelVouchers,
+                    ProtocolTravel.Words(mask, -1, 0, 0, 0))));
+                yield return null;
+                yield return null;
+                Assert.True(go.enabledInHierarchy, capture);
+                Assert.AreEqual(trip.Cost.ToString(), original.text);
+                Assert.AreEqual((trip.Cost * 4 / 5).ToString(), price.text);
+                Assert.Greater(original.worldBound.width, 0);
+                Assert.Less(original.worldBound.xMax, price.worldBound.xMin);
+                Assert.AreEqual(Color.white, price.resolvedStyle.color);
+                SavePreview(capture + "-discount");
+                if (trip.Type == 2)
+                {
+                    Submit(FFView.RequireClass<Button>(view, "transport-turbo"));
+                    yield return null;
+                    yield return null;
+                    Assert.AreEqual((trip.Cost * 2).ToString(), original.text);
+                    Assert.AreEqual((trip.Cost * 8 / 5).ToString(), price.text);
+                    Assert.False(go.enabledInHierarchy);
+                    SavePreview(capture + "-turbo");
+                }
+                Submit(FFView.RequireClass<Button>(view, "transport-close"));
+                Assert.False(ui.Windows.IsOpen);
+            }
+            foreach (var language in new[] { "ru", "en" })
+            {
+                ui.SetLanguage(language);
+                var entry = GameplayUiValidationData.Entry();
+                for (int slot = 0; slot < 3; slot++)
+                    GameplayInventoryTests.Item(entry.RawLoadData, 244 + slot * 12, 7, 185 + slot, 5);
+                session.SetWorld(entry);
+                int requests = 0;
+                session.Inventory.SetItemUser((slot, target) =>
+                {
+                    Assert.AreEqual((0, 0), (slot, target));
+                    requests++;
+                    return System.Threading.Tasks.Task.CompletedTask;
+                });
+                Assert.True(ui.Windows.Open(GameplayWindow.Inventory));
+                yield return null;
+                yield return null;
+                var slots = Enumerable.Range(0, 3).Select(i => ui.Windows.View.Q<Button>("inventory-slot-" + i)).ToArray();
+                var icons = slots.Select(s => FFView.RequireClass<Image>(s, "inventory-item-image").image).ToArray();
+                Assert.True(icons.All(icon => icon != null));
+                Assert.AreEqual(3, icons.Distinct().Count());
+                Submit(slots[0]);
+                yield return null;
+                yield return null;
+                var action = FFView.RequireClass<Button>(ui.ActiveInventoryDetail, "inventory-detail-action");
+                Assert.True(action.enabledInHierarchy);
+                SavePreview($"voucher-{language}-inventory");
+                Submit(action);
+                Assert.AreEqual(1, requests);
+                session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.TravelVouchers,
+                    ProtocolTravel.Words(1, 0, 7 | (185 << 16), 4, 0)));
+                Submit(slots[0]);
+                yield return null;
+                yield return null;
+                Assert.False(FFView.RequireClass<Button>(ui.ActiveInventoryDetail, "inventory-detail-action").enabledInHierarchy);
+                SavePreview($"voucher-{language}-active");
+                ui.Windows.Close();
+            }
         }
 
         [UnityTest]
@@ -6316,6 +7404,54 @@ namespace FFOne.Tests
             using var evt = NavigationSubmitEvent.GetPooled(); evt.target = button; button.SendEvent(evt);
         }
 
+        [UnityTest]
+        public IEnumerator NanoPortraitPausesAndRecoversItsRenderTarget()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var panel = CreateOffscreenPanel();
+            yield return panel.WaitForRoot();
+            var portrait = new Image { style = { width = 72, height = 160 } };
+            panel.Root.Add(portrait);
+            var stageOwner = new GameObject("Nano portrait lifecycle");
+            stageOwner.transform.SetParent(owner.transform, false);
+            var stage = stageOwner.AddComponent<GameplayNanoRenderStage>();
+            stage.Bind(0, portrait, GameplayUiCatalog.Load().Nano(1).NanoModelResource, 0);
+            float deadline = Time.realtimeSinceStartup + 20;
+            while (!portrait.image && Time.realtimeSinceStartup < deadline) yield return null;
+            var camera = stage.GetComponentInChildren<Camera>();
+            var animation = stage.GetComponentInChildren<Animation>();
+            var original = portrait.image as RenderTexture;
+            Assert.True(original && original.IsCreated());
+            Assert.True(camera && camera.enabled && camera.targetTexture == original);
+            Assert.True(animation && animation.enabled);
+
+            stage.enabled = false;
+            Assert.False(camera.enabled);
+            Assert.False(animation.enabled);
+            yield return null;
+            stage.enabled = true;
+            yield return null;
+            Assert.True(camera.enabled && animation.enabled);
+            Assert.AreSame(original, camera.targetTexture, "A normal pause must keep the allocated portrait.");
+
+            stageOwner.SetActive(false);
+            Assert.False(camera.enabled);
+            Assert.False(animation.enabled);
+            camera.targetTexture = null;
+            portrait.image = null;
+            original.Release();
+            stageOwner.SetActive(true);
+            Assert.False(camera.enabled, "Never render to the game window before a target is ready.");
+            yield return null;
+            var restored = portrait.image as RenderTexture;
+            Assert.True(restored && restored.IsCreated());
+            Assert.AreSame(restored, camera.targetTexture);
+            Assert.True(camera.enabled && animation.enabled);
+            Assert.That(stage.GetComponentsInChildren<Camera>().Length, Is.EqualTo(1));
+        }
+
         IEnumerator VerifyNanoPortraitPixels(VisualElement root)
         {
             var portraits = Enumerable.Range(0, 3).Select(i => root.Q<Image>($"nano-{i}-portrait")).ToArray();
@@ -6365,13 +7501,15 @@ namespace FFOne.Tests
             finally { RenderTexture.active = previous; Object.DestroyImmediate(image); }
         }
 
-        void SavePreview(string name)
+        void SavePreview(string name) => SavePreview(name, target.width, target.height);
+
+        void SavePreview(string name, int width, int height)
         {
             var previous = RenderTexture.active;
-            var image = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+            var image = new Texture2D(width, height, TextureFormat.RGBA32, false);
             try
             {
-                RenderTexture.active = target; image.ReadPixels(new Rect(0,0,target.width,target.height),0,0); image.Apply();
+                RenderTexture.active = target; image.ReadPixels(new Rect(0,target.height-height,width,height),0,0); image.Apply();
                 Assert.That(image.GetPixels32().Where((_,i) => i % 64 == 0).Select(c => (c.r,c.g,c.b,c.a)).Distinct().Count(), Is.GreaterThan(20));
                 Directory.CreateDirectory("Logs/GameplayUiPreview");
                 File.WriteAllBytes("Logs/GameplayUiPreview/" + name + ".png", image.EncodeToPNG());

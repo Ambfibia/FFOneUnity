@@ -34,6 +34,7 @@ namespace FFOne.World
 
         void SelectVehicleProfile(int id)
         {
+            vehicleMotion.ReleaseBody();
             vehicleProfile = motionProfiles.For(id);
             int speed = id > 0 ? GameplayUiCatalog.Load().Item(10, id)?.VehicleSpeed ?? 0 : 0;
             PersonalVehicleSpeed = vehicleProfile.Get(MotionField.TopSpeed, speed) / 100f;
@@ -52,7 +53,6 @@ namespace FFOne.World
                 touchingVehicleWall = false;
                 StopSlope();
                 vehicleMotion.Reset(mounted > 0 ? Velocity : default, Player.eulerAngles.y, vehicleProfile.Wheeled);
-                cameraInput.ResetVehicleFollow();
                 ConfigureVehicleEngine(mounted);
                 if (applied && (previous == 0) != (mounted == 0))
                     PlayMotionCue(avatar, mounted > 0 ? "vehicles/vehicle_geton" : "vehicles/vehicle_getoff", 1);
@@ -61,8 +61,21 @@ namespace FFOne.World
         internal float GroundSpeed(float forward, float runBlend = 1) =>
             BuffGroundSpeed(NativePlayerMotor.GroundSpeed(forward, runBlend, WalkSpeed, runSpeed), runBlend);
 
-        Vector3 HorizontalMovement(float side, float forward, float delta, bool grounded = true, float runBlend = 1, bool faceMovement = false)
+        PersonalVehicleMotion VehicleBody()
         {
+            if (!PersonalVehicleMounted || !vehicleProfile.Wheeled || !avatar.PersonalVehicleObject) return null;
+            var bounds = avatar.VehicleBounds;
+            if (bounds.size == Vector3.zero) return null;
+            float height = avatar.Head ? Player.InverseTransformPoint(avatar.Head.position).y + motor.radius : motor.height;
+            vehicleMotion.FitBody(motor, avatar.PersonalVehicleObject.transform, bounds, height,
+                vehicleProfile.Get(MotionField.CanJump, 1) > 0);
+            return vehicleMotion;
+        }
+
+        Vector3 HorizontalMovement(float side, float forward, float delta, out bool slopeAdjusted,
+            bool grounded = true, float runBlend = 1, bool faceMovement = false)
+        {
+            slopeAdjusted = false;
             if (!PersonalVehicleMounted)
             {
                 var heading = Quaternion.Euler(0, MovementYaw, 0) * new Vector3(side, 0, forward).normalized;
@@ -70,7 +83,11 @@ namespace FFOne.World
                 if (grounded && !Jumping && !chatFlight && heading.sqrMagnitude > 0 && walkingProfile != null &&
                     (walkingProfile.Has(MotionField.WalkUphill) || walkingProfile.Has(MotionField.WalkDownhill)) &&
                     NativePlayerMotor.ProbeGround(motor, motor.stepOffset + motor.skinWidth, out var support))
-                    speed *= walkingProfile.OnFootScale(support.normal, heading);
+                {
+                    float scale = walkingProfile.OnFootScale(support.normal, heading);
+                    speed *= scale;
+                    slopeAdjusted = !Mathf.Approximately(scale, 1);
+                }
                 return heading * speed;
             }
             var floor = Vector3.up;
@@ -110,7 +127,7 @@ namespace FFOne.World
         void ConfigureVehicleEngine(int id)
         {
             GameAudio.StopLoop(vehicleEngine);
-            if (id <= 0 || !Player) return;
+            if (id <= 0 || !Player || !isActiveAndEnabled) return;
             // GameFrame.LoadVehicle checks the local player's ID before starting the loop.
             var item = GameplayUiCatalog.Load().Item(10, id);
             engineGain = item?.VehicleEquipType == 1 ? .5f : 1;
@@ -140,7 +157,7 @@ namespace FFOne.World
 
         void PlayMotionCue(NativeAvatarPreview rider, string path, float pitch, Vector3? origin = null)
         {
-            if (!ownedRoot || !Player || !rider) return;
+            if (!isActiveAndEnabled || !ownedRoot || !Player || !rider || !rider.isActiveAndEnabled) return;
             var position = origin ?? rider.transform.position;
             bool local = rider == avatar;
             if (!local && !NativeCombatEffect.InAvatarSoundRange(Player, position)) return;
@@ -155,11 +172,14 @@ namespace FFOne.World
         internal Vector3 AcceptVehicleMotorStep(float side, float forward, float delta)
         {
             if (!PersonalVehicleMounted || !LocalReady || delta <= 0 || delta > .1f) throw new System.InvalidOperationException("Vehicle motor acceptance is not ready.");
-            var horizontal = HorizontalMovement(side, forward, delta, NativePlayerMotor.IsGrounded(motor, vertical)); var before = Player.position;
-            var flags = NativePlayerMotor.Step(motor, horizontal, ref vertical, ref jumpAge, delta, false, false);
+            var horizontal = HorizontalMovement(side, forward, delta, out _, NativePlayerMotor.IsGrounded(motor, vertical)); var before = Player.position;
+            var body = VehicleBody();
+            var flags = NativePlayerMotor.Step(motor, horizontal, ref vertical, ref jumpAge, delta, false, false, vehicle: body);
             if (ResolveVehicleImpact(flags)) horizontal = vehicleMotion.Momentum;
             Velocity = (Player.position - before) / delta;
-            if (PersonalVehicleMounted) Player.rotation = Quaternion.Euler(0, vehicleMotion.VisualHeading, 0);
+            if (PersonalVehicleMounted)
+                Player.rotation = Quaternion.Euler(0, vehicleMotion.Facing(Player.eulerAngles.y, vehicleProfile, delta,
+                    body != null ? motor : null), 0);
             float travel = vehicleMotion.Travel;
             MoveDirection = WorldCoordinates.Direction(0, travel);
             if (PersonalVehicleMounted) avatar.UpdateVehicleTravel(0, travel, true, false, delta);

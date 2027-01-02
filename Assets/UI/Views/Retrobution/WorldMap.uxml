@@ -1,7 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
   <Style src="../../Styles/GameplayTransport.uss" />
   <Style src="../../Styles/FFTheme.uss" />
-  <Style src="../../Styles/Retrobution.uss" />
+  <Style src="../../Styles/GameplayControls.uss" />
   <Style src="../../Styles/GameplayWorldMap.uss" />
   <Style src="../../Styles/RetrobutionScrollbars.uss" />
   <ui:Template name="WorldMapFilter" src="WorldMapFilter.uxml" />
@@ -107,7 +107,13 @@
   <ui:Label class="ff-label transport-route-name" picking-mode="Ignore" />
   <ui:Label class="ff-label transport-route-region" picking-mode="Ignore" />
   <ui:VisualElement class="transport-route-taros ff-artwork" picking-mode="Ignore" />
-  <ui:Label class="ff-label transport-route-fare" picking-mode="Ignore" />
+  <ui:VisualElement class="transport-prices" picking-mode="Ignore">
+    <ui:VisualElement class="transport-original-price transport-hidden" picking-mode="Ignore">
+      <ui:Label class="ff-label transport-original-fare" picking-mode="Ignore" />
+      <ui:VisualElement class="transport-price-strike" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:Label class="ff-label transport-route-fare" picking-mode="Ignore" />
+  </ui:VisualElement>
 </ui:Button>
 <ui:Image class="transport-marker" scale-mode="StretchToFill" picking-mode="Ignore" />
 </ui:UXML>

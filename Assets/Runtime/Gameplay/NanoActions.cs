@@ -111,7 +111,8 @@ namespace FFOne.Gameplay
             if (cancellation.IsCancellationRequested || !world || !session.Snapshot.IsActive) return;
             cooldowns.Start(nano.Id, skill.Id, skill.Cooldown, requested);
             // Recall and movement can complete without a NANO_SKILL_USE_SUCC packet.
-            world.LocalNano?.ShowSkill(nano.Id, skill.Id);
+            var companion = world.LocalNano;
+            if (companion) companion.ShowSkill(nano.Id, skill.Id);
             if (skill.MovementPower != null) world.LaunchNanoMovement(skill, slot);
         }
 

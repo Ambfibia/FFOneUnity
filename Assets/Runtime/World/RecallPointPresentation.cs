@@ -38,8 +38,7 @@ namespace FFOne.World
             {
                 // RXcom has neither GameIcon nor Bip01 Head. Preserve the exact
                 // original coroutine's root fallback, height offset and rotation.
-                next.transform.localPosition = Vector3.up * (definition.Height * .9f);
-                next.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                next.transform.SetLocalPositionAndRotation(Vector3.up * (definition.Height * .9f), Quaternion.Euler(90, 0, 0));
                 playback.Initialize(nextAssets, 1, view);
             }
             catch { TutorialEffectAssets.Release(next); nextAssets.Dispose(); throw; }

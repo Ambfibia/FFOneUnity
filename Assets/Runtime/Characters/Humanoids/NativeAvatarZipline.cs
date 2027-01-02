@@ -14,44 +14,67 @@ namespace FFOne.Content
         GameObject ziplineTrolley;
         NativeModelAssets.Request ziplineModel;
         Transform ziplineSocket;
-        bool ziplinePresentation;
-        bool launcherPresentation;
-        string RigRoot => actorGender == "male" ? "m" : "w";
-
-
         GameObject skywayMount;
         NativeModelAssets.Request skywayModel;
+        bool skywayPresentation, ziplinePresentation, launcherPresentation;
+        string RigRoot => actorGender == "male" ? "m" : "w";
+
+        void StartTraversalPose(string clip)
+        {
+            CancelEmote();
+            if (playerAnimation) playerAnimation.CancelUpperMotion();
+            PlayLocomotion(clip, true);
+        }
+
+        // A ride can outlive a disabled avatar or its current rig. The requests and
+        // their socket attachments belong only to the active rig.
+        void ResumeTraversal()
+        {
+            if (!isActiveAndEnabled || !actor) return;
+            if (skywayPresentation && skywayModel == null)
+            {
+                StartTraversalPose("mount1");
+                skywayModel = NativeModelAssets.LoadAsync("characters/player/traversal/item_broom_01/item_broom_01");
+                StartCoroutine(LoadSkywayMount(skywayModel));
+            }
+            if (ziplinePresentation && ziplineModel == null)
+            {
+                StartTraversalPose("ropedown");
+                ziplineModel = NativeModelAssets.LoadAsync(ZiplineModel);
+                StartCoroutine(LoadZiplineTrolley(ziplineModel));
+            }
+        }
+
+        void ClearSkywayMount()
+        {
+            if (skywayMount) { skywayMount.SetActive(false); Release(skywayMount); }
+            skywayMount = null;
+            skywayModel?.Dispose();
+            skywayModel = null;
+        }
 
         internal void SetSkywayPresentation(bool active)
         {
-            if (!active)
-            {
-                if (skywayMount) { skywayMount.SetActive(false); Release(skywayMount); }
-                skywayMount = null;
-                if (skywayModel == null) return;
-                skywayModel.Dispose();
-                skywayModel = null;
-                RefreshWeaponVisibility();
-                playerAnimation?.ResetLocomotion();
-                return;
-            }
-            if (skywayModel != null || !isActiveAndEnabled) return;
-            CancelEmote();
-            playerAnimation?.CancelUpperMotion();
-            PlayLocomotion("mount1", true);
-            skywayModel = NativeModelAssets.LoadAsync("characters/player/traversal/item_broom_01/item_broom_01");
+            if (active == skywayPresentation) return;
+            skywayPresentation = active;
             RefreshWeaponVisibility();
-            StartCoroutine(LoadSkywayMount(skywayModel));
+            if (active) ResumeTraversal();
+            else
+            {
+                ClearSkywayMount();
+                if (playerAnimation) playerAnimation.ResetLocomotion();
+            }
         }
 
         IEnumerator LoadSkywayMount(NativeModelAssets.Request request)
         {
             yield return request;
-            if (request != skywayModel) yield break;
+            if (!this || !isActiveAndEnabled || request != skywayModel) yield break;
             const string path = "/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 Broomstick";
-            if (request.asset is not GameObject prefab || actorBones == null ||
-                !actorBones.TryGetValue(RigRoot + path, out var socket))
+            if (request.asset is not GameObject prefab || !prefab || actorBones == null ||
+                !actorBones.TryGetValue(RigRoot + path, out var socket) || !socket)
             {
+                ClearSkywayMount();
                 Debug.LogWarning("Missing Monkey Skyway mount or Broomstick socket.", this);
                 yield break;
             }
@@ -73,13 +96,8 @@ namespace FFOne.Content
             if (launcherPresentation == active) return;
             launcherPresentation = active;
             RefreshWeaponVisibility();
-            if (active)
-            {
-                CancelEmote();
-                playerAnimation?.CancelUpperMotion();
-                PlayLocomotion("luncher", true);
-            }
-            else playerAnimation?.ResetLocomotion();
+            if (active) StartTraversalPose("luncher");
+            else if (playerAnimation) playerAnimation.ResetLocomotion();
         }
 
         internal void SetZiplinePresentation(bool active)
@@ -87,29 +105,22 @@ namespace FFOne.Content
             if (active == ziplinePresentation) return;
             ziplinePresentation = active;
             RefreshWeaponVisibility();
-            if (!active)
+            if (active) ResumeTraversal();
+            else
             {
                 ClearZiplineTrolley();
-                playerAnimation?.ResetLocomotion();
-                return;
-            }
-            CancelEmote();
-            playerAnimation?.CancelUpperMotion();
-            PlayLocomotion("ropedown", true);
-            if (isActiveAndEnabled)
-            {
-                ziplineModel = NativeModelAssets.LoadAsync(ZiplineModel);
-                StartCoroutine(LoadZiplineTrolley(ziplineModel));
+                if (playerAnimation) playerAnimation.ResetLocomotion();
             }
         }
 
         IEnumerator LoadZiplineTrolley(NativeModelAssets.Request request)
         {
             yield return request;
-            if (!ziplinePresentation || ziplineModel != request || actorBones == null) yield break;
-            if (request.asset is not GameObject prefab ||
-                !actorBones.TryGetValue(RigRoot + RightWeaponSocket, out ziplineSocket))
+            if (!this || !isActiveAndEnabled || request != ziplineModel) yield break;
+            if (request.asset is not GameObject prefab || !prefab || actorBones == null ||
+                !actorBones.TryGetValue(RigRoot + RightWeaponSocket, out ziplineSocket) || !ziplineSocket)
             {
+                ClearZiplineTrolley();
                 Debug.LogWarning("Missing published zipline trolley or attachment socket.", this);
                 yield break;
             }

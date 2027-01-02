@@ -1,0 +1,53 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="../../UI/Styles/FFTheme.uss" />
+    <Style src="../../UI/Styles/RetrobutionScrollbars.uss" />
+    <Style src="../../UI/Styles/GameplayAdmin.uss" />
+    <Style src="AuthoringWindow.uss" />
+    <Style src="../../UI/Styles/FFDropdown.uss" />
+    <Style src="TextWindow.uss" />
+    <ui:VisualElement class="ff-admin-window author texts">
+        <ui:VisualElement class="ff-admin-line ff-admin-header author-head">
+            <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
+            <ui:Label class="ff-label ff-admin-title author-title" text="Редактор строк" />
+            <ui:Button class="ff-button ff-admin-switch author-more" text="Ещё" tooltip="Создать ключ, импортировать правки или перечитать данные" />
+        </ui:VisualElement>
+        <ui:VisualElement class="author-tools">
+            <ui:VisualElement class="ff-admin-line text-preview text-hidden">
+                <ui:Button class="ff-button ff-button--primary text-accept" text="Принять правки" />
+                <ui:Button class="ff-button ff-button--primary text-cancel" text="Отмена" />
+            </ui:VisualElement>
+            <ui:DropdownField class="ff-dropdown text-mode" label="Режимы поиска" />
+            <ui:DropdownField class="ff-dropdown text-filter" label="Фильтр" tooltip="Строгий ищет целые слова, расслабленный — любые совпадения" />
+            <ui:Button class="ff-button ff-button--primary text-find" text="Найти" tooltip="Поиск внутри выборки  ·  Ctrl+F" />
+            <ui:Toggle class="text-replace" text="Автозамена" tooltip="Изменить все строки с тем же текстом в противоположной колонке, включая строки вне выборки" />
+            <ui:Button class="ff-button ff-button--primary author-save" text="Сохранить" tooltip="Записать в игру и ToSer/FFOne_Localization.json  ·  Ctrl+S" />
+            <ui:Toggle class="text-auto" text="Автосохранение" tooltip="Сохранять при завершении редактирования каждой строки" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line text-query">
+            <ui:TextField class="ff-input author-search" placeholder-text="Поиск по тексту EN / RU" />
+            <ui:Button class="ff-button ff-admin-close text-clear" tooltip="Очистить поиск" />
+            <ui:Label class="ff-admin-meta author-count" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line text-popup text-hidden">
+            <ui:TextField class="ff-input text-needle" placeholder-text="Найти в текущей выборке" />
+            <ui:Button class="ff-button ff-button--primary text-next" text="Найти" tooltip="Следующая строка  ·  Enter или F3" />
+            <ui:Button class="ff-button ff-admin-close text-close" tooltip="Закрыть  ·  Esc" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line text-create text-hidden">
+            <ui:TextField class="ff-input text-key" placeholder-text="Новый ключ локализации" />
+            <ui:Button class="ff-button ff-button--primary text-add" text="+ Ключ" />
+            <ui:Button class="ff-button ff-admin-close text-dismiss" tooltip="Закрыть" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-body author-workspace">
+            <ui:VisualElement class="text-head">
+                <ui:Button class="ff-button text-icon" text="Иконка" tooltip="Вернуть исходный порядок" />
+                <ui:Button class="ff-button text-column text-en" text="Текст на английском" />
+                <ui:VisualElement class="text-divider" tooltip="Перетащите для изменения ширины столбцов. Двойной щелчок выравнивает ширину." />
+                <ui:Button class="ff-button text-column text-ru" text="Текст на русском" />
+            </ui:VisualElement>
+            <ui:ListView class="author-list retro-scrollbar" selection-type="None" virtualization-method="DynamicHeight" fixed-item-height="50" />
+            <ui:Label class="ff-admin-empty text-empty text-hidden" text="Совпадений нет" />
+        </ui:VisualElement>
+        <ui:Label class="ff-admin-status author-status" enable-rich-text="false" />
+    </ui:VisualElement>
+</ui:UXML>

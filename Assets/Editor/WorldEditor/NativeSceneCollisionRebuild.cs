@@ -105,12 +105,13 @@ namespace FFOne.Editor
                         // Only the position/index streams participate in physics.
                         // Do not copy visual materials, UVs or stale cooking data.
                         mesh = new Mesh { name = "Native collision " + source.name, indexFormat = source.indexFormat };
+                        owned.Add(mesh);
                         mesh.vertices = source.vertices;
                         mesh.triangles = source.triangles;
                         mesh.RecalculateBounds();
                         NativeCollisionMeshRefinement.Refine(mesh);
                         mesh.SetPreBakeCollisionMesh(isConvex: collider.convex, preBake: true);
-                        meshes.Add(key, mesh); owned.Add(mesh);
+                        meshes.Add(key, mesh);
                     }
                     // Keep authored transforms, material, activation, trigger and
                     // behaviour bindings. Never match geometry by proximity.

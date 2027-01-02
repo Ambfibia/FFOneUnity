@@ -1,13 +1,15 @@
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace FFOne.World
 {
-    // Animation and race glow can modify the same renderer. Its instances live with it.
-    [DisallowMultipleComponent]
+    // Editor previews also clone materials. Only this passive owner needs the destroy callback.
+    [ExecuteAlways, DisallowMultipleComponent]
     internal sealed class WorldRendererMaterials : MonoBehaviour
     {
         Renderer target;
+        GeneratedRenderResources inactiveOwner;
         Material[] originals, instances;
 
         internal static Material[] For(Renderer renderer)
@@ -21,8 +23,15 @@ namespace FFOne.World
                 owner.target = renderer;
                 owner.originals = renderer.sharedMaterials;
                 owner.instances = new Material[owner.originals.Length];
+                // A never-activated preview may skip this component's OnDestroy.
+                if (!renderer.gameObject.activeInHierarchy)
+                    owner.inactiveOwner = GeneratedRenderResources.For(renderer.gameObject);
                 for (int i = 0; i < owner.instances.Length; i++)
-                    if (owner.originals[i]) owner.instances[i] = new Material(owner.originals[i]);
+                {
+                    if (!owner.originals[i]) continue;
+                    owner.instances[i] = new Material(owner.originals[i]);
+                    if (owner.inactiveOwner) owner.inactiveOwner.Own(owner.instances[i]);
+                }
                 renderer.sharedMaterials = owner.instances;
             }
             return owner.instances;
@@ -32,7 +41,11 @@ namespace FFOne.World
         {
             if (instances == null) return;
             if (target) target.sharedMaterials = originals;
-            foreach (var material in instances) CoreUtils.Destroy(material);
+            foreach (var material in instances)
+            {
+                if (inactiveOwner) inactiveOwner.Release(material);
+                else CoreUtils.Destroy(material);
+            }
             instances = null;
         }
     }

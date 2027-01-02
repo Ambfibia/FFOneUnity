@@ -37,12 +37,30 @@ namespace FFOne.UI
         readonly float[] waveform = new float[2048];
         int skillTarget;
 
+        WorldNanoCompanion observedCompanion;
+        readonly List<NanoAudioSourceTap> taps = new();
+
         void BeginPresentationChecks()
         {
-            Check(Companion, "inactive companion owner ready for actual presentation events");
-            Companion.AudioStarted += ObserveAudio;
-            Companion.EffectSpawned += ObserveEffect;
+            observedCompanion = Companion;
+            Check(observedCompanion, "inactive companion owner ready for actual presentation events");
+            observedCompanion.AudioStarted += ObserveAudio;
+            observedCompanion.EffectSpawned += ObserveEffect;
             frontend.NetworkEventReceived += ObserveSkill;
+        }
+
+        void OnDestroy()
+        {
+            if (keyboard != null && keyboard.added) UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
+            if (frontend) frontend.NetworkEventReceived -= ObserveSkill;
+            if (observedCompanion)
+            {
+                observedCompanion.AudioStarted -= ObserveAudio;
+                observedCompanion.EffectSpawned -= ObserveEffect;
+            }
+            foreach (var tap in taps)
+                if (tap) { tap.Recording = null; Destroy(tap); }
+            audioCues.Clear();
         }
 
         void ArmPresentation(string phase, int nano)
@@ -107,7 +125,11 @@ namespace FFOne.UI
             // Each concurrent cue has an isolated emitter. The filter only copies mixer data.
             if (source.GetComponents<AudioSource>().Length == 1)
             {
-                if (!tap) tap = source.gameObject.AddComponent<NanoAudioSourceTap>();
+                if (!tap)
+                {
+                    tap = source.gameObject.AddComponent<NanoAudioSourceTap>();
+                    taps.Add(tap);
+                }
                 tap.Recording = recording;
             }
         }
@@ -120,9 +142,7 @@ namespace FFOne.UI
                 if (!cue.Source || !cue.Source.isPlaying || cue.Source.mute) continue;
                 if (owner && presentation.Phase == "spawn" && cue.CameraTurns < 6 && VoiceMatches(cue, presentation))
                 {
-                    // Resolve the normal follow pose first so each alternating turn
-                    // moves the actual audio listener by 170 degrees in one frame.
-                    World.ResolveCameraFrame();
+                    // The follow camera has positioned the listener for this frame.
                     World.View.transform.RotateAround(subject.position, Vector3.up, cue.CameraTurns % 2 == 0 ? 85 : -85);
                     cue.CameraTurns++;
                 }

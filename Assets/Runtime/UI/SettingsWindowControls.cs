@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
@@ -400,8 +403,111 @@ namespace FFOne.UI
             GoBack();
             e.StopImmediatePropagation();
         }
+        VisualElement compassShield;
+        internal string CompassFile { get; set; } = Path.Combine(Path.GetDirectoryName(Application.dataPath), "CompassPriorities.txt");
+
+        void BindCompassPriorities()
+        {
+            const string path = "compass_priorities";
+            var template = FFView.RequireClass<TemplateContainer>(window, "option-compass-cell-template").templateSource;
+            compassShield = FFView.RequireClass<VisualElement>(popup, "option-compass-shield");
+            var grid = FFView.RequireClass<VisualElement>(compassShield, "option-compass-grid");
+            var fields = new List<(string key, TextField input)>();
+            var open = B("compass-priorities");
+            var cancel = B("cancel-compass");
+            var feedback = FFView.RequireClass<Label>(compassShield, "option-compass-feedback");
+            var export = B("export-compass");
+            var import = B("import-compass");
+            export.tooltip = import.tooltip = CompassFile;
+            export.clicked += () => Transfer(true);
+            import.clicked += () => Transfer(false);
+            open.clicked += () =>
+            {
+                if (modalOpen || !window.ClassListContains("option-has-admin")) return;
+                if (fields.Count == 0)
+                {
+                    foreach (int icon in GameplayCompass.IconOrder)
+                    {
+                        var cell = template.Instantiate();
+                        var image = FFView.RequireClass<Image>(cell, "option-compass-icon");
+                        image.image = FFWidgets.Texture(GameplayUiController.MinimapIconRoute(icon));
+                        var input = FFView.RequireClass<TextField>(cell, "option-compass-priority");
+                        new PadQuantity(input, 0, int.MaxValue);
+                        input.RegisterValueChangedCallback(_ => input.RemoveFromClassList("option-compass-invalid"));
+                        fields.Add((icon.ToString(), input));
+                        grid.Add(cell);
+                    }
+                }
+                EndCapture();
+                modalOpen = true;
+                popupFocus = open;
+                Fill(Preferences.Draft[path]);
+                feedback.text = "";
+                compassShield.AddToClassList("option-compass-open");
+                compassShield.schedule.Execute(() =>
+                {
+                    if (compassShield.ClassListContains("option-compass-open")) fields[0].input.Focus();
+                });
+            };
+            cancel.clicked += DismissPopup;
+            B("reset-compass").clicked += () => Fill(GameplayCompass.DefaultPriorities());
+            B("keep-compass").clicked += () =>
+            {
+                if (!TryRead(out var values)) return;
+                Preferences.Set(path, values);
+                DismissPopup();
+                Refresh();
+            };
+
+            void Transfer(bool write)
+            {
+                string file = CompassFile;
+                try
+                {
+                    if (write)
+                    {
+                        if (!TryRead(out var values)) return;
+                        File.WriteAllText(file, values.ToString());
+                    }
+                    else Fill(Preferences.ReadCompass(file));
+                    feedback.text = write ? T("ui.motion.exported", "Saved to ") + file :
+                        T("ui.transfer.preview", "Loaded. Press OK to keep the values.");
+                }
+                catch (Exception)
+                {
+                    feedback.text = T("ui.transfer.error", "Check the file and permissions.") + " " + file;
+                }
+            }
+
+            bool TryRead(out JObject values)
+            {
+                values = new JObject();
+                foreach (var (key, input) in fields)
+                {
+                    if (!int.TryParse(input.value, out int priority) || priority < 0)
+                    {
+                        input.AddToClassList("option-compass-invalid");
+                        input.Focus();
+                        return false;
+                    }
+                    values[key] = priority;
+                }
+                return true;
+            }
+
+            void Fill(JToken priorities)
+            {
+                foreach (var (key, input) in fields)
+                {
+                    input.RemoveFromClassList("option-compass-invalid");
+                    input.SetValueWithoutNotify(priorities[key].ToString());
+                }
+            }
+        }
+
         ColorPalette colorPalette;
-        internal VisualElement ActivePalette => colorPalette?.ActiveView;
+        internal VisualElement ActiveDialog => compassShield.ClassListContains("option-compass-open")
+            ? compassShield : colorPalette?.ActiveView;
         internal void GoBack()
         {
             if (modalOpen) DismissPopup();

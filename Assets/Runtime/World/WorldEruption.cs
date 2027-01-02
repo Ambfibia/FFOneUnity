@@ -18,7 +18,7 @@ namespace FFOne.World
             int npc = Protocol0104.Read32(payload, 0), style = Protocol0104.Read16(payload, 6);
             if (style < 0 || style >= CorruptionSounds.Length) throw new ProtocolException("Unknown corruption style.");
             CancelEruption(npc);
-            var caster = Replicas?.FindNpc(npc);
+            var caster = Replicas ? Replicas.FindNpc(npc) : null;
             if (!caster || caster.Definition == null) return;
             var center = Link(caster.transform, "center");
             var group = new GameObject("Corruption warning " + npc);
@@ -47,7 +47,7 @@ namespace FFOne.World
             if (frame.PacketType == 0x31000020) Protocol0104.RequireSize(p, 20);
             else if (p == null || p.Length < 28) throw new ProtocolException("Missing NPC skill hit header.");
             int npc = Protocol0104.Read32(p, 0), skill = Protocol0104.Read16(p, 4);
-            var caster = Replicas?.FindNpc(npc);
+            var caster = Replicas ? Replicas.FindNpc(npc) : null;
             if (!caster || caster.Definition == null || skill <= 0 || caster.Definition.EruptionSkill != skill) return;
             var point = WorldCoordinates.FromServer(Protocol0104.Read32(p, 8), Protocol0104.Read32(p, 12), Protocol0104.Read32(p, 16));
             CancelEruption(npc);

@@ -52,7 +52,7 @@ Shader "FFOne/NativeWorld"
         float _AvatarVisibility, _DstBlend, _ZWrite, _ReliefDepth, _FoliageWind;
         CBUFFER_END
         #include "StationMotion.hlsl"
-        float4 _FFWorldFog, _FFWorldAmbienceLight, _FFGrassWind;
+        float4 _FFWorldFog, _FFWorldAmbienceLight, _FFFoliageWind;
         float _FFOneToonObjects;
         UNITY_INSTANCING_BUFFER_START(FFWorldRange)
             UNITY_DEFINE_INSTANCED_PROP(float4, _FFObjectRange)
@@ -70,13 +70,13 @@ Shader "FFOne/NativeWorld"
             UNITY_SETUP_INSTANCE_ID(input);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
             float3 world=TransformObjectToWorld(input.positionOS.xyz);
-            if (_FoliageWind > 0 && _FFGrassWind.z > .5)
+            if (_FoliageWind > 0)
             {
                 // Shrub stems stay planted. Tree crowns share their trunk's pivot.
                 float bend = saturate(abs(world.y - GetObjectToWorldMatrix()._m13) * 1.5);
                 float phase = dot(world.xz, float2(.63, .37)) + world.y * .48;
                 float wave = sin(phase - 2.2 * _Time.y) + .35 * sin(phase * 2.4 - 3.8 * _Time.y);
-                world.xz += _FFGrassWind.xy * (_FoliageWind * bend * (.012 + .009 * wave));
+                world.xz += _FFFoliageWind.xz * (_FoliageWind * bend * (.012 + .009 * wave));
             }
             output.positionWS = world;
             output.positionCS = TransformWorldToHClip(world);
@@ -210,7 +210,8 @@ Shader "FFOne/NativeWorld"
         {
             Name "Source surface or cutout depth"
             Tags { "LightMode"="UniversalForwardOnly" }
-            Stencil { Ref 1 WriteMask 3 Comp Always Pass Replace }
+            // Only depth writers own a contour. A glow over terrain must leave its stencil intact.
+            Stencil { Ref 1 WriteMask [_ZWrite] Comp Always Pass Replace }
             Blend [_SrcBlend] [_DstBlend]
             ZWrite [_ZWrite]
             Cull [_Cull]

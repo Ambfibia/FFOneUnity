@@ -26,7 +26,7 @@ namespace FFOne.UI
         internal bool LiveFrontendReady => frontendInitialized;
         internal async Task LiveMoveTo(int x, int y, int z)
         {
-            ApplyServerRelocation(networkWorld?.MapNumber ?? 0, x, y, z);
+            ApplyServerRelocation(networkWorld ? networkWorld.MapNumber : 0, x, y, z);
             await Session.SendMovementAsync(x, y, z, 0, 0, 0, 0, 0, 0, true);
         }
         internal async Task LiveLogin(int port)
@@ -44,14 +44,15 @@ namespace FFOne.UI
                 await ShowSelectionAsync(); SelectRosterSlot(1); await EnterSelectedWorldAsync();
             }
             var destination = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
-            destination.Create();
+            var cameraTarget = new UiSmokeCapture.CameraTarget();
             try
             {
+                destination.Create();
                 var entry = Enter();
                 while (!entry.IsCompleted)
                 {
                     await Task.Yield();
-                    if (networkWorld && networkWorld.View && !networkWorld.View.targetTexture) networkWorld.View.targetTexture = destination;
+                    if (networkWorld && networkWorld.View && !networkWorld.View.targetTexture) cameraTarget.Bind(networkWorld.View, destination);
                     foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Exclude))
                     {
                         if (!camera.enabled || !camera.targetTexture) continue;
@@ -63,7 +64,7 @@ namespace FFOne.UI
             }
             finally
             {
-                if (networkWorld && networkWorld.View && networkWorld.View.targetTexture == destination) networkWorld.View.targetTexture = null;
+                cameraTarget.Restore();
                 destination.Release(); Destroy(destination);
             }
         }
@@ -85,6 +86,7 @@ namespace FFOne.UI
     {
         FrontendController frontend;
         FusionClient peer;
+        readonly UiSmokeCapture.CameraTarget worldTarget = new();
         RenderTexture worldTexture, uiTexture;
         PanelSettings panel;
         bool finished;
@@ -115,6 +117,7 @@ namespace FFOne.UI
                 bool barberFaces = Environment.GetCommandLineArgs().Contains("--live-barber-faces");
                 if (barberFaces) await CreateFaceRoster(endpoint.Port);
                 await frontend.LiveLogin(endpoint.Port);
+                if (!this || !isActiveAndEnabled) return;
                 frontend.NetworkEventReceived += Observe;
                 Check(frontend.Session.IsWorldLoaded && frontend.LiveState.Snapshot.IsActive, "real login and world load drive the gameplay HUD");
                 if (Environment.GetCommandLineArgs().Contains("--live-barber"))
@@ -304,7 +307,7 @@ namespace FFOne.UI
             UiSmokeLaunch.VerifyLocale(frontend, uiTexture);
             panel = frontend.CreateCapturePanel(uiTexture);
             worldTexture = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32); worldTexture.Create();
-            frontend.LiveWorld.View.targetTexture = worldTexture;
+            worldTarget.Bind(frontend.LiveWorld.View, worldTexture);
         }
         void Observe(NetworkEvent value)
         { if (value.IsShard && value.Kind == NetworkEventKind.Packet) received.Add(value.Frame.PacketType); }
@@ -651,15 +654,23 @@ namespace FFOne.UI
             Capture(uiTexture, "group-reward", worldTexture);
         }
 
+        readonly WorldCastBuffer interactionHits = new();
+
+        RaycastHit InteractionFloor(Vector3 point, float distance, Transform player)
+        {
+            var ray = new Ray(point + Vector3.up * 2, Vector3.down);
+            foreach (var hit in interactionHits.Ray(ray, distance, QueryTriggerInteraction.Ignore, sorted: true))
+                if (hit.normal.y >= .6f && !hit.collider.transform.IsChildOf(player)) return hit;
+            return default;
+        }
+
         async Task StagePlayerInteractionAim(NetworkWorldController world, NetworkEntityView remote)
         {
             Physics.SyncTransforms();
             var feet = remote.transform.position;
             // The headless peer has no motor. Place it on the scene's floor
             // instead of treating the database spawn height as a landing surface.
-            var support = Physics.RaycastAll(feet + Vector3.up * 2, Vector3.down, 5, ~(1 << 31), QueryTriggerInteraction.Ignore)
-                .Where(hit => hit.normal.y >= .6f && !hit.collider.transform.IsChildOf(world.Player))
-                .OrderBy(hit => hit.distance).FirstOrDefault();
+            var support = InteractionFloor(feet, 5, world.Player);
             Check(support.collider, "the scene has a walkable surface below the peer");
             var landing = WorldCoordinates.ToServer(support.point + Vector3.up * .05f);
             await peer.SendMovementAsync(landing.x, landing.y, landing.z, 90, 0, 0, 0, 0, 0, true);
@@ -672,9 +683,7 @@ namespace FFOne.UI
             {
                 var side = Quaternion.Euler(0, step * 45, 0) * Vector3.forward;
                 var candidate = feet + side * 2.5f;
-                var floor = Physics.RaycastAll(candidate + Vector3.up * 2, Vector3.down, 4, ~(1 << 31), QueryTriggerInteraction.Ignore)
-                    .Where(hit => hit.normal.y >= .6f && !hit.collider.transform.IsChildOf(world.Player))
-                    .OrderBy(hit => hit.distance).FirstOrDefault();
+                var floor = InteractionFloor(candidate, 4, world.Player);
                 if (!floor.collider) continue;
                 var stance = floor.point + Vector3.up * .05f;
                 var cameraPosition = stance + Vector3.up * 2.15f + side * 2.6f + Vector3.Cross(side, Vector3.up) * 1.6f;
@@ -696,13 +705,15 @@ namespace FFOne.UI
             throw new InvalidOperationException("No nearby clear authored floor and camera ray for player interaction. " + PlayerInteractionRay(world));
         }
 
-        static string PlayerInteractionRay(NetworkWorldController world)
+        string PlayerInteractionRay(NetworkWorldController world)
         {
             var ray = world.View.ViewportPointToRay(new Vector3(.5f, .5f));
-            var colliders = Physics.RaycastAll(ray, 10, ~(1 << 31), QueryTriggerInteraction.Collide)
-                .OrderBy(hit => hit.distance).Take(6).Select(hit => $"{hit.collider.name} at {hit.distance:F2}");
+            var hits = interactionHits.Ray(ray, 10, QueryTriggerInteraction.Collide, sorted: true);
+            var colliders = new string[Math.Min(hits.Length, 6)];
+            for (int i = 0; i < colliders.Length; i++)
+                colliders[i] = $"{hits[i].collider.name} at {hits[i].distance:F2}";
             var target = world.Target();
-            return $"camera={world.View.transform.position}, player={world.Player.position}, target={target?.name ?? "none"}, hits={string.Join(", ", colliders)}";
+            return $"camera={world.View.transform.position}, player={world.Player.position}, target={(target ? target.name : "none")}, hits={string.Join(", ", colliders)}";
         }
 
         void ConfirmQuantity()
@@ -1414,8 +1425,12 @@ namespace FFOne.UI
                             string texture = $"{(male ? "m" : "f")}_face_{(numbered ? "008" : "007")}_{(char)('a' + eye - 1)}";
                             var model = preview.DraftCamera.transform.parent.GetComponentInChildren<FFOne.Content.NativeAvatarPreview>();
                             Check(model.GetComponentsInChildren<SkinnedMeshRenderer>().Where(r => r.enabled)
-                                .SelectMany(r => r.sharedMaterials).Any(mat => mat && mat.HasProperty("_MainTex") &&
-                                    mat.GetTexture("_MainTex")?.name == texture),
+                                .SelectMany(r => r.sharedMaterials).Any(mat =>
+                                {
+                                    if (!mat || !mat.HasProperty("_MainTex")) return false;
+                                    var main = mat.GetTexture("_MainTex");
+                                    return main && main.name == texture;
+                                }),
                                 "the mirror uses the selected eye texture: " + texture);
                             Check(Total() == (male ? 100 : 700) + (eye == 1 ? 0 : 50),
                                 $"face {id} eye {eye} has the correct price");
@@ -1725,29 +1740,15 @@ namespace FFOne.UI
         { if (!valid) throw new InvalidOperationException(description); checks.Add(description); Debug.Log("LIVE CHECK: " + description); }
         void Capture(RenderTexture texture, string name, RenderTexture background = null)
         {
-            var image = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false); var previous = RenderTexture.active;
+            var image = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
             try
             {
-                RenderTexture.active = texture; image.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0); image.Apply();
-                if (background)
-                {
-                    var ui = image.GetPixels();
-                    RenderTexture.active = background;
-                    image.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0); image.Apply();
-                    var scene = image.GetPixels();
-                    // UI Toolkit writes premultiplied color into the panel texture.
-                    for (int i = 0; i < scene.Length; i++)
-                    {
-                        scene[i] = ui[i] + scene[i] * (1 - ui[i].a);
-                        scene[i].a = 1;
-                    }
-                    image.SetPixels(scene); image.Apply();
-                }
+                UiSmokeCapture.Read(image, texture, background);
                 int colors = image.GetPixels32().Where((_, i) => i % 32 == 0).Select(c => (c.r, c.g, c.b)).Distinct().Count();
                 Check(colors > 20, name + " has rendered pixels (" + colors + " colors)");
                 File.WriteAllBytes(Path.Combine(directory, name + ".png"), image.EncodeToPNG());
             }
-            finally { RenderTexture.active = previous; Destroy(image); }
+            finally { Destroy(image); }
         }
         void Write(bool passed, string error)
         {
@@ -1757,11 +1758,17 @@ namespace FFOne.UI
         }
         void OnDestroy()
         {
-            if (frontend) frontend.NetworkEventReceived -= Observe;
+            if (frontend)
+            {
+                frontend.NetworkEventReceived -= Observe;
+                var world = frontend.LiveWorld;
+                if (world && world.Replicas) world.Replicas.ContentError -= contentErrors.Add;
+            }
             peer?.Dispose();
+            worldTarget.Restore();
+            FrontendController.ReleaseCapturePanel(frontend, panel);
             if (worldTexture) { worldTexture.Release(); Destroy(worldTexture); }
             if (uiTexture) { uiTexture.Release(); Destroy(uiTexture); }
-            if (panel) Destroy(panel);
         }
     }
 }

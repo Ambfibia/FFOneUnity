@@ -1,0 +1,588 @@
+/* Shared gameplay controls. Each view owns its layout and interaction bindings. */
+.retro-screen { position:absolute; left:0; top:0; right:0; bottom:0; overflow:hidden; }
+.retro-control { position:absolute; margin:0; padding:0; border-width:0; border-radius:0; background-color:rgba(0,0,0,0); flex-shrink:0; }
+.retro-background { position:absolute; left:0; top:0; right:0; bottom:0; -unity-background-scale-mode:stretch-to-fill; }
+.retro-text { position:absolute; margin:0; padding:0; border-width:0; }
+
+/* fusionfallinvenskin / button */
+.retro-style-08d1243537d25304 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-08d1243537d25304:focus > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-08d1243537d25304:hover > .retro-background { background-image:url('../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png'); }
+.retro-style-08d1243537d25304:active > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-08d1243537d25304 > .retro-text { left:6px; right:6px; top:3px; bottom:3px; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(230,230,230,1); }
+.retro-style-08d1243537d25304:focus > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-08d1243537d25304:hover > .retro-text { color:rgba(59,118,255,1); }
+.retro-style-08d1243537d25304:active > .retro-text { color:rgba(230,230,230,1); }
+
+/* fusionfallinvenskin / closebut */
+.retro-style-8c59bd48388d3b39 > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-8c59bd48388d3b39:focus > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-8c59bd48388d3b39:hover > .retro-background { background-image:url('../Artwork/en/shared/4227638df995a253af235589.png'); }
+.retro-style-8c59bd48388d3b39:active > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-8c59bd48388d3b39 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:upper-left; white-space:nowrap; overflow:visible; color:rgba(0,0,0,1); }
+
+/* fusionfallinvenskin / trashbut */
+.retro-style-cd3897e5dac4c7de > .retro-background { background-image:url('../Artwork/en/shared/98eae72bfd6f04fb13e53b21.png'); }
+.retro-style-cd3897e5dac4c7de:focus > .retro-background { background-image:url('../Artwork/en/shared/98eae72bfd6f04fb13e53b21.png'); }
+.retro-style-cd3897e5dac4c7de:hover > .retro-background { background-image:url('../Artwork/en/shared/83f9a143320cfffc8cbf2d10.png'); }
+.retro-style-cd3897e5dac4c7de:active > .retro-background { background-image:url('../Artwork/en/shared/98eae72bfd6f04fb13e53b21.png'); }
+.retro-style-cd3897e5dac4c7de > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:upper-left; white-space:nowrap; overflow:visible; color:rgba(0,0,0,1); }
+
+/* fusionfallinvenskin / slotbox */
+.retro-style-33e4d519281e21ab > .retro-background { background-image:url('../Artwork/en/shared/8ce7a38805f41638c3efdbe5.png'); }
+
+/* fusionfallinvenskin / slotboxempty */
+.retro-style-63248d0ae245f8ca > .retro-background { background-image:url('../Artwork/en/shared/4d4f89fe7c1524f33fb3dbcf.png'); }
+
+/* fusionfallinvenskin / shadow */
+.retro-style-3f9687c5ea00842c > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:0; -unity-slice-right:0; -unity-slice-top:32; -unity-slice-bottom:32; background-image:url('../Artwork/en/shared/d9b1db93db1bbdd8ad3792c1.png'); }
+
+/* fusionfallinvenskin / popuptag */
+.retro-style-2bc5d862fece3e93 > .retro-background { background-image:url('../Artwork/en/shared/79d51bf87e341cedc8e764d8.png'); }
+
+/* fusionfallinvenskin / p2parea */
+.retro-style-4bbb52b784f94893 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:4; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/b211e0d7f1d98602eca3e548.png'); }
+
+/* fusionfallinvenskin / p2pchatbox */
+.retro-style-a1c04f70b0fe9af0 > .retro-background { background-image:url('../Artwork/en/shared/0783c9c15efbceb5efe6e0f9.png'); }
+
+/* fusionfallinvenskin / vendorlistback */
+.retro-style-64e4af365158dd7d > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:14; -unity-slice-bottom:55; background-image:url('../Artwork/en/shared/07b000ad5ab8389b6a5037ba.png'); }
+.retro-style-64e4af365158dd7d:focus > .retro-background,
+.retro-style-64e4af365158dd7d:hover > .retro-background { background-image:url('../Artwork/en/shared/07b000ad5ab8389b6a5037ba.png'); }
+.retro-style-64e4af365158dd7d:active > .retro-background { background-image:url('../Artwork/en/shared/d35aadcc59209ae5aa44de3c.png'); }
+
+/* fusionfallinvenskin / helpbut */
+.retro-style-c5d87768a7d24450 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:4; -unity-slice-right:10; -unity-slice-top:4; -unity-slice-bottom:10; background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-c5d87768a7d24450:focus > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-c5d87768a7d24450:hover > .retro-background { background-image:url('../Artwork/en/shared/7a3488e59d8b30c9a23a685c.png'); }
+.retro-style-c5d87768a7d24450:active > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-c5d87768a7d24450 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:visible; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(0,0,0,1); }
+
+/* fusionfallinvenskin / hammer */
+.retro-style-fdc39f9d0d73d674 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:0; -unity-slice-right:0; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/e55dbd9613641781604807ec.png'); }
+.retro-style-fdc39f9d0d73d674:focus > .retro-background { background-image:url('../Artwork/en/shared/e55dbd9613641781604807ec.png'); }
+.retro-style-fdc39f9d0d73d674:hover > .retro-background { background-image:url('../Artwork/en/shared/2fa1ae05f119e6030d3630b9.png'); }
+.retro-style-fdc39f9d0d73d674:active > .retro-background { background-image:url('../Artwork/en/shared/e55dbd9613641781604807ec.png'); }
+.retro-style-fdc39f9d0d73d674 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:visible; color:rgba(247,245,255,1); }
+.retro-style-fdc39f9d0d73d674:focus > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-fdc39f9d0d73d674:hover > .retro-text { color:rgba(252,249,255,1); }
+.retro-style-fdc39f9d0d73d674:active > .retro-text { color:rgba(250,255,252,1); }
+
+/* fusionfallchatskin / bluebutton */
+.retro-style-bb0694c8f5d26b45 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:4; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-bb0694c8f5d26b45:focus > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-bb0694c8f5d26b45:hover > .retro-background { background-image:url('../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png'); }
+.retro-style-bb0694c8f5d26b45:active > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-bb0694c8f5d26b45 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,255,255,1); }
+.retro-style-bb0694c8f5d26b45:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-bb0694c8f5d26b45:hover > .retro-text { color:rgba(0,87,135,1); }
+.retro-style-bb0694c8f5d26b45:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallchatskin / darkenedchatarea */
+.retro-style-b85848d434bb271a > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:8; -unity-slice-right:8; -unity-slice-top:4; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/97a808d1a2821aa5b39beedd.png'); }
+
+/* fusionfallchatskin / largechattextfield */
+.retro-style-81196e871fdf947b > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:2; -unity-slice-right:2; -unity-slice-top:2; -unity-slice-bottom:2; background-image:url('../Artwork/en/shared/5400a573681be0497f449381.png'); }
+
+/* fusionfallchatskin / chatentryarea */
+.retro-style-95164fbd03317c3d > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:0; -unity-slice-right:20; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/fca10e8e522ca6faf6c9a753.png'); }
+
+/* fusionfallchatskin / largechattab */
+.retro-style-f0263588c5269115 > .retro-background { background-image:url('../Artwork/en/shared/25a2bbd67eaf7e5222c93db9.png'); }
+.retro-style-f0263588c5269115:focus > .retro-background { background-image:url('../Artwork/en/shared/25a2bbd67eaf7e5222c93db9.png'); }
+.retro-style-f0263588c5269115:hover > .retro-background { background-image:url('../Artwork/en/shared/ffd8f4f4645422bedc691b84.png'); }
+.retro-style-f0263588c5269115:active > .retro-background { background-image:url('../Artwork/en/shared/25a2bbd67eaf7e5222c93db9.png'); }
+.retro-style-f0263588c5269115 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(204,255,255,1); }
+.retro-style-f0263588c5269115:focus > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-f0263588c5269115:hover > .retro-text { color:rgba(0,51,102,1); }
+.retro-style-f0263588c5269115:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallchatskin / largechattab-sel */
+.retro-style-0bf137ee3a5536b6 > .retro-background { background-image:url('../Artwork/en/shared/2c4705bdb87aa0747cf79693.png'); }
+.retro-style-0bf137ee3a5536b6 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(0,255,255,1); }
+.retro-style-0bf137ee3a5536b6:focus > .retro-text,
+.retro-style-0bf137ee3a5536b6:hover > .retro-text,
+.retro-style-0bf137ee3a5536b6:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallchatskin / emotebutton */
+.retro-style-480bf36daec99297 > .retro-background { background-image:url('../Artwork/en/shared/bf133dfc257ce732c58b1c2f.png'); }
+.retro-style-480bf36daec99297:focus > .retro-background { background-image:url('../Artwork/en/shared/bf133dfc257ce732c58b1c2f.png'); }
+.retro-style-480bf36daec99297:hover > .retro-background { background-image:url('../Artwork/en/shared/2a8de49d51b42bfb3caf81d6.png'); }
+.retro-style-480bf36daec99297:active > .retro-background { background-image:url('../Artwork/en/shared/bf133dfc257ce732c58b1c2f.png'); }
+.retro-style-480bf36daec99297 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(0,255,255,1); }
+.retro-style-480bf36daec99297:focus > .retro-text,
+.retro-style-480bf36daec99297:hover > .retro-text,
+.retro-style-480bf36daec99297:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallchatskin / menuchatbutton */
+.retro-style-fdbbb643ada9247b > .retro-background { background-image:url('../Artwork/en/shared/751dc95e8e2851ca97ff34a5.png'); }
+.retro-style-fdbbb643ada9247b:focus > .retro-background { background-image:url('../Artwork/en/shared/751dc95e8e2851ca97ff34a5.png'); }
+.retro-style-fdbbb643ada9247b:hover > .retro-background { background-image:url('../Artwork/en/shared/f4743a0b9c2249e9593a9564.png'); }
+.retro-style-fdbbb643ada9247b:active > .retro-background { background-image:url('../Artwork/en/shared/751dc95e8e2851ca97ff34a5.png'); }
+.retro-style-fdbbb643ada9247b > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(0,255,255,1); }
+.retro-style-fdbbb643ada9247b:focus > .retro-text,
+.retro-style-fdbbb643ada9247b:hover > .retro-text,
+.retro-style-fdbbb643ada9247b:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallmissionskinr / button */
+.retro-style-18fe4a074da1cc0d > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-18fe4a074da1cc0d:focus > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-18fe4a074da1cc0d:hover > .retro-background { background-image:url('../Artwork/en/shared/7a3488e59d8b30c9a23a685c.png'); }
+.retro-style-18fe4a074da1cc0d:active > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-18fe4a074da1cc0d > .retro-text { left:6px; right:6px; top:3px; bottom:6px; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(230,230,230,1); }
+.retro-style-18fe4a074da1cc0d:focus > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-18fe4a074da1cc0d:hover > .retro-text { color:rgba(0,71,122,1); }
+.retro-style-18fe4a074da1cc0d:active > .retro-text { color:rgba(255,255,255,1); }
+
+/* fusionfallmissionskinr / label */
+.retro-style-9d14051bf700dc0c > .retro-background { background-image:none; }
+.retro-style-9d14051bf700dc0c > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(194,255,255,1); }
+.retro-style-9d14051bf700dc0c:focus > .retro-text,
+.retro-style-9d14051bf700dc0c:hover > .retro-text,
+.retro-style-9d14051bf700dc0c:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallmissionskinr / textarea */
+.retro-style-210a978675ad00da > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/9122d9a923a32b9cb3f93b5d.png'); }
+
+/* fusionfallmissionskinr / textfield */
+.retro-style-9c734f609de1d72e > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/9d0b5ab4c97f629f92a83816.png'); }
+
+/* fusionfallmissionskinr / toggle */
+.retro-style-4dd8c5672b8634c3 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:23; -unity-slice-right:0; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/ad7518a07908a412d746af3c.png'); }
+.retro-style-4dd8c5672b8634c3:focus > .retro-background { background-image:url('../Artwork/en/shared/ad7518a07908a412d746af3c.png'); }
+.retro-style-4dd8c5672b8634c3:hover > .retro-background { background-image:url('../Artwork/en/shared/cc1714e0820964d6e95c3e79.png'); }
+.retro-style-4dd8c5672b8634c3:active > .retro-background { background-image:url('../Artwork/en/shared/ad7518a07908a412d746af3c.png'); }
+.retro-style-4dd8c5672b8634c3.retro-on > .retro-background,
+.retro-style-4dd8c5672b8634c3.retro-on:focus > .retro-background { background-image:url('../Artwork/en/shared/63b80f1849417525349fdd57.png'); }
+.retro-style-4dd8c5672b8634c3.retro-on:hover > .retro-background { background-image:url('../Artwork/en/shared/ea1945cced17b5be70070e79.png'); }
+.retro-style-4dd8c5672b8634c3.retro-on:active > .retro-background { background-image:url('../Artwork/en/shared/63b80f1849417525349fdd57.png'); }
+
+/* fusionfallmissionskinr / bigfont14 */
+.retro-style-3a4e1cf36dc040c0 > .retro-background { background-image:none; }
+.retro-style-3a4e1cf36dc040c0 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,255,0,1); }
+.retro-style-3a4e1cf36dc040c0:focus > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-3a4e1cf36dc040c0:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-3a4e1cf36dc040c0:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallmissionskinr / missionback */
+.retro-style-f21f87afd85253b0 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:4; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/68c861f93873af03c2788c5d.png'); }
+.retro-style-f21f87afd85253b0 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,255,255,1); }
+.retro-style-f21f87afd85253b0:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-f21f87afd85253b0:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-f21f87afd85253b0:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskinr / icontoggle */
+.retro-style-782179bf1f78618f > .retro-background { background-image:url('../Artwork/en/shared/d3aa03e796a59d534d1b9213.png'); }
+.retro-style-782179bf1f78618f:focus > .retro-background { background-image:url('../Artwork/en/shared/d3aa03e796a59d534d1b9213.png'); }
+.retro-style-782179bf1f78618f:hover > .retro-background { background-image:url('../Artwork/en/shared/2896b15b992873924103cfd6.png'); }
+.retro-style-782179bf1f78618f:active > .retro-background { background-image:url('../Artwork/en/shared/d3aa03e796a59d534d1b9213.png'); }
+.retro-style-782179bf1f78618f.retro-on > .retro-background,
+.retro-style-782179bf1f78618f.retro-on:focus > .retro-background { background-image:url('../Artwork/en/shared/69d30539c2ae64212cbf5ada.png'); }
+.retro-style-782179bf1f78618f.retro-on:hover > .retro-background { background-image:url('../Artwork/en/shared/5b50e6a6e6a5bd433dbe4606.png'); }
+.retro-style-782179bf1f78618f.retro-on:active > .retro-background { background-image:url('../Artwork/en/shared/69d30539c2ae64212cbf5ada.png'); }
+.retro-style-782179bf1f78618f > .retro-text { left:26px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-782179bf1f78618f:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-782179bf1f78618f:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-782179bf1f78618f:active > .retro-text,
+.retro-style-782179bf1f78618f.retro-on > .retro-text,
+.retro-style-782179bf1f78618f.retro-on:focus > .retro-text,
+.retro-style-782179bf1f78618f.retro-on:hover > .retro-text,
+.retro-style-782179bf1f78618f.retro-on:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskinr / closebutton */
+.retro-style-cc1a3966e5718b57 > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-cc1a3966e5718b57:focus > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-cc1a3966e5718b57:hover > .retro-background { background-image:url('../Artwork/en/shared/4227638df995a253af235589.png'); }
+.retro-style-cc1a3966e5718b57:active > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-cc1a3966e5718b57 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-cc1a3966e5718b57:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-cc1a3966e5718b57:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-cc1a3966e5718b57:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskinr / active-tab */
+.retro-style-fc1ca44c1a6c8c6a > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:0; -unity-slice-right:0; -unity-slice-top:35; -unity-slice-bottom:35; background-image:url('../Artwork/en/shared/d6aec769c4d8903676a9bd2f.png'); }
+.retro-style-fc1ca44c1a6c8c6a > .retro-text { left:15px; right:0; top:3px; bottom:0; -unity-text-align:upper-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,255,255,1); }
+.retro-style-fc1ca44c1a6c8c6a:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-fc1ca44c1a6c8c6a:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-fc1ca44c1a6c8c6a:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskinr / compl-tab */
+.retro-style-73645c681d1cec26 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:0; -unity-slice-right:0; -unity-slice-top:35; -unity-slice-bottom:35; background-image:url('../Artwork/en/shared/4ea6d26d4212e73a5d647a0c.png'); }
+.retro-style-73645c681d1cec26 > .retro-text { left:120px; right:0; top:3px; bottom:0; -unity-text-align:upper-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(0,217,230,1); }
+.retro-style-73645c681d1cec26:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-73645c681d1cec26:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-73645c681d1cec26:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskinr / tab1 */
+.retro-style-d1fc51a1826e43f3 > .retro-background { left:0; right:-20px; top:0; bottom:-2px; -unity-slice-left:10; -unity-slice-right:50; -unity-slice-top:10; -unity-slice-bottom:10; background-image:url('../Artwork/en/shared/188bafd93d86e176c07c8856.png'); }
+.retro-style-d1fc51a1826e43f3:focus > .retro-background { background-image:url('../Artwork/en/shared/188bafd93d86e176c07c8856.png'); }
+.retro-style-d1fc51a1826e43f3:hover > .retro-background { background-image:url('../Artwork/en/shared/5bdbb0b7aeb141eddd32952a.png'); }
+.retro-style-d1fc51a1826e43f3:active > .retro-background { background-image:url('../Artwork/en/shared/188bafd93d86e176c07c8856.png'); }
+.retro-style-d1fc51a1826e43f3 > .retro-text { left:0; right:1px; top:1px; bottom:1px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(0,217,230,1); }
+.retro-style-d1fc51a1826e43f3:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-d1fc51a1826e43f3:hover > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-d1fc51a1826e43f3:active > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-d1fc51a1826e43f3.retro-on > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-d1fc51a1826e43f3.retro-on:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-d1fc51a1826e43f3.retro-on:hover > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-d1fc51a1826e43f3.retro-on:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskinr / tab2 */
+.retro-style-65fa9f8f0b05b844 > .retro-background { left:-30px; right:-30px; top:0; bottom:0; -unity-slice-left:30; -unity-slice-right:30; -unity-slice-top:0; -unity-slice-bottom:15; background-image:url('../Artwork/en/shared/f74e2a5529937f37ef04e258.png'); }
+.retro-style-65fa9f8f0b05b844:focus > .retro-background { background-image:url('../Artwork/en/shared/f74e2a5529937f37ef04e258.png'); }
+.retro-style-65fa9f8f0b05b844:hover > .retro-background { background-image:url('../Artwork/en/shared/d291c0e85a432acaae2f8bbe.png'); }
+.retro-style-65fa9f8f0b05b844:active > .retro-background { background-image:url('../Artwork/en/shared/f74e2a5529937f37ef04e258.png'); }
+.retro-style-65fa9f8f0b05b844 > .retro-text { left:7px; right:1px; top:2px; bottom:1px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(0,217,230,1); }
+.retro-style-65fa9f8f0b05b844:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-65fa9f8f0b05b844:hover > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-65fa9f8f0b05b844:active > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-65fa9f8f0b05b844.retro-on > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-65fa9f8f0b05b844.retro-on:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-65fa9f8f0b05b844.retro-on:hover > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-65fa9f8f0b05b844.retro-on:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallhudskin / button */
+.retro-style-4125566f46e18130 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:8; -unity-slice-right:8; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-4125566f46e18130:focus > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-4125566f46e18130:hover > .retro-background { background-image:url('../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png'); }
+.retro-style-4125566f46e18130:active > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-4125566f46e18130 > .retro-text { left:10px; right:6px; top:3px; bottom:6px; -unity-text-align:middle-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(230,230,230,1); }
+.retro-style-4125566f46e18130:focus > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-4125566f46e18130:hover > .retro-text { color:rgba(0,71,122,1); }
+.retro-style-4125566f46e18130:active > .retro-text { color:rgba(255,255,255,1); }
+
+/* fusionfallhudskin / label */
+.retro-style-b28a1a7b9b732c99 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(230,230,230,1); }
+.retro-style-b28a1a7b9b732c99:focus > .retro-text,
+.retro-style-b28a1a7b9b732c99:hover > .retro-text,
+.retro-style-b28a1a7b9b732c99:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallhudskin / closebutton */
+.retro-style-ec7e87a40ea141b5 > .retro-background { background-image:url('../Artwork/en/shared/32436f9f355e6a299a96e5a0.png'); }
+.retro-style-ec7e87a40ea141b5:focus > .retro-background { background-image:url('../Artwork/en/shared/32436f9f355e6a299a96e5a0.png'); }
+.retro-style-ec7e87a40ea141b5:hover > .retro-background { background-image:url('../Artwork/en/shared/b0be9edad29acb3c95c894a1.png'); }
+.retro-style-ec7e87a40ea141b5:active > .retro-background { background-image:url('../Artwork/en/shared/32436f9f355e6a299a96e5a0.png'); }
+.retro-style-ec7e87a40ea141b5 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(0,0,0,1); }
+
+/* fusionfallhudskin / redbutton */
+.retro-style-83a71c6e109e2abf > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:8; -unity-slice-right:8; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/417b1e208389d7a4889fd3c8.png'); }
+.retro-style-83a71c6e109e2abf:focus > .retro-background { background-image:url('../Artwork/en/shared/417b1e208389d7a4889fd3c8.png'); }
+.retro-style-83a71c6e109e2abf:hover > .retro-background { background-image:url('../Artwork/en/shared/9dd78bf4f34ef56449d55c35.png'); }
+.retro-style-83a71c6e109e2abf:active > .retro-background { background-image:url('../Artwork/en/shared/417b1e208389d7a4889fd3c8.png'); }
+.retro-style-83a71c6e109e2abf > .retro-text { left:10px; right:6px; top:4px; bottom:6px; -unity-text-align:middle-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,254,255,1); }
+.retro-style-83a71c6e109e2abf:focus > .retro-text,
+.retro-style-83a71c6e109e2abf:hover > .retro-text,
+.retro-style-83a71c6e109e2abf:active > .retro-text { color:rgba(255,255,255,1); }
+
+/* fusionfallhudskin / fullscreentogglef */
+.retro-style-95d9e009aa074dfb > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/bf40c0b8ce802ea7468fc235.png'); }
+
+/* fusionfallhudskin / fullscreentogglew */
+.retro-style-582d260bb82c200e > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/13c9916407a5b1e70f8157e7.png'); }
+
+/* fusionfallhudskin / expbar */
+.retro-style-3c493cbb81552741 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:8; -unity-slice-right:8; -unity-slice-top:2; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/9d3a566e7794210150b3221c.png'); }
+
+/* fusionfallmapskin / box */
+.retro-style-1df7e7f7618de56a > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/489a1ac60c0d76ea585605ac.png'); }
+.retro-style-1df7e7f7618de56a > .retro-text { left:4px; right:4px; top:4px; bottom:4px; -unity-text-align:upper-center; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(204,204,204,1); }
+.retro-style-1df7e7f7618de56a:focus > .retro-text,
+.retro-style-1df7e7f7618de56a:hover > .retro-text,
+.retro-style-1df7e7f7618de56a:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallmapskin / window */
+.retro-style-96661c234b442e79 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:20; -unity-slice-right:3; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/c1e41dec8ba482e578ab9e91.png'); }
+.retro-style-96661c234b442e79 > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(0,0,0,1); }
+
+/* fusionfallmapskin / closebutton */
+.retro-style-d2135a60ca4b06ee > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-d2135a60ca4b06ee:focus > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-d2135a60ca4b06ee:hover > .retro-background { background-image:url('../Artwork/en/shared/4227638df995a253af235589.png'); }
+.retro-style-d2135a60ca4b06ee:active > .retro-background { background-image:url('../Artwork/en/shared/f71d15329f2bd4f8501e1228.png'); }
+.retro-style-d2135a60ca4b06ee > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-d2135a60ca4b06ee:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-d2135a60ca4b06ee:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-d2135a60ca4b06ee:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / up-arrow */
+.retro-style-4051fd133de15240 > .retro-background { background-image:url('../Artwork/en/shared/c196ef8a4f29f48d0385019e.png'); }
+.retro-style-4051fd133de15240:focus > .retro-background { background-image:url('../Artwork/en/shared/c196ef8a4f29f48d0385019e.png'); }
+.retro-style-4051fd133de15240:hover > .retro-background { background-image:url('../Artwork/en/shared/c3445235e0e3823ddeb8f0bd.png'); }
+.retro-style-4051fd133de15240:active > .retro-background { background-image:url('../Artwork/en/shared/c196ef8a4f29f48d0385019e.png'); }
+.retro-style-4051fd133de15240 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-4051fd133de15240:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-4051fd133de15240:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-4051fd133de15240:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / left-arrow */
+.retro-style-213e8d1d38404cc3 > .retro-background { background-image:url('../Artwork/en/shared/41fa1bf51d2e1c11aa7d8b99.png'); }
+.retro-style-213e8d1d38404cc3:focus > .retro-background { background-image:url('../Artwork/en/shared/41fa1bf51d2e1c11aa7d8b99.png'); }
+.retro-style-213e8d1d38404cc3:hover > .retro-background { background-image:url('../Artwork/en/shared/43d5565eba0b16435844909a.png'); }
+.retro-style-213e8d1d38404cc3:active > .retro-background { background-image:url('../Artwork/en/shared/41fa1bf51d2e1c11aa7d8b99.png'); }
+.retro-style-213e8d1d38404cc3 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-213e8d1d38404cc3:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-213e8d1d38404cc3:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-213e8d1d38404cc3:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / right-arrow */
+.retro-style-2820541f5c0411bd > .retro-background { background-image:url('../Artwork/en/shared/fbd4f2e8ad39835a4b4806ee.png'); }
+.retro-style-2820541f5c0411bd:focus > .retro-background { background-image:url('../Artwork/en/shared/fbd4f2e8ad39835a4b4806ee.png'); }
+.retro-style-2820541f5c0411bd:hover > .retro-background { background-image:url('../Artwork/en/shared/670552e090f40b025960b073.png'); }
+.retro-style-2820541f5c0411bd:active > .retro-background { background-image:url('../Artwork/en/shared/fbd4f2e8ad39835a4b4806ee.png'); }
+.retro-style-2820541f5c0411bd > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-2820541f5c0411bd:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-2820541f5c0411bd:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-2820541f5c0411bd:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / dn-arrow */
+.retro-style-12130d9a8c44402f > .retro-background { background-image:url('../Artwork/en/shared/4f2734260d3753fe9dad0f77.png'); }
+.retro-style-12130d9a8c44402f:focus > .retro-background { background-image:url('../Artwork/en/shared/4f2734260d3753fe9dad0f77.png'); }
+.retro-style-12130d9a8c44402f:hover > .retro-background { background-image:url('../Artwork/en/shared/188a96b96c2e7596b03e1a2b.png'); }
+.retro-style-12130d9a8c44402f:active > .retro-background { background-image:url('../Artwork/en/shared/4f2734260d3753fe9dad0f77.png'); }
+.retro-style-12130d9a8c44402f > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-12130d9a8c44402f:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-12130d9a8c44402f:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-12130d9a8c44402f:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / zoom-in */
+.retro-style-4fbf7d708265b6c2 > .retro-background { background-image:url('../Artwork/en/shared/09cceb5db76786e713c837e8.png'); }
+.retro-style-4fbf7d708265b6c2:focus > .retro-background { background-image:url('../Artwork/en/shared/09cceb5db76786e713c837e8.png'); }
+.retro-style-4fbf7d708265b6c2:hover > .retro-background { background-image:url('../Artwork/en/shared/a0a5d981c436167afbcec080.png'); }
+.retro-style-4fbf7d708265b6c2:active > .retro-background { background-image:url('../Artwork/en/shared/09cceb5db76786e713c837e8.png'); }
+.retro-style-4fbf7d708265b6c2 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-4fbf7d708265b6c2:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-4fbf7d708265b6c2:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-4fbf7d708265b6c2:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / zoom-out */
+.retro-style-7f0925b805b2c3cd > .retro-background { background-image:url('../Artwork/en/shared/f016dd13ef8a40eb15ac2f14.png'); }
+.retro-style-7f0925b805b2c3cd:focus > .retro-background { background-image:url('../Artwork/en/shared/f016dd13ef8a40eb15ac2f14.png'); }
+.retro-style-7f0925b805b2c3cd:hover > .retro-background { background-image:url('../Artwork/en/shared/3589a15ef80ec74d08674eff.png'); }
+.retro-style-7f0925b805b2c3cd:active > .retro-background { background-image:url('../Artwork/en/shared/f016dd13ef8a40eb15ac2f14.png'); }
+.retro-style-7f0925b805b2c3cd > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-7f0925b805b2c3cd:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-7f0925b805b2c3cd:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-7f0925b805b2c3cd:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / zoom-but */
+.retro-style-6d1bd4e0c5f92d4a > .retro-background { background-image:url('../Artwork/en/shared/26a8108f29d1f72a450a276a.png'); }
+.retro-style-6d1bd4e0c5f92d4a:focus > .retro-background { background-image:url('../Artwork/en/shared/26a8108f29d1f72a450a276a.png'); }
+.retro-style-6d1bd4e0c5f92d4a:hover > .retro-background { background-image:url('../Artwork/en/shared/0afa813f3a06063a4f14af58.png'); }
+.retro-style-6d1bd4e0c5f92d4a:active > .retro-background { background-image:url('../Artwork/en/shared/95c26ceec110452f0ed2621c.png'); }
+.retro-style-6d1bd4e0c5f92d4a > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-6d1bd4e0c5f92d4a:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-6d1bd4e0c5f92d4a:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-6d1bd4e0c5f92d4a:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / zoom-select */
+.retro-style-8e877f7485350448 > .retro-background { background-image:url('../Artwork/en/shared/95c26ceec110452f0ed2621c.png'); }
+.retro-style-8e877f7485350448 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-8e877f7485350448:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-8e877f7485350448:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-8e877f7485350448:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / zoom-bar */
+.retro-style-1eddef4abcebf136 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:3; -unity-slice-right:3; -unity-slice-top:4; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/9d2d864d768211639849ae13.png'); }
+.retro-style-1eddef4abcebf136 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-1eddef4abcebf136:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-1eddef4abcebf136:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-1eddef4abcebf136:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / view-but */
+.retro-style-51590392c0a97320 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/9045678a76623d101569f2f3.png'); }
+.retro-style-51590392c0a97320:focus > .retro-background { background-image:url('../Artwork/en/shared/9045678a76623d101569f2f3.png'); }
+.retro-style-51590392c0a97320:hover > .retro-background { background-image:url('../Artwork/en/shared/1185417a494a9f0a2d83bc5b.png'); }
+.retro-style-51590392c0a97320:active > .retro-background { background-image:url('../Artwork/en/shared/9045678a76623d101569f2f3.png'); }
+.retro-style-51590392c0a97320 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(0,148,148,1); }
+.retro-style-51590392c0a97320:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-51590392c0a97320:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-51590392c0a97320:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / help */
+.retro-style-8fe9497303999ef5 > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-8fe9497303999ef5:focus > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-8fe9497303999ef5:hover > .retro-background { background-image:url('../Artwork/en/shared/7a3488e59d8b30c9a23a685c.png'); }
+.retro-style-8fe9497303999ef5:active > .retro-background { background-image:url('../Artwork/en/shared/863773031e556f4a4ddcaa07.png'); }
+.retro-style-8fe9497303999ef5 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-8fe9497303999ef5:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-8fe9497303999ef5:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-8fe9497303999ef5:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / sfont */
+.retro-style-abdfff524bceba3f > .retro-background { background-image:none; }
+.retro-style-abdfff524bceba3f > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:middle-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(255,255,255,1); }
+.retro-style-abdfff524bceba3f:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-abdfff524bceba3f:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-abdfff524bceba3f:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmapskin / gray */
+.retro-style-53a72b928c8fa946 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:4; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/cc68f164f3f4117487ab4dde.png'); }
+.retro-style-53a72b928c8fa946 > .retro-text { left:2px; right:2px; top:2px; bottom:2px; -unity-text-align:upper-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(255,255,0,1); }
+.retro-style-53a72b928c8fa946:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-53a72b928c8fa946:hover > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-53a72b928c8fa946:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskin / box */
+.retro-style-f6d42dd9bf39d885 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/eb4a7c0ac603b070b7a0190c.png'); }
+.retro-style-f6d42dd9bf39d885 > .retro-text { left:10px; right:0; top:5px; bottom:0; -unity-text-align:upper-left; white-space:nowrap; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(204,204,204,1); }
+.retro-style-f6d42dd9bf39d885:focus > .retro-text,
+.retro-style-f6d42dd9bf39d885:hover > .retro-text,
+.retro-style-f6d42dd9bf39d885:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallmissionskin / textarea */
+.retro-style-983b005e25bc9933 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:4; -unity-slice-right:4; -unity-slice-top:4; -unity-slice-bottom:4; background-image:none; }
+.retro-style-983b005e25bc9933 > .retro-text { left:3px; right:3px; top:3px; bottom:3px; -unity-text-align:upper-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,255,255,1); }
+.retro-style-983b005e25bc9933:focus > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-983b005e25bc9933:hover > .retro-text { color:rgba(204,204,204,1); }
+.retro-style-983b005e25bc9933:active > .retro-text { color:rgba(0,0,0,1); }
+
+/* fusionfallmissionskin / bigfont16 */
+.retro-style-99def525269703f0 > .retro-background { background-image:none; }
+.retro-style-99def525269703f0 > .retro-text { left:0; right:0; top:3px; bottom:3px; -unity-text-align:upper-left; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); color:rgba(252,255,34,1); }
+.retro-style-99def525269703f0:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-99def525269703f0:hover > .retro-text,
+.retro-style-99def525269703f0:active > .retro-text { color:rgba(204,255,255,0); }
+
+/* fusionfallmissionskin / emptybox */
+.retro-style-631177e2a516078a > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:10; background-image:url('../Artwork/en/shared/74c7366a0d8931a1ffc5a682.png'); }
+.retro-style-631177e2a516078a > .retro-text { left:1px; right:1px; top:1px; bottom:1px; -unity-text-align:middle-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); color:rgba(0,217,230,1); }
+.retro-style-631177e2a516078a:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-631177e2a516078a:hover > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-631177e2a516078a:active > .retro-text { color:rgba(0,0,0,0); }
+
+/* fusionfallmissionskin / activedlg */
+.retro-style-460ed507635b9cdb > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:38; -unity-slice-right:27; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/d3f5a2f58ccbb2085198f38c.png'); }
+
+/* fusionfallmissionskin / acceptbut */
+.retro-style-8a77c0b6e7a21a2e > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:30; -unity-slice-right:30; -unity-slice-top:0; -unity-slice-bottom:0; background-image:url('../Artwork/en/shared/a2bf2d7fe9384aabf47ee7da.png'); }
+.retro-style-8a77c0b6e7a21a2e > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(255,255,255,1); }
+.retro-style-8a77c0b6e7a21a2e:focus > .retro-text { color:rgba(0,0,0,0); }
+.retro-style-8a77c0b6e7a21a2e:hover > .retro-text { color:rgba(69,255,203,1); }
+.retro-style-8a77c0b6e7a21a2e:active > .retro-text { color:rgba(255,255,255,1); }
+
+/* quitmenuskin / button */
+.retro-style-4c72dc6567a3d1b0 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:6; -unity-slice-right:6; -unity-slice-top:6; -unity-slice-bottom:4; background-image:url('../Artwork/en/shared/e10bdb21873e5a0aa50b87f4.png'); }
+.retro-style-4c72dc6567a3d1b0:focus > .retro-background { background-image:url('../Artwork/en/shared/e10bdb21873e5a0aa50b87f4.png'); }
+.retro-style-4c72dc6567a3d1b0:hover > .retro-background { background-image:url('../Artwork/en/shared/12aef8d8c01c77f3c54c952c.png'); }
+.retro-style-4c72dc6567a3d1b0:active > .retro-background { background-image:url('../Artwork/en/shared/e10bdb21873e5a0aa50b87f4.png'); }
+.retro-style-4c72dc6567a3d1b0 > .retro-text { left:6px; right:6px; top:3px; bottom:3px; -unity-text-align:middle-center; white-space:normal; overflow:hidden; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(196,255,255,1); }
+.retro-style-4c72dc6567a3d1b0:focus > .retro-text { color:rgba(255,255,255,1); }
+.retro-style-4c72dc6567a3d1b0:hover > .retro-text { color:rgba(194,255,255,1); }
+.retro-style-4c72dc6567a3d1b0:active > .retro-text { color:rgba(196,255,255,1); }
+
+/* quitmenuskin / back */
+.retro-style-d204b71325c87c84 > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:1; -unity-slice-right:1; -unity-slice-top:1; -unity-slice-bottom:1; background-image:url('../Artwork/en/shared/73f12840cba9d7b64d78cfa0.png'); }
+
+/* quitmenuskin / dlg */
+.retro-style-d3123d38bddc967b > .retro-background { background-image:url('../Artwork/en/shared/a1ce366d9e9e9a8c82f58996.png'); }
+
+/* quitmenuskin / cancelbutton */
+.retro-style-2a355f3415cd964d > .retro-background { left:0; right:0; top:0; bottom:0; -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5; background-image:url('../Artwork/en/shared/2e28780d6d8fa739f045161c.png'); }
+.retro-style-2a355f3415cd964d:focus > .retro-background { background-image:url('../Artwork/en/shared/2e28780d6d8fa739f045161c.png'); }
+.retro-style-2a355f3415cd964d:hover > .retro-background,
+.retro-style-2a355f3415cd964d:active > .retro-background { background-image:url('../Artwork/en/shared/f9dcfb9464abf37b4bf6d405.png'); }
+.retro-style-2a355f3415cd964d > .retro-text { left:0; right:0; top:0; bottom:0; -unity-text-align:middle-center; white-space:nowrap; overflow:visible; -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px; color:rgba(251,251,251,1); }
+.retro-style-2a355f3415cd964d:focus > .retro-text { color:rgba(0,0,0,1); }
+.retro-style-2a355f3415cd964d:hover > .retro-text { color:rgba(249,249,249,1); }
+.retro-style-2a355f3415cd964d:active > .retro-text { color:rgba(255,255,255,1); }
+
+/* Center compact labels within their own control without moving the hit rectangle. */
+.ff-journal-details > .retro-control > .ff-mission-level-label {
+    top:0; bottom:0; -unity-text-align:middle-left; white-space:nowrap;
+}
+.ff-journal-details > .retro-control > .ff-mission-details-heading-label {
+    top:0; bottom:0; -unity-text-align:middle-left; white-space:nowrap; color:rgb(6,37,49);
+}
+.ff-journal-root .ff-tab-active.retro-on .ff-tab-active-label,
+.ff-journal-root .ff-tab-completed.retro-on .ff-tab-completed-label { visibility:hidden; }
+
+.ff-trade-frame, .ff-trade-offer { left:12px; width:480px; }
+.ff-trade-frame { top:29px; height:448px; }
+.ff-trade-offer--own { top:38px; height:157px; }
+.ff-trade-offer--other { top:197px; height:172px; }
+
+/* The panels already contain the slot outlines, portrait stands and money fields.
+   Stretch only the empty margin of each texture so the two grids keep their 67 px pitch. */
+.ff-trade-offer--own > .retro-background {
+    background-image:url('../Artwork/en/shared/10a3cb6eff24af6724b8abde.png');
+    -unity-slice-left:12; -unity-slice-right:435;
+}
+.ff-trade-offer--other > .retro-background {
+    background-image:url('../Artwork/en/shared/bacd92ea5184dc7423a648c8.png');
+    -unity-slice-left:452; -unity-slice-right:17;
+}
+.ff-trade-name, .ff-trade-slots { position:absolute; width:330px; }
+.ff-trade-offer--own > .ff-trade-name, .ff-trade-offer--own > .ff-trade-slots { left:52px; }
+.ff-trade-offer--other > .ff-trade-name, .ff-trade-offer--other > .ff-trade-slots { left:119px; }
+.ff-trade-offer--own > .ff-trade-name { top:9px; height:22px; }
+.ff-trade-offer--other > .ff-trade-name { top:11px; height:22px; }
+.ff-trade-name > .retro-text, .ff-trade-status > .retro-text, .ff-trade-amount > .retro-text {
+    top:0; bottom:0; left:0; right:0; color:white;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:12px;
+    -unity-text-align:middle-left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.ff-trade-portrait { position:absolute; width:70px; height:70px; }
+.ff-trade-offer--own > .ff-trade-portrait { left:397px; top:20px; }
+.ff-trade-offer--other > .ff-trade-portrait { left:37px; top:17px; }
+.ff-trade-slots { height:62px; flex-direction:row; justify-content:space-between; }
+.ff-trade-offer--own > .ff-trade-slots { top:36px; }
+.ff-trade-offer--other > .ff-trade-slots { top:37px; }
+.ff-trade-slot { position:relative; width:62px; height:62px; background-image:none; }
+.ff-trade-slot:disabled { opacity:1; }
+.ff-trade-slot:hover:enabled, .ff-trade-slot:focus:enabled { background-color:rgba(0,230,255,0.14); }
+.ff-trade-item { position:absolute; top:2px; left:2px; bottom:2px; right:2px; }
+.ff-trade-count { position:absolute; right:3px; bottom:2px; margin:0; padding:0; color:white; }
+.ff-trade-money-box { height:29px; overflow:hidden; }
+.ff-trade-offer--own > .ff-trade-money-box { left:51px; top:105px; width:189px; }
+.ff-trade-offer--other > .ff-trade-money-box { left:119px; top:108px; width:330px; }
+.ff-trade-amount { top:0; bottom:0; left:6px; right:41px; }
+.ff-trade-amount > .retro-text { -unity-text-align:middle-right; }
+.ff-trade-taros-icon {
+    top:0; right:5px; width:29px; height:29px; -unity-background-scale-mode:stretch-to-fill;
+    background-image:url('../Artwork/en/transportation/decor/taros.png');
+}
+.ff-trade-add { left:250px; top:105px; width:199px; height:29px; }
+.ff-trade-status { left:43px; width:418px; height:20px; }
+.ff-trade-status--partner { top:378px; }
+.ff-trade-status--own { top:398px; }
+.ff-trade-submit { left:262px; top:430px; width:199px; height:30px; }
+/* The chat frame includes an English SEND caption. Cover it even when the button is translucent. */
+.ff-trade-send-area {
+    position:absolute; left:360px; top:105px; width:112px; height:24px;
+    background-color:rgb(0,32,60); border-radius:5px;
+}
+.ff-trade-send-area > Button { left:0; right:0; top:0; bottom:0; }
+
+/* Keep the tutorial arrow anchored to the original square. Only the animated
+   camera image extends above the belt to leave room for tall and jumping Nanos. */
+.ff-nano-portrait-anchor { top:12px; width:72px; height:72px; overflow:visible; }
+.ff-nano-portrait { bottom:0; left:0; width:100%; height:160px; }
+.ff-nano-static .ff-nano-portrait { height:100%; }
+.ff-battery-count {
+    position:absolute; left:25px; right:4px; top:0; bottom:0; margin:0; padding:0;
+    -unity-font-definition:url('../../Fonts/jeffe-sdf.asset'); font-size:10px;
+    -unity-text-align:middle-center; white-space:nowrap; color:white;
+}
+.ff-nano-cooldown {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    top: 5px;
+}
+.ff-nano-cooldown-active { left: 124px; top: 2px; }
+.ff-nano-cooldown-0 { left: -6px; }
+.ff-nano-cooldown-1 { left: 71px; }
+.ff-nano-cooldown-2 { left: 148px; }
+.ff-battery-count.ff-battery-low { color: rgb(255, 0, 0); }
+
+.ff-target-conditions {
+    position: absolute;
+    left: 65px;
+    top: 43px;
+    width: 220px;
+    height: 27px;
+    flex-direction: row;
+    overflow: hidden;
+}
+.ff-target-condition { width: 24px; height: 24px; margin-right: 2px; flex-shrink: 0; }

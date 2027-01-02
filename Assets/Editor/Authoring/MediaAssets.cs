@@ -122,8 +122,9 @@ namespace FFOne.Editor
                     if ((string)row[language] is not string key) continue;
                     string path = PathForAddress(key, settings);
                     var entry = string.IsNullOrEmpty(path) ? null : settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path), true);
-                    if (entry?.address != key || !entry.parentGroup.IncludeInBuild ||
-                        entry.parentGroup.GetSchema<BundledAssetGroupSchema>()?.IncludeAddressInCatalog != true ||
+                    var group = entry?.address == key ? entry.parentGroup : null;
+                    var schema = group && group.IncludeInBuild ? group.GetSchema<BundledAssetGroupSchema>() : null;
+                    if (!schema || !schema.IncludeAddressInCatalog ||
                         !File.Exists(path) || AssetDatabase.GetMainAssetTypeAtPath(path) != type)
                         throw new InvalidDataException($"NPC {row["m_iNpcNumber"]}, {row["cue"]} ({language}) — проверьте адрес {key}");
                 }

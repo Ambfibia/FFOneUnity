@@ -8,26 +8,154 @@ namespace FFOne.World
         public Vector3 Momentum { get; private set; }
         internal float Heading { get; private set; }
         internal Vector3 GroundNormal { get; private set; } = Vector3.up;
-        const float OvershootPeak = .05f;
+        const float OvershootPeak = .1f, RecoveryTime = .15f;
         float directionalSpeedCap;
         float lastMultiplier = 1;
         bool rollingBack, reversing, brakeHeld, reverseEngaged;
         float penaltyRemaining;
-        float turnAngle, turnSeconds, overshoot, overshootAge, steering;
+        float turnAngle, turnSeconds, releaseHeading, overshoot, overshootAge, steering;
         float turnLimit = 1;
         float reflectionOffset;
         Vector3 wallNormal;
+        readonly WorldCastBuffer bodyHits = new();
+        Collider[] turnHits = new Collider[8];
+        BoxCollider body;
+        bool canJump;
 
-        internal float VisualHeading
-        {
-            get
-            {
-                float phase = overshootAge < OvershootPeak ? overshootAge / OvershootPeak : 1 - (overshootAge - OvershootPeak) / .15f;
-                return Heading + overshoot * Mathf.SmoothStep(0, 1, phase);
-            }
-        }
         internal float Travel => Momentum.sqrMagnitude <= .0001f ? 0 :
             (rollingBack ? Vector3.Dot(Momentum, Forward(Heading)) < 0 : reversing) ? -1 : 1;
+
+        internal float Facing(float current, MotionProfile profile, float delta, CharacterController motor = null)
+        {
+            // cnAvatarAnimation.UpdateTurn sweeps a 90-degree board pose twice
+            // per second. Thrust uses the requested heading from the first frame.
+            float target = profile.Get(MotionField.InstantTurn, 0) <= 0 ? Heading :
+                Mathf.MoveTowardsAngle(current, Heading, 180f * delta);
+            if (!motor || !profile.Wheeled || !body || !body.enabled) return target;
+            float angle = Mathf.DeltaAngle(current, target);
+            if (Mathf.Abs(angle) < .001f) return target;
+            // Turning in place also sweeps the corners. Never accumulate an
+            // invisible steering angle while the chassis is up against a wall.
+            int steps = Mathf.CeilToInt(Mathf.Abs(angle) / 5);
+            for (int i = 0; i < steps; i++)
+            {
+                float next = current + angle / steps;
+                if (!CanTurn(motor, current, next))
+                {
+                    turnAngle = overshoot = 0;
+                    return Heading = Mathf.Repeat(current, 360);
+                }
+                current = next;
+            }
+            return target;
+        }
+
+        internal void ReleaseBody()
+        {
+            if (body && body.enabled) body.enabled = false;
+        }
+
+        internal void FitBody(CharacterController motor, Transform chassis, Bounds model, float riderHeight, bool allowJump)
+        {
+            // ComputePenetration needs an active PhysX shape. Exclude every
+            // collision pair so the query box cannot push or trigger anything.
+            if (!body || body.gameObject != motor.gameObject)
+            {
+                ReleaseBody();
+                body = motor.gameObject.AddComponent<BoxCollider>();
+                body.isTrigger = true;
+                body.excludeLayers = ~0;
+            }
+            canJump = allowJump;
+            // The socket follows the right foot. Move the model centre into
+            // rider space without inflating the footprint as the rider turns.
+            model.center = motor.transform.InverseTransformPoint(chassis.TransformPoint(model.center));
+            float bottom = motor.stepOffset + motor.skinWidth;
+            float top = Mathf.Max(motor.height, Mathf.Max(model.max.y, riderHeight));
+            float diameter = motor.radius * 2;
+            body.size = new Vector3(Mathf.Max(diameter, model.size.x), top - bottom, Mathf.Max(diameter, model.size.z));
+            body.center = new Vector3(model.center.x, (top + bottom) * .5f, model.center.z);
+            if (!body.enabled) body.enabled = true;
+        }
+
+        bool CanTurn(CharacterController motor, float current, float next)
+        {
+            var position = motor.transform.position;
+            var rotation = Quaternion.Euler(0, next, 0);
+            var center = position + rotation * body.center;
+            int count;
+            while ((count = Physics.OverlapBoxNonAlloc(center, body.size * .5f, turnHits, rotation,
+                ~(1 << 31), QueryTriggerInteraction.Ignore)) == turnHits.Length)
+                System.Array.Resize(ref turnHits, turnHits.Length * 2);
+            float minUp = Mathf.Cos(motor.slopeLimit * Mathf.Deg2Rad);
+            for (int i = 0; i < count; i++)
+            {
+                var obstacle = turnHits[i];
+                if (obstacle.transform.IsChildOf(motor.transform) || Physics.GetIgnoreCollision(motor, obstacle)) continue;
+                var pose = obstacle.transform;
+                if (!Physics.ComputePenetration(body, position, rotation, obstacle, pose.position, pose.rotation,
+                    out var normal, out float depth) || Mathf.Abs(normal.y) >= minUp) continue;
+                // Allow steering out of an overlap present at mount time.
+                if (!Physics.ComputePenetration(body, position, Quaternion.Euler(0, current, 0),
+                    obstacle, pose.position, pose.rotation, out _, out float previous) || depth > previous) return false;
+            }
+            return true;
+        }
+
+        internal CollisionFlags SweepBody(CharacterController motor, ref Vector3 displacement)
+        {
+            if (!body || !body.enabled) return CollisionFlags.None;
+            var player = motor.transform;
+            var center = player.position + player.rotation * body.center;
+            float minUp = Mathf.Cos(motor.slopeLimit * Mathf.Deg2Rad);
+            var flags = CollisionFlags.None;
+            // Keep the capsule in charge of support, walking up steps and slopes.
+            // A blocked bumper must not cancel gravity or a jump off the wall.
+            var horizontal = new Vector3(displacement.x, 0, displacement.z);
+            float length = horizontal.magnitude;
+            if (length > .00001f)
+            {
+                var direction = horizontal / length;
+                float nearest = length + motor.skinWidth;
+                RaycastHit contact = default;
+                Vector3 normal = default;
+                foreach (var hit in bodyHits.Box(center, body.size * .5f, player.rotation, direction, nearest))
+                {
+                    if (hit.distance >= nearest || hit.collider.transform.IsChildOf(player) ||
+                        Physics.GetIgnoreCollision(motor, hit.collider)) continue;
+                    var n = hit.normal;
+                    // A cast beginning inside an obstacle reports -direction
+                    // for both entry and exit. Recover the actual separating axis.
+                    if (hit.distance == 0 && !Physics.ComputePenetration(body, player.position, player.rotation,
+                        hit.collider, hit.collider.transform.position, hit.collider.transform.rotation, out n, out _)) continue;
+                    if (Mathf.Abs(n.y) >= minUp || Vector3.Dot(n, direction) >= -.0001f) continue;
+                    nearest = hit.distance;
+                    normal = n;
+                    contact = hit;
+                }
+                if (contact.collider)
+                {
+                    float travel = Mathf.Max(0, nearest - motor.skinWidth);
+                    displacement.x = direction.x * travel;
+                    displacement.z = direction.z * travel;
+                    flags |= CollisionFlags.Sides;
+                    ConsiderWall(motor, contact.collider, contact.distance > 0 ? contact.point : center, normal, canJump);
+                }
+            }
+            if (displacement.y > 0)
+            {
+                center += new Vector3(displacement.x, 0, displacement.z);
+                foreach (var hit in bodyHits.Box(center, body.size * .5f, player.rotation, Vector3.up,
+                    displacement.y + motor.skinWidth))
+                {
+                    if (hit.distance <= 0 || hit.normal.y > -minUp || hit.collider.transform.IsChildOf(player) ||
+                        Physics.GetIgnoreCollision(motor, hit.collider)) continue;
+                    displacement.y = Mathf.Min(displacement.y, Mathf.Max(0, hit.distance - motor.skinWidth));
+                    flags |= CollisionFlags.Above;
+                }
+            }
+            return flags;
+        }
 
         internal static float Grade(Vector3 normal, Vector3 heading)
         {
@@ -114,30 +242,39 @@ namespace FFOne.World
             return 135 * delta * Mathf.Clamp(fraction * side, -1, 1);
         }
 
-        // The extra yaw belongs to the rider and model only. Feeding it back
-        // into steering would bend the trajectory a second time on recovery.
-        void UpdateTurn(float turn, float delta, VehicleMotionType type, bool instant)
+        // Accumulate the actual sweep, including turns across north. A snap can
+        // reach its target long before the stick or key is released.
+        void UpdateTurn(float turn, bool held, float delta, VehicleMotionType type)
         {
-            overshootAge += delta;
-            // A snap has a known end angle. With continuous steering we only
-            // know the final sweep when the driver releases or changes sides.
-            if (!instant && turn * turnAngle > 0)
+            if (held || type is not (VehicleMotionType.Car or VehicleMotionType.Scooter))
             {
-                turnAngle += turn;
+                Heading = Mathf.Repeat(Heading + turn, 360);
+                turnAngle = !held ? 0 : turn * turnAngle < 0 ? turn : turnAngle + turn;
+                overshoot = 0;
                 return;
             }
-            float completed = instant ? turn : turnAngle;
-            turnAngle = instant ? 0 : turn;
-            float angle = Mathf.Abs(completed);
-            float extra = angle <= 45 ? 0 : type switch
+            if (turnAngle != 0)
             {
-                VehicleMotionType.Car => Mathf.Min(15, 5 + Mathf.Floor(angle / 15)),
-                VehicleMotionType.Scooter => Mathf.Min(8, 3 + Mathf.Floor(angle / 30)),
-                _ => 0
-            };
-            if (extra <= 0) return;
-            overshoot = Mathf.Sign(completed) * extra;
-            overshootAge = instant ? OvershootPeak : Mathf.Min(OvershootPeak, delta);
+                float angle = Mathf.Abs(turnAngle);
+                if (angle > 45)
+                {
+                    float extra = type == VehicleMotionType.Car
+                        ? Mathf.Min(15, 5 + Mathf.Floor(angle / 15))
+                        : Mathf.Min(8, 3 + Mathf.Floor(angle / 30));
+                    releaseHeading = Heading;
+                    overshoot = Mathf.Sign(turnAngle) * extra;
+                    overshootAge = 0;
+                }
+                turnAngle = 0;
+            }
+            if (overshoot == 0) return;
+            // Drive the tyre course and model from the same heading. Recover
+            // relative to the release angle to avoid accumulating steering drift.
+            overshootAge += delta;
+            float phase = overshootAge < OvershootPeak ? overshootAge / OvershootPeak
+                : 1 - (overshootAge - OvershootPeak) / RecoveryTime;
+            Heading = Mathf.Repeat(releaseHeading + overshoot * Mathf.SmoothStep(0, 1, phase), 360);
+            if (phase <= 0) overshoot = 0;
         }
 
         float TurnSpeedFactor(float loss, float delta)
@@ -203,21 +340,21 @@ namespace FFOne.World
             bool braking = brakeHeld && !reverseEngaged || !stopped && pedal > 0 && reversing;
             if (ratedSpeed <= 0) ratedSpeed = speed;
             float input = steer ? side : 0;
-            if (!instant && steer && wheeled)
+            if (!instant && input != 0 && wheeled)
             {
                 // Integrate over the ramp and the remainder of this frame at full lock.
                 float duration = type == VehicleMotionType.Car ? .35f : .22f;
                 float ramp = Mathf.Min(delta, Mathf.Abs(input - steering) * duration);
                 float next = Mathf.MoveTowards(steering, input, delta / duration);
-                // A tiny residual after an integral number of frames delays release by one tick.
+                // Avoid keeping a tiny residual after an integral number of steps.
                 if (Mathf.Abs(next - input) < .000001f) next = input;
                 if (delta > 0) input = next + (steering - next) * (.5f * ramp / delta);
                 steering = next;
             }
             else steering = 0;
             float turn = steer ? SteeringAngle(input, pedal, cameraYaw, ratedSpeed, delta, instant) : 0;
-            Heading = Mathf.Repeat(Heading + turn, 360);
-            UpdateTurn(turn, delta, type, instant);
+            if (!steer) turnAngle = overshoot = 0;
+            UpdateTurn(turn, side != 0, delta, type);
             if (turn == 0 || stopped)
             {
                 turnSeconds = 0;

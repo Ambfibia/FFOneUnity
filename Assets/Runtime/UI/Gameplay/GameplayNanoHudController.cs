@@ -12,6 +12,7 @@ namespace FFOne.UI
         public VisualElement View { get; }
         internal VisualElement FirstPortrait => slots[0].Clip;
         readonly VisualElement parent, pivot;
+        readonly (VisualElement Root, Label Count) nanoBattery, weaponBattery;
         readonly EventCallback<GeometryChangedEvent> geometry;
         readonly GameplayUiCatalog catalog;
         readonly Slot[] slots = new Slot[3];
@@ -27,13 +28,12 @@ namespace FFOne.UI
         }
 
         public GameplayNanoHudController(VisualElement parent)
+            : this(parent, FFView.Instantiate("ui/views/Retrobution/GameplayNanoHud", "nano-hud-root"), GameplayUiCatalog.Load()) { }
+
+        internal GameplayNanoHudController(VisualElement parent, VisualElement view, GameplayUiCatalog catalog)
         {
-            this.parent = parent;
-            catalog = GameplayUiCatalog.Load();
-            var stage = new GameObject("Nano HUD render stage");
-            stage.transform.position = new Vector3(5000, 1000, 0);
-            renderStage = stage.AddComponent<GameplayNanoRenderStage>();
-            View = FFView.Instantiate("ui/views/Retrobution/GameplayNanoHud", "nano-hud-root");
+            this.parent = parent ?? throw new ArgumentNullException(nameof(parent));
+            View = view;
             RetrobutionImage.BindAll(View);
             pivot = FFView.Require<VisualElement>(View, "nano-hud-pivot");
             for (int i = 0; i < slots.Length; i++)
@@ -56,10 +56,40 @@ namespace FFOne.UI
                     slot.Style[style] = FFView.Require<Image>(View, prefix + "-style-" + style);
                 }
             }
+            nanoBattery = RequireBattery("nano");
+            weaponBattery = RequireBattery("weapon");
+            this.catalog = catalog;
             geometry = _ => Layout();
-            parent.RegisterCallback(geometry);
-            parent.Add(View);
-            Layout();
+            var stage = new GameObject("Nano HUD render stage");
+            try
+            {
+                stage.transform.position = new Vector3(5000, 1000, 0);
+                renderStage = stage.AddComponent<GameplayNanoRenderStage>();
+                parent.RegisterCallback(geometry);
+                parent.Add(View);
+                Layout();
+            }
+            catch
+            {
+                parent.UnregisterCallback(geometry);
+                View.RemoveFromHierarchy();
+                if (renderStage) renderStage.Dispose();
+                else UnityEngine.Rendering.CoreUtils.Destroy(stage);
+                throw;
+            }
+
+            (VisualElement, Label) RequireBattery(string kind) =>
+                (FFView.Require<VisualElement>(View, kind + "-battery"), FFView.Require<Label>(View, kind + "-battery-count"));
+        }
+
+        internal static GameplayNanoState? EquippedNano(GameplayUiState state, int slot)
+        {
+            if (slot < 0 || slot >= state.NanoSlots.Count) return null;
+            int id = state.NanoSlots[slot];
+            if (id <= 0) return null;
+            foreach (var nano in state.Nanos)
+                if (nano.IsOwned && nano.Id == id) return nano;
+            return null;
         }
 
         public void Bind(GameplayUiState state)
@@ -70,9 +100,7 @@ namespace FFOne.UI
             for (int i = 0; i < slots.Length; i++)
             {
                 var slot = slots[i];
-                int id = i < state.NanoSlots.Count ? state.NanoSlots[i] : 0;
-                GameplayNanoState? value = null;
-                foreach (var nano in state.Nanos) if (nano.IsOwned && nano.Id == id) { value = nano; break; }
+                var value = EquippedNano(state, i);
                 var content = value.HasValue ? catalog.Nano(value.Value.Id) : null;
                 slot.Root.style.display = (animated ? content?.NanoModelResource != null : content?.IconAddress != null) ? DisplayStyle.Flex : DisplayStyle.None;
                 slot.Root.tooltip = content?.Name ?? "";
@@ -91,8 +119,8 @@ namespace FFOne.UI
                 slot.SkillBack.style.display = slot.Skill.image ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!slot.Skill.image) slot.Cooldown.Set(0);
             }
-            BindBattery("nano", state.NanoBattery);
-            BindBattery("weapon", state.WeaponBattery);
+            BindBattery(nanoBattery, state.NanoBattery);
+            BindBattery(weaponBattery, state.WeaponBattery);
         }
 
         internal void ShowCooldown(int slot, float fraction) => slots[slot].Cooldown.Set(fraction);
@@ -120,12 +148,11 @@ namespace FFOne.UI
             if (lastState != null) Bind(lastState);
         }
 
-        void BindBattery(string kind, int amount)
+        static void BindBattery((VisualElement Root, Label Count) battery, int amount)
         {
-            FFView.Require<VisualElement>(View, kind + "-battery").style.display = amount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            var count = FFView.Require<Label>(View, kind + "-battery-count");
-            count.text = amount.ToString("0000", CultureInfo.InvariantCulture);
-            count.EnableInClassList("ff-battery-low", amount < 100);
+            battery.Root.style.display = amount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            battery.Count.text = amount.ToString("0000", CultureInfo.InvariantCulture);
+            battery.Count.EnableInClassList("ff-battery-low", amount < 100);
         }
         static Texture2D Load(string address) => string.IsNullOrEmpty(address) ? null : ContentAssets.Load<Texture2D>(address);
         public void Layout()

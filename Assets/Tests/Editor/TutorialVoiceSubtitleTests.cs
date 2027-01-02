@@ -3,6 +3,7 @@ using System.Reflection;
 using FFOne.Content;
 using FFOne.Tutorial;
 using FFOne.UI;
+using FFOne.World;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -13,6 +14,134 @@ namespace FFOne.Tests
 {
     public sealed class TutorialVoiceSubtitleTests
     {
+        [UnityTearDown]
+        public System.Collections.IEnumerator LeavePlayMode()
+        {
+            if (Application.isPlaying) yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator DisablingTutorialWhileStartingCancelsLoading()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            foreach (bool disableObject in new[] { false, true })
+            {
+                var tutorial = new GameObject("Loading tutorial").AddComponent<TutorialController>();
+                var request = new System.Threading.CancellationTokenSource();
+                var token = request.Token;
+                tutorial.enabled = false;
+                var checkLoading = typeof(TutorialController).GetMethod("CheckLoading", flags);
+                Assert.DoesNotThrow(() => checkLoading.Invoke(tutorial, new object[] { token }),
+                    "Preparing the first frame allows a disabled controller on an active object.");
+                tutorial.enabled = true;
+                typeof(TutorialController).GetField("loadingCancellation", flags).SetValue(tutorial, request);
+                typeof(TutorialController).GetField("starting", flags).SetValue(tutorial, true);
+                if (disableObject) tutorial.gameObject.SetActive(false);
+                else tutorial.enabled = false;
+                tutorial.gameObject.SetActive(true);
+                tutorial.enabled = true;
+                Assert.True(token.IsCancellationRequested);
+                Assert.False(tutorial.IsReady);
+                Object.Destroy(tutorial.gameObject);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator PausingTutorialCancelsAttacksAndRestoresCameraAndAudio()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var lobby = new GameObject("Lobby").AddComponent<Camera>();
+            var listener = lobby.gameObject.AddComponent<AudioListener>();
+            var tutorial = new GameObject("Tutorial").AddComponent<TutorialController>();
+            // FrontendWorldFlow prepares the camera and first frame before enabling gameplay.
+            tutorial.enabled = false;
+            tutorial.ExternalInputBlocked = true;
+            var view = WorldCameraHandoff.Create("Tutorial camera", tutorial.transform, lobby, listener);
+            var world = new GameObject("Tutorial world");
+            var player = new GameObject("Tutorial player");
+            var playback = new GameObject("Tutorial playback");
+            var clip = AudioClip.Create("Voice", 48000, 1, 24000, false);
+            var voice = playback.AddComponent<AudioSource>();
+            voice.clip = clip;
+            voice.loop = true;
+            voice.Play();
+            var held = playback.AddComponent<AudioSource>();
+            held.clip = clip;
+            held.Play();
+            held.Pause();
+
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(TutorialController);
+            void Set(string name, object value) => type.GetField(name, flags).SetValue(tutorial, value);
+            Set("worldRoot", world);
+            Set("playerRoot", player);
+            Set("cameraRoot", view.gameObject);
+            Set("playbackRoot", playback);
+            Set("voice", voice);
+            Set("music", new RetrobutionAudioChannel(playback.AddComponent<AudioSource>(), false, default));
+            Set("ambient", new RetrobutionAudioChannel(playback.AddComponent<AudioSource>(), true, default));
+            type.GetProperty(nameof(tutorial.Player)).SetValue(tutorial, player.transform);
+            type.GetProperty(nameof(tutorial.ViewCamera)).SetValue(tutorial, view);
+            type.GetProperty(nameof(tutorial.IsReady)).SetValue(tutorial, true);
+            var actor = world.AddComponent<TutorialActor>();
+            actor.RuntimeId = actor.Hp = 1;
+            var actors = (System.Collections.Generic.Dictionary<int, TutorialActor>)type.GetField("actors", flags).GetValue(tutorial);
+            actors.Add(actor.RuntimeId, actor);
+            var bullet = new WorldBulletDefinition { HideTime = .03f };
+            void Attack() => tutorial.StartCoroutine((System.Collections.IEnumerator)type.GetMethod("ResolveMobAttack", flags)
+                .Invoke(tutorial, new object[] { actor, bullet }));
+            void CheckPresentation(bool active)
+            {
+                Assert.AreEqual(active, view.isActiveAndEnabled);
+                Assert.AreEqual(!active, lobby.isActiveAndEnabled);
+                Assert.AreEqual(!active, listener.isActiveAndEnabled);
+                Assert.AreEqual(active, voice.isPlaying);
+                Assert.False(held.isPlaying, "The first frame still owns this pause.");
+                Assert.AreEqual(active, world.activeSelf);
+                Assert.AreEqual(active, player.activeSelf);
+            }
+
+            yield return null;
+            CheckPresentation(true);
+            tutorial.enabled = true;
+            Attack();
+            tutorial.enabled = false;
+            CheckPresentation(false);
+            tutorial.enabled = true;
+            CheckPresentation(true);
+            // The Edit Mode test runner advances on editor ticks, not scaled WaitForSeconds.
+            float afterImpact = Time.time + .1f;
+            while (Time.time < afterImpact) yield return null;
+            Assert.AreEqual(0, type.GetField("damageUser", flags).GetValue(tutorial));
+            Attack();
+            tutorial.gameObject.SetActive(false);
+            CheckPresentation(false);
+            tutorial.gameObject.SetActive(true);
+            CheckPresentation(true);
+            Attack();
+            afterImpact = Time.time + .1f;
+            while (Time.time < afterImpact) yield return null;
+            Assert.AreEqual(1, type.GetField("damageUser", flags).GetValue(tutorial), "Only the new attack can land.");
+            view.gameObject.SetActive(false);
+            tutorial.enabled = false;
+            tutorial.enabled = true;
+            Assert.False(view.gameObject.activeSelf);
+            tutorial.enabled = false;
+            Object.Destroy(tutorial.gameObject);
+            yield return null;
+            yield return null;
+            Assert.False(playback || world || player || view);
+            Assert.True(listener.isActiveAndEnabled);
+            Object.Destroy(clip);
+            Object.Destroy(lobby.gameObject);
+        }
+
         [UnityTest]
         public System.Collections.IEnumerator GuidanceWaitsWithinAnInstructionButStopsWhenThePlayerCompletesIt()
         {

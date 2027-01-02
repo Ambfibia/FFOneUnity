@@ -20,6 +20,7 @@ namespace FFOne.UI
         readonly Label point;
         readonly ListView places;
         readonly List<Place> destinations;
+        readonly WorldCastBuffer arrivalHits = new();
         readonly bool ru;
         Rect uv = RetrobutionMapLayout.Bounds(Overview);
         Rect dragStart;
@@ -178,12 +179,12 @@ namespace FFOne.UI
             Select(new Vector3Int(x, y, z), name.Length > 0 ? name : (LocalizationCatalog.Lookup("ui.admin_map.map_point", ru ? "ru" : "en")));
         }
 
-        static int ArrivalHeight(int x, int y)
+        int ArrivalHeight(int x, int y)
         {
             // A character's capsule can be the first hit. Look through it for the highest walkable surface.
             float height = float.NegativeInfinity;
-            foreach (var hit in Physics.RaycastAll(WorldCoordinates.FromServer(x, y, 50000), Vector3.down,
-                1000, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            var ray = new Ray(WorldCoordinates.FromServer(x, y, 50000), Vector3.down);
+            foreach (var hit in arrivalHits.Ray(ray, 1000, QueryTriggerInteraction.Ignore, layers: Physics.DefaultRaycastLayers))
             {
                 if (hit.collider is not (MeshCollider or TerrainCollider or BoxCollider) || hit.normal.y < .65f) continue;
                 height = Mathf.Max(height, hit.point.y);

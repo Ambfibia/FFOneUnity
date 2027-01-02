@@ -282,7 +282,6 @@ namespace FFOne.Tests
             }
             finally
             {
-                if (tile.TryGetComponent<WorldObjectRange>(out var range)) LifecycleTest.Invoke(range, "OnDestroy");
                 Object.DestroyImmediate(tile);
                 Object.DestroyImmediate(material);
             }
@@ -330,8 +329,70 @@ namespace FFOne.Tests
             }
             finally
             {
-                if (tile.TryGetComponent<WorldObjectRange>(out var range)) LifecycleTest.Invoke(range, "OnDestroy");
                 Object.DestroyImmediate(tile);
+            }
+        }
+
+        [Test]
+        public void AnimatedMaterialsAreOwnedByTheirRendererInEditMode()
+        {
+            var source = new Material(Shader.Find("FFOne/NativeWorld"));
+            var model = new GameObject("Animated surface", typeof(MeshRenderer));
+            try
+            {
+                var renderer = model.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = source;
+                var first = WorldRendererMaterials.For(renderer)[0];
+                model.SetActive(false);
+                model.SetActive(true);
+                Assert.AreSame(first, WorldRendererMaterials.For(renderer)[0]);
+                Object.DestroyImmediate(renderer.GetComponent<WorldRendererMaterials>());
+                Assert.False(first);
+                Assert.AreSame(source, renderer.sharedMaterial);
+
+                var second = WorldRendererMaterials.For(renderer)[0];
+                Object.DestroyImmediate(model);
+                Assert.False(second);
+                Assert.True(source);
+            }
+            finally
+            {
+                if (model) Object.DestroyImmediate(model);
+                Object.DestroyImmediate(source);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DiscardingSceneryReleasesBothCellAndAnimatedVariants(bool inactive)
+        {
+            var tile = new GameObject("Material lifetime");
+            var source = new Material(Shader.Find("FFOne/NativeWorld"));
+            try
+            {
+                tile.SetActive(!inactive);
+                tile.AddComponent<WorldObjectRange>();
+                var part = new GameObject("Scenery", typeof(MeshRenderer));
+                part.transform.SetParent(tile.transform, false);
+                var renderer = part.GetComponent<MeshRenderer>();
+                source.SetFloat("_DepthCutout", 0);
+                source.SetFloat("_LateDstBlend", 10);
+                renderer.sharedMaterial = source;
+                WorldObjectRange.PrepareModel(part.transform);
+                var filtered = renderer.sharedMaterial;
+                var animated = WorldRendererMaterials.For(renderer)[0];
+                Assert.True(filtered && filtered != source);
+                Assert.True(animated && animated != filtered);
+
+                Object.DestroyImmediate(tile);
+                Assert.False(filtered);
+                Assert.False(animated);
+                Assert.True(source);
+            }
+            finally
+            {
+                if (tile) Object.DestroyImmediate(tile);
+                Object.DestroyImmediate(source);
             }
         }
 
@@ -393,9 +454,6 @@ namespace FFOne.Tests
             }
             finally
             {
-                foreach (var owner in root.GetComponentsInChildren<WorldRendererMaterials>())
-                    LifecycleTest.Invoke(owner, "OnDestroy");
-                LifecycleTest.Invoke(range, "OnDestroy");
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(source);
             }
@@ -470,8 +528,6 @@ namespace FFOne.Tests
             }
             finally
             {
-                foreach (var range in root.GetComponentsInChildren<WorldObjectRange>())
-                    LifecycleTest.Invoke(range, "OnDestroy");
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(material);
             }
@@ -609,7 +665,7 @@ namespace FFOne.Tests
             var stream = sceneWorld.AddComponent<WorldStreamer>();
             stream.View = camera;
             // The eastern edge loads three scenes and borrows water from the next column.
-            var shore = new Vector3(8128, 10, 768);
+            var shore = new Vector3(8184, 10, 768);
             var shoreScenes = new[] { "map_15_00", "map_15_01", "map_15_02" };
             stream.Anchor = camera.transform.position = shore;
             camera.gameObject.AddComponent<WorldCameraProjection>().Configure(stream, false);
@@ -689,6 +745,12 @@ namespace FFOne.Tests
         public IEnumerator WarpWaitsForSceneryAndVisualBindingsAcrossFrames()
         {
             yield return new EnterPlayMode();
+            yield return ExerciseSceneryWarp();
+        }
+
+        // Create the sceneLoaded callback and its captured state after the domain reload.
+        IEnumerator ExerciseSceneryWarp()
+        {
             var initialization = Content.ContentAssets.InitializeAsync();
             while (!initialization.IsCompleted) yield return null;
             initialization.GetAwaiter().GetResult();

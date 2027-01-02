@@ -88,6 +88,47 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public async Task TravelVoucherUpdatesAreAtomicAndOnlyOnePerServiceCanBeActive()
+        {
+            var entry = GameplayUiValidationData.Entry();
+            GameplayInventoryTests.Item(entry.RawLoadData, 244, 7, 185, 5);
+            GameplayInventoryTests.Item(entry.RawLoadData, 256, 7, 187, 1);
+            var session = GameplayUiValidationData.Session();
+            session.SetWorld(entry);
+            var inventory = session.Inventory;
+            var sent = new List<int>();
+            inventory.SetItemUser((slot, nanoSlot) => { sent.Add(slot); return Task.CompletedTask; });
+            bool Update(params int[] words) => session.ApplyFrame(new ProtocolFrame(
+                ProtocolItemUse.TravelVouchers, ProtocolTravel.Words(words)));
+
+            await inventory.UseAsync(session.Snapshot.Inventory[0], 0);
+            Assert.True(inventory.UsePending);
+            Assert.Throws<ProtocolException>(() => Update(8, -1, 0, 0, 0));
+            Assert.Throws<ProtocolException>(() => Update(1, -1, 7 | (185 << 16), 1, 0));
+            Assert.Throws<ProtocolException>(() => Update(1, 0, 7 | (185 << 16), 5, 0));
+            Assert.Throws<ProtocolException>(() => Update(1, 0, 7 | (186 << 16), 1, 0));
+            Assert.True(inventory.UsePending);
+            Assert.AreEqual(5, session.Snapshot.Inventory[0].Quantity);
+            Assert.True(Update(1, 0, 7 | (185 << 16), 4, 0));
+            Assert.False(inventory.UsePending);
+            Assert.AreEqual(4, session.Snapshot.Inventory[0].Quantity);
+            await inventory.UseAsync(session.Snapshot.Inventory[0], 0);
+            await inventory.UseAsync(session.Snapshot.Inventory[1], 0);
+            Assert.True(Update(5, 1, 0, 0, 0));
+            Assert.True(session.Snapshot.Inventory[1].IsEmpty);
+            Assert.AreEqual(5, session.Snapshot.ActiveTravelVouchers);
+            Assert.True(Update(4, -1, 0, 0, 0));
+            await inventory.UseAsync(session.Snapshot.Inventory[0], 0);
+            CollectionAssert.AreEqual(new[] { 0, 1, 0 }, sent);
+            session.ApplyFrame(new ProtocolFrame(ProtocolItemUse.Fail, ProtocolTravel.Words(0)));
+            Assert.False(inventory.UsePending);
+            Assert.AreEqual(4, session.Snapshot.Inventory[0].Quantity);
+            Assert.AreEqual(4, session.Snapshot.ActiveTravelVouchers);
+            session.SetWorld(entry);
+            Assert.AreEqual(0, session.Snapshot.ActiveTravelVouchers);
+        }
+
+        [Test]
         public async Task NanoToolTimeoutWarnsOnceAndKeepsTheOriginalRequestUntilTheReply()
         {
             var entry = GameplayUiValidationData.Entry();

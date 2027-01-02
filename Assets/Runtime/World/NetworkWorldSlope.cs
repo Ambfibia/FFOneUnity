@@ -39,7 +39,7 @@ namespace FFOne.World
                 nanoDashTime = vertical = 0;
                 Jumping = autoRun = freeCamera = false;
                 slopeMotion.Begin(route, Player.position, Player.eulerAngles.y);
-                avatar.PlayerAnimation?.ResetLocomotion();
+                if (TryGetPlayerAnimation(out var animation)) animation.ResetLocomotion();
                 avatar.PlayLocomotion("slide", true);
             }
 
@@ -88,8 +88,9 @@ namespace FFOne.World
             StopSlope();
             bool grounded = !jumpPressed && NativePlayerMotor.IsGrounded(motor, vertical);
             if (!grounded) LaunchFromSlope(jumpPressed ? BuffJumpVelocity : 0);
-            avatar.PlayerAnimation?.UpdateLocomotion(side, forward, grounded, !grounded,
-                WorldWeaponCatalog.AnimationPrefix(weaponEquipType), false, delta, vertical);
+            if (TryGetPlayerAnimation(out var animation))
+                animation.UpdateLocomotion(side, forward, grounded, !grounded,
+                    WorldWeaponCatalog.AnimationPrefix(weaponEquipType), false, delta, vertical);
         }
     }
 }

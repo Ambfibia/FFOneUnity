@@ -197,8 +197,6 @@ namespace FFOne.Content
             public void Dispose()
             {
                 if (Instance) { Instance.SetActive(false); Release(Instance); }
-                if (Materials != null)
-                    foreach (var material in Materials) if (material) Release(material);
                 Assets?.Dispose();
             }
         }

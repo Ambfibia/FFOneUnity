@@ -159,7 +159,8 @@ namespace FFOne.Editor
                     EditorGUI.DrawRect(rect, new Color(.2f, .5f, .85f, .38f));
                 if (!GUI.Button(rect, row.label, EditorStyles.label)) continue;
                 Selection.activeGameObject = row.target.gameObject;
-                SceneView.lastActiveSceneView?.FrameSelected();
+                var view = SceneView.lastActiveSceneView;
+                if (view) view.FrameSelected();
                 EditorGUIUtility.PingObject(row.target.gameObject);
             }
         }

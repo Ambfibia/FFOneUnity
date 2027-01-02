@@ -14,6 +14,7 @@ using UnityEngine.UIElements;
 namespace FFOne.Tutorial
 {
     /// <summary>The two Unity-authored Dexter ship scenes surrounding character creation.</summary>
+    [DisallowMultipleComponent]
     public sealed class DexterShipCutscene : MonoBehaviour
     {
         sealed class PreparedAssets
@@ -47,7 +48,7 @@ namespace FFOne.Tutorial
         AudioSource voice, sounds;
         TutorialEffectAssets computerAssets;
         TutorialEffectPlayback computerPlayback;
-        CancellationTokenSource playback;
+        CancellationTokenSource playback, warmup;
         bool skip, frameReady;
         uint randomState;
         float opacity = .8f, offsetY;
@@ -57,6 +58,10 @@ namespace FFOne.Tutorial
         public string VoiceLanguage { get; set; }
         public float Elapsed { get; private set; }
         public void Skip() { if (IsPlaying) skip = true; }
+
+        // Either the creator or the tutorial can be the first to open the ship.
+        internal static DexterShipCutscene For(GameObject owner) =>
+            owner.TryGetComponent<DexterShipCutscene>(out var ship) ? ship : owner.AddComponent<DexterShipCutscene>();
 
 #if UNITY_EDITOR || DEBUG
         /// <summary>Validate the actor silhouette, independently of the UI/background capture.</summary>
@@ -98,10 +103,18 @@ namespace FFOne.Tutorial
 
         /// <summary>Warm only asset handles under the caller's loading screen.</summary>
         public Task PreloadBeforeCreationAsync(string language, CancellationToken cancellation = default)
-            => LoadAssetsAsync(true, language, cancellation);
+            => PreloadAsync(true, language, cancellation);
         /// <summary>Warm only asset handles; ES740 runtime materials are created by playback.</summary>
         public Task PreloadBeforeTutorialAsync(string language, CancellationToken cancellation = default)
-            => LoadAssetsAsync(false, language, cancellation);
+            => PreloadAsync(false, language, cancellation);
+
+        async Task PreloadAsync(bool creation, string language, CancellationToken cancellation)
+        {
+            if (!isActiveAndEnabled) throw new OperationCanceledException();
+            warmup ??= new CancellationTokenSource();
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation, warmup.Token);
+            await LoadAssetsAsync(creation, language, request.Token);
+        }
 
         public Task PlayBeforeCreationAsync(VisualElement parent, string language, CancellationToken cancellation = default)
             => PlayAsync(parent, language, true, cancellation);
@@ -112,13 +125,16 @@ namespace FFOne.Tutorial
         {
             if (playback != null) throw new InvalidOperationException("A Dexter ship scene is already playing.");
             if (parent == null) throw new ArgumentNullException(nameof(parent));
-            playback = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            var token = playback.Token;
+            cancellation.ThrowIfCancellationRequested();
+            if (!isActiveAndEnabled) throw new OperationCanceledException();
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            playback = request;
+            var token = request.Token;
             bool completed = false;
             try
             {
                 if (!frontend) TryGetComponent(out frontend);
-                if (creation) frontend?.PlayCreationMusic();
+                if (creation && frontend) frontend.PlayCreationMusic();
                 skip = frameReady = false; Elapsed = 0; randomState = 0xd37e2510;
                 displayedSubtitleLine = -1;
                 locationCaption = LocalizationCatalog.Lookup("content.tutorial.scene.1.1", language);
@@ -134,9 +150,9 @@ namespace FFOne.Tutorial
                 float waitStarted = Time.realtimeSinceStartup;
                 while (!frameReady)
                 {
-                    token.ThrowIfCancellationRequested();
                     if (Time.realtimeSinceStartup - waitStarted > 30) throw new TimeoutException("Dexter ship camera did not render.");
                     await Task.Yield();
+                    token.ThrowIfCancellationRequested();
                 }
                 loading.AddToClassList("ui-suppressed");
                 IsPlaying = true;
@@ -151,7 +167,6 @@ namespace FFOne.Tutorial
                 // One-shots can outlive the authored end of the shot.
                 while (!skip && (Elapsed < duration || voice.isPlaying))
                 {
-                    token.ThrowIfCancellationRequested();
                     Elapsed = Mathf.Min(duration, Time.unscaledTime - started);
                     Present(creation, language, Elapsed);
                     while (cursor < cues.Length && cues[cursor].Time <= Elapsed) PlayCue(cues[cursor++]);
@@ -159,20 +174,14 @@ namespace FFOne.Tutorial
                     if (keys?.spaceKey.wasPressedThisFrame == true || keys?.escapeKey.wasPressedThisFrame == true
                         || Gamepad.current?.buttonSouth.wasPressedThisFrame == true) skip = true;
                     await Task.Yield();
+                    token.ThrowIfCancellationRequested();
                 }
                 completed = true;
             }
             finally
             {
-                IsPlaying = false;
-                // NameEvent keeps SoundUtil's loop for the creator. StartTutorial
-                // stops it before the tutorial world's own timeline takes over.
-                if (!creation || !completed) frontend?.StopCreationMusic();
-                Cleanup();
-                playback?.Dispose(); playback = null;
-                // The creator starts warming the second scene with the same actors
-                // immediately after the first one finishes. Close() covers backing out.
-                if (!creation || !completed) ReleasePreparedAssets();
+                // OnDisable may already have torn down this scene and started another.
+                if (playback == request) FinishPlayback(creation && completed);
             }
         }
 
@@ -187,6 +196,7 @@ namespace FFOne.Tutorial
             // All three actors depend on the shared character texture bundle. Finish
             // reopening it before resolving their materials on a rapid return to the ship.
             var bodyTexture = await assets.GetAsync<Texture2D>(DexterShipTimeline.DexterBodyTexture, token);
+            token.ThrowIfCancellationRequested();
             var models = DexterShipTimeline.ActorModels.Select(path => NativeModelAssets.PreloadAsync(path, token, assets)).ToList();
             var uiTask = ContentAssets.GetAsync<VisualTreeAsset>(PresentationAddress, token);
             var scanlineTask = assets.GetAsync<Texture2D>(DexterShipTimeline.Scanline, token);
@@ -219,9 +229,9 @@ namespace FFOne.Tutorial
                 float deadline = Time.realtimeSinceStartup + 30;
                 while (clip.loadState == AudioDataLoadState.Loading)
                 {
-                    token.ThrowIfCancellationRequested();
                     if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Dexter ship audio is not ready: " + clip.name);
                     await Task.Yield();
+                    token.ThrowIfCancellationRequested();
                 }
                 if (clip.loadState != AudioDataLoadState.Loaded) throw new InvalidOperationException("Dexter ship audio failed: " + clip.name);
             }
@@ -262,14 +272,17 @@ namespace FFOne.Tutorial
             view.cullingMask = 1 << SceneLayer; view.clearFlags = CameraClearFlags.SolidColor;
             view.backgroundColor = Color.clear;
             view.fieldOfView = 45; view.nearClipPlane = .001f; view.farClipPlane = 1000; view.allowHDR = false;
-            view.transform.localPosition = new Vector3(0, 1, 2); view.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            view.transform.SetLocalPositionAndRotation(new Vector3(0, 1, 2), Quaternion.Euler(0, 180, 0));
             var data = view.GetUniversalAdditionalCameraData();
             data.renderShadows = false;
             data.renderPostProcessing = false;
             data.antialiasing = AntialiasingMode.None;
             sceneTexture = new RenderTexture(512, 512, 24, RenderTextureFormat.ARGB32) { name = "Dexter ship 512x512 scene" };
             outputTexture = new RenderTexture(512, 512, 0, RenderTextureFormat.ARGB32) { name = "Dexter ship hologram output" };
-            sceneTexture.Create(); outputTexture.Create(); view.targetTexture = sceneTexture; hologram.image = outputTexture;
+            if (!sceneTexture.Create() || !outputTexture.Create())
+                throw new InvalidOperationException("Could not create Dexter ship render textures.");
+            view.targetTexture = sceneTexture;
+            hologram.image = outputTexture;
             var lightObject = new GameObject("Dexter ship light"); lightObject.transform.SetParent(sceneRoot.transform, false);
             var light = lightObject.AddComponent<Light>(); light.type = LightType.Directional; light.intensity = 1; light.cullingMask = 1 << SceneLayer;
             light.transform.localRotation = Quaternion.Euler(30, -30, 0);
@@ -298,7 +311,13 @@ namespace FFOne.Tutorial
         {
             if (camera != view || !sceneTexture || !outputTexture || !hologramMaterial) return;
             hologramMaterial.SetFloat("_Opacity", opacity); hologramMaterial.SetFloat("_OffsetY", offsetY / 512);
-            Graphics.Blit(sceneTexture, outputTexture, hologramMaterial); frameReady = true;
+            var previous = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(sceneTexture, outputTexture, hologramMaterial);
+                frameReady = true;
+            }
+            finally { RenderTexture.active = previous; }
         }
         void SetClip(int actor, string clip)
         {
@@ -315,10 +334,11 @@ namespace FFOne.Tutorial
         void Present(bool creation, string language, float t)
         {
             SetClip(0, DexterShipTimeline.DexterClip(creation, t, locationCaption.Length)); SetClip(2, DexterShipTimeline.ComputressClip(creation, t));
-            actors[0].transform.localPosition = DexterShipTimeline.DexterPosition(creation, t);
-            actors[0].transform.localRotation = !creation && t >= 27.4f ? Quaternion.Euler(0, -70, 0) : Quaternion.identity;
-            actors[1].transform.localPosition = DexterShipTimeline.DeeDeePosition(creation, t, out var rotation, out var clip);
-            actors[1].transform.localRotation = rotation; SetClip(1, clip);
+            actors[0].transform.SetLocalPositionAndRotation(DexterShipTimeline.DexterPosition(creation, t),
+                !creation && t >= 27.4f ? Quaternion.Euler(0, -70, 0) : Quaternion.identity);
+            var deeDeePosition = DexterShipTimeline.DeeDeePosition(creation, t, out var rotation, out var clip);
+            actors[1].transform.SetLocalPositionAndRotation(deeDeePosition, rotation);
+            SetClip(1, clip);
             if (computer) computer.SetActive(t < 27.4f);
             // Use shot time so high refresh rates do not produce more dropouts.
             float pulse = Mathf.Abs(Mathf.Repeat(t, 4.5f) - 2.25f);
@@ -453,24 +473,40 @@ namespace FFOne.Tutorial
         internal void ReleasePreparedAssets()
         {
             if (playback != null) return;
+            var loadingAssets = warmup;
+            warmup = null;
+            loadingAssets?.Cancel();
+            loadingAssets?.Dispose();
             preparedAssets.Clear();
             shipAssets?.Dispose();
             shipAssets = null;
         }
-        void OnDestroy()
+        void OnDisable()
         {
-            playback?.Cancel();
-            Cleanup();
-            playback?.Dispose(); playback = null;
-            ReleasePreparedAssets();
+            var active = playback;
+            if (active == null)
+            {
+                ReleasePreparedAssets();
+                return;
+            }
+            // Cancellation can resume PlayAsync inline. Revoke ownership first.
+            playback = null;
+            active.Cancel();
+            FinishPlayback(false);
         }
-        void Cleanup()
+
+        void FinishPlayback(bool keepForCreator)
         {
+            playback = null;
+            IsPlaying = frameReady = false;
+            if (!keepForCreator && frontend) frontend.StopCreationMusic();
             RenderPipelineManager.endCameraRendering -= CameraRendered;
             StopLoops();
             loops.Clear();
             if (sceneRoot) foreach (var audio in sceneRoot.GetComponents<AudioSource>()) audio.Stop();
             if (view) { view.enabled = false; view.targetTexture = null; }
+            if (hologram != null) hologram.image = null;
+            hologram = null;
             overlay?.RemoveFromHierarchy(); overlay = null;
             sceneCanvas = background = blackout = subtitleArea = titleCanvas = skipCanvas = null;
             speaker = dialogue = title = titleShadow = loading = skipLabel = null; locationCaption = null;
@@ -478,8 +514,12 @@ namespace FFOne.Tutorial
             if (outputTexture) { outputTexture.Release(); Release(outputTexture); } outputTexture = null;
             Release(hologramMaterial); hologramMaterial = null;
             if (sceneRoot) sceneRoot.SetActive(false); Release(sceneRoot); sceneRoot = null;
+            view = null;
+            voice = sounds = null;
             computerAssets?.Dispose(); computerAssets = null; computerPlayback = null; computer = null;
             Array.Clear(actors, 0, actors.Length); Array.Clear(currentClips, 0, currentClips.Length); clips.Clear();
+            // The creator reuses the music and actor assets to warm the tutorial.
+            if (!keepForCreator) ReleasePreparedAssets();
         }
         static void Release(UnityEngine.Object asset) { if (!asset) return; if (Application.isPlaying) Destroy(asset); else DestroyImmediate(asset); }
     }

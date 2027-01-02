@@ -13,12 +13,12 @@ namespace FFOne.Tests
     public sealed class PlacementDataTests
     {
         PlacementData data;
-        JObject actors, mobs;
+        JObject actors, mobs, xdt, paths;
 
         [SetUp]
         public void SetUp()
         {
-            var xdt = JObject.Parse(@"{
+            xdt = JObject.Parse(@"{
                 'm_pInstanceTable': {
                     'm_pInstanceData': [
                         {'m_iInstanceNameID': 1, 'm_iZoneX': 1, 'm_iZoneY': 2},
@@ -52,7 +52,7 @@ namespace FFOne.Tests
                 }
             }");
             mobs = JObject.Parse("{'mobs': {}, 'groups': {}}");
-            var paths = JObject.Parse("{'npc': {'a': {'aNPCIDs': [7]}}}");
+            paths = JObject.Parse("{'npc': {'a': {'aNPCIDs': [7]}}}");
             var tiles = new[] { WorldTileReference.At(1, 2) };
             data = new PlacementData(tiles, xdt, actors, mobs, paths);
         }
@@ -106,6 +106,24 @@ namespace FFOne.Tests
             Assert.IsNull(mob["iMapNum"]);
             Assert.IsNull(data.Add(location, 20, new Vector3(1024, 0, 1050)));
             Assert.Throws<System.IO.InvalidDataException>(() => data.Add(location, 999, point));
+        }
+
+        [Test]
+        public void RemovingHighestPlacementKeepsItsKeyReservedAfterReopening()
+        {
+            var point = new Vector3(800, 42, 1050);
+            var npc = data.Add(data.World.Single(), 20, point);
+            var mob = data.Add(data.World.Single(), 57, point);
+            data.Remove(npc);
+            data.Remove(mob);
+            data.PreservePlacementKeys();
+
+            var reopened = new PlacementData(new[] { WorldTileReference.At(1, 2) }, xdt,
+                actors.DeepClone(), mobs.DeepClone(), paths);
+            var location = reopened.World.Single();
+            Assert.AreEqual("6", PlacementData.Key(reopened.Rows(location).Single()));
+            Assert.AreEqual("12", PlacementData.Key(reopened.Add(location, 20, point)));
+            Assert.AreEqual("1", PlacementData.Key(reopened.Add(location, 57, point)));
         }
 
         [TestCase("6")]

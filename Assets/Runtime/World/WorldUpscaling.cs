@@ -22,8 +22,6 @@ namespace FFOne.World
             FSR3Quality.NativeAA, FSR3Quality.Quality, FSR3Quality.Balanced,
             FSR3Quality.Performance, FSR3Quality.UltraPerformance
         };
-        static UnityEngine.NVIDIA.GraphicsDevice checkedDevice;
-        static bool dlssOperational;
         UniversalRenderPipeline pipeline;
         int choice, preset, activeMode;
         Vector2Int display;
@@ -59,97 +57,25 @@ namespace FFOne.World
         internal static bool Available(int mode)
         {
             if (mode == 0) return true;
-            if ((uint)mode >= Ids.Length || RenderPipelineManager.currentPipeline is not UniversalRenderPipeline urp ||
+            // The settings panel can open before URP has drawn its first camera.
+            // The registry and the quality asset are already available at that point.
+            if ((uint)mode >= Ids.Length || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset ||
+                !UpscalerRegistry.s_RegisteredUpscalers.ContainsKey(Ids[mode])) return false;
+            if (RenderPipelineManager.currentPipeline is UniversalRenderPipeline urp &&
                 !urp.availableUpscalerIds.Contains(Ids[mode])) return false;
             if (mode == 1) return FSRUtils.IsSupported();
-            if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset asset ||
-                !asset.GetUpscalerOptions(Ids[mode])) return false;
+            if (!asset.GetUpscalerOptions(Ids[mode])) return false;
             // URP already instantiated the registered upscalers. Creating another
             // DLSSIUpscaler here resets the native slot allocator in the Editor:
             // cleanup of the old camera then destroys the newly allocated feature.
             if (mode == 2)
                 return SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12 &&
                     UnityEngine.AMD.GraphicsDevice.device?.IsFeatureAvailable(UnityEngine.AMD.GraphicsDeviceFeature.FSRUpscale3) == true;
-            if (SystemInfo.graphicsDeviceVendorID != 0x10de) return false;
-            var device = UnityEngine.NVIDIA.GraphicsDevice.device;
-            if (device == null || !device.IsFeatureAvailable(UnityEngine.NVIDIA.GraphicsDeviceFeature.DLSS)) return false;
-            if (checkedDevice != device)
-            {
-                checkedDevice = device;
-                dlssOperational = CheckDlssOutput(device);
-                if (!dlssOperational) Debug.LogWarning("DLSS failed its render check. Keeping native rendering.");
-            }
-            return dlssOperational;
-        }
-
-        // After a graphics reload NGX can report a valid feature yet leave its UAV
-        // unwritten. Verify a known color outside of the scene render targets.
-        static bool CheckDlssOutput(UnityEngine.NVIDIA.GraphicsDevice device)
-        {
-            const int width = 1280, height = 720;
-            const DLSSQuality quality = DLSSQuality.MaximumQuality;
-            if (!device.GetOptimalSettings(width, height, quality, out var settings) ||
-                settings.outRenderWidth == 0 || settings.outRenderHeight == 0) return false;
-            int w = (int)settings.outRenderWidth, h = (int)settings.outRenderHeight;
-            var color = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGBHalf);
-            var depth = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.RFloat);
-            var motion = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.RGHalf);
-            var output = RenderTexture.GetTemporary(new RenderTextureDescriptor(width, height, RenderTextureFormat.ARGBHalf, 0)
-                { enableRandomWrite = true });
-            var sample = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
-            var previous = RenderTexture.active;
-            using var cmd = new CommandBuffer { name = "Check DLSS output" };
-            DLSSContext context = null;
-            try
-            {
-                var init = new DLSSCommandInitializationData
-                {
-                    inputRTWidth = (uint)w, inputRTHeight = (uint)h,
-                    outputRTWidth = width, outputRTHeight = height, quality = quality
-                };
-                init.SetFlag(DLSSFeatureFlags.IsHDR, true);
-                init.SetFlag(DLSSFeatureFlags.MVLowRes, true);
-                init.SetFlag(DLSSFeatureFlags.DepthInverted, SystemInfo.usesReversedZBuffer);
-                context = device.CreateFeature(cmd, init);
-                if (context == null) return false;
-                context.executeData = new DLSSCommandExecutionData
-                {
-                    subrectWidth = (uint)w, subrectHeight = (uint)h, preExposure = 1,
-                    mvScaleX = -w, mvScaleY = -h, reset = 1
-                };
-                var textures = new DLSSTextureTable { colorInput = color, depth = depth, motionVectors = motion, colorOutput = output };
-                cmd.SetRenderTarget(color);
-                cmd.ClearRenderTarget(false, true, Color.green);
-                cmd.SetRenderTarget(depth);
-                cmd.ClearRenderTarget(false, true, Color.gray);
-                cmd.SetRenderTarget(motion);
-                cmd.ClearRenderTarget(false, true, Color.clear);
-                cmd.SetRenderTarget(output);
-                cmd.ClearRenderTarget(false, true, Color.clear);
-                cmd.SetRenderTarget(BuiltinRenderTextureType.None);
-                device.ExecuteDLSS(cmd, context, textures);
-                Graphics.ExecuteCommandBuffer(cmd);
-                RenderTexture.active = output;
-                sample.ReadPixels(new Rect(width / 2, height / 2, 1, 1), 0, 0, false);
-                return sample.GetPixel(0, 0).g > .25f;
-            }
-            finally
-            {
-                RenderTexture.active = previous;
-                // ReadPixels waits for the recorded evaluation. Release the feature
-                // separately so its native slot stays alive until that work completes.
-                if (context != null)
-                {
-                    cmd.Clear();
-                    device.DestroyFeature(cmd, context);
-                    Graphics.ExecuteCommandBuffer(cmd);
-                }
-                CoreUtils.Destroy(sample);
-                RenderTexture.ReleaseTemporary(output);
-                RenderTexture.ReleaseTemporary(color);
-                RenderTexture.ReleaseTemporary(depth);
-                RenderTexture.ReleaseTemporary(motion);
-            }
+            if (SystemInfo.graphicsDeviceVendorID != 0x10de || !NVUnityPlugin.IsLoaded()) return false;
+            var device = UnityEngine.NVIDIA.GraphicsDevice.device ?? UnityEngine.NVIDIA.GraphicsDevice.CreateGraphicsDevice();
+            // A second, synthetic NGX context can fail during a graphics reload
+            // and invalidate the live camera. Validate the selected mode in CanRender.
+            return device != null && device.IsFeatureAvailable(UnityEngine.NVIDIA.GraphicsDeviceFeature.DLSS);
         }
 
         internal void Configure(int mode, int quality)
@@ -238,8 +164,11 @@ namespace FFOne.World
                 dlss.dlssQualityMode = NvidiaModes[preset];
             if (mode == 2 && profile.GetUpscalerOptions(Ids[2]) is FSR3Options fsr)
                 fsr.fsr3QualityMode = AmdModes[preset];
-            // NGX writes a UAV. Avoid the packed R11G11B10 HDR screen path.
-            profile.hdrColorBufferPrecision = mode == 3 ? HDRColorBufferPrecision._64Bits : source.hdrColorBufferPrecision;
+            // FSR3 writes a linear UAV. Eight linear bits lose most of the night
+            // palette. Keep the floating point intermediate on the world clone.
+            profile.supportsHDR = mode == 2 || source.supportsHDR;
+            // Use RGBA16F for HDR writes from both native upscalers.
+            profile.hdrColorBufferPrecision = mode is 2 or 3 ? HDRColorBufferPrecision._64Bits : source.hdrColorBufferPrecision;
             profile.renderScale = mode == 0 ? source.renderScale : Scales[preset];
             activeMode = mode;
             return mode;

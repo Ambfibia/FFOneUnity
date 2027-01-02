@@ -50,14 +50,39 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void WorldTimeChangesSpeedAtSixAndTwentyTwoWithoutRatePackets()
+        {
+            var evening = new WorldClock((21 * 60 + 59) * 5_000);
+            Assert.AreEqual(21 * 60 + 59, evening.MinuteAfter(249));
+            Assert.AreEqual(22 * 60, evening.MinuteAfter(250));
+            Assert.AreEqual(22 * 60, evening.MinuteAfter(7_749));
+            Assert.AreEqual(22 * 60 + 1, evening.MinuteAfter(7_750));
+            Assert.AreEqual(1439, evening.MinuteAfter(900_249));
+            Assert.AreEqual(0, evening.MinuteAfter(900_250));
+
+            var morning = new WorldClock((5 * 60 + 59) * 5_000);
+            Assert.AreEqual(5 * 60 + 59, morning.MinuteAfter(7_499));
+            Assert.AreEqual(6 * 60, morning.MinuteAfter(7_500));
+            Assert.AreEqual(6 * 60 + 4, morning.MinuteAfter(8_500));
+            Assert.AreEqual(22 * 60, morning.MinuteAfter(247_500));
+
+            var night = new WorldClock(22 * 60 * 5_000);
+            Assert.AreEqual(6 * 60, night.MinuteAfter(3_600_000));
+            Assert.AreEqual(22 * 60, night.MinuteAfter(3_840_000));
+        }
+
+        [Test]
         public void WorldTimePreservesPartialMinutesAndRejectsInvalidSnapshots()
         {
             var clock = Protocol0104.DecodeWorldTime(ProtocolTravel.Words(3_604_999));
             Assert.AreEqual(720, clock.MinuteAfter(0));
             Assert.AreEqual(721, clock.MinuteAfter(1));
-            Assert.AreEqual(1439, clock.MinuteAfter(3_595_000));
-            Assert.AreEqual(0, clock.MinuteAfter(3_595_001));
-            Assert.AreEqual(720, clock.MinuteAfter(7_200_000L * 3_000));
+            Assert.AreEqual(1439, clock.MinuteAfter(1_049_750));
+            Assert.AreEqual(0, clock.MinuteAfter(1_049_751));
+            Assert.AreEqual(720, clock.MinuteAfter(3_840_000L * 3_000));
+            var beforeDawn = new WorldClock(1_799_999);
+            Assert.AreEqual(359, beforeDawn.MinuteAfter(1));
+            Assert.AreEqual(360, beforeDawn.MinuteAfter(2));
             Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(new byte[3]));
             Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(new byte[5]));
             Assert.Throws<ProtocolException>(() => Protocol0104.DecodeWorldTime(ProtocolTravel.Words(-1)));

@@ -24,6 +24,7 @@ Shader "FFOne/WaterFlow"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "WaterClock.hlsl"
+            #include "WorldLighting.hlsl"
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
@@ -103,7 +104,7 @@ Shader "FFOne/WaterFlow"
                 return half4(tint, _Color.a * fade * saturate(.1 + .48 * ring + white));
             }
 
-            half4 Frag(Output i):SV_Target
+            half4 Flow(Output i)
             {
                 float phase = WaterSeconds() * i.flow.x;
                 float2 uv = i.uv;
@@ -143,6 +144,13 @@ Shader "FFOne/WaterFlow"
                 float alpha = lerp(_FlowColor.a, _RimColor.a, max(gleam, shine));
                 float fade = smoothstep(-aa, aa, edge) * smoothstep(0,.036,progress) * (1 - smoothstep(.95,1,progress));
                 return half4(tint, saturate(_Color.a * alpha * fade));
+            }
+
+            half4 Frag(Output i):SV_Target
+            {
+                half4 color = Flow(i);
+                color.rgb *= WorldSkyAttenuation();
+                return color;
             }
             ENDHLSL
         }

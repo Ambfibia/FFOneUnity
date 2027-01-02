@@ -472,11 +472,49 @@ namespace FFOne.Tests
         public void SmallSpeakersUseThreeTimesTheShoulderDistance()
         {
             var catalog = WorldNpcCatalog.Load();
-            foreach (int type in new[] { 984, 2848, 3109, 3036, 707 })
+            foreach (int type in new[] { 984, 2848, 3109, 3036, 707, 774, 708, 2552 })
             {
                 var model = NativeModelAssets.Load(catalog.Find(type).Model);
                 var actor = model.GetComponentInChildren<NativeNpcAnimator>(true);
-                Assert.That(actor.DialogueDistanceScale, Is.EqualTo(type == 707 ? 1f : 3f), "NPC " + type);
+                // Future Eddy (runtime 1625) and the two other Eddys share a rig.
+                Assert.That(actor.DialogueDistanceScale(type), Is.EqualTo(type is 707 or 708 or 2552 ? 1f : 3f), "NPC " + type);
+            }
+        }
+
+        [Test]
+        public void NanoStationShoulderShotHoldsTheStagedWaistHeight()
+        {
+            var root = new GameObject("Nano station shot");
+            var camera = new ConversationCamera();
+            try
+            {
+                var player = root.transform;
+                player.position = new Vector3(-7010, 4000, -3200);
+                var model = new GameObject("Rig").transform;
+                model.SetParent(player, false);
+                var waist = new GameObject("Waist").transform;
+                waist.SetParent(model, false);
+                waist.localPosition = Vector3.up * .74f;
+                var npc = new GameObject("Station").transform;
+                npc.SetParent(player, false);
+                npc.localPosition = new Vector3(0, .3f, 4);
+                var view = new GameObject("Eye");
+                view.transform.SetParent(player, false);
+                var eye = view.AddComponent<Camera>();
+                void Frame() => camera.Frame(eye, player, npc, 3.7f, 1.1f, turnSpeaker: false, shot: DialogueCameraMode.Shoulder,
+                    model: model, shoulder: new Vector3(.45f, .15f, 1.2f), waist: waist);
+                Frame();
+                float height = waist.position.y;
+                Assert.That(eye.transform.position.y, Is.EqualTo(height).Within(.001f));
+                waist.localPosition += Vector3.up * .05f;
+                Frame();
+                Assert.That(eye.transform.position.y, Is.EqualTo(height).Within(.001f));
+                Assert.That(npc.rotation, Is.EqualTo(Quaternion.identity));
+            }
+            finally
+            {
+                camera.Restore();
+                Object.DestroyImmediate(root);
             }
         }
 
@@ -526,6 +564,54 @@ namespace FFOne.Tests
                 Assert.AreEqual(anchor + Vector3.right, camera.transform.position);
             }
             finally { Object.DestroyImmediate(camera); }
+        }
+
+        [TestCase("Wall")]
+        [TestCase("NPC body")]
+        [TestCase("NPC trigger")]
+        public void PhotoSweepStopsBeforeThinObstaclesAndIgnoresServiceTriggers(string obstacle)
+        {
+            var root = new GameObject("Photo sweep");
+            try
+            {
+                root.transform.position = new Vector3(-7010, 4000, -3200);
+                Transform Child(string name, float z)
+                {
+                    var node = new GameObject(name).transform;
+                    node.SetParent(root.transform, false);
+                    node.localPosition = Vector3.forward * z;
+                    return node;
+                }
+                var eye = Child("Eye", 0).gameObject.AddComponent<Camera>();
+                eye.nearClipPlane = .1f;
+                eye.fieldOfView = 45;
+                eye.aspect = 16f / 9;
+                var player = Child("Player", 1);
+                player.gameObject.AddComponent<BoxCollider>();
+                Child("World volume", 2).gameObject.AddComponent<BoxCollider>().isTrigger = true;
+                var barrier = Child(obstacle, 3);
+                var wall = barrier.gameObject.AddComponent<BoxCollider>();
+                wall.size = new Vector3(3, 3, .02f);
+                if (obstacle == "NPC body") barrier.gameObject.layer = WorldNpcDefinition.BodyLayer;
+                if (obstacle == "NPC trigger")
+                {
+                    wall.isTrigger = true;
+                    var actor = barrier.gameObject.AddComponent<NetworkEntityView>();
+                    actor.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, Hp = 100 };
+                    actor.Definition = new WorldNpcDefinition { Team = 2 };
+                }
+                Physics.SyncTransforms();
+                var start = eye.transform.position;
+                var move = Vector3.forward * 6;
+                if (obstacle != "Wall") Assert.AreEqual(move, NativePlayerCamera.ResolveOffset(eye, player, start, move));
+                for (int i = 0; i < 10; ++i)
+                    eye.transform.position += NativePlayerCamera.ResolveOffset(eye, player, eye.transform.position, move, photo: true);
+                Assert.That(eye.transform.localPosition.z, Is.InRange(2.7f, 2.8f));
+                Assert.That(NativePlayerCamera.ResolveOffset(eye, player, eye.transform.position, -move, photo: true), Is.EqualTo(-move));
+                wall.enabled = false;
+                Assert.That(NativePlayerCamera.ResolveOffset(eye, player, start, move, photo: true), Is.EqualTo(move));
+            }
+            finally { Object.DestroyImmediate(root); }
         }
 
         [Test]
@@ -1381,35 +1467,33 @@ namespace FFOne.Tests
         }
 
         [Test]
-        public void VehicleFollowDelaysEachTurnOneSecondAndYieldsToManualLook()
+        public void VehicleFollowUsesTheStickResponseImmediatelyAndYieldsToManualLook()
         {
             var prefs = new SettingsPreferences();
+            prefs.Set("camera.follow", true);
+            prefs.Apply();
             var camera = new LegacyGameplayCameraInput();
             camera.Configure(prefs);
-            float yaw = 350;
-            void Follow(double now, float heading, bool moving = true) =>
-                camera.FollowVehicle(ref yaw, heading, .1f, now, true, moving);
-            Follow(0, 5);
-            Follow(.5, 15);
-            Follow(.99, 45);
-            Assert.AreEqual(350, yaw);
-            Follow(1, 45);
-            Assert.That(Mathf.DeltaAngle(yaw, 5), Is.EqualTo(0).Within(.0001f));
-            Follow(1.5, 45, false);
-            Assert.That(Mathf.DeltaAngle(yaw, 15), Is.EqualTo(0).Within(.0001f));
+            float yaw = 350, foot = yaw;
+            camera.FollowVehicle(ref yaw, 5, .1f);
+            camera.Follow(ref foot, Mathf.Sin(15 * Mathf.Deg2Rad), Mathf.Cos(15 * Mathf.Deg2Rad), .1f, true, true);
+            Assert.That(yaw, Is.InRange(350.1f, 354.9f));
+            Assert.That(yaw, Is.EqualTo(foot).Within(.0001f));
+            camera.FollowVehicle(ref yaw, 90, .1f);
+            Assert.That(yaw - foot, Is.EqualTo(7.5f).Within(.0001f));
             float pitch = 0;
             camera.UpdateAngles(ref yaw, ref pitch, null, false, Vector2.right, default, 0, .1f, .1f);
             float manual = yaw;
-            Follow(2, 60);
-            camera.UpdateAngles(ref yaw, ref pitch, null, false, default, default, 0, .1f, .1f);
-            Follow(4, 60);
+            camera.FollowVehicle(ref yaw, 60, .1f);
             Assert.AreEqual(manual, yaw);
+            camera.UpdateAngles(ref yaw, ref pitch, null, false, default, default, 0, .1f, .1f);
+            camera.FollowVehicle(ref yaw, 60, .1f);
+            Assert.Greater(yaw, manual);
             prefs.Set("camera.vehicle_follow", false);
-            prefs.Set("camera.follow", true);
             prefs.Apply();
             camera.Configure(prefs);
-            Follow(5, 60);
-            Follow(7, 60);
+            manual = yaw;
+            camera.FollowVehicle(ref yaw, 60, .1f);
             Assert.AreEqual(manual, yaw);
         }
 

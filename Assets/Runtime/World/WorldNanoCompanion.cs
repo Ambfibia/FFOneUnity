@@ -36,12 +36,14 @@ namespace FFOne.World
         internal GameObject Model { get; private set; }
         internal bool ModelPending => request != null && !Model;
         NativeModelAssets.Request request;
+        GeneratedRenderResources previewResources;
         Action<string> contentFailure;
         Func<string> voiceLocale;
         Func<bool, float> audioGain;
         Func<Transform> listener;
         Camera view;
         WorldCameraProjection projection;
+        static readonly int SelfLit = Shader.PropertyToID("_SelfLit");
         Light companionLight;
         Color lightColor;
         bool remote;
@@ -176,6 +178,12 @@ namespace FFOne.World
                 position += rotation * new Vector3(.7f * side, 1.12f, 0);
                 NewPattern();
             }
+            // The request can be issued before the preview has ever been activated.
+            if (!previewResources && (!gameObject.activeInHierarchy || !Application.IsPlaying(gameObject)))
+            {
+                previewResources = GeneratedRenderResources.For(gameObject);
+                previewResources.Destroyed += Clear;
+            }
             request = NativeModelAssets.LoadAsync(content.NanoModelResource);
             if (residentNanoId == 0 && style.HasValue)
                 SpawnDetachedEffect(527 + style.Value, position, rotation);
@@ -209,7 +217,7 @@ namespace FFOne.World
 
         void UpdateLight()
         {
-            float strength = projection && !RewardPreview && NanoId > 0 ? projection.Darkness : 0;
+            float strength = projection && !RewardPreview && NanoId > 0 ? projection.NanoLightStrength : 0;
             if (!Model || strength <= 0 || lightColor.a == 0)
             {
                 if (companionLight && companionLight.enabled)
@@ -237,15 +245,34 @@ namespace FFOne.World
             if (!remote) projection.OfferPointShadow(companionLight);
         }
 
+        static void IlluminateModel(GameObject model)
+        {
+            var properties = new MaterialPropertyBlock();
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                // Face animation also uses per-slot overrides, which take precedence over a renderer block.
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    if (!materials[i] || !materials[i].HasProperty(SelfLit)) continue;
+                    renderer.GetPropertyBlock(properties, i);
+                    properties.SetFloat(SelfLit, 1);
+                    renderer.SetPropertyBlock(properties, i);
+                }
+            }
+        }
+
         void UpdateModel()
         {
             if (!Model)
             {
                 if (request == null || !request.isDone) return;
-                if (!(request.asset is GameObject prefab))
+                if (request.asset is not GameObject prefab || !prefab)
                 {
+                    request.Dispose();
+                    request = null;
                     contentFailure($"Nano {NanoId}: accepted model failed to load.");
-                    request.Dispose(); request = null;
                     return;
                 }
                 // A cinematic actor can survive the destruction of its stage by
@@ -255,6 +282,7 @@ namespace FFOne.World
                 SetSummonedScale(summonedScale);
                 Model.name = $"World Nano {NanoId} ({gameObject.name})";
                 foreach (var collider in Model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                IlluminateModel(Model);
                 animationPlayer = Model.GetComponentInChildren<Animation>(true);
                 IndexEffectAnchors();
                 calling = residentNanoId == 0 && Play("call");
@@ -385,7 +413,7 @@ namespace FFOne.World
             CancelPendingModelSounds();
             presentation = null; modelResource = activeClip = activeAssetClip = pendingAction = null; events = null;
             if (companionLight && projection) projection.ReleasePointShadow(companionLight);
-            if (Model) { Model.SetActive(false); Destroy(Model); }
+            if (Model) { Model.SetActive(false); UnityEngine.Rendering.CoreUtils.Destroy(Model); }
             companionLight = null;
             Model = null; animationPlayer = null; danceOwner = null;
             request?.Dispose(); request = null;

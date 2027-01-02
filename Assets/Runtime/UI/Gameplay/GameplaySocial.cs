@@ -26,6 +26,7 @@ namespace FFOne.UI
         public void ConfigureSocial(FusionClient client, CancellationToken token, Func<IEnumerable<WorldEntity>> peers, IEnumerable<ProtocolFrame> bootstrap)
         {
             socialClient = client; socialToken = token; socialPeers = peers;
+            RequestBuddyWarp = client == null ? null : (slot, uid) => client.WarpToBuddyAsync(slot, uid, token);
             RequestSendMail = client == null ? null : (uid, subject, body, taros, items) =>
                 client.SendMailAsync(uid, subject, body, taros, items, token);
             SendEditorCommand = client == null ? null : bytes => client.EditWorldAsync(bytes, token);
@@ -35,10 +36,11 @@ namespace FFOne.UI
                 // Mission overrides can arrive in the same read as the loading acknowledgement.
                 if (frame.PacketType == ProtocolAdministration.MissionEdit) ApplyAdminMissionEdit(frame.Payload);
                 else if (frame.PacketType == ProtocolAdministration.NpcDialogueEdit) ApplyAdminDialogue(frame.Payload);
+                else if (frame.PacketType == ProtocolAdministration.Achievement) ReceiveAchievement(frame.Payload);
                 else ReceiveSocial(frame);
             }
             nextMailCheck = Time.unscaledTime + 60;
-            UpdateGuideMailNotices();
+            UpdateGuideMailNotices(initial: true);
         }
         string SocialTitle => T("ui.social.friends_and_group");
         bool SocialAvailable => socialClient != null && !disposed && !interactionSuspended && !TradeWindowActive && !ServiceActive && !inventoryPending && !MailBusy && !TravelBusy && !serviceFaulted;
@@ -55,11 +57,7 @@ namespace FFOne.UI
         void TickSocial()
         {
             if (warpBuddyUid != 0 && Time.unscaledTime >= buddyWarpDeadline)
-            {
-                warpBuddyUid = 0;
-                Error?.Invoke(T("ui.buddy.unable_to_warp_to_this_buddy"));
-                RefreshBuddy();
-            }
+                EndBuddyWarp("ui.buddy.unable_to_warp_to_this_buddy");
             if (nextBuddyWarp > 0 && Time.unscaledTime >= nextBuddyWarp)
             {
                 nextBuddyWarp = 0;
@@ -161,7 +159,8 @@ namespace FFOne.UI
 
         TElement CreateSocialRow<TElement>(string role) where TElement : VisualElement
         {
-            socialRowTemplates ??= ((TemplateContainer)FFView.InstantiateClass(SocialViewAddress, "social-row-prototypes")).templateSource;
+            if (!socialRowTemplates)
+                socialRowTemplates = ((TemplateContainer)FFView.InstantiateClass(SocialViewAddress, "social-row-prototypes")).templateSource;
             var row = SocialRole<TElement>(socialRowTemplates.Instantiate(), role);
             row.RemoveFromHierarchy();
             return row;

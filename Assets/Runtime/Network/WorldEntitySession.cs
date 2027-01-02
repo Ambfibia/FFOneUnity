@@ -134,6 +134,7 @@ namespace FFOne.Network
                     next.Hidden = value.Hidden;
                     next.Interactable = value.Interactable;
                     next.Scenery = value.Scenery;
+                    next.Summoned = value.Summoned;
                     next.MapIcon = value.MapIcon;
                     next.Scale = value.Scale;
                     break;

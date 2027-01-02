@@ -30,9 +30,10 @@ namespace FFOne.UI
             await Wait(() => Application.isFocused && world.IsReady && world.MovementEnabled && !world.InputBlocked &&
                 world.HasZiplineTarget, "authored overworld zipline trigger is under the focused gameplay player");
 
+            if (!this || !isActiveAndEnabled) return;
             worldTexture = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
             worldTexture.Create();
-            world.View.targetTexture = worldTexture;
+            worldTarget.Bind(world.View, worldTexture);
             var keyboard = InputSystem.AddDevice<Keyboard>();
             var pad = InputSystem.AddDevice<Gamepad>();
             try

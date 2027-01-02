@@ -64,6 +64,20 @@ namespace FFOne.UI
         int chatSends, itemSends, acceptSends, confirmSends, tradeChatSends;
         string sentChat, sentTradeChat;
         readonly PreviewSamplesPass previewSamples = new();
+        readonly WaitForSeconds nanoAnimationDelay = new(.45f);
+        readonly WaitForSeconds drawerOpeningDelay = new(.1f);
+        readonly WaitForSeconds drawerSettleDelay = new(.5f);
+        readonly WaitForSeconds nanoComOpenDelay = new(.55f);
+        readonly WaitForSeconds dungeonMenuDelay = new(.6f);
+        readonly WaitForSeconds drawerClosingStep = new(.3f);
+        readonly WaitForSecondsRealtime realtimeWait = new(0);
+
+        // Exercise yields these waits sequentially. A realtime wait tracks its own deadline.
+        WaitForSecondsRealtime WaitRealtime(float seconds)
+        {
+            realtimeWait.waitTime = seconds;
+            return realtimeWait;
+        }
 
         void OnEnable() => RenderPipelineManager.beginCameraRendering += previewSamples.Enqueue;
         void OnDisable() => RenderPipelineManager.beginCameraRendering -= previewSamples.Enqueue;
@@ -114,7 +128,10 @@ namespace FFOne.UI
                 {
                     if (!camera.targetTexture) continue;
                     if (!renderRequestLogged)
-                        Debug.Log($"GAMEPLAY EXPLICIT CAMERA: name={camera.name}, active={camera.gameObject.activeInHierarchy}, enabled={camera.enabled}, target={camera.targetTexture.name}, pipelineAsset={GraphicsSettings.currentRenderPipeline?.name}, pipeline={RenderPipelineManager.currentPipeline?.GetType().Name}");
+                    {
+                        var asset = GraphicsSettings.currentRenderPipeline;
+                        Debug.Log($"GAMEPLAY EXPLICIT CAMERA: name={camera.name}, active={camera.gameObject.activeInHierarchy}, enabled={camera.enabled}, target={camera.targetTexture.name}, pipelineAsset={(asset ? asset.name : null)}, pipeline={RenderPipelineManager.currentPipeline?.GetType().Name}");
+                    }
                     if (!camera.enabled || !camera.gameObject.activeInHierarchy) continue;
                     var request = new UniversalRenderPipeline.SingleCameraRequest { destination = camera.targetTexture };
                     Require(RenderPipeline.SupportsRenderRequest(camera, request), "Active pipeline does not support explicit UI preview rendering.");
@@ -219,7 +236,7 @@ namespace FFOne.UI
             Require(Mathf.Abs(container.Q("hud-hp").worldBound.width - 186 * .7f * scale) < 1, "HUD health geometry differs from source fraction.");
             ValidateNanoBelt();
             var nanoFrames = Enumerable.Range(0, 3).Select(i => ReadPixels((RenderTexture)container.Q<Image>($"nano-{i}-portrait").image)).ToArray();
-            yield return new WaitForSeconds(.45f); yield return new WaitForEndOfFrame();
+            yield return nanoAnimationDelay; yield return new WaitForEndOfFrame();
             for (int i = 0; i < 3; i++)
             {
                 var frame = ReadPixels((RenderTexture)container.Q<Image>($"nano-{i}-portrait").image);
@@ -360,9 +377,9 @@ namespace FFOne.UI
             Require(ui.Windows.Open(GameplayWindow.NanoCom), "NanoCom unavailable.");
             var drawer = FFView.RequireClass<VisualElement>(ui.Windows.View, "nanocom-drawer");
             Require(!drawer.enabledInHierarchy, "Opening NanoCom accepted a premature click.");
-            yield return new WaitForSeconds(.1f); yield return new WaitForEndOfFrame();
+            yield return drawerOpeningDelay; yield return new WaitForEndOfFrame();
             Capture("nanocom-opening");
-            yield return new WaitForSeconds(.5f);
+            yield return drawerSettleDelay;
             yield return null; yield return null; yield return new WaitForEndOfFrame();
             Require(drawer.enabledInHierarchy, "NanoCom controls stayed locked after sliding in.");
             Capture("nanocom");
@@ -443,7 +460,7 @@ namespace FFOne.UI
             yield return new WaitForEndOfFrame();
             Capture("inventory-description-long");
             ScrollWheel(descriptionBox.contentViewport, 1);
-            yield return new WaitForSecondsRealtime(.3f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.3f); yield return new WaitForEndOfFrame();
             float scrolled = descriptionBox.scrollOffset.y;
             Require(scrolled > 0 && scrolled < descriptionBox.contentViewport.layout.height,
                 "A wheel step must scroll the item copy without skipping a page.");
@@ -608,7 +625,7 @@ namespace FFOne.UI
                 && letterBody.verticalScroller.highValue > 0, "Long mail must overflow at the ordinary letter size.");
             Capture("mail-long-top");
             ScrollWheel(letterText, 8);
-            yield return new WaitForSecondsRealtime(.25f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.25f); yield return new WaitForEndOfFrame();
             Require(letterBody.scrollOffset.y > 0, "Long mail did not scroll under the mouse.");
             Capture("mail-long-scrolled");
             ui.ReceiveSocial(new ProtocolFrame(ProtocolMail.ReadOk, letter));
@@ -731,7 +748,7 @@ namespace FFOne.UI
             float initialSweep = sweep.worldBound.y;
             ui.ReceiveTravel(new ProtocolFrame(0x31000137, ProtocolTravel.Words(1, 1, 964)));
             ui.ReceiveTravel(new ProtocolFrame(0x3100013b, ProtocolTravel.Words(3, 1, 27, 964, 425000, 277000, 0)));
-            yield return new WaitForSecondsRealtime(.12f);
+            yield return WaitRealtime(.12f);
             var filters = ui.Windows.View.Q("map-filters");
             var markers = ui.Windows.View.Q("map-markers");
             Require(filters.childCount == 13 && markers.Children().Any(m => m.ClassListContains("ff-world-map-npc-marker") &&
@@ -745,7 +762,7 @@ namespace FFOne.UI
                 2592, 653, 334976, 755183, 0, 30, 54, 400150, 400100, 0,
                 1822, 3100, 522890, 536200, 0, 2889, 976, 491659, 726290, 0,
                 31, 641, 457000, 388000, 0, 32, destinationNpc, 300000, 320000, 0)));
-            yield return new WaitForSecondsRealtime(.15f);
+            yield return WaitRealtime(.15f);
             int NpcMarkerCount() => markers.Children().Count(marker => marker.userData is int waypoint && waypoint == -1 &&
                 marker.resolvedStyle.display == DisplayStyle.Flex);
             Require(NpcMarkerCount() == 6, "The map must include regular NPCs, operators, mission contacts and Resurrect 'Em, excluding the invalid district and non-radar mob.");
@@ -765,7 +782,7 @@ namespace FFOne.UI
             SubmitHit(ui.Windows.View.Q<Button>("show-filters"));
             yield return null; yield return null;
             for (int i = 0; i < filters.childCount; i++) SubmitHit((Button)filters[i]);
-            yield return new WaitForSecondsRealtime(.12f);
+            yield return WaitRealtime(.12f);
             Require(!markers.Children().Any(m => m.resolvedStyle.display == DisplayStyle.Flex), "Disabled filters still displayed an NPC.");
             var lastOutline = FFView.RequireClass<VisualElement>(filters[filters.childCount - 1], "ff-world-map-filter-outline");
             Require(lastOutline.resolvedStyle.borderTopColor.a == 0, "A focused, disabled filter kept its selection outline.");
@@ -819,7 +836,7 @@ namespace FFOne.UI
                 wheel.target = viewport;
                 viewport.SendEvent(wheel);
             }
-            yield return new WaitForSecondsRealtime(.45f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.45f); yield return new WaitForEndOfFrame();
             Require(tooltip.resolvedStyle.display == DisplayStyle.None && Mathf.Abs(map.uv.width - .5f) < .01f &&
                 Vector2.Distance(map.uv.center, new Vector2(district.x, district.z) / 8192) < .005f,
                 "Wheel zoom must center on the pointer and clear the previous hover.");
@@ -827,10 +844,10 @@ namespace FFOne.UI
             Require(worldView.ClassListContains(selectedView) && !myView.ClassListContains(selectedView),
                 "Intermediate zoom lost the world view selection.");
             ScrollWheel(viewport, 1);
-            yield return new WaitForSecondsRealtime(.45f);
+            yield return WaitRealtime(.45f);
             Require(map.image == originalMap && map.uv.width > .99f, "Wheel zoom out must restore the world atlas.");
             SubmitHit(FFView.Require<Button>(ui.Windows.View, "my-view"));
-            yield return new WaitForSecondsRealtime(.55f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.55f); yield return new WaitForEndOfFrame();
             Require(filters.resolvedStyle.display == DisplayStyle.Flex && NpcMarkerCount() == 1,
                 "My View should retain the filters and only draw visible, in-frame NPCs.");
             Capture("map-nearby-only");
@@ -844,14 +861,14 @@ namespace FFOne.UI
             yield return null;
             using (var up = PointerUpEvent.GetPooled(new Event { type = EventType.MouseUp, button = 0, mousePosition = dragTo }))
             { up.target = viewport; viewport.SendEvent(up); }
-            yield return new WaitForSecondsRealtime(.55f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.55f); yield return new WaitForEndOfFrame();
             Require(Mathf.Abs(map.uv.center.x * 8192 - 4250) < 2 && NpcMarkerCount() == 2,
                 "Left drag must reveal the distant Resurrect 'Em at the exact panned position.");
             Capture("map-drag");
             Require(myView.ClassListContains(selectedView) && myView.enabledInHierarchy,
                 "Panning should keep My View selected and allow recentering.");
             ScrollWheel(viewport, 1);
-            yield return new WaitForSecondsRealtime(.45f);
+            yield return WaitRealtime(.45f);
             Require(Mathf.Abs(map.uv.width - .25f) < .01f, "The wheel must zoom back out of local view.");
             SubmitHit(FFView.Require<Button>(ui.Windows.View, "world-view"));
             yield return null; yield return null;
@@ -865,7 +882,7 @@ namespace FFOne.UI
             var panPoint = panRight.worldBound.center;
             using (var down = PointerDownEvent.GetPooled(new Event { type = EventType.MouseDown, button = 0, mousePosition = panPoint }))
             { down.target = panRight; panRight.SendEvent(down); }
-            yield return new WaitForSecondsRealtime(.2f);
+            yield return WaitRealtime(.2f);
             using (var up = PointerUpEvent.GetPooled(new Event { type = EventType.MouseUp, button = 0, mousePosition = panPoint }))
             { up.target = panRight; panRight.SendEvent(up); }
             Require(map.uv.center.x > beforePan, "Holding the right arrow did not pan the map.");
@@ -884,14 +901,14 @@ namespace FFOne.UI
                 float beforeWheel = map.uv.width;
                 int direction = beforeWheel < .15f ? 1 : -1;
                 ScrollWheel(viewport, direction);
-                yield return new WaitForSecondsRealtime(.4f);
+                yield return WaitRealtime(.4f);
                 Require((map.uv.width - beforeWheel) * direction > .04f, "Regional map ignored the mouse wheel at " + region);
             }
             session.SetLocalPosition(new Vector3(4000, 0, 4000));
             ui.PresentMap(0);
             Require(map.image == originalMap && map.uv == initialUv, "Returning to the overworld must reset the previous regional zoom and pan.");
             SubmitHit(FFView.Require<Button>(ui.Windows.View, "my-view"));
-            yield return new WaitForSecondsRealtime(.2f);
+            yield return WaitRealtime(.2f);
             Require(map.uv.width < .5f, "My View did not start before reopening the map.");
             ui.CloseWindow();
             Require(ui.Windows.Open(GameplayWindow.Map), "The map did not reopen.");
@@ -900,7 +917,7 @@ namespace FFOne.UI
             ui.CloseWindow();
 
             ui.Windows.Open(GameplayWindow.NanoCom);
-            yield return new WaitForSeconds(.55f);
+            yield return nanoComOpenDelay;
             RequireSlices(container.Q(className: "nanocom-shortcuts"), 20, 5, 20, 20);
             var input = FFView.Require<TextField>(container, "chat-input");
             var send = FFView.Require<Button>(container, "chat-send");
@@ -955,14 +972,14 @@ namespace FFOne.UI
                     "Leave Group overflows the roster.");
                 Capture("contacts-populated");
                 SubmitHit(ui.Windows.View.Q<Button>("friend-chat-7"));
-                yield return new WaitForSeconds(.55f); yield return new WaitForEndOfFrame();
+                yield return nanoComOpenDelay; yield return new WaitForEndOfFrame();
                 Require(ui.Windows.Current == GameplayWindow.NanoCom && container.Q<Button>("buddy-7")?.ClassListContains("social-buddy-row--selected") == true,
                     "Contacts did not select the requested buddy in NanoCom.");
                 Capture("buddy-chat");
                 SubmitHit(more);
                 yield return null; yield return null;
                 SubmitHit(FFView.RequireClass<Button>(ui.Windows.View, "social-group-channel"));
-                yield return new WaitForSeconds(.55f); yield return new WaitForEndOfFrame();
+                yield return nanoComOpenDelay; yield return new WaitForEndOfFrame();
                 Require(ui.Windows.Current == GameplayWindow.NanoCom && container.Q(className: "ff-chat-root").ClassListContains("ff-chat-channel-group") &&
                     container.Q("buddy-list-window").resolvedStyle.display == DisplayStyle.None &&
                     container.Q<Label>(className: "party-name")?.text == "Luna Aurora", "The Group shortcut did not restore chat and the party HUD.");
@@ -1046,10 +1063,10 @@ namespace FFOne.UI
             var checkChat = CheckChatOptions(chat, history, localSender);
             while (checkChat.MoveNext()) yield return checkChat.Current;
             for (int i = 0; i < 38; i++) ui.ReceiveChat(ChatEcho("Scroll " + i));
-            yield return new WaitForSecondsRealtime(.35f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.35f); yield return new WaitForEndOfFrame();
             float chatBottom = history.scrollOffset.y;
             ScrollWheel(history.contentViewport, -8);
-            yield return new WaitForSecondsRealtime(.3f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(.3f); yield return new WaitForEndOfFrame();
             Require(chatBottom > 0 && history.scrollOffset.y < chatBottom, "Mouse wheel did not scroll populated chat history.");
             Capture("chat-wheel");
             float beforeThumb = history.scrollOffset.y;
@@ -1061,7 +1078,7 @@ namespace FFOne.UI
             yield return null; yield return null; yield return new WaitForEndOfFrame();
             SubmitHit(send);
             Require(ui.Windows.Current==GameplayWindow.CashMall && chatSends==1,"Cash Mall command reached the shop without sending public chat.");
-            yield return new WaitForSecondsRealtime(1.15f); yield return new WaitForEndOfFrame();
+            yield return WaitRealtime(1.15f); yield return new WaitForEndOfFrame();
             RequireSlices(ui.Windows.View.Q("cash-tab-art-0"), 8, 32, 0, 0);
             Button previousTab = null;
             for (int tab = 0; tab < 5; tab++)
@@ -1177,7 +1194,8 @@ namespace FFOne.UI
             Capture("mentor-selection-dexter");
             SubmitHit(FFView.RequireClass<Button>(mentor, "mentor-primary"));
             yield return null; yield return null; yield return new WaitForEndOfFrame();
-            Require(BackgroundTexture(FFView.RequireClass<VisualElement>(mentor, "mentor-confirm-art"))?.name == "dexter_confirm",
+            var dexterConfirm = BackgroundTexture(FFView.RequireClass<VisualElement>(mentor, "mentor-confirm-art"));
+            Require(dexterConfirm && dexterConfirm.name == "dexter_confirm",
                 "Dexter confirmation artwork changed.");
             CheckMentorCaption(FFView.RequireClass<Button>(mentor, "mentor-yes"));
             Capture("mentor-confirm-dexter");
@@ -1189,7 +1207,8 @@ namespace FFOne.UI
             Capture("mentor-selection");
             SubmitHit(mentor.Q<Button>("mentor-primary"));
             yield return null; yield return null; yield return new WaitForEndOfFrame();
-            Require(BackgroundTexture(mentor.Q(className: "mentor-confirm-art"))?.name == "ben_confirm", "Ben confirmation artwork changed.");
+            var benConfirm = BackgroundTexture(mentor.Q(className: "mentor-confirm-art"));
+            Require(benConfirm && benConfirm.name == "ben_confirm", "Ben confirmation artwork changed.");
             Capture("mentor-confirm-ben");
             SubmitHit(mentor.Q<Button>("mentor-no"));
             yield return null; yield return null;
@@ -1570,7 +1589,7 @@ namespace FFOne.UI
             Require(!ui.Windows.Open(GameplayWindow.Map), "A dungeon admitted the world map.");
             ui.Windows.Open(GameplayWindow.NanoCom);
             Require(!GameplayNanoComView.Action(ui.Windows.View, "map").enabledSelf, "The dungeon menu enabled its world-map button.");
-            yield return new WaitForSeconds(.6f);
+            yield return dungeonMenuDelay;
             yield return null; yield return new WaitForEndOfFrame();
             Capture("dungeon-map-disabled");
             var mapButton = GameplayNanoComView.Action(ui.Windows.View, "map");
@@ -1580,9 +1599,9 @@ namespace FFOne.UI
             Require(!mapButton.enabledInHierarchy, "Entering the instance left the open menu's map enabled.");
             SubmitHit(GameplayNanoComView.Action(ui.Windows.View, "close"));
             Require(!ui.Windows.IsOpen, "Closing NanoCom did not release input.");
-            yield return new WaitForSeconds(.3f); yield return new WaitForEndOfFrame();
+            yield return drawerClosingStep; yield return new WaitForEndOfFrame();
             Capture("nanocom-closing");
-            yield return new WaitForSeconds(.3f);
+            yield return drawerClosingStep;
             yield return null; yield return new WaitForEndOfFrame();
             Require(container.Q(className: "nanocom-drawer") == null, "The closed NanoCom menu remained attached.");
             Capture("minimap-dungeon-instance");
@@ -1761,12 +1780,15 @@ namespace FFOne.UI
                 "Crate, potion and boost reward icons must each show their artwork and a localized count.");
             if (locale == "ru")
             {
-                // A negative Р. pair in JEFFE used to pull the following О into Р.
-                // The whole caption still fit its lane, so check the pair itself.
+                // JEFFE uses separate kerning pairs for capitals and small caps.
                 float Width(string text) => labels[0].MeasureTextSize(text, 0, VisualElement.MeasureMode.Undefined,
                     0, VisualElement.MeasureMode.Undefined).x;
-                Require(Width("Р.") >= Width("Р") + Width(".") * .5f,
-                    "The full stop after Р collapses inside the Russian crate caption.");
+                float minimumAdvance = Width(".") * .5f;
+                foreach (string letter in new[] { "Р", "р", "P", "p" })
+                {
+                    Require(Width(letter + ".") >= Width(letter) + minimumAdvance,
+                        $"The full stop after {letter} collapses inside the crate caption.");
+                }
             }
             for (int i = 0; i < labels.Length; i++)
             {
@@ -2457,7 +2479,8 @@ namespace FFOne.UI
         static Texture2D BackgroundTexture(VisualElement element)
         {
             var background = element.resolvedStyle.backgroundImage;
-            return background.texture != null ? background.texture : background.sprite?.texture;
+            if (background.texture) return background.texture;
+            return background.sprite ? background.sprite.texture : null;
         }
 
         static bool HasArtwork(VisualElement element) =>
@@ -2672,17 +2695,10 @@ namespace FFOne.UI
 
         static Color32[] ReadPixels(RenderTexture source)
         {
-            var resolved = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32);
-            var image = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
-            var previous = RenderTexture.active;
-            try
-            {
-                // Resolve MSAA before reading the camera target on Vulkan as well as D3D.
-                Graphics.Blit(source, resolved); RenderTexture.active = resolved;
-                image.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0); image.Apply();
-                return image.GetPixels32();
-            }
-            finally { RenderTexture.active = previous; Destroy(image); RenderTexture.ReleaseTemporary(resolved); }
+            // Resolve MSAA before reading the camera target on Vulkan as well as D3D.
+            var image = UiSmokeCapture.Resolve(source);
+            try { return image.GetPixels32(); }
+            finally { Destroy(image); }
         }
 
         void AvatarPixelEvidence(Image binding, string name)
@@ -2779,7 +2795,7 @@ namespace FFOne.UI
         {
             if (preview) { preview.SetGameplayAvatar(null); preview.SetGameplayPortrait(null); }
             ui?.Dispose(); container?.RemoveFromHierarchy();
-            if (panel) Destroy(panel);
+            FrontendController.ReleaseCapturePanel(frontend, panel);
             if (target) { target.Release(); Destroy(target); }
         }
     }

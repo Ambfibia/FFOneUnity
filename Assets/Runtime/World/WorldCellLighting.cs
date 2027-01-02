@@ -25,6 +25,8 @@ namespace FFOne.World
             [Tooltip("Faces excluded from the room, for shared doorways and floor boundaries.")]
             public OpenFaces openFaces;
             [Min(0)] public float exposure;
+            [Tooltip("Allow outdoor wind inside this room, including in an otherwise enclosed instance.")]
+            public bool allowWind;
 
             internal bool Contains(Vector3 point)
             {
@@ -49,6 +51,8 @@ namespace FFOne.World
             public Color instanceTint = Color.white;
             [Tooltip("Leave empty to apply the instance tint to every instance in this cell.")]
             public int[] instanceIds = Array.Empty<int>();
+            [Tooltip("Instance map IDs with outdoor wind in this cell. Enclosed rooms still need their own opt-in.")]
+            public int[] windyInstances = Array.Empty<int>();
             public Color roomFog = new(.035f, .045f, .08f);
             [Min(0)] public float roomDensity = .014f;
             [Tooltip("The first matching room wins. Put smaller rooms before their surroundings.")]
@@ -59,6 +63,13 @@ namespace FFOne.World
                 foreach (var room in rooms)
                     if (room.Contains(local)) return room.exposure;
                 return 0;
+            }
+
+            internal bool AllowsWind(int map, Vector3 local, bool outdoors)
+            {
+                foreach (var room in rooms)
+                    if (room.Contains(local)) return room.allowWind;
+                return outdoors || map > 0 && Array.IndexOf(windyInstances, map) >= 0;
             }
 
             internal bool AppliesTo(int map) => instanceIds.Length == 0 || Array.IndexOf(instanceIds, map) >= 0;

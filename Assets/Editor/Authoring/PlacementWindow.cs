@@ -94,6 +94,12 @@ namespace FFOne.Editor
             SelectLocation();
         }
 
+        protected override void SaveData()
+        {
+            data.PreservePlacementKeys();
+            base.SaveData();
+        }
+
         void SelectLocation()
         {
             if (instances)

@@ -570,6 +570,45 @@ namespace FFOne.Tests
             return motor;
         }
 
+        [Test]
+        public void FootPlacementReceivesOnlyAppliedSlopeSpeedChanges()
+        {
+            var root = new GameObject("Walking speed on a ramp");
+            root.transform.position = Vector3.one * 10000;
+            try
+            {
+                var motor = OnRamp(root.transform, 20);
+                var world = root.AddComponent<NetworkWorldController>();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                typeof(NetworkWorldController).GetField("motor", flags).SetValue(world, motor);
+                var movement = typeof(NetworkWorldController).GetMethod("HorizontalMovement", flags);
+                var profiles = new MotionProfiles();
+                world.ApplyMotionProfiles(profiles);
+                var profile = profiles.For(0);
+
+                void Check(float side, float forward, float scale, bool grounded = true)
+                {
+                    object[] args = { side, forward, .016f, false, grounded, 0f, false };
+                    var velocity = (Vector3)movement.Invoke(world, args);
+                    Assert.AreEqual(scale != 1, args[3]);
+                    Assert.That(velocity.magnitude, Is.EqualTo(world.WalkSpeed * scale).Within(.002f));
+                }
+
+                Check(0, 1, 1);
+                profile.Set(MotionField.WalkUphill, 45);
+                profile.Set(MotionField.WalkDownhill, 22.5f);
+                Check(0, -1, .8f);
+                Check(0, 1, 1.1f);
+                Check(1, 0, 1);
+                Check(0, -1, 1, grounded: false);
+                profile.Set(MotionField.WalkUphillAngle, 25);
+                profile.Set(MotionField.WalkDownhill, 0);
+                Check(0, -1, 1);
+                Check(0, 1, 1);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
         [TestCase(35, true)]
         [TestCase(49, true)]
         [TestCase(51, false)]

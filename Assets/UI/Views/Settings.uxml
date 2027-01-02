@@ -6,6 +6,7 @@
   <Style src="../Styles/ColorPalette.uss" />
   <ui:Template name="ColorPalette" src="ColorPalette.uxml" />
   <ui:Template name="SpeedRow" src="SettingsSpeedRow.uxml" />
+  <ui:Template name="CompassCell" src="SettingsCompassCell.uxml" />
   <ui:Template name="MappingRow" src="SettingsBindingRow.uxml" />
   <ui:VisualElement name="settings-overlay" class="option-overlay" focusable="true">
     <ui:VisualElement name="settings-window" class="option-window retro-scrollbar" picking-mode="Ignore">
@@ -27,7 +28,14 @@
         <ui:VisualElement class="option-flat option-columns option-video-body" picking-mode="Ignore">
           <ui:VisualElement class="option-video-panel" picking-mode="Ignore">
             <ui:VisualElement class="option-side option-video-section" picking-mode="Ignore">
-              <ff:SettingsLocalizedLabel text="DISPLAY" localization-key="ui.option.graphics.display" class="option-cyan" picking-mode="Ignore" />
+              <ui:VisualElement class="option-video-heading" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="DISPLAY" localization-key="ui.option.graphics.display" class="option-cyan" picking-mode="Ignore" />
+                <ui:Label class="option-renderer-info option-small" picking-mode="Ignore" />
+              </ui:VisualElement>
+              <ui:VisualElement class="option-video-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="RENDERER" localization-key="ui.option.graphics.renderer" class="option-label" picking-mode="Ignore" />
+                <ui:Button class="option-role-renderer ff-button option-dropdown" />
+              </ui:VisualElement>
               <ui:VisualElement class="option-video-row" picking-mode="Ignore">
                 <ff:SettingsLocalizedLabel text="RESOLUTION" localization-key="ui.option.graphics.resolution" class="option-label" picking-mode="Ignore" />
                 <ui:Button name="resolution" class="option-role-resolution ff-button option-dropdown" />
@@ -62,6 +70,10 @@
               <ui:VisualElement class="option-video-row" picking-mode="Ignore">
                 <ff:SettingsLocalizedLabel text="SHADOWS:" localization-key="ui.option.graphics.shadows" class="option-label" picking-mode="Ignore" />
                 <ui:Button name="shadow" class="option-role-shadow ff-button option-dropdown" />
+              </ui:VisualElement>
+              <ui:VisualElement class="option-video-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="SHADOW UPDATES" localization-key="ui.option.graphics.shadow_refresh" class="option-label" picking-mode="Ignore" />
+                <ui:Button class="option-role-shadow-refresh ff-button option-dropdown" />
               </ui:VisualElement>
               <ui:VisualElement class="option-video-row" picking-mode="Ignore">
                 <ff:SettingsLocalizedLabel text="TEXTURE QUALITY:" localization-key="ui.option.graphics.texture_quality" class="option-label" picking-mode="Ignore" />
@@ -322,6 +334,13 @@
                 <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
               </ui:VisualElement>
               <ui:VisualElement class="option-display-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="SHOW ONLY NEW JOURNAL TEXT" localization-key="ui.option.game_ui.journal_new_text_only" class="option-label" picking-mode="Ignore" />
+                <ui:Button name="display.journal_new_text_only-on" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+                <ui:Button name="display.journal_new_text_only-off" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+              </ui:VisualElement>
+              <ui:VisualElement class="option-display-row" picking-mode="Ignore">
                 <ff:SettingsLocalizedLabel text="NPC MESSAGES IN CHAT WINDOW:" localization-key="ui.option.game_ui.npc_messages" class="option-label" picking-mode="Ignore" />
                 <ui:Button name="display.npc_messages_in_chat-on" class="ff-button option-radio" />
                 <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
@@ -464,7 +483,7 @@
             <ui:VisualElement class="option-camera-row">
               <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="DIALOGUE CAMERA" localization-key="ui.option.controls.dialogue" />
               <ui:Button class="ff-button option-dropdown option-role-dialogue" />
-              <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="CAR / SCOOTER FOLLOW (1 S)" localization-key="ui.option.controls.vehicle_follow" />
+              <ff:SettingsLocalizedLabel class="option-label option-camera-label" text="CAR / SCOOTER FOLLOW" localization-key="ui.option.controls.vehicle_follow" />
               <ui:Button name="camera.vehicle_follow-on" class="ff-button option-radio" />
               <ff:SettingsLocalizedLabel class="option-small option-camera-choice" text="Yes" localization-key="ui.option.common.yes" />
               <ui:Button name="camera.vehicle_follow-off" class="ff-button option-radio" />
@@ -648,7 +667,7 @@
             </ui:VisualElement>
             <ui:VisualElement class="option-flat option-blocked-content" picking-mode="Ignore">
               <ff:SettingsLocalizedLabel text="Select a name below to remove it from your Blocked Players list. Reminder: Unblocked players can send you requests and chat messages." localization-key="ui.option.social.blocked_help" class="option-description option-blocked-help" picking-mode="Ignore" />
-              <ui:ScrollView name="blocked-players" class="option-role-blocked-players option-list option-blocked-list" />
+              <ui:ScrollView name="blocked-players" class="option-role-blocked-players ff-input-frame option-list option-blocked-list" />
               <ff:SettingsLocalizedButton name="unignore" text="UNIGNORE" localization-key="ui.option.social.unignore" class="option-role-unignore ff-button option-button" />
             </ui:VisualElement>
           </ui:VisualElement>
@@ -694,34 +713,10 @@
         <ui:VisualElement class="option-flat option-trials" picking-mode="Ignore">
           <ui:VisualElement class="option-sky option-controls-header" picking-mode="Ignore">
             <ff:SettingsLocalizedLabel class="option-title" text="EXPERIMENTAL" localization-key="ui.option.admin.trials" />
+            <ff:SettingsLocalizedButton class="option-role-compass-priorities ff-button option-button" text="COMPASS ICON PRIORITIES" localization-key="ui.option.admin.compass_priorities" />
             <ff:SettingsLocalizedButton class="option-role-default-trials ff-button option-button" text="RESET TO DEFAULT" localization-key="ui.option.speed.reset" />
           </ui:VisualElement>
           <ui:VisualElement class="option-columns" picking-mode="Ignore">
-            <ui:VisualElement class="option-column" picking-mode="Ignore">
-              <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
-                <ff:SettingsLocalizedLabel text="DAY AND NIGHT" localization-key="ui.option.graphics.day_cycle" class="option-label" picking-mode="Ignore" />
-                <ui:Button name="graphics.day_cycle-on" class="ff-button option-radio" />
-                <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
-                <ui:Button name="graphics.day_cycle-off" class="ff-button option-radio" />
-                <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
-              </ui:VisualElement>
-              <ui:VisualElement class="option-trial-row">
-                <ff:SettingsLocalizedLabel class="option-label" text="SHADOW UPDATES" localization-key="ui.option.graphics.shadow_refresh" />
-                <ui:Button class="ff-button option-dropdown option-role-shadow-refresh" />
-              </ui:VisualElement>
-              <ui:VisualElement class="option-trial-row">
-                <ff:SettingsLocalizedLabel class="option-label" text="NIGHT DARKNESS" localization-key="ui.option.graphics.night_darkness" />
-                <ui:Slider class="option-slider option-percent" name="graphics.night_darkness" low-value="0" high-value="100" />
-                <ui:Label class="option-small option-nano-percent" />
-              </ui:VisualElement>
-              <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
-                <ff:SettingsLocalizedLabel text="WIND" localization-key="ui.option.graphics.wind" class="option-label" picking-mode="Ignore" />
-                <ui:Button name="graphics.wind-on" class="ff-button option-radio" />
-                <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
-                <ui:Button name="graphics.wind-off" class="ff-button option-radio" />
-                <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
-              </ui:VisualElement>
-            </ui:VisualElement>
             <ui:VisualElement class="option-column" picking-mode="Ignore">
               <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
                 <ff:SettingsLocalizedLabel text="OBJECT TOON SHADING" localization-key="ui.option.graphics.toon_objects" class="option-label" picking-mode="Ignore" />
@@ -738,10 +733,33 @@
                 <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
               </ui:VisualElement>
               <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
-                <ff:SettingsLocalizedLabel text="FOOT PLACEMENT" localization-key="ui.option.display.foot_ik" class="option-label" picking-mode="Ignore" />
+                <ff:SettingsLocalizedLabel text="WIND" localization-key="ui.option.graphics.wind" class="option-label" picking-mode="Ignore" />
+                <ui:Button name="graphics.wind-on" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+                <ui:Button name="graphics.wind-off" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="option-column" picking-mode="Ignore">
+              <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="FOOT PLACEMENT WHILE STANDING" localization-key="ui.option.display.foot_ik" class="option-label" picking-mode="Ignore" />
                 <ui:Button name="display.foot_ik-on" class="ff-button option-radio" />
                 <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
                 <ui:Button name="display.foot_ik-off" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+              </ui:VisualElement>
+              <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="UPHILL AND DOWNHILL FOOT PLACEMENT" localization-key="ui.option.display.moving_foot_ik" class="option-label" picking-mode="Ignore" />
+                <ui:Button name="display.moving_foot_ik-on" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+                <ui:Button name="display.moving_foot_ik-off" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
+              </ui:VisualElement>
+              <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
+                <ff:SettingsLocalizedLabel text="NPC FOOT PLACEMENT" localization-key="ui.option.display.npc_foot_ik" class="option-label" picking-mode="Ignore" />
+                <ui:Button name="display.npc_foot_ik-on" class="ff-button option-radio" />
+                <ff:SettingsLocalizedLabel text="On" localization-key="ui.option.common.on" class="option-small" picking-mode="Ignore" />
+                <ui:Button name="display.npc_foot_ik-off" class="ff-button option-radio" />
                 <ff:SettingsLocalizedLabel text="Off" localization-key="ui.option.common.off" class="option-small" picking-mode="Ignore" />
               </ui:VisualElement>
               <ui:VisualElement class="option-trial-row" picking-mode="Ignore">
@@ -769,7 +787,7 @@
         </ui:VisualElement>
         <ui:VisualElement class="option-flat option-controls-body" picking-mode="Ignore">
           <ui:Label name="capture-prompt" class="option-role-capture-prompt option-small" picking-mode="Ignore" />
-          <ui:ScrollView name="key-mappings" class="option-role-key-mappings option-list">
+          <ui:ScrollView name="key-mappings" class="option-role-key-mappings ff-input-frame option-list">
             <ui:VisualElement class="option-mappings" picking-mode="Ignore">
               <ui:VisualElement class="option-mapping-group option-mapping-movement">
                 <ui:VisualElement class="option-side" picking-mode="Ignore" />
@@ -850,6 +868,7 @@
       <ui:Instance template="ColorPalette" class="ff-palette-host" picking-mode="Ignore" />
       <ui:VisualElement class="option-curve-template">
         <ui:Instance template="SpeedRow" class="option-curve-row-template" />
+        <ui:Instance template="CompassCell" class="option-compass-cell-template" />
       </ui:VisualElement>
       <ui:VisualElement name="settings-popup-layer" class="option-popup-layer" picking-mode="Ignore">
         <ui:VisualElement class="option-modal-shield option-curve-shield">
@@ -866,6 +885,21 @@
               <ff:SettingsLocalizedButton class="option-role-add-point ff-button option-button" text="ADD ROW" localization-key="ui.option.speed.add" />
               <ff:SettingsLocalizedButton class="option-role-keep-curve ff-button option-button" text="OK" localization-key="ui.option.common.ok" />
               <ff:SettingsLocalizedButton class="option-role-cancel-curve ff-button option-button" text="CANCEL" localization-key="ui.prompt.cancel" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="option-modal-shield option-compass-shield">
+          <ui:VisualElement class="option-side option-compass">
+            <ff:SettingsLocalizedLabel class="option-cyan" text="COMPASS ICON PRIORITIES" localization-key="ui.option.admin.compass_priorities" />
+            <ff:SettingsLocalizedLabel class="option-description option-compass-hint" text="Enter whole numbers starting at 0. Lower numbers appear on top." localization-key="ui.option.admin.compass_hint" />
+            <ui:VisualElement class="option-compass-grid" />
+            <ui:Label class="option-description option-compass-feedback" enable-rich-text="false" />
+            <ui:VisualElement class="option-curve-line">
+              <ff:SettingsLocalizedButton class="option-role-reset-compass ff-button option-button" text="RESET TO DEFAULT" localization-key="ui.option.speed.reset" />
+              <ff:SettingsLocalizedButton class="option-role-export-compass ff-button option-button" text="EXPORT" localization-key="ui.motion.export" />
+              <ff:SettingsLocalizedButton class="option-role-import-compass ff-button option-button" text="IMPORT" localization-key="ui.motion.import" />
+              <ff:SettingsLocalizedButton class="option-role-keep-compass ff-button option-button" text="OK" localization-key="ui.option.common.ok" />
+              <ff:SettingsLocalizedButton class="option-role-cancel-compass ff-button option-button" text="CANCEL" localization-key="ui.prompt.cancel" />
             </ui:VisualElement>
           </ui:VisualElement>
         </ui:VisualElement>

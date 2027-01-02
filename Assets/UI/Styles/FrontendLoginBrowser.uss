@@ -6,12 +6,13 @@
 .ff-server-add, .ff-server-name, .ff-server-count, .ff-server-health, .ff-server-error { position:absolute; }
 
 .ff-profile-button {
-    padding-left:5px; padding-right:5px; color:white;
-    background-image:url('../Artwork/en/launcher/login/ff-textfield-normal.png');
+    padding-left:4px; padding-right:4px; color:white;
     -unity-background-scale-mode:stretch-to-fill;
-    -unity-slice-left:2; -unity-slice-right:2; -unity-slice-top:2; -unity-slice-bottom:2;
 }
-.ff-profile-button:hover, .ff-profile-button:focus, .ff-profile-button:active {
+.ff-profile-button:hover, .ff-profile-button:focus, .ff-profile-button:active,
+.ff-profile-button.ff-profile-button--selected, .ff-profile-button.ff-server-row--selected {
+    border-width:0; padding-left:5px; padding-right:5px;
+    background-color:transparent;
     background-image:url('../Artwork/en/server-selection/ff-button-normal.png');
     -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
 }
@@ -28,13 +29,8 @@
 .ff-login-panel--saved-account .ff-account-back { display:none; }
 .ff-account-caption { left:0; top:0; width:200px; height:22px; color:white; -unity-text-align:middle-left; }
 .ff-account-new, .ff-account-back { left:255px; top:25px; width:25px; height:25px; }
-.ff-saved-account-frame {
-    left:0; top:25px; width:249px; height:85px;
-    background-image:url('../Artwork/en/launcher/login/ff-textfield-normal.png');
-    -unity-background-scale-mode:stretch-to-fill;
-    -unity-slice-left:2; -unity-slice-right:2; -unity-slice-top:2; -unity-slice-bottom:2;
-}
-.ff-account-scroll { left:3px; top:3px; width:222px; height:79px; }
+.ff-saved-account-frame { left:0; top:25px; width:249px; height:85px; }
+.ff-account-scroll { left:2px; top:2px; width:222px; height:79px; }
 .ff-account-row { height:25px; flex-shrink:0; margin-bottom:3px; }
 .ff-account-select, .ff-auto-login, .ff-login-option-caption { -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset'); }
 .ff-account-select { left:0; top:0; width:193px; height:25px; }
@@ -46,7 +42,7 @@
     -unity-slice-left:2; -unity-slice-right:2; -unity-slice-top:4; -unity-slice-bottom:4;
 }
 .ff-account-scroll-track {
-    display:none; left:232px; top:3px; height:79px;
+    display:none; left:231px; top:2px; height:79px;
     background-image:url('../Artwork/en/user-equip/scroll-track.png');
 }
 .ff-account-scroll-track--needed { display:flex; }
@@ -79,6 +75,10 @@
 .ff-server-address { left:0; top:0; width:252px; height:25px; }
 .ff-server-add { left:0; top:31px; width:252px; height:35px; }
 .ff-server-row { width:252px; height:36px; margin-bottom:6px; flex-shrink:0; }
+/* Absolute status and caption positions must not jump when the 1px border disappears. */
+.ff-server-row > * { margin-left:-1px; margin-top:-1px; }
+.ff-server-row:hover > *, .ff-server-row:focus > *, .ff-server-row:active > *,
+.ff-server-row--selected > * { margin-left:0; margin-top:0; }
 .ff-server-more { display:none; width:252px; height:30px; flex-shrink:0; }
 .ff-server-more--visible { display:flex; }
 .ff-server-name, .ff-server-count {
@@ -88,7 +88,6 @@
 .ff-server-name { left:25px; width:170px; color:rgb(179,199,209); -unity-text-align:middle-left; }
 .ff-profile-button.ff-profile-button--selected, .ff-profile-button.ff-server-row--selected {
     background-image:url('../Artwork/en/server-selection/ff-button-hover.png');
-    -unity-slice-left:5; -unity-slice-right:5; -unity-slice-top:5; -unity-slice-bottom:5;
 }
 .ff-profile-button.ff-profile-button--selected,
 .ff-server-row--selected .ff-server-name, .ff-server-row--selected .ff-server-count { color:rgb(0,49,82); }

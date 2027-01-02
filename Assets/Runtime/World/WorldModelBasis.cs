@@ -11,10 +11,11 @@ namespace FFOne.World
         {
             var basis = instance.GetComponent<WorldModelBasis>();
             if (!basis || basis.SourceBasisApplied) return;
+            var authoringToSource = Quaternion.Inverse(SourceToAuthoring);
             foreach (Transform child in instance.transform)
             {
-                child.localPosition = Quaternion.Inverse(SourceToAuthoring) * child.localPosition;
-                child.localRotation = Quaternion.Inverse(SourceToAuthoring) * child.localRotation;
+                child.GetLocalPositionAndRotation(out var position, out var rotation);
+                child.SetLocalPositionAndRotation(authoringToSource * position, authoringToSource * rotation);
             }
             basis.SourceBasisApplied = true;
         }

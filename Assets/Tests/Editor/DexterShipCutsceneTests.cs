@@ -6,6 +6,7 @@ using FFOne.Tutorial;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace FFOne.Tests
 {
@@ -23,11 +24,13 @@ namespace FFOne.Tests
             var host = new GameObject("cutscene asset warmup fixture");
             try
             {
-                var cutscene = host.AddComponent<DexterShipCutscene>();
+                var cutscene = DexterShipCutscene.For(host);
                 var first = cutscene.PreloadBeforeCreationAsync("en");
                 while (!first.IsCompleted) yield return null;
                 Assert.That(first.IsCompletedSuccessfully, Is.True, first.Exception?.ToString());
-                var tutorial = cutscene.PreloadBeforeTutorialAsync("en");
+                var shared = DexterShipCutscene.For(host);
+                Assert.That(shared, Is.SameAs(cutscene));
+                var tutorial = shared.PreloadBeforeTutorialAsync("en");
                 while (!tutorial.IsCompleted) yield return null;
                 Assert.That(tutorial.IsCompletedSuccessfully, Is.True, tutorial.Exception?.ToString());
                 Assert.That(host.transform.childCount, Is.Zero);
@@ -38,6 +41,54 @@ namespace FFOne.Tests
                 Assert.That(cutscene.PreloadBeforeTutorialAsync("en").IsCompletedSuccessfully, Is.True, "The prepared set should be reused immediately.");
             }
             finally { Object.DestroyImmediate(host); }
+        }
+
+        [UnityTest]
+        public IEnumerator DisablingDuringFirstFrameReleasesTheSceneAndAllowsImmediateReplay()
+        {
+            yield return new EnterPlayMode();
+            var host = new GameObject("cutscene reactivation fixture");
+            if (!Object.FindAnyObjectByType<AudioListener>()) host.AddComponent<AudioListener>();
+            try
+            {
+                var parent = new VisualElement();
+                var cutscene = host.AddComponent<DexterShipCutscene>();
+                Assert.That(DexterShipCutscene.For(host), Is.SameAs(cutscene));
+                var warmup = cutscene.PreloadBeforeCreationAsync("en");
+                while (!warmup.IsCompleted) yield return null;
+                Assert.That(warmup.IsCompletedSuccessfully, Is.True, warmup.Exception?.ToString());
+
+                var first = cutscene.PlayBeforeCreationAsync(parent, "en");
+                var camera = host.GetComponentInChildren<Camera>();
+                Assert.That(camera, Is.Not.Null, first.Exception?.ToString());
+                var texture = camera.targetTexture;
+                Assert.That(texture.IsCreated(), Is.True);
+                Assert.That(cutscene.IsPlaying, Is.False);
+                cutscene.enabled = false;
+                Assert.That(camera.isActiveAndEnabled, Is.False);
+                Assert.That(camera.targetTexture, Is.Null);
+                Assert.That(texture.IsCreated(), Is.False);
+                Assert.That(parent.Q(className: "dexter-ship-hologram"), Is.Null);
+                Assert.That(cutscene.PreloadBeforeCreationAsync("en").IsCanceled, Is.True);
+
+                cutscene.enabled = true;
+                var replay = cutscene.PlayBeforeCreationAsync(parent, "en");
+                float deadline = Time.realtimeSinceStartup + 30;
+                while (!cutscene.IsPlaying && !replay.IsCompleted && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.That(first.IsCanceled, Is.True, first.Exception?.ToString());
+                Assert.That(cutscene.IsPlaying, Is.True, replay.Exception?.ToString());
+                Assert.That(host.GetComponentsInChildren<Camera>(), Has.Length.EqualTo(1));
+                Assert.That(parent.Q(className: "dexter-ship-hologram"), Is.Not.Null);
+                host.SetActive(false);
+                Assert.That(cutscene.IsPlaying, Is.False);
+                Assert.That(parent.Q(className: "dexter-ship-hologram"), Is.Null);
+                yield return null;
+                yield return null;
+                Assert.That(replay.IsCanceled, Is.True, replay.Exception?.ToString());
+            }
+            finally { Object.DestroyImmediate(host); }
+            yield return new ExitPlayMode();
         }
 
         [Test]

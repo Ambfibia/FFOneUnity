@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Linq;
 using FFOne.Content;
@@ -6,6 +7,7 @@ using FFOne.Editor;
 using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 
 namespace FFOne.Tests
@@ -72,8 +74,8 @@ namespace FFOne.Tests
             Assert.AreEqual(LocalizationCatalog.Original(key, "ru"), field.textEdition.placeholder);
         }
 
-        [Test]
-        public void EditorPreviewsAndAcceptsExportWithoutWritingToProject()
+        [UnityTest]
+        public IEnumerator EditorPreviewsAndAcceptsExportWithoutWritingToProject()
         {
             const string key = "ui.admin.character";
             var patch = new LocalizationPatch(path, LocalizationCatalog.Original);
@@ -83,16 +85,20 @@ namespace FFOne.Tests
             {
                 window.ShowUtility();
                 var root = window.rootVisualElement;
-                var toolbar = root.Q(className: "author-tools");
-                var body = root.Q(className: "author-body");
-                window.PreviewFile(toolbar, path);
+                var body = root.Q<ListView>();
+                window.PreviewFile(path);
+                yield return null;
+                yield return null;
                 Assert.IsFalse(window.hasUnsavedChanges);
-                Assert.AreEqual(1, root.Q<ListView>().itemsSource.Count);
+                Assert.AreEqual(1, body.itemsSource.Count);
                 var preview = body.Query<Label>(className: "author-note").ToList();
                 StringAssert.Contains(LocalizationCatalog.Original(key, "en"), preview[0].text);
-                StringAssert.Contains("Test hero", preview[0].text);
-                StringAssert.Contains("Тестовый герой", preview[1].text);
-                var accept = toolbar.Q<Button>();
+                StringAssert.Contains(LocalizationCatalog.Original(key, "ru"), preview[1].text);
+                var changes = body.Query<TextField>().ToList();
+                Assert.AreEqual("Test hero", changes[0].value);
+                Assert.AreEqual("Тестовый герой", changes[1].value);
+                Assert.IsTrue(changes.All(field => field.isReadOnly));
+                var accept = root.Q<Button>(className: "text-accept");
                 using var submit = NavigationSubmitEvent.GetPooled();
                 submit.target = accept;
                 accept.SendEvent(submit);
@@ -100,7 +106,8 @@ namespace FFOne.Tests
                 var fields = body.Query<TextField>().ToList();
                 Assert.AreEqual("Test hero", fields[0].value);
                 Assert.AreEqual("Тестовый герой", fields[1].value);
-                window.PreviewFile(toolbar, path);
+                Assert.IsFalse(fields[0].isReadOnly);
+                window.PreviewFile(path);
                 Assert.AreEqual("Новых правок нет.", root.Q<Label>(className: "author-status").text);
             }
             finally

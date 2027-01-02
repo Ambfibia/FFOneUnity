@@ -22,7 +22,10 @@ namespace FFOne.UI
             networkWorld.Shinies.PickedUp -= ShowEggPickup;
         }
 
-        void PlayEggSound(int skill) => audio?.PlayEggPickup(skill);
+        void PlayEggSound(int skill)
+        {
+            if (audio) audio.PlayEggPickup(skill);
+        }
         void ShowEggPickup(int skill, int buff) => gameplayUi?.ShowEggPickup(skill, buff);
         void ShowPeriodicHealing(int amount) => gameplayUi?.RecordEggHealing(amount);
 

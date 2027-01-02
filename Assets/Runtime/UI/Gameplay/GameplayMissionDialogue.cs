@@ -44,7 +44,15 @@ namespace FFOne.UI
             var state = session.Snapshot;
             // The tutorial already introduces the destination. Keep the written objective
             // without a second voice-over or the returning player's login greeting.
-            if (!fromTutorial) QueueGuideMessage(state.Guide, false, login: true);
+            if (!fromTutorial)
+            {
+                if (trackedObjective != null)
+                {
+                    objectiveVisibility.ShowLoginReminder();
+                    UpdateObjectiveVisibility();
+                }
+                QueueGuideMessage(state.Guide, false, login: true);
+            }
             if (state.Level <= 1 && state.MapNumber == 0) CheckFirstUse(46, playVoice: !fromTutorial);
         }
 
@@ -103,6 +111,7 @@ namespace FFOne.UI
             }
         }
         readonly Queue<MissionCall> missionLines = new();
+        readonly GameplayJournalNotice journalNotice = new();
         VisualElement missionDialogue;
         WorldEntity conversationNpc;
         VisualElement conversationBlackout;
@@ -125,10 +134,38 @@ namespace FFOne.UI
         bool CanShowMissionMessage => !DetachedCameraActive && Windows.Current is null or GameplayWindow.NanoCom &&
             conversationNpc == null && currentInvitation == null && !interactionSuspended && prompt == null && rewardView == null;
 
+        bool CanShowMissionNotice => CanShowMissionMessage && !OverlayBlocksInput && !hideHud && launcherHud == null &&
+            missionDialogue == null && missionLines.Count == 0 && delayedGreeting == null;
+
+        void TickMissionNotices(float delta)
+        {
+            if (!journalNotice.Pending && pendingGuideMail.Count == 0) return;
+            var above = groupHud != null && groupHud.childCount > 0 ? groupHud[groupHud.childCount - 1] : Hud.StatusEffects;
+            var below = locationDebug.resolvedStyle.display == DisplayStyle.Flex && chatWindow.visible
+                ? locationDebug : chatWindow;
+            var parent = layers.Host(UiLayer.Hud);
+            bool visible = CanShowMissionNotice;
+            // The frame in which the journal expires cannot also use up the letter's reading time.
+            float mailDelta = journalNotice.Pending ? 0 : delta;
+            journalNotice.Tick(parent, language, delta, visible, above, below);
+            TickGuideMailNotice(parent, mailDelta, visible && !journalNotice.Pending && !TravelBusy, above, below);
+        }
+
+        async System.Threading.Tasks.Task ReportConversation(int npc, bool active)
+        {
+            if (socialClient == null || !socialClient.IsWorldLoaded || socialToken.IsCancellationRequested) return;
+            try { await socialClient.InteractNpcAsync(npc, active, socialToken); }
+            catch (Exception error)
+            {
+                if (!disposed && !socialToken.IsCancellationRequested) Error?.Invoke(error.Message);
+            }
+        }
+
         void ClearConversation()
         {
             if (conversationNpc != null)
             {
+                _ = ReportConversation(conversationNpc.Id, false);
                 worldAnnotations?.EndConversation(conversationNpc.Id, showBalloons);
                 var actor = ResolveServiceNpc?.Invoke(conversationNpc.Id);
                 if (actor) actor.InConversation = false;
@@ -157,6 +194,7 @@ namespace FFOne.UI
             conversationNpc = next;
             if (next != null)
             {
+                _ = ReportConversation(next.Id, true);
                 var actor = ResolveServiceNpc?.Invoke(next.Id);
                 if (actor) actor.InConversation = true;
             }
@@ -340,6 +378,7 @@ namespace FFOne.UI
             if (disposed) return;
             var definition = WorldMissionCatalog.Load().Find(task);
             if (definition?.IsTechnical == true) return;
+            journalNotice.OnMissionEdge(definition, edge);
             var dialogue = GameplayMissionProgression.Dialogue(definition, edge);
             if (dialogue == null) return;
             PublishMissionSpeech(definition, edge, dialogue);
@@ -380,7 +419,12 @@ namespace FFOne.UI
             {
                 // A type can have several live replicas. Only the selected instance
                 // is visible while the conversation menu owns the camera.
-                var speaker = speakerType == conversationNpc?.NpcType ? conversationNpc : MissionSpeaker?.Invoke(speakerType)?.Entity;
+                var speaker = conversationNpc;
+                if (speakerType != speaker?.NpcType)
+                {
+                    var actor = MissionSpeaker?.Invoke(speakerType);
+                    speaker = actor ? actor.Entity : null;
+                }
                 if (speaker != null)
                 {
                     if (showBalloons || speaker.Id == ConversationNpcId)
@@ -432,8 +476,10 @@ namespace FFOne.UI
 
         void AppendNpcChat(string speaker, string message)
         {
-            string line = string.IsNullOrEmpty(speaker) ? message : speaker + ": " + message;
-            AppendChat(ChatChannel.All, new ChatLine(line));
+            string prefix = string.IsNullOrEmpty(speaker) ? "" : speaker + ": ";
+            var source = LocalizedText.Source(message);
+            AppendChat(ChatChannel.All, source == null ? new ChatLine(prefix + message) :
+                ChatLine.Localized(source.Key, text => prefix + (source.Render == null ? text : source.Render(text))));
             RefreshChat(chatView);
         }
 
@@ -493,6 +539,8 @@ namespace FFOne.UI
 
         void RefreshMissionNotificationVisibility()
         {
+            journalNotice.SetVisible(CanShowMissionNotice);
+            guideMailNotice.SetVisible(CanShowMissionNotice && !journalNotice.Pending && !TravelBusy);
             if (worldWelcome != null)
                 worldWelcome.style.display = CanShowWorldWelcome ? DisplayStyle.Flex : DisplayStyle.None;
             if (missionDialogue != null)
@@ -510,6 +558,8 @@ namespace FFOne.UI
         void ShowMissionMessage(MissionCall call)
         {
             var card = call.Show(minimap);
+            // The chat copy can be edited while this call is still queued.
+            if (translations != null) LocalizationTarget.Refresh(card, null, language);
             missionDialogue = card;
             card.name = "mission-nanocom-message";
             playSound?.Invoke("comm_slidein");
@@ -533,7 +583,7 @@ namespace FFOne.UI
                     return;
                 }
                 // HideMenu disables the NanoCom update while a different game mode owns the screen.
-                if (!visible) return;
+                if (!visible || EditingTranslation) return;
                 age += delta;
                 revealAge += delta;
                 if (age > GameplayNanoComMessage.NpcLifetime)
@@ -562,6 +612,8 @@ namespace FFOne.UI
 
         void DisposeMissionDialogue()
         {
+            journalNotice.Clear();
+            ClearGuideMailNotices();
             conversationReveal?.Pause();
             conversationBlackout?.RemoveFromHierarchy();
             DismissWorldWelcome();

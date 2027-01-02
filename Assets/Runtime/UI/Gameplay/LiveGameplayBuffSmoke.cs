@@ -91,6 +91,8 @@ namespace FFOne.UI
             if (DevelopmentConnection.Enabled && Environment.GetCommandLineArgs().Contains("--live-buff-smoke"))
                 new GameObject("Native buff acceptance").AddComponent<LiveGameplayBuffSmoke>();
         }
+        readonly UiSmokeCapture.CameraTarget worldTarget = new();
+
         async void Start()
         {
             directory = Environment.GetEnvironmentVariable(DevelopmentConnection.ProfilesVariable);
@@ -104,7 +106,9 @@ namespace FFOne.UI
                 bool healthScenario = Environment.GetCommandLineArgs().Contains("--player-health");
                 if (healthScenario && Environment.GetEnvironmentVariable("FFONE_TEST_PROFILE_BUNDLE") is string bundlePath)
                     await LoadInspectionProfiles(bundlePath);
-                await frontend.LiveBuffLogin(endpoint.Port); frontend.NetworkEventReceived += Observe;
+                await frontend.LiveBuffLogin(endpoint.Port);
+                if (!this || !isActiveAndEnabled) return;
+                frontend.NetworkEventReceived += Observe;
                 Check(Protocol0104.Read16(frontend.Session.World.RawLoadData, 0) == 99, "native buffs retain normal account privilege99");
                 frontend.LiveWorld.Replicas.ContentError += failures.Add;
                 observer = new FusionClient(); var roster = await observer.LoginAsync("127.0.0.1", endpoint.Port, "unitybuffb", "test-only-password");
@@ -112,7 +116,8 @@ namespace FFOne.UI
                 peerWorld = new WorldEntitySession(peerEntry.PlayerId); peerBuffs = ProtocolBuff.FromEntry(peerEntry, 0);
                 foreach (var frame in peerEntry.BootstrapPackets) ApplyPeer(frame);
                 await Wait(() => frontend.LiveWorld.Replicas.Actors.Any(a => a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peerEntry.PlayerId && a.Avatar && a.Avatar.IsReady), "native buff observer avatar enters real interest");
-                image = new RenderTexture(1280, 720, 24); image.Create(); frontend.LiveWorld.View.targetTexture = image;
+                if (!this || !isActiveAndEnabled) return;
+                image = new RenderTexture(1280, 720, 24); image.Create(); worldTarget.Bind(frontend.LiveWorld.View, image);
                 uiImage = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32); uiImage.Create();
                 uiPanel = frontend.CreateCapturePanel(uiImage);
                 await frontend.Session.InviteGroupAsync(peerEntry.PlayerId);
@@ -156,7 +161,10 @@ namespace FFOne.UI
                 Check(rendered.SetEquals(plan.Effects), "all15 original buff effect closures have emitted supported rendered geometry");
                 Check(!frontend.LiveWorld.Player.GetComponent<NativeBuffPresentation>().MissingEffectIds.Any(), "real condition presentation reports no missing original effect IDs");
                 foreach (var actor in frontend.LiveWorld.Replicas.Actors)
-                    Check(!(actor.GetComponent<NativeBuffPresentation>()?.MissingEffectIds.Any() ?? false), "replica " + actor.Entity.Id + " reports no missing buff closure");
+                {
+                    var presentation = actor.GetComponent<NativeBuffPresentation>();
+                    Check(!presentation || !presentation.MissingEffectIds.Any(), "replica " + actor.Entity.Id + " reports no missing buff closure");
+                }
                 Check(string.IsNullOrEmpty(frontend.LiveWorld.LastError), "native buff world has no content failure");
                 await observer.LeaveWorldAsync(); await frontend.LiveExit(); Write(true, null); Application.Quit(0);
             }
@@ -340,23 +348,48 @@ namespace FFOne.UI
             Capture("offensive-nano-area");
         }
 
+        AssetBundle inspectionBundle;
+        readonly List<(NativePlayerAnimationProfile Cached, RuntimeAnimatorController Controller, string[] Names,
+            NativePlayerAnimationProfile Replacement)> inspectedProfiles = new();
+
+        void ReleaseInspectionProfiles()
+        {
+            foreach (var item in inspectedProfiles)
+            {
+                if (!item.Cached || !item.Replacement) continue;
+                if (item.Cached.Controller == item.Replacement.Controller) item.Cached.Controller = item.Controller;
+                if (item.Cached.ClipNames == item.Replacement.ClipNames) item.Cached.ClipNames = item.Names;
+            }
+            inspectedProfiles.Clear();
+            if (inspectionBundle) inspectionBundle.Unload(true);
+            inspectionBundle = null;
+        }
+
         async Task LoadInspectionProfiles(string path)
         {
-            var bundle = AssetBundle.LoadFromFile(path);
-            Check(bundle != null, "opened the separate animation profile publication");
+            var token = destroyCancellationToken;
+            inspectionBundle = AssetBundle.LoadFromFile(path);
+            Check(inspectionBundle, "opened the separate animation profile publication");
             try
             {
                 foreach (string gender in new[] { "male", "female" })
                 {
                     string assetPath = "assets/characters/player/animation/profiles/" + gender + "-profile.asset";
-                    var profile = bundle.LoadAsset<NativePlayerAnimationProfile>(assetPath);
+                    var profile = inspectionBundle.LoadAsset<NativePlayerAnimationProfile>(assetPath);
                     Check(profile && profile.Controller && profile.ClipNames.Contains("woundupper"), gender + " publication contains woundupper");
-                    var cached = await ContentAssets.GetAsync<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(gender), default);
+                    var cached = await ContentAssets.GetAsync<NativePlayerAnimationProfile>(NativePlayerAnimator.ProfileAddress(gender), token);
+                    token.ThrowIfCancellationRequested();
+                    if (!this || !isActiveAndEnabled || !cached || !profile) throw new OperationCanceledException(token);
+                    inspectedProfiles.Add((cached, cached.Controller, cached.ClipNames, profile));
                     cached.Controller = profile.Controller;
                     cached.ClipNames = profile.ClipNames;
                 }
             }
-            finally { bundle.Unload(false); }
+            catch
+            {
+                ReleaseInspectionProfiles();
+                throw;
+            }
         }
 
         async Task ExercisePlayerHealth()
@@ -586,7 +619,8 @@ namespace FFOne.UI
                 if (effect > 0) await Effect(target.transform, effect, "server-hostile-" + item.Buff);
                 await Wait(() => target && (target.Entity.ConditionFlags & bit) == 0, "native target condition" + item.Buff + " expires through actual server timeout", 20);
                 await Pause(.1f);
-                Check(!(target.GetComponent<NativeBuffPresentation>()?.ActiveLoops.ContainsKey(item.Buff) ?? false), "native target loop" + item.Buff + " releases its source on timeout");
+                var presentation = target.GetComponent<NativeBuffPresentation>();
+                Check(!presentation || !presentation.ActiveLoops.ContainsKey(item.Buff), "native target loop" + item.Buff + " releases its source on timeout");
             }
             else Check(result.Effects.Count == 2 && result.Effects[0].Id == frontend.Session.World.PlayerId && result.Effects[1].Id == target.Entity.Id && result.Effects[1].Hp.HasValue,
                 "native Leech renders distinct caster Heal16 and hostile Damage20 post-states");
@@ -627,7 +661,8 @@ namespace FFOne.UI
             frontend.LiveResetInstance(); await frontend.LiveBuffLogin(port, "unitybuffd");
             await Wait(() => frontend.LiveWorld && frontend.LiveWorld.IsReady,
                 "existing isolated Phoenix frontend completes real world and collider admission");
-            frontend.LiveWorld.View.targetTexture = image;
+            if (!this || !isActiveAndEnabled) return;
+            worldTarget.Bind(frontend.LiveWorld.View, image);
             frontend.LiveWorld.Replicas.ContentError += failures.Add;
             observeAvatar?.Invoke(frontend.LiveWorld.Player.GetComponent<NativeAvatarPreview>());
             Check(Protocol0104.Read16(frontend.Session.World.RawLoadData, 0) == 99 && frontend.LiveState.Snapshot.Level == 1,
@@ -747,9 +782,11 @@ namespace FFOne.UI
         }
         async Task Effect(Transform owner, int id, string name)
         {
-            GameObject root = null;
-            await Wait(() => (root = owner.GetComponentsInChildren<NativeCombatEffect>(true).FirstOrDefault(e => e.name == "Native combat ES" + id)?.gameObject) && Ready(root),
-                "real server condition creates original ES" + id + " rendered geometry", 15);
+            await Wait(() =>
+            {
+                var effect = owner.GetComponentsInChildren<NativeCombatEffect>(true).FirstOrDefault(e => e && e.name == "Native combat ES" + id);
+                return effect && Ready(effect.gameObject);
+            }, "real server condition creates original ES" + id + " rendered geometry", 15);
             rendered.Add(id); Capture(name + "-es" + id);
         }
         static bool Ready(GameObject root)
@@ -769,7 +806,7 @@ namespace FFOne.UI
         {
             SkinnedMeshRenderer skin => skin.sharedMesh,
             ParticleSystemRenderer particles => particles.mesh,
-            _ => renderer.GetComponent<MeshFilter>()?.sharedMesh
+            _ => renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null
         };
         void ApplyPeer(ProtocolFrame frame)
         {
@@ -814,15 +851,9 @@ namespace FFOne.UI
         static async Task Pause(float seconds) { float end = Time.realtimeSinceStartup + seconds; while (Time.realtimeSinceStartup < end) await Task.Yield(); }
         static async Task Frames(int count) { for (int i = 0; i < count; i++) await Task.Yield(); }
         void Check(bool valid, string message) { if (!valid) throw new InvalidOperationException(message); checks.Add(message); Debug.Log("BUFF CHECK: " + message); }
-        static Texture2D Read(RenderTexture source)
-        {
-            var result = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false); var previous = RenderTexture.active;
-            try { RenderTexture.active = source; result.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0); result.Apply(); return result; }
-            finally { RenderTexture.active = previous; }
-        }
         async Task CaptureHud(string name)
         {
-            await Frames(8); var pixels = Read(uiImage);
+            await Frames(8); var pixels = UiSmokeCapture.ReadTexture(uiImage);
             try { File.WriteAllBytes(Path.Combine(directory, name + ".png"), pixels.EncodeToPNG()); }
             finally { Destroy(pixels); }
         }
@@ -838,10 +869,10 @@ namespace FFOne.UI
             Check(!frontend.Root.Query<Button>().ToList().Any(button => button.visible && button.resolvedStyle.display != DisplayStyle.None &&
                 button.worldBound.width > 0 && button.worldBound.height > 0 && button.worldBound.Overlaps(bounds)),
                 "native buff" + buff + " icon remains fully clear of real HUD action buttons");
-            var shown = Read(uiImage); Texture2D hidden = null; var visibility = icon.style.visibility;
+            var shown = UiSmokeCapture.ReadTexture(uiImage); Texture2D hidden = null; var visibility = icon.style.visibility;
             try
             {
-                icon.style.visibility = Visibility.Hidden; await Frames(4); hidden = Read(uiImage);
+                icon.style.visibility = Visibility.Hidden; await Frames(4); hidden = UiSmokeCapture.ReadTexture(uiImage);
                 var a = shown.GetPixels32(); var b = hidden.GetPixels32(); int changed = 0;
                 int left = Mathf.FloorToInt(bounds.xMin), right = Mathf.CeilToInt(bounds.xMax);
                 int bottom = uiImage.height - Mathf.CeilToInt(bounds.yMax), top = uiImage.height - Mathf.FloorToInt(bounds.yMin);
@@ -882,9 +913,11 @@ namespace FFOne.UI
             Capture(name + "-baseline", inspectionView);
             for (int i = 0; i < renderers.Length; i++) renderers[i].enabled = enabled[i];
             Capture(name, inspectionView);
-            var before = new Texture2D(2, 2); var after = new Texture2D(2, 2);
+            var before = new Texture2D(2, 2);
+            Texture2D after = null;
             try
             {
+                after = new Texture2D(2, 2);
                 before.LoadImage(File.ReadAllBytes(Path.Combine(directory, name + "-baseline.png")));
                 after.LoadImage(File.ReadAllBytes(Path.Combine(directory, name + ".png")));
                 var a = before.GetPixels32(); var b = after.GetPixels32(); int changed = 0;
@@ -896,11 +929,13 @@ namespace FFOne.UI
                     geometry = renderers.Where(r => RenderedMesh(r)).Select(r => new { renderer = r.GetType().Name, vertices = RenderedMesh(r).vertexCount }).ToArray(),
                     actualScale = 1, screenshot = name + ".png", kind = "isolated-original-buff-effect-closure" });
             }
-            finally { Destroy(before); Destroy(after); }
+            finally { Destroy(before); if (after) Destroy(after); }
         }
         void Write(bool passed, string error)
         {
-            if (frontend?.LiveWorld) failures.AddRange(frontend.LiveWorld.Replicas.ContentFailures);
+            var world = frontend ? frontend.LiveWorld : null;
+            var replicas = world ? world.Replicas : null;
+            if (replicas) failures.AddRange(replicas.ContentFailures);
             if (directory != null) File.WriteAllText(Path.Combine(directory, "buffs-result.json"), JsonConvert.SerializeObject(new { passed = passed && failures.Count == 0, checks, transactions, iconVisuals, closureVisuals, observerDeathReceipts,
                 renderedClosureEffects = rendered.OrderBy(i => i).ToArray(), closureRenderingIsIndependentOfServerCoverage = true, observerHadAura,
                 unresolvedSkills = plan?.UnresolvedSkills, unresolvedConsumers = plan?.UnresolvedConsumers, unsupportedConsumers = plan?.UnsupportedConsumers,
@@ -908,10 +943,18 @@ namespace FFOne.UI
         }
         void OnDestroy()
         {
-            if (frontend) frontend.NetworkEventReceived -= Observe; observer?.Dispose();
+            if (frontend)
+            {
+                frontend.NetworkEventReceived -= Observe;
+                var world = frontend.LiveWorld;
+                if (world && world.Replicas) world.Replicas.ContentError -= failures.Add;
+            }
+            observer?.Dispose();
+            ReleaseInspectionProfiles();
+            worldTarget.Restore();
+            FrontendController.ReleaseCapturePanel(frontend, uiPanel);
             if (image) { image.Release(); Destroy(image); }
             if (uiImage) { uiImage.Release(); Destroy(uiImage); }
-            if (uiPanel) Destroy(uiPanel);
         }
     }
 }

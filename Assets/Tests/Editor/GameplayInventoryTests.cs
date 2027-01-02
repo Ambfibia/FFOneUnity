@@ -117,6 +117,46 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void PadMoveCancelsWhenSourceChangesOrInventoryCloses()
+        {
+            var session = GameplayUiValidationData.Session();
+            using var ui = new GameplayUiController(new VisualElement(), session, "en", null, null);
+            var moves = new List<(ItemContainer, int, ItemContainer, int)>();
+            session.Inventory.SetItemMover((from, slot, to, target) =>
+            {
+                moves.Add((from, slot, to, target));
+                return Task.CompletedTask;
+            });
+            Assert.True(ui.Windows.Open(GameplayWindow.Inventory));
+            var shirt = FFView.Require<Button>(ui.Windows.View, "inventory-slot-0");
+            var empty = FFView.Require<Button>(ui.Windows.View, "inventory-slot-1");
+            ui.MovePadItem(empty);
+            Assert.IsNull(empty.Q(className: "inventory-move-frame"));
+            ui.MovePadItem(shirt);
+            Assert.IsNotNull(shirt.Q(className: "inventory-move-frame"));
+            ui.MovePadItem(shirt);
+            Assert.IsNull(shirt.Q(className: "inventory-move-frame"));
+            ui.MovePadItem(shirt);
+            ui.SetInteractionSuspended(true);
+            Assert.IsNull(shirt.Q(className: "inventory-move-frame"));
+            ui.SetInteractionSuspended(false);
+            ui.MovePadItem(shirt);
+            session.ApplyFrame(GameplayUiValidationData.MoveAcknowledgement());
+            Assert.IsNull(shirt.Q(className: "inventory-move-frame"));
+            ui.MovePadItem(empty);
+            Assert.IsNotNull(empty.Q(className: "inventory-move-frame"));
+            Assert.True(ui.CloseWindow());
+            Assert.IsNull(empty.Q(className: "inventory-move-frame"));
+            Assert.True(ui.Windows.Open(GameplayWindow.Inventory));
+            ui.MovePadItem(empty);
+            ui.MovePadItem(FFView.Require<Button>(ui.Windows.View, "inventory-slot-49"));
+            Assert.IsEmpty(moves);
+            ui.MovePadItem(FFView.Require<Button>(ui.Windows.View, "inventory-slot-1"));
+            ui.MovePadItem(FFView.Require<Button>(ui.Windows.View, "inventory-slot-1"));
+            CollectionAssert.AreEqual(new[] { (ItemContainer.Inventory, 49, ItemContainer.Inventory, 1) }, moves);
+        }
+
+        [Test]
         public void PadQuickUseEquipsAndUnequipsWithoutOpeningCardsOrSendingTwice()
         {
             var session = GameplayUiValidationData.Session();

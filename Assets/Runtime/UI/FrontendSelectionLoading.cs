@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FFOne.Content;
 using FFOne.Integration;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -35,10 +37,17 @@ namespace FFOne.UI
             var cancellation = selectionLoading.Token;
             int version = ++selectionPresentationVersion;
             selectionPreparing = true; SetBusy(true);
-            audio?.SetMode(RetrobutionAudioController.Mode.Lobby);
+            ResumeSelectionMusic();
             try
             {
                 await ShowLoadingAsync(FrontendLoadingStage.CharacterSelection);
+                cancellation.ThrowIfCancellationRequested();
+                // Selection and slot changes bind all panorama frames synchronously.
+                var panoramas = Session.Characters.Select(SelectionBackground).Distinct()
+                    .Where(background => background != DefaultBackground).ToArray();
+                foreach (string background in panoramas)
+                    await Task.WhenAll(Enumerable.Range(1, backgrounds.Length).Select(frame =>
+                        ContentAssets.GetAsync<Texture2D>(SelectionFrame(background, frame), cancellation)));
                 cancellation.ThrowIfCancellationRequested();
                 showingSelection = true;
                 loginRoot.style.display = DisplayStyle.None;

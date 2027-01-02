@@ -201,7 +201,8 @@ namespace FFOne.Content
         static string EffectPath(string key)
         {
             string published = PublishedAssetPath?.Invoke(key);
-            if (EffectPrefabAtPath(published)?.Address == key) return published;
+            var effect = EffectPrefabAtPath(published);
+            if (effect && effect.Address == key) return published;
 
             // Unpublished prefabs can still be previewed. IDs overlap between
             // effects, projectiles and vehicles, so compare the entire address.
@@ -209,7 +210,8 @@ namespace FFOne.Content
             foreach (string guid in UnityEditor.AssetDatabase.FindAssets($"t:Prefab {id}", new[] { "Assets/VFX" }))
             {
                 string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
-                if (EffectPrefabAtPath(path)?.Address == key) return path;
+                effect = EffectPrefabAtPath(path);
+                if (effect && effect.Address == key) return path;
             }
             return null;
         }
@@ -237,6 +239,9 @@ namespace FFOne.Content
                 {
                     string native="Assets/UI/"+route.Item2+key.Substring(route.Item1.Length)+route.Item3;
                     if(System.IO.File.Exists(native)) return native;
+                    // A renamed stylesheet retains its published address in the player.
+                    if (route.Item1 == "ui/styles/" && PublishedAssetPath?.Invoke(key) is string stylePath)
+                        return stylePath;
                 }
             if(key.StartsWith("ui/en/",StringComparison.Ordinal) || key.StartsWith("ui/ru/",StringComparison.Ordinal))
             {

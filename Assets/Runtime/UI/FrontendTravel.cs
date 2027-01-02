@@ -93,8 +93,8 @@ namespace FFOne.UI
         async Task EnterPortalAsync(TravelUpdate destination, FusionClient active, CancellationToken cancellation)
         {
             // Only portals require LOADING_COMPLETE. Clear source actors before reusing their IDs.
-            networkWorld.LocalNano?.Clear();
-            networkWorld.Replicas?.ClearWarpSource();
+            if (networkWorld.LocalNano) networkWorld.LocalNano.Clear();
+            if (networkWorld.Replicas) networkWorld.Replicas.ClearWarpSource();
             await movementTask;
             cancellation.ThrowIfCancellationRequested();
             bool instance = WorldTravelCatalog.Load().Warps.Any(w => w.Map != 0 && w.X == destination.X &&
@@ -200,8 +200,11 @@ namespace FFOne.UI
                 SetLoadingProgress(1, 1);
                 lastMovementPosition = movementPosition = networkWorld.Player.position;
                 lastMovementAt = nextMovementAt = Time.unscaledTime;
-                audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, relocated: true, mapNumber: networkWorld.MapNumber);
-                audio?.SetMode(RetrobutionAudioController.Mode.World);
+                if (audio)
+                {
+                    audio.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, relocated: true, mapNumber: networkWorld.MapNumber);
+                    audio.SetMode(RetrobutionAudioController.Mode.World);
+                }
                 movementPending = lastMovementWasMoving = false;
                 networkWorld.MovementEnabled = true;
                 SetStatus("");

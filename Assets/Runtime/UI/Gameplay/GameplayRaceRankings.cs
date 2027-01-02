@@ -158,7 +158,7 @@ namespace FFOne.UI
             var portrait=Image(left,"rank-portrait",null,230,0,200,150);
             new GameplayNpcPortrait(portrait,()=>raceNpc==null?null:ResolveServiceNpc?.Invoke(raceNpc.Id),200,150,.5f,1.2f,0);
             Group(left, "rank-locations-back").AddToClassList("ff-rank-locations-back");
-            Image(left,"rank-black",RankArt+"skin/black",2,168,473,434);
+            Group(left, "rank-black").AddToClassList("ff-rank-locations-fill");
             Label(left,"rank-locations-title",RankText("locations"),9,143,270,25,false,16,false);
             var rows=Group(left,"rank-locations"); Rect(rows,7,172,486,432);
             var page=Label(left,"rank-page","",133,605,213,20,true,12);
@@ -262,17 +262,21 @@ namespace FFOne.UI
             for(int group=0;group<2;group++)
             {
                 int offset=group*110;
-                Image(right,"header-"+group,RankArt+"skin/sky",2,150+offset,468,25);
+                var header = Group(right, "header-" + group);
+                header.AddToClassList("ff-rank-section-header");
+                header.style.top = 150 + offset;
                 Label(right,"caption-"+group,RankText((group==0?"best.":"top.")+PeriodKeys[rankPeriod]),10,151+offset,450,26,false,14,false)
                     .AddToClassList("ff-rank-section-caption");
                 string[] columns={"rank","player","top_score"};
                 int[] x={15,141,333},w={100,180,137};
                 int firstColumn = group == 0 ? 1 : 0;
                 for(int c=firstColumn;c<3;c++)Label(right,"heading-"+group+"-"+c,RankText("header."+columns[c]),x[c],178+offset,w[c],20,false,11,false);
-                const int scoreWidth = 468;
                 const int rowHeight = 30;
                 int scoreTop = 200 + offset;
-                Image(right,"score-back-"+group,RankArt+"skin/black",2,scoreTop,scoreWidth,group==0?60:10*rowHeight);
+                var scoreBack = Group(right, "score-back-" + group);
+                scoreBack.AddToClassList("ff-rank-scores-fill");
+                scoreBack.style.top = scoreTop;
+                scoreBack.style.height = group == 0 ? 60 : 10 * rowHeight;
                 var scores=rankScores?.Element((group==0?"my":"")+RankSections[rankPeriod])?.Descendants("score").Take(group==0?1:10).ToArray();
                 if(scores==null || scores.Length==0)
                 {
@@ -285,8 +289,13 @@ namespace FFOne.UI
                     int rowTop = scoreTop + i * rowHeight;
                     int y = rowTop + (group == 0 ? 17 : 3);
                     bool highlighted=group==1 && (string)s.Attribute("PCUID")==session.Snapshot.CharacterUid.ToString(CultureInfo.InvariantCulture);
-                    if(highlighted)
-                        Image(right,"local-rank",RankArt+"skin/highlight",2,rowTop,scoreWidth,rowHeight);
+                    if (highlighted)
+                    {
+                        var highlight = Group(right, "local-rank");
+                        highlight.AddToClassList("ff-rank-local-fill");
+                        highlight.style.top = rowTop;
+                        highlight.style.height = rowHeight;
+                    }
                     string[] values={(string)s.Attribute("Rank"),((string)s.Attribute("FirstName")+" "+(string)s.Attribute("LastName")).Trim(),(string)s.Attribute("Score")};
                     for(int c=firstColumn;c<3;c++)
                     {

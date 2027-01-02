@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Network;
@@ -46,9 +47,9 @@ namespace FFOne.World
         internal bool WantsComputer => Entity.FullUi && Entity.Hp > 0 && !Entity.Hidden &&
             !Entity.Ziplining && !Entity.LauncherFlight && Entity.RideState == 0 && Entity.SlopeId == 0;
         internal WorldNanoCompanion Nano;
-        internal bool LoadingModel;
         internal string LastClip;
         Coroutine modelFade;
+        bool fadingOut;
         static readonly int AvatarVisibility = Shader.PropertyToID("_AvatarVisibility");
         MaterialPropertyBlock fadedMaterial;
         float modelOpacity;
@@ -56,6 +57,7 @@ namespace FFOne.World
         internal void FadeModel(bool visible)
         {
             if (modelFade != null) StopCoroutine(modelFade);
+            fadingOut = !visible;
             modelFade = StartCoroutine(Fade());
             IEnumerator Fade()
             {
@@ -67,6 +69,7 @@ namespace FFOne.World
                     delta = Time.deltaTime;
                 }
                 modelFade = null;
+                fadingOut = false;
                 if (!visible) Destroy(gameObject);
             }
         }
@@ -87,6 +90,7 @@ namespace FFOne.World
         }
 
         NpcMotion npcMotion;
+        internal bool NpcMoving => npcMotion is NpcMotion.Walk or NpcMotion.Run;
         bool readyAfterOverlay, spellPreparation, spellStarted;
         string spellMotion;
         float spellUntil;
@@ -113,6 +117,8 @@ namespace FFOne.World
         }
 
         float modelHeight;
+        Renderer[] mobSurfaces;
+        bool radarMarked;
         internal float TargetHeight => modelHeight > 0 ? modelHeight : Definition?.Height ?? 1.8f;
 
         internal void BindNpcRenderers(Renderer[] renderers)
@@ -120,6 +126,8 @@ namespace FFOne.World
             // The interaction capsule can be much taller than a small mob. Measure
             // the model once, before status effects or markers can inflate its bounds.
             modelHeight = 0;
+            mobSurfaces = Hostile ? renderers : null;
+            radarMarked = false;
             foreach (var renderer in renderers)
             {
                 if (Definition?.Hostile == true && renderer is SkinnedMeshRenderer or MeshRenderer)
@@ -130,17 +138,25 @@ namespace FFOne.World
                 renderer.enabled = !Entity.Hidden;
             }
         }
+
+        internal void ShowRadarMark(bool marked)
+        {
+            if (mobSurfaces == null || radarMarked == marked) return;
+            radarMarked = marked;
+            WorldNpcSkins.SetRadarMark(mobSurfaces, marked);
+        }
+
         bool standingSpeaker;
+        Vector3? lastSpeakerFloor;
         internal bool FollowsFloor => Definition is { Height: > 0, HiddenMarker: false } &&
             (Definition.Hostile || Definition.IsNanoStation || standingSpeaker);
 
-        internal static bool IsStandingSpeaker(WorldNpcDefinition npc, int map, Transform root, Transform[] bones)
+        internal static bool IsStandingSpeaker(WorldNpcDefinition npc, int map, Transform root, Transform[] bones,
+            NativeNpcAnimator animator)
         {
             // Some friendly characters hover even with the same XDT leg style as
             // pedestrians. Check the authored support point before idle animation.
             if (npc is not { Team: 1, FixedConversationHeading: false }) return false;
-            bool humanPilot = npc.Category == 15 && npc.IsWarpContact && npc.HnpcAppearance >= 0;
-            if (npc.Category is not (1 or 2 or 3) && !npc.IsBank && !humanPilot) return false;
             // Ordinary conversations also take place inside the mentor room.
             // Keep authored heights in lairs and unknown instances.
             if (map != 0)
@@ -148,33 +164,48 @@ namespace FFOne.World
                 var travel = WorldTravelCatalog.Load();
                 if (!travel.Maps.ContainsKey(map) || travel.LairMaps.Contains(map)) return false;
             }
-            // Human shopkeepers already have an evaluated player stance when
-            // the rig arrives. Its animated toes need not be at bind height.
-            if (npc.HnpcAppearance >= 0) return true;
+            // The same ground rig can be a vendor, a warp contact or an ambient
+            // animal. A service category says nothing about its stance.
+            if (npc.HnpcAppearance >= 0 || animator && animator.RootSupport) return true;
+            // A warp robot needs its ground chassis. A substitute character
+            // playing a pose for this service does not provide that support.
+            if (npc.IsWarpAgent) return false;
             bool AtBase(Transform bone) => bone && Mathf.Abs(root.InverseTransformPoint(bone.position).y) <= .05f;
             var feet = Array.Find(bones, bone => bone.name is "Bip01 Footsteps" or "Bip01_Footsteps");
             // Some rigs place the helper above the floor even while both
             // toes rest on it. Prefer either positive support measurement.
             if (AtBase(feet)) return true;
-            var left = Array.Find(bones, bone => bone.name is "Bip01_L_Toe0" or "Bip01 L Toe0");
-            var right = Array.Find(bones, bone => bone.name is "Bip01_R_Toe0" or "Bip01 R Toe0");
-            if (left || right) return AtBase(left) && AtBase(right);
+            var (left, right) = GroundLegPose.FindFeet(bones);
+            var leftToe = GroundLegPose.FindToe(left);
+            var rightToe = GroundLegPose.FindToe(right);
+            // A relaxed pose can raise one heel and its toe together.
+            if (leftToe || rightToe) return AtBase(leftToe) || AtBase(rightToe);
             if (feet) return false;
             // Some rigs end at the ankles. Only fall back to them when there
             // are no toe helpers, so airborne rigs keep their authored pose.
             bool LowAnkle(Transform bone) => bone && Mathf.Abs(root.InverseTransformPoint(bone.position).y)
                 <= Mathf.Min(.2f, npc.Height * .1f);
-            return LowAnkle(Array.Find(bones, bone => bone.name is "Bip01_L_Foot" or "Bip01 L Foot")) &&
-                LowAnkle(Array.Find(bones, bone => bone.name is "Bip01_R_Foot" or "Bip01 R Foot"));
+            return LowAnkle(left) && LowAnkle(right);
         }
 
         internal float FloorHeight(WorldStreamer stream, Vector3 position)
         {
             position.y = Destination.y;
-            float? floor = standingSpeaker
-                ? stream.StandingNpcFloor(position, Definition.Height, vehicle: NpcAnimator && NpcAnimator.HasGroundAnchor)
-                : stream.NpcFloor(position, Definition.Height);
-            return floor ?? position.y;
+            if (!standingSpeaker) return stream.NpcFloor(position, Definition.Height) ?? position.y;
+
+            // A missing tile returns the packet height for this frame. Keep the
+            // last confirmed support until the speaker actually moves away.
+            if (lastSpeakerFloor is Vector3 last && (last.x != position.x || last.z != position.z))
+                lastSpeakerFloor = null;
+            float? floor = stream.StandingNpcFloor(position, Definition.Height,
+                vehicle: NpcAnimator && NpcAnimator.HasGroundAnchor, summoned: Entity.Summoned,
+                previousFloor: lastSpeakerFloor?.y);
+            if (floor.HasValue)
+            {
+                position.y = floor.Value;
+                if (!Entity.Summoned) lastSpeakerFloor = position;
+            }
+            return position.y;
         }
 
         internal Vector3 PathTarget(float currentY)
@@ -234,7 +265,9 @@ namespace FFOne.World
             while (escortPath.Count > 0 && deltaTime > 0)
             {
                 var leg = escortPath.Peek();
-                var delta = leg.Target - position;
+                var target = leg.Target;
+                if (FollowsFloor) target.y = position.y;
+                var delta = target - position;
                 float distance = delta.magnitude;
                 if (distance > 0) direction = delta;
                 // Recover a backlog after combat without taking a shortcut
@@ -245,7 +278,7 @@ namespace FFOne.World
                     if (distance > speed * deltaTime) return position + delta * (speed * deltaTime / distance);
                     deltaTime -= distance / speed;
                 }
-                position = leg.Target;
+                position = target;
                 escortPath.Dequeue();
             }
             return position;
@@ -273,32 +306,29 @@ namespace FFOne.World
         internal void BindNpcRig(NetworkWorldController world, Transform model = null)
         {
             var bones = Definition.Hostile || Definition.HiddenMarker ? null : GetComponentsInChildren<Transform>(true);
-            if (model)
-            {
-                // A centimetre rig may have the same conversion in both the
-                // imported skeleton and XDT. Apply the unit conversion only once.
-                float scale = Definition.Scale;
-                if (bones != null && Mathf.Approximately(scale, .01f) && Array.Exists(bones, bone =>
-                    bone.name is "Bip01 NonAccum" or "Bip01_NonAccum" && bone.localScale == Vector3.one * .01f))
-                    scale = 1;
-                model.localScale = Vector3.one * scale;
-            }
-            if (bones == null) return;
-            standingSpeaker = world &&
-                (world.MapNumber == 0 && NpcAnimator && NpcAnimator.HasGroundAnchor ||
-                    IsStandingSpeaker(Definition, world.MapNumber, transform, bones));
-            if (standingSpeaker && world.Stream && Entity.Hp > 0)
+            if (model) model.localScale = Vector3.one * Definition.Scale;
+            bool traffic = NpcAnimator && NpcAnimator.HasGroundAnchor;
+            standingSpeaker = bones != null && world &&
+                (world.MapNumber == 0 && traffic ||
+                    IsStandingSpeaker(Definition, world.MapNumber, transform, bones, NpcAnimator));
+            // The model can arrive between periodic floor checks. Settle the
+            // actor before its first visible frame, including hostile rigs.
+            if (FollowsFloor && world && world.Stream && Entity is { Hp: > 0 })
             {
                 var position = transform.position;
                 position.y = FloorHeight(world.Stream, position);
                 transform.position = position;
             }
-            iconAnchor = Array.Find(bones, t => t.name == "GameIcon") ?? transform;
+            if (bones == null) return;
+            iconAnchor = Array.Find(bones, t => t.name == "GameIcon");
+            if (!iconAnchor) iconAnchor = transform;
             headBone = NpcDialogueLook.FindHead(bones);
-            if (NpcAnimator && standingSpeaker) NpcAnimator.BindLegs(transform, bones);
-            if (!Body) Body = Definition.CreateBody(transform, headBone);
+            if (NpcAnimator && Definition is { Team: 1, FixedConversationHeading: false } && !traffic)
+                NpcAnimator.BindLegs(transform, bones);
+            // Traffic already has a solid mesh that follows the animated chassis.
+            if (!Body && !traffic) Body = Definition.CreateBody(transform, headBone);
             RefreshBody();
-            SetMissionIcon(NpcMissionStatus.None, world?.View, raceRunning: null);
+            SetMissionIcon(NpcMissionStatus.None, world ? world.View : null, raceRunning: null);
         }
 
         internal void SetMissionIcon(NpcMissionStatus status, Camera camera, bool? raceRunning)
@@ -327,16 +357,16 @@ namespace FFOne.World
             overheadRenderers = overheadIcon.GetComponentsInChildren<Renderer>(true);
             overheadSymbol = Array.Find(overheadRenderers, renderer => renderer.gameObject.activeInHierarchy);
             PlaceNpcIcon();
-            if (id == serviceEffect && overheadSymbol && !string.IsNullOrEmpty(Definition.OverheadIconAddress))
+            var texture = id == serviceEffect && overheadSymbol && !string.IsNullOrEmpty(Definition.OverheadIconAddress)
+                ? ContentAssets.Load<Texture2D>(Definition.OverheadIconAddress) : null;
+            // Both the particle cards and the animated mission meshes share materials with world effects.
+            var overrides = new MaterialPropertyBlock();
+            foreach (var renderer in overheadRenderers)
             {
-                var texture = ContentAssets.Load<Texture2D>(Definition.OverheadIconAddress);
-                if (texture)
-                {
-                    var overrides = new MaterialPropertyBlock();
-                    overheadSymbol.GetPropertyBlock(overrides);
-                    overrides.SetTexture("_MainTex", texture);
-                    overheadSymbol.SetPropertyBlock(overrides);
-                }
+                renderer.GetPropertyBlock(overrides);
+                overrides.SetFloat("_FFOverhead", 1);
+                if (renderer == overheadSymbol && texture) overrides.SetTexture("_MainTex", texture);
+                renderer.SetPropertyBlock(overrides);
             }
             float scale = Mathf.Abs(iconAnchor.lossyScale.y);
             if (scale > .0001f) overheadIcon.transform.localScale = Vector3.one / scale;
@@ -359,6 +389,7 @@ namespace FFOne.World
 
         internal void Animate(string clip)
         {
+            if (!isActiveAndEnabled) return;
             if (Entity.Kind == WorldEntityKind.Player && Entity.Hp <= 0 && clip != "death") return;
             bool attack = clip == "attack1";
             if (attack && Avatar && (Avatar.PersonalVehicleId > 0 || WantsComputer || Entity.Ziplining || Entity.LauncherFlight || Entity.RideState != 0)) return;
@@ -384,7 +415,7 @@ namespace FFOne.World
                 {
                     if (Avatar.HasActiveEmote && clip == "stand1") return;
                     Avatar.CancelEmote();
-                    Avatar.UpdateTravel(clip, WorldWeaponCatalog.AnimationPrefix(WorldWeaponCatalog.AnimationEquipType(Entity.Character)));
+                    Avatar.UpdateTravel(clip, PlayerLocomotionPrefix);
                     return;
                 }
                 Avatar.PlayLocomotion(clip, attack);
@@ -396,6 +427,24 @@ namespace FFOne.World
         }
 
         float attackUntil;
+
+        string PlayerLocomotionPrefix => Avatar.WeaponHolstered ? "" :
+            WorldWeaponCatalog.AnimationPrefix(WorldWeaponCatalog.AnimationEquipType(Entity.Character));
+
+        internal void PresentWeaponPose()
+        {
+            // A stationary peer can holster or draw without sending another MOVE.
+            if (!Avatar || Avatar.WeaponHolstered == Entity.Pose.Holstered) return;
+            Avatar.SetWeaponHolstered(Entity.Pose.Holstered);
+            if (!Avatar.IsReady || Avatar.HasActiveEmote || Avatar.HasTransportPose) return;
+            if (Avatar.WeaponHolstered && attackUntil > 0)
+            {
+                attackUntil = 0;
+                var animation = Avatar.PlayerAnimation;
+                if (animation) animation.CancelUpperMotion();
+            }
+            PresentPlayerMovement();
+        }
 
         internal void FinishPlayerAttack(float now)
         {
@@ -443,15 +492,19 @@ namespace FFOne.World
                 input = Vector2.up;
             // MOVE carries speed in cm/s but no gait flag. Use the same crossover
             // as the local motor, including its lower top speed when backing up.
-            bool ready = Entity.InCombat || Time.time < attackUntil;
+            bool ready = !Avatar.WeaponHolstered && (Entity.InCombat || Time.time < attackUntil);
             bool walking = Avatar.PersonalVehicleId == 0 && !Entity.Jumping && Entity.Speed > 0 &&
                 Entity.Speed <= Mathf.RoundToInt(NativePlayerMotor.WalkRunCrossover(input.y) * 100);
             LastClip = Entity.Jumping ? "jumpstart" : walking && !ready ? "walk" : input.y < 0 ? "runback" : input == Vector2.zero ? "stand1" : "run";
             if (Avatar.PersonalVehicleId > 0)
                 Avatar.UpdateVehicleTravel(input.x, input.y, !Entity.Jumping, launch, 1);
             else
-                Avatar.PlayerAnimation?.UpdateLocomotion(input.x, input.y, !Entity.Jumping, launch,
-                    WorldWeaponCatalog.AnimationPrefix(WorldWeaponCatalog.AnimationEquipType(Entity.Character)), ready, 1, walking: walking);
+            {
+                var animation = Avatar.PlayerAnimation;
+                if (animation)
+                    animation.UpdateLocomotion(input.x, input.y, !Entity.Jumping, launch,
+                        PlayerLocomotionPrefix, ready, 1, walking: walking);
+            }
         }
 
         internal void PresentPlayerHealth(int previousHp)
@@ -468,7 +521,10 @@ namespace FFOne.World
             else if (previousHp <= 0)
                 Animate(Entity.Speed > 0 ? "run" : "stand1");
             else if (Entity.Hp < previousHp && !Entity.Ziplining && !Entity.LauncherFlight && Avatar.PersonalVehicleId == 0)
-                Avatar.PlayerAnimation?.Play(NativePlayerAnimator.DamageClip, true);
+            {
+                var animation = Avatar.PlayerAnimation;
+                if (animation) animation.Play(NativePlayerAnimator.DamageClip, true);
+            }
         }
 
         NpcMotion NpcCondition => Entity.Hp <= 0 ? NpcMotion.Death
@@ -746,7 +802,6 @@ namespace FFOne.World
     public sealed partial class NetworkWorldEntities : MonoBehaviour
     {
         readonly Dictionary<(WorldEntityKind, int), NetworkEntityView> views = new();
-        readonly Dictionary<(WorldEntityKind, int), NativeModelAssets.Request> requests = new();
         readonly List<(NetworkEntityView Passenger, NetworkEntityView Platform)> passengers = new();
         public WorldEntitySession Session { get; private set; }
         public int VisibleCount => views.Count;
@@ -771,7 +826,7 @@ namespace FFOne.World
             get
             {
                 foreach (var view in views.Values)
-                    if (view && (view.LoadingModel || view.Nano && view.Nano.ModelPending)) return true;
+                    if (view && view.isActiveAndEnabled && (view.LoadingModel || view.Nano && view.Nano.ModelPending)) return true;
                 return false;
             }
         }
@@ -786,7 +841,7 @@ namespace FFOne.World
             int walkers = 1;
             foreach (var actor in views.Values)
             {
-                if (!actor.Hostile || actor == source || actor.Entity is not { Hidden: false, Hp: > 0 }) continue;
+                if (!actor || !actor.isActiveAndEnabled || !actor.Hostile || actor == source || actor.Entity is not { Hidden: false, Hp: > 0 }) continue;
                 var rig = actor.NpcAnimator;
                 if (!rig || !rig.isActiveAndEnabled || rig.CurrentClip is not ("walk" or "run")) continue;
                 if ((actor.transform.position - position).sqrMagnitude > radius * radius) continue;
@@ -809,8 +864,10 @@ namespace FFOne.World
         }
 
         internal NetworkEntityView FindActor(WorldEntityKind kind, int id) =>
-            views.TryGetValue((kind, id), out var actor) ? actor : null;
+            views.TryGetValue((kind, id), out var actor) && actor ? actor : null;
         internal NetworkEntityView FindNpc(int id) => FindActor(WorldEntityKind.Npc, id);
+        bool TryActiveActor(WorldEntityKind kind, int id, out NetworkEntityView actor) =>
+            views.TryGetValue((kind, id), out actor) && actor && actor.isActiveAndEnabled;
         readonly List<string> contentFailures = new();
         public IReadOnlyList<string> ContentFailures => contentFailures.AsReadOnly();
         public event Action<string> ContentError;
@@ -820,6 +877,14 @@ namespace FFOne.World
         bool retainingWarpActors;
         int selectedRecallPoint;
         public int SelectedRecallPointId => selectedRecallPoint;
+        void SelectRecallPoint(int npcId)
+        {
+            selectedRecallPoint = npcId;
+            foreach (var actor in views.Values)
+                if (actor && actor.isActiveAndEnabled && actor.TryGetComponent<RecallPointPresentation>(out var recall))
+                    recall.SetSelected(actor.Entity.Id == selectedRecallPoint);
+        }
+
         public void Begin(int playerId, IReadOnlyList<ProtocolFrame> prelude)
         {
             selectedRecallPoint = 0;
@@ -843,35 +908,35 @@ namespace FFOne.World
                     return;
                 }
             }
-            if (frame.PacketType == 0x31000023) world?.ReceiveCorruptionReady(frame.Payload);
-            if (frame.PacketType is 0x31000020 or ProtocolNpcSkill.Hit or 0x31000025)
-                world?.ReceiveEruption(frame);
-            if (projectile != null) world?.ReceiveProjectile(projectile);
+            if (world)
+            {
+                if (frame.PacketType == 0x31000023) world.ReceiveCorruptionReady(frame.Payload);
+                if (frame.PacketType is 0x31000020 or ProtocolNpcSkill.Hit or 0x31000025)
+                    world.ReceiveEruption(frame);
+                if (projectile != null) world.ReceiveProjectile(projectile);
+            }
             // The original ReceivePacket stores REP_REGIST_RXCOM's first word in
             // iRXCom, despite the historic wire field being named iMapNum.
             if (ProtocolRecall.TryDecode(frame, out var recall) && !recall.Failed)
-            {
-                selectedRecallPoint = recall.NpcId;
-                foreach (var actor in views.Values)
-                    actor.GetComponent<RecallPointPresentation>()?.SetSelected(actor.Entity.Id == selectedRecallPoint);
-            }
+                SelectRecallPoint(recall.NpcId);
             if (frame.PacketType == ProtocolTravel.WarpOk)
             {
                 ProtocolTravel.TryDecode(frame, out _);
                 // A group passenger has no outgoing request. Its exits follow WarpOk.
                 RetainWarpActors(true);
                 drops.Clear();
-                world?.ClearProjectiles();
-                world?.ClearEruptions();
-                selectedRecallPoint = 0;
-                foreach (var actor in views.Values)
-                    actor.GetComponent<RecallPointPresentation>()?.SetSelected(actor.Entity.Id == selectedRecallPoint);
+                if (world)
+                {
+                    world.ClearProjectiles();
+                    world.ClearEruptions();
+                }
+                SelectRecallPoint(0);
             }
             if (frame.PacketType is 0x31000020 or 0x31000023 or 0x31000025)
             {
                 bool cancel = frame.PacketType == 0x31000025;
                 Protocol0104.RequireSize(frame.Payload, cancel ? 4 : 20);
-                if (views.TryGetValue((WorldEntityKind.Npc, Protocol0104.Read32(frame.Payload, 0)), out var casterView))
+                if (TryActiveActor(WorldEntityKind.Npc, Protocol0104.Read32(frame.Payload, 0), out var casterView))
                 {
                     // The windup fixes a point in the world, even if the victim dodges.
                     if (!cancel)
@@ -887,25 +952,32 @@ namespace FFOne.World
                 var controller = world;
                 int npc = Protocol0104.Read32(frame.Payload, 0);
                 bool corruption = frame.PacketType == ProtocolNpcSkill.Corruption;
-                if (views.TryGetValue((WorldEntityKind.Npc, npc), out var casterView))
+                if (TryActiveActor(WorldEntityKind.Npc, npc, out var casterView))
                     casterView.SetNpcSpell(frame.PacketType, Protocol0104.Read16(frame.Payload, 4));
                 if (corruption)
                 {
-                    controller?.CancelEruption(npc);
+                    if (controller) controller.CancelEruption(npc);
                     foreach (var effect in npcEffects)
                         if (effect.Kind == WorldEntityKind.Player && effect.NanoId is int nanoId &&
                             effect.Corruption != CorruptionOutcome.None)
                         {
-                            var companion = effect.Id == Session.LocalPlayerId ? controller?.LocalNano :
-                                FindActor(WorldEntityKind.Player, effect.Id)?.Nano;
-                            companion?.ShowCorruption(nanoId, effect.Corruption);
+                            WorldNanoCompanion companion;
+                            if (effect.Id == Session.LocalPlayerId)
+                                companion = controller ? controller.LocalNano : null;
+                            else
+                            {
+                                companion = TryActiveActor(WorldEntityKind.Player, effect.Id, out var player) ? player.Nano : null;
+                            }
+                            if (companion) companion.ShowCorruption(nanoId, effect.Corruption);
                         }
                 }
-                controller?.PresentSkill(Protocol0104.Read16(frame.Payload, 4), WorldEntityKind.Npc, npc,
-                    npcEffects, corruption ? Protocol0104.Read16(frame.Payload, 6) : 0);
+                if (controller)
+                    controller.PresentSkill(Protocol0104.Read16(frame.Payload, 4), WorldEntityKind.Npc, npc,
+                        npcEffects, corruption ? Protocol0104.Read16(frame.Payload, 6) : 0);
             }
-            if (frame.PacketType == ProtocolBuff.Tick && ProtocolBuff.TryEffects(frame, out var ticks) && Protocol0104.Read16(frame.Payload, 8) == 24)
-                world?.PresentHealingTick(ticks);
+            if (frame.PacketType == ProtocolBuff.Tick && ProtocolBuff.TryEffects(frame, out var ticks) &&
+                Protocol0104.Read16(frame.Payload, 8) == 24 && world)
+                world.PresentHealingTick(ticks);
             if (ProtocolNanoSkill.TryDecode(frame, out var skill))
             {
                 // A corruption counter reports Damage under the equipped skill's ID.
@@ -914,18 +986,18 @@ namespace FFOne.World
                 if (local == (frame.PacketType == ProtocolNanoSkill.Success) &&
                     WorldSkillCatalog.Load().Find(skill.SkillId)?.Type == skill.Type)
                 {
-                    if (!local && views.TryGetValue((WorldEntityKind.Player, skill.CasterId), out var caster))
-                        caster.Nano?.ShowSkill(skill.NanoId, skill.SkillId);
-                    world?.PresentSkill(skill.SkillId, WorldEntityKind.Player, skill.CasterId, skill.Effects);
+                    if (!local && TryActiveActor(WorldEntityKind.Player, skill.CasterId, out var caster) && caster.Nano)
+                        caster.Nano.ShowSkill(skill.NanoId, skill.SkillId);
+                    if (world) world.PresentSkill(skill.SkillId, WorldEntityKind.Player, skill.CasterId, skill.Effects);
                 }
             }
             var combat = ApplyEntityState(frame);
             if (frame.PacketType == ProtocolGameplay.NanoActiveBroadcast && Protocol0104.Read32(frame.Payload, 16) != 0 &&
-                views.TryGetValue((WorldEntityKind.Player, Protocol0104.Read32(frame.Payload, 0)), out var activeOwner))
-                activeOwner.Nano?.ShowSkill(activeOwner.Entity.NanoId, activeOwner.Entity.NanoSkill);
+                TryActiveActor(WorldEntityKind.Player, Protocol0104.Read32(frame.Payload, 0), out var activeOwner) && activeOwner.Nano)
+                activeOwner.Nano.ShowSkill(activeOwner.Entity.NanoId, activeOwner.Entity.NanoSkill);
             if (combat != null)
             {
-                if (views.TryGetValue((combat.AttackerKind, combat.AttackerId), out var attacker))
+                if (TryActiveActor(combat.AttackerKind, combat.AttackerId, out var attacker))
                 {
                     if (attacker.IsNpc)
                     {
@@ -944,7 +1016,7 @@ namespace FFOne.World
                             {
                                 var target = CombatTarget(hit, out var victim);
                                 if (!target) continue;
-                                StartCoroutine(PresentNpcAttack(attacker, target, victim?.Definition?.Height * .5f ?? .8f, bullet, flash));
+                                attacker.StartCoroutine(PresentNpcAttack(attacker, target, CombatTargetHeight(victim), bullet, flash));
                                 flash = false;
                             }
                         }
@@ -964,13 +1036,17 @@ namespace FFOne.World
             return combat;
         }
 
+        static float CombatTargetHeight(NetworkEntityView view) =>
+            view && view.Definition != null ? view.Definition.Height * .5f : .8f;
+
         Transform CombatTarget(CombatHit hit, out NetworkEntityView view)
         {
             // Player and NPC IDs overlap. A lethal hit still has a valid target.
             bool local = hit.Kind == WorldEntityKind.Player && hit.Id == Session.LocalPlayerId;
             view = local ? null : FindActor(hit.Kind, hit.Id);
-            if (!local && (!view || view.Entity.Hidden)) return null;
-            var target = local ? world?.Player : view.transform;
+            if (local && !world) return null;
+            if (!local && (!view || !view.isActiveAndEnabled || view.Entity.Hidden)) return null;
+            var target = local ? world.Player : view.transform;
             return target && target.gameObject.activeInHierarchy ? target : null;
         }
 
@@ -978,7 +1054,8 @@ namespace FFOne.World
             WorldBulletDefinition bullet, bool flash)
         {
             if (bullet.NpcWindUp > 0) yield return new WaitForSeconds(bullet.NpcWindUp);
-            if (!world || !world.View || !attacker || attacker.Entity.Hidden || attacker.Entity.Hp <= 0 ||
+            if (!this || !isActiveAndEnabled || !world || !world.View || !attacker || !attacker.isActiveAndEnabled ||
+                attacker.Entity.Hidden || attacker.Entity.Hp <= 0 ||
                 !target || !target.gameObject.activeInHierarchy) yield break;
             try
             {
@@ -1018,7 +1095,7 @@ namespace FFOne.World
                 {
                     var target = CombatTarget(hit, out var view);
                     if (!target) continue;
-                    var contact = target.position + Vector3.up * (view?.Definition?.Height * .5f ?? .8f);
+                    var contact = target.position + Vector3.up * CombatTargetHeight(view);
                     NativeCombatEffect.PresentShot(attacker.Avatar, transform, bullet, muzzle, origin,
                         target, contact, world.View, gain, hit: true, flash: flash);
                     flash = false;
@@ -1057,24 +1134,33 @@ namespace FFOne.World
             RetainWarpActors(false);
         }
 
+        // Scene teardown can destroy an actor before the shard reports its departure.
+        // Leave the session intact and never release a replacement with the same ID.
+        internal void ForgetView(NetworkEntityView view)
+        {
+            var key = (view.Entity.Kind, view.Entity.Id);
+            if (!views.TryGetValue(key, out var current) || current != view) return;
+            views.Remove(key);
+        }
+
         void RemoveView(WorldEntity entity, bool fade)
         {
             var key = (entity.Kind, entity.Id);
-            if (entity.Kind == WorldEntityKind.Npc) world?.CancelEruption(entity.Id);
-            if (requests.Remove(key, out var request)) request.Dispose();
-            if (!views.Remove(key, out var old)) return;
-            old.DetachPlayer();
+            if (entity.Kind == WorldEntityKind.Npc && world) world.CancelEruption(entity.Id);
+            if (!views.Remove(key, out var old) || !old) return;
+            old.Detach();
             if (old.Avatar)
             {
                 old.Avatar.ClearComputer();
                 old.Avatar.MotionVoiceSettings = null;
                 old.Avatar.MotionSound = null;
-                old.Avatar.PlayerAnimation?.CancelUpperMotion();
+                var animation = old.Avatar.PlayerAnimation;
+                if (animation) animation.CancelUpperMotion();
             }
             if (fade && entity.Kind == WorldEntityKind.Player && old.isActiveAndEnabled && old.Avatar && old.Avatar.IsReady && !old.Entity.Hidden)
             {
                 old.GetComponent<CapsuleCollider>().enabled = false;
-                old.Nano?.Clear();
+                if (old.Nano) old.Nano.Clear();
                 old.FadeModel(false);
             }
             else
@@ -1099,20 +1185,22 @@ namespace FFOne.World
             }
             if (update.Kind == WorldUpdateKind.Enter)
             {
-                if (views.TryGetValue(key, out var old))
+                if (views.TryGetValue(key, out var old) && old)
                 {
-                    old.DetachPlayer();
+                    old.Detach();
                     old.gameObject.SetActive(false);
                     CoreUtils.Destroy(old.gameObject);
                 }
-                if (requests.Remove(key, out var pending)) pending.Dispose();
                 var go = new GameObject(entity.Kind + " " + entity.Id); go.transform.SetParent(transform, false);
-                var view = go.AddComponent<NetworkEntityView>(); views[key] = view; view.Entity = entity;
-                view.Destination = go.transform.position = WorldCoordinates.FromServer(entity.X, entity.Y, entity.Z);
-                go.transform.rotation = entity.Kind == WorldEntityKind.Transportation ? Quaternion.identity : Quaternion.Euler(0, WorldCoordinates.FromServerHeading(entity.Angle), 0);
+                var view = go.AddComponent<NetworkEntityView>();
+                view.Attach(this, entity);
+                views[key] = view;
+                view.Destination = WorldCoordinates.FromServer(entity.X, entity.Y, entity.Z);
+                go.transform.SetPositionAndRotation(view.Destination, entity.Kind == WorldEntityKind.Transportation
+                    ? Quaternion.identity : Quaternion.Euler(0, WorldCoordinates.FromServerHeading(entity.Angle), 0));
                 if (entity.Kind == WorldEntityKind.Transportation)
                 {
-                    if (entity.TransportationType == 1) StartCoroutine(LoadSlider(key, view));
+                    if (entity.TransportationType == 1) view.RefreshWorldModel();
                     else ContentFailure($"Transportation type {entity.TransportationType}: no accepted model route.");
                     return;
                 }
@@ -1125,31 +1213,33 @@ namespace FFOne.World
                         view.Avatar.MotionSound = world.PlayAnimationSound;
                     }
                     view.Nano = go.AddComponent<WorldNanoCompanion>();
-                    view.Nano.Initialize(this, world?.View, true);
-                    view.AttachPlayer(this);
+                    view.Nano.Initialize(this, PlayerCamera, true);
+                    view.RefreshPlayerModel();
                 }
                 else
                 {
                     view.Definition = catalog.Find(entity.NpcType);
                     if (view.Definition?.HnpcAppearance >= 0)
-                    {
                         view.Avatar = go.AddComponent<NativeAvatarPreview>();
-                        _ = LoadHnpcAsync(key, view);
-                    }
-                    else if (view.Definition?.HiddenMarker == true) { /* Source NpcMoveController location probe: keep its root, suppress its model. */ }
-                    else if (string.IsNullOrEmpty(view.Definition?.Model)) ContentFailure($"NPC type {entity.NpcType}: accepted model route is missing.");
-                    else StartCoroutine(LoadNpc(key, view));
+                    else if (view.Definition?.HiddenMarker != true && string.IsNullOrEmpty(view.Definition?.Model))
+                        ContentFailure($"NPC type {entity.NpcType}: accepted model route is missing.");
+                    view.RefreshWorldModel();
                 }
-                if (world) world.ConfigureAvatarPose(view.Avatar);
+                if (world) world.ConfigureAvatarPose(view.Avatar, view.Definition);
                 var collider = go.AddComponent<CapsuleCollider>();
                 collider.isTrigger = true;
                 collider.height = Mathf.Max(1, view.Definition?.Height ?? 1.8f); collider.radius = Mathf.Max(.3f, view.Definition?.Radius ?? .45f);
-                collider.center = Vector3.up * collider.height * .5f;
+                collider.center = Vector3.up * (collider.height * .5f);
                 view.SetContactShadow(world && world.UseContactShadows, this);
                 go.AddComponent<NativeBuffPresentation>().SetCondition(entity.ConditionFlags, Camera.main, view.Avatar ? 1 : Mathf.Max(.01f, (view.Definition?.Radius ?? .5f) * 2));
                 return;
             }
-            if (!views.TryGetValue(key, out var current)) return;
+            if (!views.TryGetValue(key, out var current) || !current) return;
+            if (!current.isActiveAndEnabled)
+            {
+                current.DeferPresentation(update);
+                return;
+            }
             int previousHp = current.Entity.Hp;
             bool hadComputer = current.WantsComputer;
             bool combatChanged = current.Entity.InCombat != entity.InCombat;
@@ -1157,7 +1247,7 @@ namespace FFOne.World
             if (update.Kind == WorldUpdateKind.Pose)
             {
                 current.Nano.SetSummonedScale(entity.Pose.NanoPercent * .01f);
-                current.Avatar.SetWeaponHolstered(entity.Pose.Holstered);
+                current.PresentWeaponPose();
                 return;
             }
             if (current.IsNpc && update.Kind is WorldUpdateKind.Settings or WorldUpdateKind.Health)
@@ -1167,30 +1257,18 @@ namespace FFOne.World
                 current.Avatar.SetSkywayPresentation(entity.RideState != 0);
                 current.PresentPlayerMovement();
             }
-            if (update.Kind == WorldUpdateKind.Condition) current.GetComponent<NativeBuffPresentation>()?.SetCondition(entity.ConditionFlags, Camera.main, current.Avatar ? 1 : Mathf.Max(.01f, (current.Definition?.Radius ?? .5f) * 2));
-            if (update.Kind == WorldUpdateKind.Settings)
-            {
-                if (!current.IsNpc && current.Avatar && world)
-                {
-                    current.Avatar.MotionVoiceSettings = entity.Hidden ? null : world.MotionVoiceSettings;
-                    current.Avatar.MotionSound = entity.Hidden ? null : world.PlayAnimationSound;
-                    if (entity.Hidden) current.Avatar.PlayerAnimation?.CancelUpperMotion();
-                }
-                current.transform.localScale = Vector3.one * entity.Scale;
-                foreach (var renderer in current.GetComponentsInChildren<Renderer>(true)) renderer.enabled = !entity.Hidden;
-                if (!entity.Hidden && current.Avatar) current.Avatar.RefreshWeaponVisibility();
-                if (current.BossLight) current.BossLight.enabled = !entity.Hidden;
-                current.SetContactShadow(world && world.UseContactShadows, this);
-            }
-            if (current.Nano && current.Avatar.IsReady && (update.Kind == WorldUpdateKind.Nano || update.Kind == WorldUpdateKind.Settings))
+            if (update.Kind == WorldUpdateKind.Condition) ApplyCondition(current);
+            if (update.Kind == WorldUpdateKind.Settings) ApplySettings(current);
+            if (current.Nano && current.Avatar && current.Avatar.IsReady && (update.Kind == WorldUpdateKind.Nano || update.Kind == WorldUpdateKind.Settings))
             {
                 if (entity.Hidden) current.Nano.Clear();
                 else current.Nano.SetNano(entity.NanoId, entity.NanoStamina, update.NanoExhausted, entity.NanoStyleOverride);
             }
             if (update.Kind == WorldUpdateKind.Equipment && update.EquipmentSlot == 0)
             {
-                current.Avatar?.PlayerAnimation?.CancelUpperMotion();
-                if (current.Nano && current.Avatar.IsReady)
+                var animation = current.Avatar ? current.Avatar.PlayerAnimation : null;
+                if (animation) animation.CancelUpperMotion();
+                if (current.Nano && current.Avatar && current.Avatar.IsReady)
                 {
                     current.Nano.SetWeapon(entity.Character.Equipment[0].ItemId);
                     // Stance follows the actual weapon even if a combined skin stays the same.
@@ -1239,26 +1317,77 @@ namespace FFOne.World
             if (entity.Kind == WorldEntityKind.Player && current.Avatar && current.Avatar.IsReady)
             {
                 if (hadComputer || current.WantsComputer)
-                    current.Avatar.SetComputerPresentation(current.WantsComputer, world?.View);
+                    current.Avatar.SetComputerPresentation(current.WantsComputer, PlayerCamera);
                 if (hadComputer != current.WantsComputer || combatChanged) current.PresentPlayerMovement();
             }
             if (current.IsNpc) current.RefreshNpcAnimation(Time.time);
         }
-        async Task LoadHnpcAsync((WorldEntityKind, int) key, NetworkEntityView view)
+
+        internal void ResumeView(NetworkEntityView current, WorldEntity previous, bool moved, bool hasHeading)
         {
-            view.LoadingModel = true;
-            var token = view.destroyCancellationToken;
+            var entity = current.Entity;
+            if (previous.Hidden != entity.Hidden || previous.Scale != entity.Scale) ApplySettings(current);
+            if (previous.ConditionFlags != entity.ConditionFlags) ApplyCondition(current);
+            if (moved)
+            {
+                current.Destination = WorldCoordinates.FromServer(entity.X, entity.Y, entity.Z);
+                current.Speed = entity.Speed * .01f;
+                var delta = current.Destination - current.transform.position;
+                delta.y = 0;
+                current.SnapToDestination(world ? world.Stream : null);
+                if (hasHeading && !current.HoldNpcMovement)
+                {
+                    current.DesiredHeading = null;
+                    current.transform.rotation = Quaternion.Euler(0, WorldCoordinates.FromServerHeading(entity.Angle), 0);
+                }
+                else if (current.IsNpc && delta.sqrMagnitude > .001f)
+                    current.transform.rotation = Quaternion.LookRotation(delta);
+            }
+            if (current.IsNpc)
+            {
+                current.RefreshBody();
+                current.RefreshNpcAnimation(Time.time);
+            }
+        }
+
+        static void ApplyCondition(NetworkEntityView current)
+        {
+            if (current.TryGetComponent<NativeBuffPresentation>(out var buffs))
+                buffs.SetCondition(current.Entity.ConditionFlags, Camera.main, current.Avatar ? 1 : Mathf.Max(.01f, (current.Definition?.Radius ?? .5f) * 2));
+        }
+
+        void ApplySettings(NetworkEntityView current)
+        {
+            var entity = current.Entity;
+            if (!current.IsNpc && current.Avatar && world)
+            {
+                current.Avatar.MotionVoiceSettings = entity.Hidden ? null : world.MotionVoiceSettings;
+                current.Avatar.MotionSound = entity.Hidden ? null : world.PlayAnimationSound;
+                if (entity.Hidden)
+                {
+                    var animation = current.Avatar.PlayerAnimation;
+                    if (animation) animation.CancelUpperMotion();
+                }
+            }
+            current.transform.localScale = Vector3.one * entity.Scale;
+            foreach (var renderer in current.GetComponentsInChildren<Renderer>(true)) renderer.enabled = !entity.Hidden;
+            if (!entity.Hidden && current.Avatar) current.Avatar.RefreshWeaponVisibility();
+            if (current.BossLight) current.BossLight.enabled = !entity.Hidden;
+            current.SetContactShadow(world && world.UseContactShadows, this);
+        }
+
+        internal async Task LoadHnpcAsync(NetworkEntityView view, CancellationToken token)
+        {
             var scope = new ContentAssets.Scope();
-            bool IsCurrent() => this && view && view.gameObject.activeInHierarchy &&
-                views.TryGetValue(key, out var current) && current == view;
             try
             {
                 var loading = NativeAvatarPreview.PrepareHnpcAsync(view.Definition.HnpcAppearance, token, scope);
                 // Even a fully resident appearance must not assemble inside a burst of interest packets.
                 if (loading.IsCompletedSuccessfully) await Awaitable.NextFrameAsync(token);
                 var appearance = await loading;
-                while (IsCurrent() && !CanBindModel) await Awaitable.NextFrameAsync(token);
-                if (!IsCurrent()) return;
+                while (view.IsCurrentModel(token) && (!isActiveAndEnabled || !CanBindModel))
+                    await Awaitable.NextFrameAsync(token);
+                if (!view.IsCurrentModel(token) || !view.Avatar) return;
                 double started = Time.realtimeSinceStartupAsDouble;
                 view.Avatar.ApplyHnpc(appearance, ref scope);
                 RecordModelWork(started);
@@ -1268,16 +1397,7 @@ namespace FFOne.World
                     foreach (var renderer in view.Avatar.GetComponentsInChildren<Renderer>(true)) renderer.enabled = false;
                 view.RefreshNpcAnimation(Time.time);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (Exception error)
-            {
-                if (IsCurrent()) ContentFailure($"HNPC type {view.Entity.NpcType}: {error.Message}");
-            }
-            finally
-            {
-                scope?.Dispose();
-                if (view) view.LoadingModel = false;
-            }
+            finally { scope?.Dispose(); }
         }
 
         // Instantiating a rig or adding a shadow renderer takes the same loader lock
@@ -1305,63 +1425,94 @@ namespace FFOne.World
             modelSetupSeconds += Time.realtimeSinceStartupAsDouble - started;
         }
 
-        IEnumerator LoadNpc((WorldEntityKind, int) key, NetworkEntityView view)
+        internal async Task LoadPrefabAsync(NetworkEntityView view, CancellationToken token)
         {
-            bool Current() => view && views.TryGetValue(key, out var current) && current == view;
-            view.LoadingModel = true;
-            // Once a batch starts binding, finish it before admitting the next reads.
-            while (npcLoads >= ConcurrentNpcLoads || npcLoads != npcReads)
+            bool slider = view.Entity.Kind == WorldEntityKind.Transportation;
+            if (!slider)
             {
-                yield return null;
-                if (!Current()) yield break;
+                // Once a batch starts binding, finish it before admitting the next reads.
+                while (npcLoads >= ConcurrentNpcLoads || npcLoads != npcReads)
+                {
+                    await Awaitable.NextFrameAsync(token);
+                    if (!view.IsCurrentModel(token)) return;
+                }
+                npcLoads++;
             }
-            npcLoads++;
+            NativeModelAssets.Request pending = null;
+            GameObject model = null;
             try
             {
-                var request = NativeModelAssets.LoadAsync(view.Definition.Model);
-                requests[key] = request;
-                npcReads++;
-                try { yield return request; }
-                finally { npcReads--; }
-                if (!Current()) yield break;
-                while (!CanBindModel)
+                pending = NativeModelAssets.LoadAsync(slider ? ProtocolSlider.Model : view.Definition.Model);
+                if (!slider) npcReads++;
+                try
                 {
-                    yield return null;
-                    if (!Current()) yield break;
+                    // Resume outside the receive loop even when the prefab is already resident.
+                    do
+                    {
+                        await Awaitable.NextFrameAsync(token);
+                        if (!view.IsCurrentModel(token)) return;
+                    } while (!pending.isDone);
+                }
+                finally { if (!slider) npcReads--; }
+                while (!isActiveAndEnabled || !slider && !CanBindModel)
+                {
+                    await Awaitable.NextFrameAsync(token);
+                    if (!view.IsCurrentModel(token)) return;
+                }
+                var prefab = pending.asset as GameObject;
+                if (!prefab)
+                {
+                    ContentFailure(slider ? "Slider model cannot load." :
+                        $"NPC type {view.Entity.NpcType}: cannot load {view.Definition.Model}.");
+                    return;
                 }
                 double started = Time.realtimeSinceStartupAsDouble;
-                BindNpcModel(view, request.asset as GameObject);
-                RecordModelWork(started);
+                model = Instantiate(prefab, view.transform, false);
+                if (slider)
+                {
+                    if (!BindSliderModel(view, model)) return;
+                }
+                else
+                {
+                    BindNpcModel(view, model);
+                    RecordModelWork(started);
+                }
+                // Only a fully bound model keeps the request through the view's lifetime.
+                if (!view.IsCurrentModel(token)) return;
+                view.PrefabRequest = pending;
+                pending = null;
             }
             finally
             {
-                npcLoads--;
-                if (view) view.LoadingModel = false;
+                if (pending != null && model)
+                {
+                    model.SetActive(false);
+                    CoreUtils.Destroy(model);
+                }
+                pending?.Dispose();
+                if (!slider) npcLoads--;
             }
         }
 
-        void BindNpcModel(NetworkEntityView view, GameObject prefab)
+        void BindNpcModel(NetworkEntityView view, GameObject model)
         {
-            if (prefab)
+            var animators = model.GetComponentsInChildren<NativeNpcAnimator>(true);
+            foreach (var animator in animators)
             {
-                var model = Instantiate(prefab, view.transform, false);
-                var animators = model.GetComponentsInChildren<NativeNpcAnimator>(true);
-                foreach (var animator in animators)
-                {
-                    animator.EventWorld = world;
-                    animator.EventActor = view;
-                }
-                if (animators.Length > 0)
-                    view.NpcAnimator = Array.Find(animators, NetworkEntityView.CanAnimate) ?? animators[0];
-                view.BindNpcRig(world, model.transform);
-                view.BossLight = WorldNpcSkins.Apply(model, view.Definition, world?.View);
-                if (view.BossLight) view.BossLight.enabled = !view.Entity.Hidden;
-                if (view.Definition.Type == 1386) view.gameObject.AddComponent<RecallPointPresentation>().Initialize(view.Definition, Camera.main, view.Entity.Id == selectedRecallPoint);
-                view.BindNpcRenderers(model.GetComponentsInChildren<Renderer>(true));
-                view.RefreshNpcAnimation(Time.time);
+                animator.EventWorld = world;
+                animator.EventActor = view;
             }
-            else ContentFailure($"NPC type {view.Entity.NpcType}: cannot load {view.Definition.Model}.");
-            // Keep the handle alive until interest exit; a render clone still references prefab dependencies.
+            if (animators.Length > 0)
+            {
+                view.NpcAnimator = Array.Find(animators, NetworkEntityView.CanAnimate);
+                if (!view.NpcAnimator) view.NpcAnimator = animators[0];
+            }
+            view.BindNpcRig(world, model.transform);
+            view.BossLight = WorldNpcSkins.Apply(model, view.Definition, PlayerCamera);
+            if (view.BossLight) view.BossLight.enabled = !view.Entity.Hidden;
+            if (view.Definition.Type == 1386) view.gameObject.AddComponent<RecallPointPresentation>().Initialize(view.Definition, Camera.main, view.Entity.Id == selectedRecallPoint);
+            view.BindNpcRenderers(model.GetComponentsInChildren<Renderer>(true));
+            view.RefreshNpcAnimation(Time.time);
         }
         internal void ContentFailure(string message) { contentFailures.Add(message); ContentError?.Invoke(message); }
         void Update()
@@ -1371,8 +1522,12 @@ namespace FFOne.World
             float now = Time.time;
             float deltaTime = Time.deltaTime;
             passengers.Clear();
+            int radarId = world ? world.RadarTargetId : 0;
             foreach (var view in views.Values)
             {
+                if (!view || !view.isActiveAndEnabled) continue;
+                if (view.Hostile)
+                    view.ShowRadarMark(radarId != 0 && view.Entity.Id == radarId && view.Entity is { Hidden: false, Hp: > 0 });
                 if (view.IsNpc) view.PlaceNpcIcon(world && (world.DetachedCameraActive || world.ConversationNpcId == view.Entity.Id));
                 if (world && world.PhotoMode) continue;
                 if (view.Entity.Kind == WorldEntityKind.Player)
@@ -1435,6 +1590,7 @@ namespace FFOne.World
             // attachments after movement so both use the current frame's pose.
             foreach (var (view, platform) in passengers)
             {
+                if (!view || !view.isActiveAndEnabled || !platform || !platform.isActiveAndEnabled) continue;
                 var position = platform.transform.TransformPoint(WorldCoordinates.FromServer(view.Entity.LocalX, view.Entity.LocalY, view.Entity.LocalZ));
                 if (view.transform.position.Equals(position)) continue;
                 view.transform.position = position;
@@ -1446,7 +1602,7 @@ namespace FFOne.World
         void OnDestroy()
         {
             if (Session != null) { Session.Changed -= Changed; Session.Clear(); }
-            foreach (var request in requests.Values) request.Dispose(); requests.Clear(); views.Clear();
+            views.Clear();
             passengers.Clear();
         }
     }

@@ -85,6 +85,7 @@ namespace FFOne.Characters
 
         void OnDestroy()
         {
+            if (mark) Destroy(mark.gameObject);
             if (!usesSharedResources || --users != 0) return;
             Destroy(sharedMesh);
             Destroy(sharedMaterial);

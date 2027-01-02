@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FFOne.Creation;
 using FFOne.Integration;
@@ -29,6 +30,9 @@ namespace FFOne.Content
         Camera view;
         RenderTexture image;
         NativeAvatarPreview avatar;
+        CancellationTokenSource lifetime;
+        CancellationToken token;
+        int previousFrameRate;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
@@ -43,21 +47,24 @@ namespace FFOne.Content
             bool riders = Environment.GetCommandLineArgs().Contains("--native-vehicle-smoke");
             directory = Path.Combine(Environment.GetEnvironmentVariable(DevelopmentConnection.ProfilesVariable), riders ? "vehicles" : "equipment");
             Directory.CreateDirectory(directory);
+            using var run = new CancellationTokenSource();
+            lifetime = run;
+            token = run.Token;
             try
             {
-                await ContentAssets.InitializeAsync();
-                var creation = await CreationCatalog.LoadAsync();
-                await NativeData.ObjectAsync("map/shared/projectiles/catalog", default);
-                var catalog = WorldWeaponCatalog.Load();
+                await ContentAssets.InitializeAsync(token);
+                var creation = await CreationCatalog.LoadAsync(token);
+                var catalog = await WorldWeaponCatalog.LoadAsync(token);
                 if (riders)
                 {
-                    await NativeData.ObjectAsync("characters/player/shared/vehicles", default);
+                    await NativeData.ObjectAsync("characters/player/shared/vehicles", token);
                     foreach (var style in new[] { "standard", "board", "cloud" })
-                        await EffectPrefabs.GetAsync(EffectPrefabs.VehicleResource(style));
+                        await EffectPrefabs.GetAsync(EffectPrefabs.VehicleResource(style), token);
                     foreach (int effect in new[] { 425, 833, 834 })
-                        await EffectPrefabs.GetAsync(EffectPrefabs.Resource(effect));
+                        await EffectPrefabs.GetAsync(EffectPrefabs.Resource(effect), token);
                 }
-                else await CheckItemIcons();
+                else await CheckItemIcons(token);
+                token.ThrowIfCancellationRequested();
                 PrepareStage();
                 foreach (int gender in new[] { 1, 2 })
                 {
@@ -88,6 +95,7 @@ namespace FFOne.Content
                     avatar.Clear();
                 }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error)
             {
                 failures.Add(error.ToString());
@@ -95,12 +103,43 @@ namespace FFOne.Content
             }
             finally
             {
-                if (image) { image.Release(); Destroy(image); }
-                bool passed = failures.Count == 0;
-                File.WriteAllText(Path.Combine(directory, "result.json"),
-                    JsonConvert.SerializeObject(new { passed, failures, outfits, attacks, vehicles }, Formatting.Indented));
-                Application.Quit(passed ? 0 : 1);
+                lifetime = null;
+                ReleaseStage();
             }
+            bool passed = failures.Count == 0;
+            File.WriteAllText(Path.Combine(directory, "result.json"),
+                JsonConvert.SerializeObject(new { passed, failures, outfits, attacks, vehicles }, Formatting.Indented));
+            Application.Quit(passed ? 0 : 1);
+        }
+
+        void OnDisable()
+        {
+            lifetime?.Cancel();
+            ReleaseStage();
+        }
+
+        void ReleaseStage()
+        {
+            if (avatar)
+            {
+                avatar.gameObject.SetActive(false);
+                Destroy(avatar.gameObject);
+                avatar = null;
+                Application.targetFrameRate = previousFrameRate;
+            }
+            if (image)
+            {
+                image.Release();
+                Destroy(image);
+                image = null;
+            }
+            view = null;
+        }
+
+        async Task NextFrame()
+        {
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
         }
 
         async Task CheckRiders(int gender)
@@ -112,7 +151,7 @@ namespace FFOne.Content
             avatar.SetComputerPresentation(true, view);
             animator.Update(.01f);
             animator.Update(.45f);
-            await Task.Yield();
+            await NextFrame();
             await CaptureComputer(gender, 425);
             avatar.ClearComputer();
             var rows = NativeData.Object("characters/player/shared/vehicles")["vehicles"];
@@ -143,7 +182,7 @@ namespace FFOne.Content
                 string turns = type == 1 ? "" : "scooter_";
                 if (!animator.GetCurrentAnimatorStateInfo(left).IsName(turns + "turnleft") ||
                     !animator.GetCurrentAnimatorStateInfo(right).IsName(turns + "turnright") ||
-                    !Mathf.Approximately(animator.GetFloat("LeftTurn"), .5f)) failures.Add(label + " reverse turn");
+                    !Mathf.Approximately(animator.GetFloat(NativePlayerAnimator.LeftTurn), .5f)) failures.Add(label + " reverse turn");
                 avatar.UpdateVehicleTravel(0, 1, false, true, .25f);
                 Expect("jumpstart");
                 animator.Update(.65f);
@@ -156,7 +195,7 @@ namespace FFOne.Content
                 Expect("jumpend");
                 avatar.SetComputerPresentation(true, view);
                 Expect("inven", .45f);
-                await Task.Yield();
+                await NextFrame();
                 int computer = avatar.ComputerId;
                 if (computer != (type == 1 ? 833 : 834) || !avatar.ComputerEffect) failures.Add(label + " inventory computer");
                 if (item is 1 or 4) await CaptureComputer(gender, computer);
@@ -165,7 +204,7 @@ namespace FFOne.Content
                 prefix = "";
                 Expect("stand1", .35f);
                 vehicles.Add(new { gender, item, type, computer, turns, poses });
-                await Task.Yield();
+                await NextFrame();
             }
         }
 
@@ -175,18 +214,21 @@ namespace FFOne.Content
                 throw new InvalidDataException("Missing inventory model ES" + effect);
             foreach (var node in avatar.ComputerEffect.GetComponentsInChildren<Transform>(true))
                 node.gameObject.layer = StageLayer;
-            for (int i = 0; i < 24; i++) await Task.Yield();
+            for (int i = 0; i < 24; i++) await NextFrame();
             Capture($"{gender}-computer-{effect}", new Vector3(3.7f, 1.5f, 2.1f), new Vector3(0, 1.05f, .38f));
         }
 
         void PrepareStage()
         {
+            var stage = new GameObject("Equipment stage") { layer = StageLayer };
+            stage.transform.SetParent(transform, false);
+            avatar = stage.AddComponent<NativeAvatarPreview>();
+            previousFrameRate = Application.targetFrameRate;
             Application.targetFrameRate = 60;
-            gameObject.layer = StageLayer;
-            avatar = gameObject.AddComponent<NativeAvatarPreview>();
             image = new RenderTexture(1280, 720, 24);
             image.Create();
             view = new GameObject("Equipment camera").AddComponent<Camera>();
+            view.transform.SetParent(stage.transform, false);
             view.enabled = false;
             view.cullingMask = 1 << StageLayer;
             view.clearFlags = CameraClearFlags.SolidColor;
@@ -195,12 +237,13 @@ namespace FFOne.Content
             view.aspect = 16f / 9;
             view.GetUniversalAdditionalCameraData().renderPostProcessing = false;
             var light = new GameObject("Equipment light").AddComponent<Light>();
+            light.transform.SetParent(stage.transform, false);
             light.type = LightType.Directional;
             light.cullingMask = view.cullingMask;
             light.transform.rotation = Quaternion.Euler(35, -30, 0);
         }
 
-        static async Task CheckItemIcons()
+        static async Task CheckItemIcons(CancellationToken token)
         {
             var catalog = GameplayUiCatalog.Load();
             foreach (var (type, id, icon) in new[] { (4, 354, 2316), (4, 355, 2445),
@@ -208,7 +251,7 @@ namespace FFOne.Content
             {
                 string address = catalog.Item(type, id).IconAddress;
                 string expected = "cosicon_" + icon;
-                var texture = await ContentAssets.GetAsync<Texture2D>(address);
+                var texture = await ContentAssets.GetAsync<Texture2D>(address, token);
                 if (!texture || texture.name != expected || texture.width != 64 || texture.height != 64)
                     throw new InvalidDataException($"Item {type}:{id} expected {expected} at {address}");
             }
@@ -219,14 +262,15 @@ namespace FFOne.Content
             foreach (var (slot, id) in new[] { (0, weapon), (1, shirt), (2, 653), (3, 653), (4, hat), (6, back) })
                 character.Equipment[slot] = new EquipmentItem { ItemType = slot, ItemId = id, Option = 1 };
             using var change = new NativeAvatarPreview.OutfitChange(avatar, character);
-            await change.PreloadAsync(default);
+            await change.PreloadAsync(token);
+            token.ThrowIfCancellationRequested();
             avatar.Apply(change, true);
             string label = $"{character.Style.Gender}-{weapon}-{shirt}-{back}";
             if (!avatar.IsReady || !string.IsNullOrEmpty(avatar.LastError))
                 throw new InvalidDataException(label + " " + avatar.LastError);
             var skins = avatar.GetComponentsInChildren<SkinnedMeshRenderer>();
             if (skins.Any(s => !s.sharedMesh || s.bones.Any(b => !b))) failures.Add(label + " skin binding");
-            for (int i = 0; i < 12; i++) await Task.Yield();
+            for (int i = 0; i < 12; i++) await NextFrame();
             var visible = avatar.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToArray();
             var models = visible.Select(r => r.name).ToArray();
             var textures = visible.SelectMany(s => s.sharedMaterials)
@@ -240,7 +284,12 @@ namespace FFOne.Content
             {
                 bool attached = visible.OfType<MeshRenderer>().Any(r =>
                     r.GetComponentsInParent<Transform>().Any(t => t.name == socket) &&
-                    r.sharedMaterials.Any(m => m && m.GetTexture("_MainTex")?.name == texture));
+                    r.sharedMaterials.Any(m =>
+                    {
+                        if (!m || !m.HasProperty("_MainTex")) return false;
+                        var mainTexture = m.GetTexture("_MainTex");
+                        return mainTexture && mainTexture.name == texture;
+                    }));
                 if (attached != equipped) failures.Add(label + " unexpected attachment state: " + socket);
             }
             var stance = avatar.PlayerAnimation.Animator.GetCurrentAnimatorStateInfo(0).shortNameHash;
@@ -262,13 +311,15 @@ namespace FFOne.Content
             if (bullet.Id != (charged ? weapon.BoostedEffect : weapon.Effect))
                 failures.Add("Substituted bullet for " + weapon.Id);
             foreach (string name in weapon.Sounds(charged))
-                await ContentAssets.GetAsync<AudioClip>(NativeCombatEffect.CombatAudioAddress(name));
-            if (bullet.Fire > 0) await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Fire));
-            await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Particle, true));
-            await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Impact));
+                await ContentAssets.GetAsync<AudioClip>(NativeCombatEffect.CombatAudioAddress(name), token);
+            if (bullet.Fire > 0) await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Fire), token);
+            await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Particle, true), token);
+            await EffectPrefabs.GetAsync(EffectPrefabs.Resource(bullet.Impact), token);
             string cue = NativeCombatEffect.CombatAudioAddress(bullet.ImpactSound);
-            await ContentAssets.GetAsync<AudioClip>(cue);
+            await ContentAssets.GetAsync<AudioClip>(cue, token);
+            token.ThrowIfCancellationRequested();
             var parent = new GameObject("Attack").transform;
+            parent.SetParent(avatar.transform, false);
             var targets = new Transform[weapon.Targets];
             var muzzle = avatar.FindWeaponLink(bullet.FireLink);
             string label = $"{gender}-{weapon.Id}-{(charged ? "charged" : "ordinary")}";
@@ -291,7 +342,7 @@ namespace FFOne.Content
             bool captured = false, capturedImpact = false;
             while (Time.time - start < Mathf.Max(1.05f, bullet.HideTime + bullet.Lifetime + .2f))
             {
-                await Task.Yield();
+                await NextFrame();
                 var audio = parent.GetComponentsInChildren<AudioSource>().Where(s => s.spatialBlend == 0 && s.isPlaying && s.clip).ToArray();
                 if (audio.Length > 1) throw new InvalidOperationException(label + " repeated audio");
                 if (audio.Length == 1) sound = audio[0].clip.name;
@@ -320,18 +371,19 @@ namespace FFOne.Content
                 || flashes != (bullet.Fire > 0 ? 1 : 0) || flights != targets.Length)
                 failures.Add(label + " presentation");
             Destroy(parent.gameObject);
-            await Task.Yield();
+            await NextFrame();
         }
 
         void Capture(string name, Vector3 from, Vector3 target)
         {
             view.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
             var request = new UniversalRenderPipeline.SingleCameraRequest { destination = image };
-            RenderPipeline.SubmitRenderRequest(view, request);
             var previous = RenderTexture.active;
+            var previousTarget = view.targetTexture;
             var frame = new Texture2D(image.width, image.height, TextureFormat.RGB24, false);
             try
             {
+                RenderPipeline.SubmitRenderRequest(view, request);
                 RenderTexture.active = image;
                 frame.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
                 frame.Apply();
@@ -340,6 +392,7 @@ namespace FFOne.Content
             finally
             {
                 RenderTexture.active = previous;
+                if (view) view.targetTexture = previousTarget;
                 Destroy(frame);
             }
         }

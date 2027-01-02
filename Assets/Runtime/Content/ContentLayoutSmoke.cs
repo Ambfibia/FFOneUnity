@@ -6,6 +6,7 @@ using FFOne.World;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.ResourceManagement.ResourceProviders;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
@@ -15,6 +16,22 @@ namespace FFOne.Content
     public sealed class ContentLayoutSmoke : MonoBehaviour
     {
         bool checkCatalog;
+        AsyncOperationHandle<SceneInstance> pendingScene;
+
+        void OnDisable()
+        {
+            StopAllCoroutines();
+            var lease = pendingScene;
+            pendingScene = default;
+            if (lease.IsValid()) ReleaseScene(lease);
+        }
+
+        static void ReleaseScene(AsyncOperationHandle<SceneInstance> lease)
+        {
+            if (!lease.IsDone) lease.Completed += ReleaseScene;
+            else if (lease.Status == AsyncOperationStatus.Succeeded) WorldStreamer.UnloadCellScene(lease);
+            else Addressables.Release(lease);
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Run()
@@ -30,7 +47,6 @@ namespace FFOne.Content
         {
             yield return null;
             WorldTileReference reference;
-            AsyncOperationHandle<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance> lease;
             try
             {
                 if (checkCatalog) ValidateCatalog();
@@ -39,7 +55,7 @@ namespace FFOne.Content
                 reference = WorldTileReference.At(0, 1);
                 if (!WorldTileReference.HasCollision(reference.X, reference.Z))
                     throw new InvalidOperationException("Missing published collision for " + reference.Id);
-                lease = Addressables.LoadSceneAsync(reference.SceneAddress, LoadSceneMode.Additive);
+                pendingScene = Addressables.LoadSceneAsync(reference.SceneAddress, LoadSceneMode.Additive);
             }
             catch (Exception error)
             {
@@ -48,7 +64,9 @@ namespace FFOne.Content
                 yield break;
             }
 
-            yield return lease;
+            yield return pendingScene;
+            var lease = pendingScene;
+            pendingScene = default;
             if (lease.Status != AsyncOperationStatus.Succeeded)
             {
                 Debug.LogError($"Cannot load cell {reference.Id}: {lease.OperationException}");

@@ -18,7 +18,7 @@ namespace FFOne.Tests
             var components = new[] { typeof(Transform), typeof(Terrain), typeof(TerrainCollider) };
             if (scene.name is "map_00_01" or "map_01_01" or "map_02_01")
                 components = components.Append(typeof(Tutorial.TutorialScenery)).ToArray();
-            Assert.That(terrain.GetComponents<Component>().Select(c => c?.GetType()), Is.EquivalentTo(components), scene.name);
+            Assert.That(terrain.GetComponents<Component>().Select(c => c ? c.GetType() : null), Is.EquivalentTo(components), scene.name);
             Assert.True(AssetDatabase.Contains(terrain.terrainData), scene.name);
             Assert.True(terrain.drawHeightmap, scene.name);
             Assert.IsNotEmpty(terrain.terrainData.terrainLayers, scene.name);

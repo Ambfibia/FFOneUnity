@@ -29,6 +29,7 @@ namespace FFOne.UI
         bool capturedLoadingResources, capturedLoadingScene;
         bool nativeScreenCapture;
         RenderTexture uiCapture, worldCapture;
+        readonly UiSmokeCapture.CameraTarget tutorialTarget = new(), worldTarget = new();
         PanelSettings capturePanel;
 
         void Awake()
@@ -60,9 +61,9 @@ namespace FFOne.UI
             if (nativeScreenCapture) { CaptureLoadingEvidence(); return; }
             var tutorial = FindAnyObjectByType<TutorialController>();
             if (tutorial && tutorial.ViewCamera && !tutorial.ViewCamera.targetTexture)
-                tutorial.ViewCamera.targetTexture = worldCapture;
+                tutorialTarget.Bind(tutorial.ViewCamera, worldCapture);
             var world = FindAnyObjectByType<NetworkWorldController>();
-            if (world && world.View && !world.View.targetTexture) world.View.targetTexture = worldCapture;
+            if (world && world.View && !world.View.targetTexture) worldTarget.Bind(world.View, worldCapture);
             // The same real-camera render request used by NativeUiSmoke keeps
             // hidden Windows validation independent of swapchain presentation.
             foreach (var camera in FindObjectsByType<Camera>())
@@ -281,8 +282,7 @@ namespace FFOne.UI
             }
             var camera = preview.DraftCamera;
             await Frames(5);
-            Vector3 position = camera.transform.position;
-            Quaternion rotation = camera.transform.rotation;
+            camera.transform.GetPositionAndRotation(out var position, out var rotation);
             for (int n = 0; n < 5; n++)
             {
                 Submit("shirt-next");
@@ -306,7 +306,7 @@ namespace FFOne.UI
                 tutorial.WorldStream.TilePresented("map_11_00"),
                 "The playable Tech Square scene must occupy the flooded district's grid cell during the tutorial.");
             Require(tutorial.WorldStream.ColliderCount >= 441, "Tutorial scenery colliders are missing.");
-            Require(tutorial.ViewCamera.clearFlags == CameraClearFlags.Skybox && tutorial.ViewCamera.GetComponent<Skybox>()?.material,
+            Require(tutorial.ViewCamera.clearFlags == CameraClearFlags.Skybox && tutorial.ViewCamera.TryGetComponent<Skybox>(out var skybox) && skybox.material,
                 "Tutorial has no original skybox.");
             Require(frontend.Session.IsInWorld && frontend.Session.IsWorldLoaded, "Tutorial was presented before the server loading handshake.");
             Require(!frontend.Root.Q("world-loading").visible || frontend.Root.Q("world-loading").resolvedStyle.display == DisplayStyle.None, "Loading screen still covers tutorial.");
@@ -329,8 +329,9 @@ namespace FFOne.UI
             await Frames(2);
             Capture("tutorial-guidance-chat");
             Debug.Log("TUTORIAL GUIDANCE CHAT PASSED: localized Computress guidance after the opening cinematic.");
-            Require(Physics.RaycastAll(tutorial.PlayerUnityPosition + Vector3.up * 20, Vector3.down, 50)
-                .Any(hit => tutorial.WorldStream.Owns(hit.collider)), "No authored floor beneath the tutorial spawn.");
+            var spawnRay = new Ray(tutorial.PlayerUnityPosition + Vector3.up * 20, Vector3.down);
+            Require(HitsTutorialWorld(tutorial.WorldStream, spawnRay, 50, QueryTriggerInteraction.UseGlobal,
+                Physics.DefaultRaycastLayers), "No authored floor beneath the tutorial spawn.");
             Require(tutorial.PlayerUnityPosition.y > -150, "Tutorial player fell through Tech Square.");
             tutorial.Cancel();
             await Wait(() => !frontend.Session.IsInWorld && frontend.SelectionReady && frontend.Root.Q<Button>("enter-world")?.enabledInHierarchy == true, "return to rendered character selection");
@@ -340,8 +341,8 @@ namespace FFOne.UI
             // through the real roster. This must render both occupied portraits
             // without turning the name-only server record into a saved avatar.
             Submit("create-character");
-            await Wait(() => FindAnyObjectByType<DexterShipCutscene>()?.IsPlaying == true, "second character intro");
-            FindAnyObjectByType<DexterShipCutscene>().Skip();
+            var intro = await WaitForPlayingCutscene("second character intro");
+            intro.Skip();
             await Wait(() => frontend.Root.Q<Button>("random-name")?.enabledInHierarchy == true, "second character name");
             Submit("custom-name");
             frontend.Root.Q<TextField>("custom-character-name").value = "Pending T" + stamp;
@@ -470,21 +471,27 @@ namespace FFOne.UI
             var captions = new[] { "heavy", "medium", "light" };
             for (int n = 0; n < captions.Length; n++)
             {
-                var shape = Mathf.RoundToInt(avatar.PlayerAnimation.Animator.GetFloat("BodyShape") * 2);
+                var shape = Mathf.RoundToInt(avatar.PlayerAnimation.Animator.GetFloat(NativePlayerAnimator.BodyShape) * 2);
                 string key = captions[shape];
                 Require(frontend.Root.Q<Label>("body-value").text == FFStyle.Caption(frontend.Text("ui.character_create.body." + key, key.ToUpperInvariant()))
                     && frontend.Root.Q<Label>("height-value").text == height, "Body shape caption disagrees with its pose selector.");
                 Capture("appearance-build-" + key);
                 Submit("body-next");
-                await Wait(() => preview.DraftReady && Mathf.RoundToInt(avatar.PlayerAnimation.Animator.GetFloat("BodyShape") * 2) == (shape + 1) % 3,
+                await Wait(() => preview.DraftReady && Mathf.RoundToInt(avatar.PlayerAnimation.Animator.GetFloat(NativePlayerAnimator.BodyShape) * 2) == (shape + 1) % 3,
                     "body shape changed at fixed height");
             }
         }
 
+        async Task<DexterShipCutscene> WaitForPlayingCutscene(string name)
+        {
+            DexterShipCutscene scene = null;
+            await Wait(() => (scene = FindAnyObjectByType<DexterShipCutscene>()) && scene.IsPlaying, name);
+            return scene;
+        }
+
         async Task WaitForCutscene(string name)
         {
-            await Wait(() => FindAnyObjectByType<DexterShipCutscene>()?.IsPlaying == true, name);
-            var scene = FindAnyObjectByType<DexterShipCutscene>();
+            var scene = await WaitForPlayingCutscene(name);
             Capture(name + "-first-frame");
             if (Environment.GetCommandLineArgs().Contains("--recovery-quick-roster"))
             {
@@ -607,7 +614,7 @@ namespace FFOne.UI
             while (!condition())
             {
                 if (Time.realtimeSinceStartup - started > 180)
-                    throw new TimeoutException("Frontend recovery: " + step + "; " + frontend?.Root?.Q<Label>("connection-status")?.text);
+                    throw new TimeoutException("Frontend recovery: " + step + "; " + (frontend ? frontend.Root?.Q<Label>("connection-status")?.text : null));
                 if (!this) throw new OperationCanceledException();
                 await Task.Yield();
             }
@@ -653,34 +660,22 @@ namespace FFOne.UI
                 return;
             }
             var image = new Texture2D(uiCapture.width, uiCapture.height, TextureFormat.RGBA32, false);
-            var previous = RenderTexture.active;
             try
             {
-                RenderTexture.active = uiCapture;
-                image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0); image.Apply();
                 var tutorial = FindAnyObjectByType<TutorialController>();
                 var worldController = FindAnyObjectByType<NetworkWorldController>();
-                if (tutorial && tutorial.IsReady || worldController && worldController.IsReady)
-                {
-                    var ui = image.GetPixels();
-                    RenderTexture.active = worldCapture;
-                    image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0); image.Apply();
-                    var world = image.GetPixels();
-                    for (int n = 0; n < world.Length; n++)
-                    {
-                        // UI Toolkit's render target contains premultiplied color.
-                        world[n] = ui[n] + world[n] * (1 - ui[n].a); world[n].a = 1;
-                    }
-                    image.SetPixels(world); image.Apply();
-                }
+                bool includeWorld = tutorial && tutorial.IsReady || worldController && worldController.IsReady;
+                UiSmokeCapture.Read(image, uiCapture, includeWorld ? worldCapture : null);
                 AssertShipComposite(name, image);
                 File.WriteAllBytes(Path.Combine(output, name + ".png"), image.EncodeToPNG());
             }
-            finally { RenderTexture.active = previous; Destroy(image); Debug.Log($"FRONTEND RECOVERY CAPTURE: {name}; {Time.realtimeSinceStartup - started:F3}s"); step = previousStep; }
+            finally { Destroy(image); Debug.Log($"FRONTEND RECOVERY CAPTURE: {name}; {Time.realtimeSinceStartup - started:F3}s"); step = previousStep; }
         }
         void OnDestroy()
         {
-            if (capturePanel) Destroy(capturePanel);
+            tutorialTarget.Restore();
+            worldTarget.Restore();
+            FrontendController.ReleaseCapturePanel(frontend, capturePanel);
             if (uiCapture) { uiCapture.Release(); Destroy(uiCapture); }
             if (worldCapture) { worldCapture.Release(); Destroy(worldCapture); }
         }
@@ -700,6 +695,94 @@ namespace FFOne.UI
             Debug.Log($"FRONTEND SHIP COMPOSITE PASSED: {name}; visible={visible}/{samples}.");
         }
         static void Require(bool value, string failure) { if (!value) throw new InvalidOperationException(failure); }
+    }
+
+    static class UiSmokeCapture
+    {
+        // The same smoke can enter a second world before its first camera is destroyed.
+        internal sealed class CameraTarget
+        {
+            Camera camera;
+            RenderTexture previous, capture;
+
+            internal void Bind(Camera view, RenderTexture texture)
+            {
+                if (camera == view && capture == texture && view.targetTexture == texture) return;
+                Restore();
+                camera = view;
+                previous = view.targetTexture;
+                capture = texture;
+                view.targetTexture = texture;
+            }
+
+            internal void Restore()
+            {
+                if (camera && camera.targetTexture == capture) camera.targetTexture = previous ? previous : null;
+                camera = null;
+                capture = previous = null;
+            }
+        }
+
+        internal static Texture2D ReadTexture(RenderTexture source)
+        {
+            var image = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+            try
+            {
+                Read(image, source, null);
+                return image;
+            }
+            catch
+            {
+                CoreUtils.Destroy(image);
+                throw;
+            }
+        }
+
+        internal static Texture2D Resolve(RenderTexture source)
+        {
+            var previous = RenderTexture.active;
+            var resolved = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32);
+            try
+            {
+                Graphics.Blit(source, resolved);
+                return ReadTexture(resolved);
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(resolved);
+            }
+        }
+
+        internal static void Read(Texture2D image, RenderTexture panel, RenderTexture background)
+        {
+            var previous = RenderTexture.active;
+            try
+            {
+                var rect = new Rect(0, 0, image.width, image.height);
+                RenderTexture.active = panel;
+                image.ReadPixels(rect, 0, 0);
+                if (background)
+                {
+                    // Copy only the panel. The second read replaces the RGBA32 image buffer.
+                    var ui = image.GetPixels32();
+                    RenderTexture.active = background;
+                    image.ReadPixels(rect, 0, 0);
+                    var pixels = image.GetPixelData<Color32>(0);
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        // UI Toolkit has already multiplied the panel RGB by its alpha.
+                        Color foreground = ui[i];
+                        Color scene = pixels[i];
+                        Color composite = foreground + scene * (1 - foreground.a);
+                        composite.a = 1;
+                        pixels[i] = composite;
+                    }
+                }
+                image.Apply(false);
+            }
+            finally { RenderTexture.active = previous; }
+        }
     }
 }
 #endif

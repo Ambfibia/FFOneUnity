@@ -3,6 +3,8 @@ Shader "Hidden/FFOne/WorldOutline"
     Properties
     {
         _OutlineMask("World surface mask", Float) = 0
+        _OutlineRef("Surface reference", Float) = 0
+        _OutlineCompare("Surface comparison", Float) = 6
     }
     SubShader
     {
@@ -10,7 +12,7 @@ Shader "Hidden/FFOne/WorldOutline"
         Pass
         {
             Cull Off ZWrite Off ZTest Always
-            Stencil { Ref 0 ReadMask [_OutlineMask] Comp NotEqual Pass Keep }
+            Stencil { Ref [_OutlineRef] ReadMask [_OutlineMask] Comp [_OutlineCompare] Pass Keep }
             Blend SrcAlpha OneMinusSrcAlpha
             ColorMask RGB
             HLSLPROGRAM

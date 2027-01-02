@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FFOne.Content;
 using FFOne.Network;
 using FFOne.UI;
 using UnityEngine;
@@ -50,7 +51,10 @@ namespace FFOne.World
             if (Stream) Stream.DetachedView = View.transform;
             if (photo)
             {
-                LimitPhotoPosition(View.transform, Player.position);
+                // The normal follow boom can look through NPCs. Start this
+                // sweep inside the player's capsule before pausing physics.
+                Physics.SyncTransforms();
+                ConstrainPhotoCamera(Player.position + Vector3.up);
                 // The socket, frontend and camera keep running on real time.
                 if (damagePulse) damagePulse.enabled = false;
                 previousTimeScale = Time.timeScale;
@@ -75,7 +79,7 @@ namespace FFOne.World
                 endedProjectiles.Clear();
             }
             cameraInput.Release();
-            if (SecretCamera && projection) projection.SetSilhouette(avatar?.PlayerAnimation?.transform);
+            if (SecretCamera && projection) projection.SetSilhouette(PlayerRig);
             cameraPending = true;
             DetachedCameraExited?.Invoke();
             if (resume && Replicas && Replicas.isActiveAndEnabled) Replicas.ResumePresentation();
@@ -95,7 +99,35 @@ namespace FFOne.World
             }
         }
 
-        void OnDisable() => ExitDetachedCamera();
+        GameObject suspendedView;
+
+        void OnEnable()
+        {
+            if (suspendedView)
+            {
+                var cameraRoot = suspendedView;
+                suspendedView = null;
+                cameraRoot.SetActive(true);
+                cameraPending = true;
+            }
+            if (PersonalVehicleMounted) ConfigureVehicleEngine(PersonalVehicleId);
+        }
+
+        void OnDisable()
+        {
+            vehicleMotion.ReleaseBody();
+            ExitDetachedCamera();
+            cameraInput.Release();
+            jumpInput.CancelPress();
+            StopComputerLoop();
+            GameAudio.StopLoop(vehicleEngine);
+            // Deactivating the hierarchy already suspends the camera and projection.
+            if (ownedRoot && View && View.gameObject.activeInHierarchy)
+            {
+                suspendedView = View.gameObject;
+                suspendedView.SetActive(false);
+            }
+        }
 
         // Only photo mode suspends the motor. In free mode it still owns gravity,
         // platform contacts, autorun, emotes and the player's network position.
@@ -110,6 +142,7 @@ namespace FFOne.World
                 ConsumeHudInput();
                 return true;
             }
+            var origin = View.transform.position;
             bool readMouse = cameraInput.Capture(!InputBlocked, flyingCamera: true);
             if (Application.isFocused && !InputBlocked)
             {
@@ -121,8 +154,15 @@ namespace FFOne.World
                 FlyCamera(View.transform, mouse + pad + Vector2.right * turn, new Vector3(side, lift, forward),
                     keys?.altKey.isPressed == true, delta);
             }
-            if (PhotoMode) LimitPhotoPosition(View.transform, Player.position);
+            if (PhotoMode) ConstrainPhotoCamera(origin);
             return PhotoMode;
+        }
+
+        void ConstrainPhotoCamera(Vector3 origin)
+        {
+            var eye = View.transform;
+            LimitPhotoPosition(eye, Player.position);
+            eye.position = origin + NativePlayerCamera.ResolveOffset(View, Player, origin, eye.position - origin, photo: true);
         }
 
         internal static void LimitPhotoPosition(Transform eye, Vector3 player)
@@ -177,7 +217,8 @@ namespace FFOne.World
             foreach (var (key, changes) in photoChanges)
             {
                 foreach (var change in changes) Changed(change);
-                if (views.TryGetValue(key, out var view) && changes.Exists(c => c.Kind == WorldUpdateKind.Move))
+                if (views.TryGetValue(key, out var view) && view && view.isActiveAndEnabled &&
+                    changes.Exists(c => c.Kind == WorldUpdateKind.Move))
                     view.SnapToDestination(world.Stream);
             }
             photoChanges.Clear();

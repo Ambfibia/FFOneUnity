@@ -1,12 +1,80 @@
+using System.Linq;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace FFOne.Tests
 {
     public sealed class WorldCombatStateTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DisposingGrenadeAimReleasesTheCopiedStripAndMaterial(bool destroyParent)
+        {
+            var owner = new GameObject("Grenade aim fixture");
+            try
+            {
+                if (destroyParent) owner.SetActive(false);
+                Material paint;
+                Texture strip;
+                using (var arc = new GrenadeAimArc(owner.transform))
+                {
+                    var line = owner.GetComponentInChildren<LineRenderer>(true);
+                    paint = line.sharedMaterial;
+                    strip = paint.mainTexture;
+                    Assert.True(paint && strip);
+                    if (destroyParent)
+                    {
+                        Object.DestroyImmediate(owner);
+                        Assert.False(paint);
+                        Assert.False(strip);
+                    }
+                }
+                Assert.False(paint);
+                Assert.False(strip);
+                if (owner) Assert.Zero(owner.transform.childCount);
+            }
+            finally { if (owner) Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DestroyingAThrownGrenadeReleasesOnlyItsClonedPaint(bool inactive)
+        {
+            var item = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var shot = new GameObject("Grenade fixture");
+            try
+            {
+                var renderer = item.GetComponent<Renderer>();
+                var original = Content.GeneratedRenderResources.For(item).Own(new Material(renderer.sharedMaterial));
+                renderer.sharedMaterial = original;
+                var mesh = item.GetComponent<MeshFilter>().sharedMesh;
+                var motor = shot.AddComponent<NetworkProjectileMotor>();
+                var weapon = WorldWeaponCatalog.Load().Find(23);
+                motor.Initialize(Vector3.zero, Vector3.forward, 6, weapon, weapon.Bullet(false), null, null, null);
+                if (inactive) shot.SetActive(false);
+                motor.SetThrownModel(item);
+                motor.SetThrownModel(item);
+                var copy = shot.GetComponentsInChildren<MeshFilter>(true).Single(f => f.sharedMesh == mesh);
+                var paint = copy.GetComponent<Renderer>().sharedMaterial;
+                Assert.True(paint && paint != original);
+
+                shot.SetActive(false);
+                if (inactive) Object.DestroyImmediate(copy.gameObject);
+                else Object.DestroyImmediate(shot);
+                Assert.False(paint);
+                Assert.True(original);
+                Assert.AreSame(original, item.GetComponent<Renderer>().sharedMaterial);
+            }
+            finally
+            {
+                if (shot) Object.DestroyImmediate(shot);
+                Object.DestroyImmediate(item);
+            }
+        }
+
         [Test]
         public void OutgoingAttacksKeepTheStanceWithoutStartingOrExtendingTheDangerWarning()
         {

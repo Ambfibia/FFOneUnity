@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FFOne.Content;
 using FFOne.Integration;
 using FFOne.World;
 using UnityEngine;
@@ -24,6 +25,7 @@ namespace FFOne.UI
         readonly List<Renderer> renderers = new();
         const int Layer = CameraLayers.Portrait;
         Camera camera;
+        GeneratedRenderResources cameraOwner;
         RenderTexture target, composite;
         Material compositor;
         Transform head;
@@ -54,28 +56,46 @@ namespace FFOne.UI
             this.includeEffects = includeEffects;
             onAttach = _ => Attach();
             onDetach = _ => Release();
+            if (image.panel != null) Attach();
             image.RegisterCallback(onAttach);
             image.RegisterCallback(onDetach);
-            if (image.panel != null) Attach();
         }
 
         void Attach()
         {
             if (camera || !Application.isPlaying) return;
-            camera = new GameObject("NPC portrait: " + image.name).AddComponent<Camera>();
+            if (cameraOwner) Release();
+            try
+            {
+                var root = new GameObject("NPC portrait: " + image.name);
+                cameraOwner = GeneratedRenderResources.For(root);
+                cameraOwner.Destroyed += CameraDestroyed;
+                camera = root.AddComponent<Camera>();
+                ConfigureCamera();
+            }
+            catch
+            {
+                Release();
+                throw;
+            }
+        }
+
+        void ConfigureCamera()
+        {
             camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = Color.clear;
             camera.cullingMask = 1 << Layer; camera.fieldOfView = 45;
             camera.nearClipPlane = worldOrbit.HasValue ? .3f : .2f;
             camera.farClipPlane = 5; camera.depth = -20;
             PreviewRenderQuality.Configure(camera);
             target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32) { name = image.name };
-            target.Create(); camera.targetTexture = target;
+            if (!target.Create()) { Release(); return; }
+            camera.targetTexture = target;
             var shader = includeEffects ? Resources.Load<Shader>("StationPortraitComposite") : null;
             if (shader)
             {
-                compositor = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+                compositor = cameraOwner.Own(new Material(shader) { hideFlags = HideFlags.HideAndDontSave });
                 composite = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32) { name = image.name + " composite" };
-                composite.Create();
+                if (!composite.Create()) { Release(); return; }
             }
             image.image = composite ? composite : target;
             RenderPipelineManager.beginCameraRendering += BeforeRender;
@@ -143,21 +163,34 @@ namespace FFOne.UI
 
         public void Dispose()
         {
-            image.UnregisterCallback(onAttach);
-            image.UnregisterCallback(onDetach);
+            if (!image.resourcesReleased)
+            {
+                image.UnregisterCallback(onAttach);
+                image.UnregisterCallback(onDetach);
+            }
             Release();
         }
 
-        void Release()
+        void CameraDestroyed() => Release(destroyCamera: false);
+
+        void Release(bool destroyCamera = true)
         {
             RenderPipelineManager.beginCameraRendering -= BeforeRender;
             RenderPipelineManager.endCameraRendering -= AfterRender;
-            RestoreLayers(); image.image = null;
-            if (camera) { camera.enabled = false; camera.targetTexture = null; UnityEngine.Object.Destroy(camera.gameObject); }
+            RestoreLayers();
+            renderers.Clear();
+            previous = head = neck = null;
+            if (!image.resourcesReleased && (target && image.image == target || composite && image.image == composite))
+                image.image = null;
+            if (camera) { camera.enabled = false; camera.targetTexture = null; }
+            if (cameraOwner)
+            {
+                cameraOwner.Destroyed -= CameraDestroyed;
+                if (destroyCamera) UnityEngine.Object.Destroy(cameraOwner.gameObject);
+            }
             if (target) { target.Release(); UnityEngine.Object.Destroy(target); }
             if (composite) { composite.Release(); UnityEngine.Object.Destroy(composite); }
-            if (compositor) UnityEngine.Object.Destroy(compositor);
-            camera = null; target = null; composite = null; compositor = null;
+            cameraOwner = null; camera = null; target = null; composite = null; compositor = null;
         }
     }
 }

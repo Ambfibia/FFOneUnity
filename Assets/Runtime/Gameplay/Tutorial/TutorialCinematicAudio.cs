@@ -105,7 +105,7 @@ namespace FFOne.Tutorial
 
         internal void PlayCinematicVoice(AudioClip clip)
         {
-            var line = content?.Audio.FirstOrDefault(row => row.English == clip);
+            var line = content ? content.Audio.FirstOrDefault(row => row.English == clip) : null;
             PlayVoiceClip(line?.Cue, line, clip);
         }
 

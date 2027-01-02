@@ -51,7 +51,7 @@ namespace FFOne.UI
         AdminPlacement[] adminTemplates = Array.Empty<AdminPlacement>();
         bool adminTemplatesLoaded;
         readonly HashSet<WorldNpcDefinition> editedNpcs = new();
-        Action closeNpcDialogueTable;
+        Action closeAdminPopup;
 
         void ApplyAdminDialogue(byte[] bytes)
         {
@@ -82,7 +82,7 @@ namespace FFOne.UI
             open.clicked += () =>
             {
                 if (chatPending) return;
-                closeNpcDialogueTable = Close;
+                closeAdminPopup = Close;
                 status.text = T("ui.dialogue.hint");
                 window.SetEnabled(false);
                 popup.RemoveFromClassList("ff-admin-hidden");
@@ -92,12 +92,12 @@ namespace FFOne.UI
             FFView.RequireClass<Button>(popup, "ff-dialogue-close").clicked += Close;
             root.RegisterCallback<DetachFromPanelEvent>(_ =>
             {
-                if (closeNpcDialogueTable == Close) closeNpcDialogueTable = null;
+                if (closeAdminPopup == Close) closeAdminPopup = null;
             });
             void Close()
             {
                 if (chatPending) return;
-                closeNpcDialogueTable = null;
+                closeAdminPopup = null;
                 popup.AddToClassList("ff-admin-hidden");
                 window.SetEnabled(true);
                 open.Focus();
@@ -232,7 +232,11 @@ namespace FFOne.UI
 
         string AdminPlacementName(AdminPlacement row)
         {
-            if (row.kind == 1) return T("ui.admin_editor.egg") + $" #{row.ty}";
+            if (row.kind == 1)
+            {
+                var egg = NativeWorldShinies.Find(row.ty);
+                return (egg?.Name(language) ?? T("ui.admin_editor.egg")) + $" #{row.ty}";
+            }
             var npc = WorldNpcCatalog.Load().Find(row.ty);
             string role = row.kind == 2 ? T("ui.admin_editor.group") : npc?.Hostile == true ? T("ui.admin_editor.mob") : "NPC";
             string name = npc == null ? "" : GameplayWorldAnnotations.NpcName(row.ty, language, npc);

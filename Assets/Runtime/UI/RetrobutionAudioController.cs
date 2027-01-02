@@ -26,6 +26,7 @@ namespace FFOne.UI
         public RetrobutionAudioChannel Bgm { get; private set; }
         public RetrobutionAudioChannel Ambient { get; private set; }
         internal RetrobutionAudioChannel Footing { get; private set; }
+        float nextCreak;
         public AudioSource Creator { get; private set; }
         public AudioSource UiEffects { get; private set; }
 #if UNITY_EDITOR || DEBUG
@@ -36,6 +37,7 @@ namespace FFOne.UI
         readonly List<Voice> npcVoices = new();
         public int CreatorStarts { get; private set; }
         public RetrobutionAudioCatalog Catalog { get; private set; }
+        Transform sourceRoot;
         CancellationTokenSource lifetime;
         ContentAssets.Request creatorClip;
         CancellationTokenSource preloading;
@@ -54,9 +56,11 @@ namespace FFOne.UI
         void Awake()
         {
             lifetime = new CancellationTokenSource();
+            sourceRoot = new GameObject("Retrobution audio").transform;
+            sourceRoot.SetParent(transform, false);
             Bgm = new RetrobutionAudioChannel(NewSource("Retrobution BGM", AudioBus.Music), false, lifetime.Token);
             Ambient = new RetrobutionAudioChannel(NewSource("Retrobution ambient", AudioBus.Ambience), true, lifetime.Token);
-            Footing = new RetrobutionAudioChannel(NewSource("Walking surface", AudioBus.Ambience), true, lifetime.Token);
+            Footing = new RetrobutionAudioChannel(NewSource("Walking surface", AudioBus.Ambience), false, lifetime.Token);
             UiEffects = NewSource("Retrobution UI effects", AudioBus.UI);
             serviceVoice = new Voice(NewSource("Retrobution service voice (2D)", AudioBus.Voice));
             firstUseVoice = new Voice(NewSource("Retrobution first use voice", AudioBus.Voice));
@@ -66,7 +70,7 @@ namespace FFOne.UI
 
         AudioSource NewSource(string label, AudioBus bus)
         {
-            var root = new GameObject(label); root.transform.SetParent(transform, false);
+            var root = new GameObject(label); root.transform.SetParent(sourceRoot, false);
             return GameAudio.AddCenteredSource(root, bus);
         }
 
@@ -113,7 +117,7 @@ namespace FFOne.UI
 
         AudioClip PlayUiClip(string cue, float scale = 1)
         {
-            if (!UiEffects || UiEffects.volume <= 0 || AudioListener.volume <= 0) return null;
+            if (!UiEffects || !isActiveAndEnabled || UiEffects.volume <= 0 || AudioListener.volume <= 0) return null;
             if (cue == "button") cue = "mouse_click0" + UnityEngine.Random.Range(1, 6);
             string folder = cue switch {
                 "taros" => "environment",
@@ -149,6 +153,9 @@ namespace FFOne.UI
         {
             public readonly AudioSource Source;
             public Transform Speaker;
+            // A destroyed NPC still owns its voice until Stop releases the clip.
+            // A 2D voice or a free slot has no assigned speaker.
+            public bool HasAssignedSpeaker => !ReferenceEquals(Speaker, null);
             public float Gain;
             public int Request;
             public ContentAssets.Request Pending, Playing;
@@ -181,7 +188,7 @@ namespace FFOne.UI
             foreach (var voice in npcVoices)
             {
                 if (voice.Speaker == speaker) return voice;
-                if (voice.Speaker is null) idle = voice;
+                if (!voice.HasAssignedSpeaker) idle = voice;
             }
             if (idle == null)
             {
@@ -311,7 +318,7 @@ namespace FFOne.UI
                 if (request != voice.Request) return;
                 var clip = voice.Pending.asset as AudioClip;
                 if (!clip || !voice.Source || cancellation.IsCancellationRequested) return;
-                if (voice.Speaker is not null && !voice.Speaker) return;
+                if (voice.HasAssignedSpeaker && !voice.Speaker) return;
                 voice.Source.Stop();
                 // CommOut is gated by voice preferences but played by SoundUtil as a UI effect.
                 voice.Gain = cue == "CommOut" ? UiEffects.volume : gain;
@@ -362,8 +369,8 @@ namespace FFOne.UI
 
         void UpdateVoice(Voice voice)
         {
-            if (voice.Speaker is null && voice.Playing == null) return;
-            bool lostSpeaker = voice.Speaker is not null && !voice.Speaker;
+            if (!voice.HasAssignedSpeaker && voice.Playing == null) return;
+            bool lostSpeaker = voice.HasAssignedSpeaker && !voice.Speaker;
             if (!voice.Source || lostSpeaker ||
                 voice.Pending == null && (voice.Cancellation.IsCancellationRequested || !voice.Source.isPlaying))
             {
@@ -399,6 +406,7 @@ namespace FFOne.UI
             if (creatorWanted) return;
             creatorWanted = true;
             Creator.volume = musicEnabled ? musicGain : 0;
+            if (!isActiveAndEnabled) return;
             Creator.Play(); CreatorStarts++;
             Debug.Log("RETROBUTION AUDIO: UI loop started " + CreatorTheme);
         }
@@ -420,12 +428,16 @@ namespace FFOne.UI
             if (instance != inInstance || worldMap != mapNumber || relocated) { instance = inInstance; worldMap = mapNumber; nextScan = 0; Ambient.ResetZone(); }
         }
 
-        internal void SetWalkingSurface(Bounds? surface)
+        internal void SetWalkingSurface(Collider surface)
         {
             if (!isActiveAndEnabled) return;
-            string cue = surface.HasValue && CurrentMode == Mode.World && !instance && playerPosition.HasValue
-                ? Catalog?.WalkingSound(worldMap, playerPosition.Value, surface.Value) : null;
-            Footing.Select(cue);
+            string cue = surface && CurrentMode == Mode.World && !instance && playerPosition.HasValue
+                ? Catalog?.WalkingSound(worldMap, playerPosition.Value, surface) : null;
+            // Losing foot contact fades the current sound. Landing or dismounting
+            // on the same span must not bypass the interval between creaks.
+            if (cue == null) Footing.Select(null);
+            else if (Time.unscaledTime >= nextCreak && Footing.Select(cue))
+                nextCreak = Time.unscaledTime + UnityEngine.Random.Range(30f, 60f);
         }
 
         // The second KND and Sweet Revenge entrances have no polygons. Their counterparts
@@ -567,6 +579,7 @@ namespace FFOne.UI
             Bgm?.Stop();
             Ambient?.Stop();
             Footing?.Stop();
+            if (UiEffects) UiEffects.Stop();
             if (Creator) Creator.Stop();
         }
 
@@ -576,6 +589,7 @@ namespace FFOne.UI
             lifetime?.Dispose();
             if (Creator) Creator.clip = null;
             creatorClip?.Dispose();
+            if (sourceRoot) Destroy(sourceRoot.gameObject);
         }
     }
 
@@ -628,13 +642,15 @@ namespace FFOne.UI
                 .Select(row => row["position"]).Select(p => new Vector3(-(float)p[0], (float)p[1], (float)p[2])).ToArray();
         }
 
-        internal string WalkingSound(int map, Vector3 player, Bounds deck)
+        internal string WalkingSound(int map, Vector3 player, Collider deck)
         {
             if (RetrobutionMapLayout.Zone(map, player) != RetrobutionMapLayout.Future) return null;
-            // A span can cross a tile boundary and contain two emitters. Use the actual
-            // supporting mesh so both ends share one loop and the bank stays silent.
+            // Road meshes can span a whole block. Their bounds include the bridge
+            // emitters even when there is no pavement beneath those points.
+            var bounds = deck.bounds;
             foreach (var point in bridgeEmitters)
-                if (deck.Contains(point)) return WoodBridge;
+                if (bounds.Contains(point) && deck.Raycast(new Ray(point + Vector3.up * 2, Vector3.down), out var hit, 4)
+                    && hit.normal.y > .5f) return WoodBridge;
             return null;
         }
 

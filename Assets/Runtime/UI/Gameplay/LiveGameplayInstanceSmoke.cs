@@ -76,6 +76,7 @@ namespace FFOne.UI
         readonly List<string> checks = new();
         readonly HashSet<int> capturedWarps = new();
         FrontendController frontend;
+        readonly UiSmokeCapture.CameraTarget worldTarget = new();
         RenderTexture image;
         string directory;
         int port;
@@ -99,6 +100,7 @@ namespace FFOne.UI
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Instance acceptance requires the isolated loopback server.");
                 port = endpoint.Port;
                 await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "frontend ready");
+                if (!this || !isActiveAndEnabled) return;
                 image = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32); image.Create();
                 foreach (var item in plan.Cases.Where(c => c.Disposition == "eligible"))
                 {
@@ -177,7 +179,8 @@ namespace FFOne.UI
             await frontend.LiveLoginInstance(port, item.Account);
             await Wait(() => frontend.LiveWorld && frontend.LiveWorld.IsReady && frontend.LiveWorld.MovementEnabled,
                 $"map {item.Map}: normal account login finishes scene and loading handshake");
-            frontend.LiveWorld.View.targetTexture = image;
+            if (!this || !isActiveAndEnabled) throw new OperationCanceledException();
+            worldTarget.Bind(frontend.LiveWorld.View, image);
         }
         async Task<Point> Route(Case item, IEnumerable<Edge> route)
         {
@@ -221,7 +224,7 @@ namespace FFOne.UI
                 await Wait(() => frontend.LiveWorld && frontend.LiveWorld.MapNumber == edge.Map && frontend.LiveWorld.IsReady &&
                     frontend.LiveWorld.MovementEnabled && !frontend.LiveUi.Windows.IsOpen && !frontend.LiveUi.TravelBusy,
                     $"map {item.Map}: native warp {edge.WarpId} completes authoritative map {edge.Map}, scene and movement readiness",
-                    () => frontend.LiveWorld?.LastError);
+                    () => { var world = frontend ? frontend.LiveWorld : null; return world ? world.LastError : null; });
                 if (capturePortal)
                     Check(sourceActors.All(actor => !actor || !actor.gameObject.activeInHierarchy) &&
                         frontend.LiveWorld.Replicas.Actors.All(actor => frontend.LiveWorld.Replicas.Session.TryGet(
@@ -314,8 +317,12 @@ namespace FFOne.UI
             }
             finally
             {
-                stream.gameObject.SetActive(false);
-                stream.View = null;
+                if (camera) camera.targetTexture = null;
+                if (stream && stream.View == camera)
+                {
+                    stream.gameObject.SetActive(false);
+                    stream.View = null;
+                }
                 Destroy(owner);
                 await WaitForSceneTeardown(item);
             }
@@ -375,7 +382,12 @@ namespace FFOne.UI
                 if (RenderPipeline.SupportsRenderRequest(camera, request)) RenderPipeline.SubmitRenderRequest(camera, request);
             }
         }
-        void OnDestroy() { if (image) { image.Release(); Destroy(image); } }
+        void OnDestroy()
+        {
+            if (frontend && observingMissions) frontend.NetworkEventReceived -= ObserveMission;
+            worldTarget.Restore();
+            if (image) { image.Release(); Destroy(image); }
+        }
     }
 }
 #endif

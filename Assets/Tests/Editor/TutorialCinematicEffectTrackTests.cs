@@ -84,15 +84,12 @@ namespace FFOne.Tests
                 stage.PresentEffects(start + .2);
                 Assert.That(effects.NativeProjectileTrailsSpawned, Is.EqualTo(2));
                 Assert.That(host.GetComponentsInChildren<TutorialOniProjectile>(), Has.Length.EqualTo(2));
-                // Edit Mode can omit OnDestroy for runtime-only components.
-                foreach (var fx in host.GetComponentsInChildren<TutorialEffectPlayback>()) fx.Trail?.Dispose();
                 stage.ReleaseEffects(true);
                 Assert.That(host.GetComponentsInChildren<TutorialOniProjectile>(), Is.Empty);
             }
             finally
             {
                 Random.state = state;
-                foreach (var fx in host.GetComponentsInChildren<TutorialEffectPlayback>()) fx.Trail?.Dispose();
                 Object.DestroyImmediate(host);
                 Object.DestroyImmediate(stage.gameObject);
             }

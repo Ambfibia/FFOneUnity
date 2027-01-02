@@ -7,8 +7,8 @@
 .option-overlay--message { background-color:transparent; }
 .option-window { position:absolute; width:1020px; height:638px; transform-origin:0 0; -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); color: white; }
 .option-frame { position:absolute; left:10px; top:50px; width:980px; height:540px; -unity-background-scale-mode:stretch-to-fill; background-image: url("/Assets/UI/Artwork/en/option/outer-frame.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
-.option-flat { background-image: url("/Assets/UI/Artwork/en/option/panel-flat.png"); }
-.option-sky { background-image: url("/Assets/UI/Artwork/en/option/frame.png"); }
+.option-flat { background-color: #083C70; }
+.option-sky { background-color: #CBFFFF; }
 .option-side { background-image: url("/Assets/UI/Artwork/en/option/panel-side.png"); -unity-slice-left: 10; -unity-slice-right: 10; -unity-slice-top: 10; -unity-slice-bottom: 10; }
 .option-small { margin: 0; padding: 0; font-size: 12px; color: white; -unity-text-align: middle-left; }
 .option-connector { background-image: url("/Assets/UI/Artwork/en/option/panel-connector.png"); -unity-slice-left: 6; -unity-slice-right: 35; }
@@ -98,18 +98,22 @@
 .option-slider .option-wide-track { background-image:none; }
 .option-slider .unity-base-slider__dragger { width:13px; height:27px; top:0; background-image:url("/Assets/UI/Artwork/en/option/slider-thumb.png"); }
 .option-slider-range-start { -unity-text-align:middle-right; padding-bottom:1px; }
-.option-list { background-image: url("/Assets/UI/Artwork/en/option/textfield.png"); -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2; }
+/* Keep the viewport and scrollbar flush with the outer edge of the frame. */
+.option-list > .unity-scroll-view__content-and-vertical-scroll-container { margin:-1px; }
 
 /* Graphics */
 .option-video-body { flex-grow:1; padding:10px; }
 .option-video-panel, .option-effects-panel { width:452px; }
 .option-video-section { height:180px; padding:0 9px 7px; }
-.option-has-nvidia .option-video-section { height:201px; }
+.option-has-nvidia .option-video-section { height:193px; }
+.option-video-heading { height:29px; margin-left:5px; flex-direction:row; align-items:center; justify-content:space-between; }
+.option-video-heading .option-renderer-info { color:rgb(161,226,240); -unity-text-align:middle-right; }
 .option-video-section--lower { margin-top:10px; flex-grow:1; }
 .option-video-section > .option-cyan { height:29px; margin-left:5px; }
 .option-video-row, .option-graphics-switch, .option-motion-effect { flex-grow:1; flex-basis:0; }
 .option-video-panel .option-label { width:173px; margin-right:10px; }
-.option-video-row > .option-dropdown { width:250px; height:25px; }
+.option-video-row > .option-dropdown { width:250px; height:23px; }
+.option-has-nvidia .option-video-row > .option-dropdown { height:22px; }
 .option-video-row > .option-small { width:44px; }
 .option-video-row > .option-slider { width:146px; height:27px; margin:0 8px; }
 .option-latency-row { display:none; }
@@ -136,6 +140,7 @@
 .option-floating-title { margin-left:15px; height:22px; width:250px; white-space:nowrap; }
 .option-name-panel { height:195px; justify-content:center; }
 .option-display-row { height:31px; }
+.option-text-panel > .option-display-row { height:27px; }
 .option-display-row > .option-label { width:260px; margin-right:15px; }
 .option-interface-bottom { margin-top:14px; }
 .option-hud-panel, .option-scaling-body { height:168px; justify-content:center; }
@@ -173,7 +178,7 @@
 .option-blocked-content > .option-role-unignore { margin-top:15px; width:290px; height:25px; flex-shrink:0; }
 
 .option-blocked-player--selected {
-    background-image:url('../Artwork/en/option/row-selected.png');
+    background-color: yellow;
 }
 
 .option-popup-layer, .option-modal-shield { position:absolute; left:0; top:0; right:0; bottom:0; }
@@ -223,7 +228,7 @@
 .option-speed-hint { margin:14px 10px 0; height:26px; }
 .option-has-admin .option-camera .option-camera-row, .option-admin-camera .option-camera-row { height:33px; }
 .option-role-dialogue { width:175px; height:23px; margin-right:19px; }
-.option-admin-camera .option-camera-row { background-image:url("../Artwork/en/option/panel-flat.png"); }
+.option-admin-camera .option-camera-row { background-color:#083C70; }
 .option-shoulder-row > .option-camera-label { -unity-text-align:middle-right; }
 .option-shoulder-row:disabled { opacity:.55; }
 .option-camera-label { width:244px; margin-right:11px; }
@@ -253,8 +258,10 @@
 .option-mapping-alternate { left:426px; }
 .option-mapping-pad { left:648px; }
 
-.option-curve-template, .option-curve-shield { display:none; }
-.option-curve-shield.option-curve-open { display:flex; align-items:center; justify-content:center; background-color:rgba(0,11,23,0.65); }
+.option-curve-template, .option-curve-shield, .option-compass-shield { display:none; }
+.option-curve-shield.option-curve-open, .option-compass-shield.option-compass-open {
+    display:flex; align-items:center; justify-content:center; background-color:rgba(0,11,23,0.65);
+}
 .option-curve { width:646px; height:402px; padding:24px; }
 .option-curve-line { flex-direction:row; align-items:center; height:38px; flex-shrink:0; }
 .option-curve-column { width:166px; height:30px; margin-right:12px; }
@@ -262,6 +269,17 @@
 .option-curve-error { color:yellow; height:36px; -unity-text-align:middle-left; }
 .option-curve .option-button { width:166px; margin-right:12px; height:26px; }
 .option-curve .option-curve-remove { width:34px; font-size:16px; }
+.option-compass { width:778px; padding:24px; }
+.option-compass-hint { height:36px; -unity-text-align:middle-left; }
+.option-compass-grid { flex-direction:row; flex-wrap:wrap; margin-bottom:12px; }
+.option-compass-cell { flex-direction:row; align-items:center; width:145px; height:52px; }
+.option-compass-icon { width:32px; height:32px; margin-right:8px; }
+.option-compass-priority { width:90px; height:28px; font-size:14px; }
+.option-compass-priority .unity-text-field__input { -unity-text-align:middle-center; }
+.option-compass-invalid { border-width:2px; border-color:rgb(255,154,119); }
+.option-compass-feedback { height:32px; white-space:normal; -unity-text-align:middle-left; }
+.option-compass .option-button { width:115px; height:26px; margin-right:8px; }
+.option-compass .option-role-reset-compass { width:225px; }
 
 .option-scale-row > .option-scale-factor { width:188px; }
 .option-scale-value { width:42px; -unity-text-align:middle-right; }

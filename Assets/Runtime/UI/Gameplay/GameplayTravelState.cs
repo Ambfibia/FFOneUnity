@@ -6,6 +6,15 @@ namespace FFOne.UI
 {
     public sealed partial class GameplayUiState
     {
+        internal int ActiveTravelVouchers { get; private set; }
+
+        internal GameplayUiState WithTravelVouchers(int active, ItemUseUpdate item)
+        {
+            var next = item == null ? (GameplayUiState)MemberwiseClone() : WithUsedItem(item);
+            next.ActiveTravelVouchers = active;
+            return next;
+        }
+
         internal GameplayUiState WithCroc(CrocUpdate u)
         {
             var next = (GameplayUiState)MemberwiseClone(); var items = Inventory.ToArray();

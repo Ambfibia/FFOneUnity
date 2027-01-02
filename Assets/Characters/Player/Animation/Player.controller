@@ -15804,6 +15804,30 @@ AnimatorController:
     m_SyncedLayerAffectsTiming: 0
     m_Controller: {fileID: 9100000}
   - serializedVersion: 5
+    m_Name: Walking Shot
+    m_StateMachine: {fileID: 7664145081499165022}
+    m_Mask: {fileID: 0}
+    m_Motions:
+    - serializedVersion: 2
+      m_State: {fileID: -8166659957425819296}
+      m_Motion: {fileID: -323326700466456480}
+    - serializedVersion: 2
+      m_State: {fileID: -7700384794815269585}
+      m_Motion: {fileID: -5420490740403754866}
+    - serializedVersion: 2
+      m_State: {fileID: 700427767522466330}
+      m_Motion: {fileID: -1057192195981532403}
+    - serializedVersion: 2
+      m_State: {fileID: 1326335051039442848}
+      m_Motion: {fileID: 810688997594805324}
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: 1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+  - serializedVersion: 5
     m_Name: Combat Walk
     m_StateMachine: {fileID: 7664145081499165021}
     m_Mask: {fileID: -8992002796761162641}
@@ -27401,6 +27425,25 @@ AnimatorStateMachine:
   m_ExitPosition: {x: 850, y: -90, z: 0}
   m_ParentStateMachinePosition: {x: 850, y: 0, z: 0}
   m_DefaultState: {fileID: -8338188161677227664}
+--- !u!1107 &7664145081499165022
+AnimatorStateMachine:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Walking Shot
+  m_ChildStates: []
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 0, y: 0, z: 0}
+  m_EntryPosition: {x: 410, y: -90, z: 0}
+  m_ExitPosition: {x: 850, y: -90, z: 0}
+  m_ParentStateMachinePosition: {x: 850, y: 0, z: 0}
+  m_DefaultState: {fileID: 0}
 --- !u!1101 &7681535123885847325
 AnimatorStateTransition:
   m_ObjectHideFlags: 1

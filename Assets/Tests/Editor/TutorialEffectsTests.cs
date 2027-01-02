@@ -13,6 +13,32 @@ namespace FFOne.Tests
         const string ContentPath = "Assets/Data/Catalogs/TutorialContent.asset";
 
         [Test]
+        public void MeshMaterialFallsBackWhenTheOverrideIsDestroyed()
+        {
+            var owner = new GameObject("Effect material test");
+            var source = new Material(Shader.Find("Hidden/InternalErrorShader")) { name = "Surface" };
+            var replacement = new Material(source);
+            try
+            {
+                var effect = owner.AddComponent<TutorialEffectPlayback>();
+                var binding = new Content.NativeEffectMeshMaterial { SourceName = source.name };
+                effect.MeshMaterials = new[] { binding };
+                using var assets = TutorialEffectAssets.FromDefinition(effect);
+                Assert.AreSame(source, assets.MeshMaterial(source));
+                binding.Material = replacement;
+                Assert.AreSame(replacement, assets.MeshMaterial(source));
+                Object.DestroyImmediate(replacement);
+                Assert.AreSame(source, assets.MeshMaterial(source));
+            }
+            finally
+            {
+                if (replacement) Object.DestroyImmediate(replacement);
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(owner);
+            }
+        }
+
+        [Test]
         public void MovementAndCombatUseTheScrollingGlassDome()
         {
             var content = AssetDatabase.LoadAssetAtPath<TutorialContent>(ContentPath);
@@ -162,13 +188,11 @@ namespace FFOne.Tests
                     Assert.That(projectile.GetComponentInChildren<LineRenderer>(), Is.Not.Null);
                 }
 
-                DisposePreviewTrails(owner);
                 effects.ClearTracked();
                 Assert.That(owner.GetComponentsInChildren<TutorialOniProjectile>(), Is.Empty);
             }
             finally
             {
-                DisposePreviewTrails(owner);
                 Object.DestroyImmediate(owner);
                 Object.DestroyImmediate(cameraObject);
             }
@@ -199,18 +223,33 @@ namespace FFOne.Tests
                     Assert.That(pickups, Is.EqualTo(1));
                 }
             }
-            finally
-            {
-                DisposePreviewTrails(owner);
-                Object.DestroyImmediate(owner);
-            }
+            finally { Object.DestroyImmediate(owner); }
         }
 
-        static void DisposePreviewTrails(GameObject owner)
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RemovingFlareReleasesItsMaterialCopiesEvenBeforeFirstActivation(bool active)
         {
-            // Edit Mode fixtures can be destroyed without the runtime OnDestroy callback.
-            foreach (var playback in owner.GetComponentsInChildren<TutorialEffectPlayback>(true))
-                playback.Trail?.Dispose();
+            var owner = new GameObject("Flare preview");
+            try
+            {
+                owner.SetActive(active);
+                var effects = owner.AddComponent<TutorialCinematicEffects>();
+                var flare = effects.Spawn(750, Vector3.zero);
+                using var assets = TutorialEffectAssets.Load(750, null);
+                var sources = assets.Emitters.Select(binding => binding.TutorialMaterial).ToArray();
+                var copies = flare.GetComponentsInChildren<ParticleSystemRenderer>(true)
+                    .Select(renderer => renderer.sharedMaterial).ToArray();
+                Assert.That(copies, Has.Length.EqualTo(2));
+                Assert.True(copies.All(copy => copy && !sources.Contains(copy)));
+
+                Object.DestroyImmediate(flare);
+
+                Assert.True(copies.All(copy => !copy));
+                Assert.True(sources.All(source => source));
+                Assert.AreEqual(active, owner.activeSelf);
+            }
+            finally { Object.DestroyImmediate(owner); }
         }
 
         [Test]

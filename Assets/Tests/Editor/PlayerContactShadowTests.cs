@@ -20,7 +20,7 @@ namespace FFOne.Tests
             floor.size = new Vector3(4, 1, 4);
             var player = new GameObject("Player");
             NativePlayerMotor.Configure(player.AddComponent<CharacterController>());
-            player.AddComponent<PlayerContactShadow>();
+            var shadow = player.AddComponent<PlayerContactShadow>();
             var view = new GameObject("Shadow camera").AddComponent<Camera>();
             view.transform.SetPositionAndRotation(Vector3.up * 3, Quaternion.Euler(90, 0, 0));
             view.orthographic = true;
@@ -76,6 +76,21 @@ namespace FFOne.Tests
                 yield return null;
                 Assert.That(mark.enabled, Is.True);
                 Assert.That(mark.transform.position.y, Is.InRange(0, .05f));
+
+                var mesh = mark.GetComponent<MeshFilter>().sharedMesh;
+                var material = mark.sharedMaterial;
+                var second = floor.gameObject.AddComponent<PlayerContactShadow>();
+                yield return null;
+                Object.Destroy(shadow);
+                yield return null;
+                yield return null;
+                Assert.False(mark, "Removing just the component must remove its shadow surface.");
+                Assert.True(mesh && material, "Another shadow still owns the shared plane.");
+                Object.Destroy(second);
+                yield return null;
+                yield return null;
+                Assert.False(mesh);
+                Assert.False(material);
             }
             finally
             {

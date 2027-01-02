@@ -26,6 +26,28 @@ namespace FFOne.World
         [SerializeField] Surface[] surfaces;
 
         static readonly int FusionBoss = Shader.PropertyToID("_FusionBoss");
+        static readonly int RadarMark = Shader.PropertyToID("_RadarMark");
+
+        internal static void SetRadarMark(Renderer[] surfaces, bool marked)
+        {
+            var block = new MaterialPropertyBlock();
+            foreach (var renderer in surfaces)
+            {
+                if (!renderer || renderer is not (SkinnedMeshRenderer or MeshRenderer)) continue;
+                renderer.GetPropertyBlock(block);
+                block.SetFloat(RadarMark, marked ? 1 : 0);
+                renderer.SetPropertyBlock(block);
+                // Animated faces may already have their own property blocks.
+                int count = renderer.sharedMaterials.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    renderer.GetPropertyBlock(block, i);
+                    if (block.isEmpty) continue;
+                    block.SetFloat(RadarMark, marked ? 1 : 0);
+                    renderer.SetPropertyBlock(block, i);
+                }
+            }
+        }
 
         internal static WorldLightRange Apply(GameObject model, WorldNpcDefinition npc, Camera view = null)
         {

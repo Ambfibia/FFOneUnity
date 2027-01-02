@@ -80,12 +80,7 @@ namespace FFOne.Tests
                 player.Update(motion.Clip.Duration * .5f);
                 Assert.That(material.GetVector("_Emission").z, Is.EqualTo(brightness).Within(.001f));
             }
-            finally
-            {
-                foreach (var owner in root.GetComponentsInChildren<WorldRendererMaterials>())
-                    LifecycleTest.Invoke(owner, "OnDestroy");
-                Object.DestroyImmediate(root);
-            }
+            finally { Object.DestroyImmediate(root); }
         }
 
         [Test]
@@ -192,6 +187,61 @@ namespace FFOne.Tests
                 LifecycleTest.Invoke(effect, "OnDestroy");
                 Object.DestroyImmediate(clip);
                 Object.DestroyImmediate(sign.gameObject);
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [TestCase("leaf_down_e01")]
+        [TestCase("leaf_down_e02")]
+        public void WindParticlesFinishFallingDuringCalm(string name)
+        {
+            var root = new GameObject("Falling leaves");
+            var wind = new WorldWind();
+            var particles = new WorldEffectParticles();
+            try
+            {
+                var camera = root.AddComponent<Camera>();
+                var effect = root.AddComponent<WorldSceneEffect>();
+                effect.Particles = new[]
+                {
+                    new WorldSceneEffect.Particle
+                    {
+                        Definition = AssetDatabase.LoadAssetAtPath<NativeWorldParticleDefinition>(
+                            $"Assets/VFX/Particles/{name}/{name}.asset"),
+                        Keys = new[] { new NativeEffectKey { Emit = true } }
+                    }
+                };
+                particles.Bind(effect, root.transform, camera);
+                var system = root.GetComponentInChildren<ParticleSystem>();
+                int frame = 0;
+                void Step(float delta)
+                {
+                    particles.Advance(delta, ++frame, camera, 2);
+                    particles.Emit();
+                }
+
+                wind.Advance(0, .1f, 0, 3);
+                Step(.1f);
+                int count = particles.ParticleCount;
+                Assert.Positive(count);
+                var leaves = new ParticleSystem.Particle[count];
+                system.GetParticles(leaves);
+                float height = leaves[0].position.y;
+                wind.Advance(.1f, .1f, 0, 0);
+                for (int i = 0; i < 25; i++) Step(.1f);
+                Assert.AreEqual(count, particles.ParticleCount);
+                system.GetParticles(leaves);
+                Assert.Less(leaves[0].position.y, height);
+                for (int i = 0; i < 30; i++) Step(.1f);
+                Assert.Zero(particles.ParticleCount);
+                wind.Advance(6, .1f, 0, 2);
+                Step(1);
+                Assert.AreEqual(count, particles.ParticleCount);
+            }
+            finally
+            {
+                wind.Stop();
+                particles.Stop();
                 Object.DestroyImmediate(root);
             }
         }

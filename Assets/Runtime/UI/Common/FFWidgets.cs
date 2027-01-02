@@ -133,7 +133,6 @@ namespace FFOne.UI
             var field = new TextField { name = name, isPasswordField = password, maxLength = 32, maskChar = '*' };
             field.AddToClassList("ff-input");
             Font(field, true);
-            FFStyle.Background(field, "ui/en/launcher/login/ff-textfield-normal");
             Rect(field, x, y, w, h);
             parent.Add(field);
             return field;

@@ -31,7 +31,9 @@ namespace FFOne.UI
             FFView.RequireClass<Label>(view, "guide-title").text = FFStyle.Caption(T("ui.nanocom.action.guide"));
             var tabs = view.Query<Button>(className: "database-tab").ToList();
             var lessons = FFView.RequireClass<VisualElement>(view, "database-lessons");
-            string[] sectionsByTab = { "biographies", "notes", "encyclopedia", "statistics", "trophies", "training" };
+            var achievements = FFView.RequireClass<VisualElement>(view, "database-achievements");
+            var refresh = BindAchievementList(achievements, false);
+            string[] sectionsByTab = { "biographies", "notes", "encyclopedia", "statistics", "achievements", "training" };
             for (int i = 0; i < tabs.Count; i++)
             {
                 var tab = tabs[i];
@@ -50,6 +52,8 @@ namespace FFOne.UI
             {
                 foreach (var item in tabs) item.EnableInClassList("selected", item == active);
                 lessons.EnableInClassList("ui-suppressed", active != tabs[^1]);
+                achievements.EnableInClassList("ui-suppressed", active != tabs[4]);
+                if (active == tabs[4]) refresh();
             }
             FFView.RequireClass<Label>(view, "guide-choose-topic").text = FFStyle.Caption(GuideCaption("choose_topic", "CHOOSE A TOPIC:"));
             previous.text = FFStyle.Caption(GuideCaption("previous_section", "< PREVIOUS SECTION"));

@@ -4,6 +4,21 @@
   <Style src="../Styles/GameplayResurrection.uss" />
   <Style src="../Styles/GameplayWelcome.uss" />
   <ui:Label class="ff-warp-countdown" picking-mode="Ignore" />
+  <ui:VisualElement class="ff-journal-update" picking-mode="Ignore">
+    <ui:VisualElement class="ff-journal-update-frame" picking-mode="Ignore">
+      <ui:VisualElement class="ff-journal-update-header" picking-mode="Ignore">
+        <ui:Image class="ff-journal-update-portrait" scale-mode="ScaleToFit" picking-mode="Ignore" />
+        <ui:VisualElement class="ff-journal-update-contact" picking-mode="Ignore">
+          <ui:Label class="ff-label ff-journal-update-title" picking-mode="Ignore" enable-rich-text="false" />
+          <ui:Label class="ff-label ff-journal-update-name" picking-mode="Ignore" enable-rich-text="false" />
+        </ui:VisualElement>
+      </ui:VisualElement>
+      <ui:VisualElement class="ff-journal-update-paper" picking-mode="Ignore">
+        <ui:Label class="ff-copy ff-journal-update-body" picking-mode="Ignore" enable-rich-text="false" />
+        <ui:VisualElement class="ff-journal-update-lines" picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+  </ui:VisualElement>
   <ui:Label class="ff-label ff-bubble-copy ff-camera-hint" picking-mode="Ignore" enable-rich-text="false" />
   <ui:VisualElement class="ff-world-welcome" picking-mode="Ignore">
     <ui:Label class="ff-label ff-bubble-copy ff-world-welcome-body" picking-mode="Ignore" enable-rich-text="false" />

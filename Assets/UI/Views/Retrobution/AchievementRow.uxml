@@ -1,0 +1,14 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="ff-achievement-row">
+    <ui:Image class="ff-achievement-icon" scale-mode="ScaleToFit" picking-mode="Ignore">
+      <ui:Label class="ff-label ff-achievement-question" text="?" picking-mode="Ignore" />
+    </ui:Image>
+    <ui:VisualElement class="ff-achievement-info" picking-mode="Ignore">
+      <ui:Label class="ff-label ff-achievement-name" enable-rich-text="false" picking-mode="Ignore" />
+      <ui:Label class="ff-label ff-achievement-description" enable-rich-text="false" picking-mode="Ignore" />
+      <ui:Label class="ff-label ff-achievement-rule" enable-rich-text="false" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:Label class="ff-label ff-achievement-progress" enable-rich-text="false" picking-mode="Ignore" />
+    <ui:Button class="ff-button ff-button--primary ff-achievement-reset" />
+  </ui:VisualElement>
+</ui:UXML>

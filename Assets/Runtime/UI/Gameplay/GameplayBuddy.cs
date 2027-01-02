@@ -15,8 +15,11 @@ namespace FFOne.UI
         Button[] buddyRows;
         Button buddyWarp, buddyDelete, buddyAdd, buddyMore;
         Label buddyHeading;
+        internal Func<int, long, Task> RequestBuddyWarp;
         long warpBuddyUid;
         float nextBuddyWarp, buddyWarpDeadline;
+        bool CanWarpToBuddy => RequestBuddyWarp != null && SocialAvailable && !raceRunning &&
+            racePending == 0 && !RaceExitPending && Time.unscaledTime >= nextBuddyWarp;
         bool BuddyVisible => Windows.Current == GameplayWindow.NanoCom && chatChannel == ChatChannel.Friend &&
             !interactionSuspended && !session.Snapshot.IsTutorial && gameGuide == null;
         string BuddyText(string key) => LocalizationCatalog.Lookup("ui.buddy." + key, language);
@@ -46,18 +49,11 @@ namespace FFOne.UI
                     _ => SelectedChatFriend?.Uid == buddy.Uid ? SocialSend(() => socialClient.RemoveFriendAsync(buddy.Slot, buddy.Uid, false, socialToken)) : Task.CompletedTask,
                     null, "ui/en/gameplay/chat/icons/buddy");
             });
-            buddyWarp = BindSocialButton(buddyPanel, "buddy-warp", "", () => {
+            buddyWarp = BindSocialButton(buddyPanel, "buddy-warp", "", () =>
+            {
                 var buddy = SelectedChatFriend;
-                if (buddy == null || !SocialAvailable || raceRunning || racePending != 0 || RaceExitPending || Time.unscaledTime < nextBuddyWarp) return;
-                async Task WarpToBuddy()
-                {
-                    if (!SocialAvailable || SelectedChatFriend?.Uid != buddy.Uid || raceRunning || RaceExitPending) return;
-                    warpBuddyUid = buddy.Uid; buddyWarpDeadline = Time.unscaledTime + 12;
-                    try { await socialClient.WarpToBuddyAsync(buddy.Slot, buddy.Uid, socialToken); }
-                    catch { warpBuddyUid = 0; throw; }
-                    RefreshBuddy();
-                }
-                ShowPrompt(T("ui.buddy.warp_to_buddy_2"), buddy.Name, null, _ => WarpToBuddy(), null,
+                if (buddy == null || !CanWarpToBuddy) return;
+                ShowPrompt(T("ui.buddy.warp_to_buddy_2"), buddy.Name, null, _ => WarpToBuddy(buddy.Uid), null,
                     "ui/en/gameplay/chat/icons/buddy", confirmOnSubmit: true);
             });
             buddyAdd = BindSocialButton(buddyPanel, "buddy-add", "", OpenBuddyEntry);
@@ -135,8 +131,7 @@ namespace FFOne.UI
             if (!visible) return;
             buddyDelete.SetEnabled(selected != null && SocialAvailable && !socialSending);
             // Presence is polled every ten seconds. Only the shard knows the current instance.
-            buddyWarp.SetEnabled(selected != null && SocialAvailable && !raceRunning && racePending == 0 &&
-                !RaceExitPending && Time.unscaledTime >= nextBuddyWarp);
+            buddyWarp.SetEnabled(selected != null && CanWarpToBuddy);
             buddyAdd.SetEnabled(!socialSending && occupied < friends.Count);
             buddyMore?.SetEnabled(SocialAvailable);
             PlaceChat();
@@ -186,17 +181,64 @@ namespace FFOne.UI
             if (restoreFocus && enabled && BuddyVisible) buddyAdd.Focus();
         }
 
+        async Task WarpToBuddy(long uid)
+        {
+            // The roster can refresh while the confirmation is open.
+            var buddy = SelectedChatFriend;
+            if (!CanWarpToBuddy || buddy?.Uid != uid) return;
+            warpBuddyUid = uid;
+            buddyWarpDeadline = Time.unscaledTime + 12;
+            InputGateChanged?.Invoke();
+            RefreshBuddy();
+            try { await RequestBuddyWarp(buddy.Slot, uid); }
+            catch
+            {
+                if (!disposed && warpBuddyUid == uid) EndBuddyWarp();
+                throw;
+            }
+        }
+
+        void EndBuddyWarp(string failure = null)
+        {
+            long uid = warpBuddyUid;
+            warpBuddyUid = 0;
+            InputGateChanged?.Invoke();
+            if (failure == null)
+            {
+                RefreshBuddy();
+                return;
+            }
+            // System chat only writes to All and Group. Show the refusal beside the recipient too.
+            AppendChat(ChatChannel.Friend, ChatLine.Localized(failure), "system", uid);
+            RefreshChat(chatView);
+            Error?.Invoke(T(failure));
+        }
+
         bool ReceiveBuddyWarp(ProtocolFrame frame)
         {
+            // Keep queued movement at the origin until GOTO arrives, even if the two
+            // packets are dispatched in different frames.
+            if (frame.PacketType == PacketId.GotoSuccess && warpBuddyUid != 0 && nextBuddyWarp > Time.unscaledTime)
+            {
+                EndBuddyWarp();
+                Windows.Close();
+                return false;
+            }
             if (frame.PacketType != 0x310000c9 && frame.PacketType != 0x310000db && frame.PacketType != 0x31000101) return false;
             bool local = frame.PacketType == 0x31000101;
             Protocol0104.RequireSize(frame.Payload, local ? 1 : frame.PacketType == 0x310000db ? 16 : 12);
             if (warpBuddyUid == 0 || !local && Protocol0104.Read64(frame.Payload, 0) != warpBuddyUid) return true;
-            warpBuddyUid = 0;
-            if (local) { nextBuddyWarp = Time.unscaledTime + 60; Windows.Close(); }
-            else Error?.Invoke(frame.PacketType == 0x310000db ? T("ui.buddy.your_buddy_is_on_a_different_shard") :
-                T("ui.buddy.unable_to_warp_to_this_buddy"));
-            RefreshBuddy(); return true;
+            if (local) nextBuddyWarp = Time.unscaledTime + 60;
+            else EndBuddyWarp(frame.PacketType == 0x310000db ? "ui.buddy.your_buddy_is_on_a_different_shard" :
+                Protocol0104.Read32(frame.Payload, 8) switch
+                {
+                    6 => "ui.buddy.warp_cooldown",
+                    7 => "ui.buddy.warp_timeline",
+                    8 => "ui.buddy.warp_instance",
+                    9 => "ui.buddy.warp_unavailable",
+                    _ => "ui.buddy.unable_to_warp_to_this_buddy"
+                });
+            return true;
         }
     }
 }

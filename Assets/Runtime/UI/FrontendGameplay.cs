@@ -59,7 +59,7 @@ namespace FFOne.UI
 
             // LOADING_COMPLETE is acknowledged before the buddy list is sent. Asset loading
 
-            // may still yield on the main thread before StartGameplayUi subscribes.
+            // may still yield on the main thread before StartGameplayUiAsync subscribes.
 
             if (deferredGameplayEvents.Count >= 4096)
 
@@ -79,7 +79,7 @@ namespace FFOne.UI
 
 
 
-        void StartGameplayUi(WorldEntry entry, CharacterInfo character)
+        async Task StartGameplayUiAsync(WorldEntry entry, CharacterInfo character)
 
         {
 
@@ -92,8 +92,17 @@ namespace FFOne.UI
             var activeSession = Session;
 
             gameplayState.MissionEdge += QueueMissionDialogue;
-            networkWorld.EnterGameplay(gameplayState, entry, character, activeSession, operation.Token,
+            var cancellation = operation.Token;
+            networkWorld.EnterGameplay(gameplayState, entry, character, activeSession, cancellation,
                 () => worldTransition, ShowError);
+
+            // EnterGameplay applies extended Nano pages and initial buffs. Later packets
+            // stay in deferredGameplayEvents until the HUD has subscribed.
+            bool animatedNanos = (bool?)preferences.Committed["display"]?["animated_nanos"] ?? true;
+            var icons = GameplayHudController.EntryIcons(gameplayState.Snapshot, gameplayState.Buffs.Condition, animatedNanos);
+            await Task.WhenAll(icons.Select(address => ContentAssets.GetAsync<Texture2D>(address, cancellation)));
+            if (!CurrentWorldOperation(operation)) return;
+
             gameplayState.ContentChanged += SyncWorldNano;
             SyncWorldNano(gameplayState.Snapshot);
             BindWorldEffects();
@@ -120,6 +129,7 @@ namespace FFOne.UI
             };
 
             gameplayUi.PresetServer = profiles?.Current.Key;
+            gameplayUi.AdminPreferences = preferences;
             gameplayUi.NanoRewardWorld = networkWorld;
             gameplayUi.MissionSpeaker = FindMissionSpeaker;
             gameplayUi.MissionVoiceRequested = PlayNpcVoice;
@@ -161,7 +171,7 @@ namespace FFOne.UI
             gameplayUi.ConfigureAppearancePreview(character, preview, () => {
                 SaveCharacterVoice(character.Uid, character.Voice);
 
-                preview?.RefreshGameplayAppearance(character);
+                if (preview) preview.RefreshGameplayAppearance(character);
 
                 if (networkWorld && !networkWorld.RefreshAppearance(character, out var failure)) ShowError(failure);
 
@@ -189,7 +199,7 @@ namespace FFOne.UI
 
             gameplayUi.ConfigureSocial(activeSession, operation.Token,
 
-                () => networkWorld?.Replicas?.Session.Entities ?? Array.Empty<WorldEntity>(), entry.BootstrapPackets);
+                () => networkWorld && networkWorld.Replicas ? networkWorld.Replicas.Session.Entities : Array.Empty<WorldEntity>(), entry.BootstrapPackets);
 
             gameplayUi.SetChatSender(text => activeSession.SendFreeChatAsync(text, operation.Token));
 
@@ -230,7 +240,7 @@ namespace FFOne.UI
 
             NetworkEventReceived += HandleGameplayEvent;
 
-            rosterPreview?.SetGameplayPortrait(gameplayUi.Hud.Portrait);
+            if (rosterPreview) rosterPreview.SetGameplayPortrait(gameplayUi.Hud.Portrait);
 
             RefreshGameplayEquipmentAppearance();
 
@@ -281,7 +291,7 @@ namespace FFOne.UI
 
         {
 
-            if (gameplayUi == null) return;
+            if (gameplayUi == null || !networkWorld) return;
 
             TickBuffEffects();
 
@@ -360,26 +370,26 @@ namespace FFOne.UI
 
         void PresentGameplayFrame()
         {
-            if (gameplayUi == null) return;
+            if (gameplayUi == null || !networkWorld) return;
             revivePrompt?.Refresh(worldMenu != null || settings?.Visible == true || busy);
             ObserveNanoUi();
             // 0104 has a toggle, not a setter. Coalesce window changes until the shard confirms the last one.
-            if (networkWorld && !worldTransition && worldLifetime != null && !worldLifetime.IsCancellationRequested &&
+            if (!worldTransition && worldLifetime != null && !worldLifetime.IsCancellationRequested &&
                 Session.IsWorldLoaded && Session.World is { FullUiPending: false } entry &&
                 entry.FullUi != (networkWorld.FullUiRequested && networkWorld.CanUseComputer))
                 _ = SendFullUiSwitch(entry);
             // Turning in place does not send a movement event. Free look rotates only the camera.
-            if (networkWorld && networkWorld.Player)
+            if (networkWorld.Player)
             {
                 // Skyway follows server waypoints without sending player movement packets.
                 if (networkWorld.Riding && gameplayState.Snapshot.IsActive)
                     gameplayState.SetLocalPosition(networkWorld.Player.position);
                 gameplayUi.SetMapHeading(networkWorld.Player.eulerAngles.y);
             }
-            gameplayUi.PresentMap(networkWorld && networkWorld.View ? networkWorld.View.transform.eulerAngles.y : 0);
-            gameplayUi.ShowLauncher(networkWorld && networkWorld.AimingLauncher, networkWorld ? networkWorld.LauncherGauge : 0);
+            gameplayUi.PresentMap(networkWorld.View ? networkWorld.View.transform.eulerAngles.y : 0);
+            gameplayUi.ShowLauncher(networkWorld.AimingLauncher, networkWorld.LauncherGauge);
 
-            bool worldBlocked = !networkWorld || networkWorld.DetachedCameraActive || !networkWorld.LocalReady || networkWorld.Riding || networkWorld.Ziplining ||
+            bool worldBlocked = networkWorld.DetachedCameraActive || !networkWorld.LocalReady || networkWorld.Riding || networkWorld.Ziplining ||
                 networkWorld.Sliding || networkWorld.UsingLauncher || worldTransition || worldMenu != null || settings?.Visible == true || busy;
             bool hudBlocked = worldBlocked || gameplayUi.WorldHudBlocked || !Application.isFocused;
             bool targetBlocked = hudBlocked || !networkWorld.AimReady;
@@ -389,10 +399,11 @@ namespace FFOne.UI
             var aimTarget = targetBlocked ? null : networkWorld.Target(out contact, out selection);
             var nanoTarget = networkWorld.Nanos.CanTarget(aimTarget, worldTransition) ? aimTarget : null;
 
-            gameplayUi.UpdateTarget(aimTarget, networkWorld?.Player, networkWorld?.View, hudBlocked,
+            gameplayUi.UpdateTarget(aimTarget, networkWorld.Player, networkWorld.View, hudBlocked,
                 !hudBlocked && (networkWorld.HasZiplineTarget || networkWorld.HasLauncherTarget), nanoTarget, selection);
 
-            gameplayUi.UpdateWorldAnnotations(networkWorld, worldBlocked, networkWorld.Shinies.Interests);
+            var shinies = networkWorld.Shinies;
+            gameplayUi.UpdateWorldAnnotations(networkWorld, worldBlocked, shinies ? shinies.Interests : Array.Empty<ShinyInterest>());
 
             if (!hudBlocked) gameplayUi.TickAmbientBarks(networkWorld);
 
@@ -562,9 +573,11 @@ namespace FFOne.UI
 
             NetworkEventReceived -= HandleGameplayEvent;
 
-            rosterPreview?.SetGameplayPortrait(null);
-
-            rosterPreview?.SetGameplayAvatar(null);
+            if (rosterPreview)
+            {
+                rosterPreview.SetGameplayPortrait(null);
+                rosterPreview.SetGameplayAvatar(null);
+            }
 
             if (gameplayUi != null)
 
@@ -596,17 +609,17 @@ namespace FFOne.UI
 
         {
 
-            if (gameplayState == null || !value.IsShard || value.Kind != NetworkEventKind.Packet) return;
+            if (gameplayState == null || !networkWorld || !value.IsShard || value.Kind != NetworkEventKind.Packet) return;
 
             try
             {
-                networkWorld?.Replicas?.Receive(value.Frame);
+                if (networkWorld.Replicas) networkWorld.Replicas.Receive(value.Frame);
 
                 var before = gameplayState.Snapshot;
                 gameplayUi?.ReceiveChatGameplay(value.Frame);
 
                 networkWorld.ApplyGameplayFrame(value.Frame);
-                if (gameplayUi == null) return; // A relocation may have retired this world.
+                if (gameplayUi == null || !networkWorld) return; // A relocation may have retired this world.
                 var after = gameplayState.Snapshot;
 
                 // A tick, drain, failed request or repeated post-state is not a potion use.
@@ -620,8 +633,8 @@ namespace FFOne.UI
                     (before.Hp <= 0 || value.Frame.PacketType == ProtocolGameplay.RegenSuccess))
                     PlayUiSound("resurrectm_warp");
 
-                if (value.Frame.PacketType == ProtocolGameplay.Reward && after.FusionMatter > before.FusionMatter)
-                    networkWorld?.Replicas?.ReceiveFusionMatter(ProtocolGameplay.I(value.Frame.Payload, 28));
+                if (value.Frame.PacketType == ProtocolGameplay.Reward && after.FusionMatter > before.FusionMatter && networkWorld.Replicas)
+                    networkWorld.Replicas.ReceiveFusionMatter(ProtocolGameplay.I(value.Frame.Payload, 28));
 
                 if (value.Frame.PacketType == ProtocolGameplay.NanoCreate)
 
@@ -667,7 +680,7 @@ namespace FFOne.UI
 
                         var nano = state.Nanos.FirstOrDefault(n => n.Id == id);
 
-                        networkWorld?.LocalNano?.ShowSkill(id, nano.SkillId);
+                        if (networkWorld && networkWorld.LocalNano) networkWorld.LocalNano.ShowSkill(id, nano.SkillId);
 
                     }
 
@@ -760,9 +773,9 @@ namespace FFOne.UI
 
             {
 
-                networkWorld.LocalNano?.Clear();
+                if (networkWorld.LocalNano) networkWorld.LocalNano.Clear();
 
-                networkWorld.Replicas?.Session.Clear();
+                if (networkWorld.Replicas) networkWorld.Replicas.Session.Clear();
 
                 networkWorld.RelocateMap(map, x, y, z);
 
