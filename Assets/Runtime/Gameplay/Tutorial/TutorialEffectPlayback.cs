@@ -43,7 +43,6 @@ namespace FFOne.Tutorial
         TutorialEffectAssets assets;
         readonly List<Emitter> emitters = new List<Emitter>();
         readonly List<MaterialCurve> curves = new List<MaterialCurve>();
-        readonly List<Material> materials = new List<Material>();
         readonly List<Transform> cameraBillboards = new List<Transform>();
         readonly List<Transform> uprightBillboards = new List<Transform>();
         Camera view;
@@ -69,6 +68,13 @@ namespace FFOne.Tutorial
         internal void Initialize(TutorialEffectAssets definition, float effectScale, Camera camera,
             bool scaleMesh = false, bool pickup = false)
         {
+            GeneratedRenderResources resources = null;
+            Material CopyMaterial(Material source)
+            {
+                if (!resources) resources = GeneratedRenderResources.For(gameObject);
+                return resources.Own(new Material(source));
+            }
+
             assets = definition; scale = effectScale; view = camera;
             if (scaleMesh && Accent) Accent.transform.localScale *= effectScale;
             // Some tutorial cues only use the particle layers of a world effect.
@@ -106,7 +112,8 @@ namespace FFOne.Tutorial
                             return false;
                         }).Where(source=>source.Curve.length>0).ToArray();
                         if(applicable.Length==0)continue;
-                        material=new Material(material);replacements[index]=material;materials.Add(material);
+                        material = CopyMaterial(material);
+                        replacements[index] = material;
                         foreach(var source in applicable)
                         {
                             curves.Add(new MaterialCurve {Material=material,Property=source.Attribute,Curve=source.Curve});
@@ -143,7 +150,7 @@ namespace FFOne.Tutorial
                 var material = assets.ParticleMaterial(binding);
                 if (!assets.WorldShader && assets.Id is 750 or WarpEffect)
                 {
-                    material = new Material(material);
+                    material = CopyMaterial(material);
                     if (assets.Id == 750)
                     {
                         // Both flares belong in the world. The player and ledges occlude them.
@@ -158,15 +165,13 @@ namespace FFOne.Tutorial
                         material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                         material.SetFloat("_LegacyAccumulationGain", 2);
                     }
-                    materials.Add(material);
                 }
                 if (assets.Id == 769)
                 {
                     // This opaque DXT1 debris texture otherwise multiplies the whole quad by zero.
-                    material = new Material(material);
+                    material = CopyMaterial(material);
                     material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                     material.SetColor("_TintColor", new Color(.5f, .5f, .5f, .1f));
-                    materials.Add(material);
                 }
                 bool sourceParticles = assets.Id is 4 or 366 or 710 or 774 or 767 or 743 or 800 or 653 or 372;
                 // The authored gain compensates additive layers in encoded space. Preserve
@@ -222,7 +227,7 @@ namespace FFOne.Tutorial
             }
             else if (assets.TrailMaterial != null)
             {
-                trail = new NativeWoundTrail(transform, assets.TrailMaterial, assets.TrailLength,
+                trail = NativeWoundTrail.Create(transform, assets.TrailMaterial, assets.TrailLength,
                     assets.TrailHeight * scale, assets.TrailStep, transform.position);
                 if (pickup) trail.ConfigurePickup();
             }
@@ -241,7 +246,7 @@ namespace FFOne.Tutorial
             AnimateMaterials();
             foreach (var emitter in emitters) UpdateEmitter(emitter, dt);
             if (assets.WorldShader && WeaponTrail is LineRenderer beam) beam.SetPosition(0, transform.position);
-            trail?.Update(transform.position, age, view);
+            if (trail) trail.Advance(transform.position, age, view);
         }
         void FaceCamera()
         {
@@ -331,8 +336,7 @@ namespace FFOne.Tutorial
 
         void OnDestroy()
         {
-            trail?.Dispose();
-            foreach (var material in materials) TutorialEffectAssets.Release(material);
+            if (trail) trail.Dispose();
         }
     }
 }

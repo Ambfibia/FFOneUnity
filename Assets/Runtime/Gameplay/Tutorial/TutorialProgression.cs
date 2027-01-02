@@ -84,7 +84,7 @@ namespace FFOne.Tutorial
             lessonBarrier.transform.localScale = new Vector3(1, 2, 1);
         }
 
-        void SetStage(int chapter, int step, bool preserveEvents = false)
+        internal void SetStage(int chapter, int step, bool preserveEvents = false)
         {
             var next = TutorialStages.Get(chapter, step);
             // Opening the menu and selecting Journal are two steps of the same spoken request.
@@ -113,7 +113,8 @@ namespace FFOne.Tutorial
                 if (ViewCamera) IsometricCamera.SetProjection(ViewCamera, false);
                 EndTutorialConversation();
                 mainMenu = journal = false;
-                avatar?.PlayerAnimation?.ResetLocomotion();
+                var animation = PlayerAnimation;
+                if (animation) animation.ResetLocomotion();
                 if (Stage.Scene == TutorialScene.InfectionC)
                 {
                     AdvanceTutorialTask(0);
@@ -144,7 +145,7 @@ namespace FFOne.Tutorial
             return actor.Damaged || Vector3.Distance(Player.position, actor.transform.position) <= radius;
         }
         bool SceneDone => Stage.Scene != TutorialScene.None && cinematics.Finished;
-        void Evaluate()
+        internal void Evaluate()
         {
             if (pendingWarp >= 0)
             {
@@ -270,7 +271,7 @@ namespace FFOne.Tutorial
                 case 6: if (Near(1005, 25)) SetStage(3, 0); break;
             }
         }
-        void MissionProgress()
+        internal void MissionProgress()
         {
             switch (Stage.Step)
             {

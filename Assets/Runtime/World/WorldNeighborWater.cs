@@ -16,7 +16,6 @@ namespace FFOne.World
         {
             public AsyncOperationHandle<IList<GameObject>> Lease;
             public readonly List<GameObject> Instances = new(2);
-            public readonly List<Material> Owned = new();
         }
 
         public WorldStreamer Stream;
@@ -38,7 +37,7 @@ namespace FFOne.World
 
         void Awake()
         {
-            if (!Stream) Stream = GetComponent<WorldStreamer>();
+            if (!Stream) TryGetComponent(out Stream);
         }
 
         void OnEnable() => Error = null;
@@ -52,6 +51,16 @@ namespace FFOne.World
             }
             if (Error != null) return;
 
+            try { UpdateResidents(); }
+            catch (System.Exception error)
+            {
+                Error = error.ToString();
+                Clear();
+            }
+        }
+
+        void UpdateResidents()
+        {
             // The authored sea closes the gaps around the rotated shore, including
             // the part south of the grid. The Grove supplies its own coastal water.
             var cell = Stream.Tutorial ? Vector2Int.one : WorldTileReference.Grid(Stream.ViewAnchor);
@@ -130,14 +139,15 @@ namespace FFOne.World
                 WorldMaterialState.Prepare(instance, Stream);
                 WorldModelBasis.ApplySource(instance);
                 if (Stream.Tutorial) PlaceTutorialWater(instance.transform, cell.y);
-                if (!Stream.Optimized)
-                    foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
-                        foreach (var material in renderer.materials)
-                        {
-                            material.enableInstancing = false;
-                            item.Owned.Add(material);
-                        }
+                if (!Stream.Optimized) DisableInstancing(instance);
             }
+        }
+
+        internal static void DisableInstancing(GameObject instance)
+        {
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+                foreach (var material in WorldRendererMaterials.For(renderer))
+                    if (material) material.enableInstancing = false;
         }
 
         internal static void PlaceTutorialWater(Transform water, int sourceRow)
@@ -168,9 +178,8 @@ namespace FFOne.World
             {
                 if (!instance) continue;
                 instance.SetActive(false);
-                Destroy(instance);
+                UnityEngine.Rendering.CoreUtils.Destroy(instance);
             }
-            foreach (var material in item.Owned) if (material) Destroy(material);
             if (item.Lease.IsValid()) Addressables.Release(item.Lease);
         }
 

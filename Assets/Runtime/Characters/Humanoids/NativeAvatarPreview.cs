@@ -26,16 +26,17 @@ namespace FFOne.Content
         static JToken BodyItem(string category, int id) =>
             items.GetValueOrDefault((category == "hair" ? "head" : category, id));
 
-        readonly List<Material> hnpcMaterials = new();
         readonly List<GameObject> displayedParts = new();
         readonly List<Renderer> weaponRenderers = new();
         ContentAssets.Scope appearanceAssets;
+        GeneratedRenderResources previewResources;
         World.NetworkEntityView replica;
         GameObject actor;
         SkirtPose skirtPose;
         GroundLegPose legPose;
         float heelHeight;
         internal bool AdaptFeet { get; set; }
+        internal bool AdaptMovingFeet { get; set; }
         internal bool FixSkirt { get; set; }
         NativeAvatarMaterials.WaistLayers waistLayers;
         HairPose hairPose;
@@ -45,7 +46,7 @@ namespace FFOne.Content
         (int height, int body) bodyShape;
         int hairColor, eyeColor;
         bool previewing;
-        Transform leftFoot, rightFoot, head;
+        Transform leftFoot, rightFoot, head, waist;
         Vector3 headForward;
         Transform lookTarget;
         float? lookHeight;
@@ -62,6 +63,7 @@ namespace FFOne.Content
         public bool IsReady => actor != null && ready;
         public NativePlayerAnimator PlayerAnimation => playerAnimation;
         internal Transform Head => head;
+        internal Transform Waist => waist;
         internal IReadOnlyList<GameObject> DisplayedParts => displayedParts;
         internal Action<NativeAvatarPreview, string> MotionSound;
 
@@ -148,7 +150,11 @@ namespace FFOne.Content
                 if (change.HasChanges) FinishPose();
                 if (weaponChanged) playerAnimation.BindWeaponTrail(this, weaponType);
                 LastError = null;
-                if (newRig) RestorePersonalVehicle();
+                if (newRig)
+                {
+                    RestorePersonalVehicle();
+                    ResumeTraversal();
+                }
                 if (weaponChanged) RefreshWeaponVisibility();
                 if (newRig && ComputerId != 0) PlayLocomotion("inven", true);
                 if (newRig && launcherPresentation) PlayLocomotion("luncher", true);
@@ -181,9 +187,10 @@ namespace FFOne.Content
             if (legacy) { legacy.enabled = false; Release(legacy); }
             var animation = candidate.AddComponent<NativePlayerAnimator>();
             animation.Configure(change.Gender, style.Height, style.Body);
-            animation.VoiceCue = PlayMotionVoice;
 
-            if (playerAnimation) playerAnimation.SourceSound -= PlayMotionSound;
+            UnbindMotionAudio();
+            ClearSkywayMount();
+            ClearZiplineTrolley();
             skirtPose?.Dispose();
             ClearParts();
             if (actor) { actor.SetActive(false); Release(actor); }
@@ -194,7 +201,7 @@ namespace FFOne.Content
             playerSkin = skin;
             playerParts = new PlayerPart[(int)PartSlot.Count];
             playerAnimation = animation;
-            playerAnimation.SourceSound += PlayMotionSound;
+            if (isActiveAndEnabled) BindMotionAudio();
             skirtPose = skirt;
             head = nextHead;
             headForward = forward;
@@ -222,6 +229,7 @@ namespace FFOne.Content
             part.Assets ??= new ContentAssets.Scope();
             var model = Instantiate(Load<GameObject>(part.ModelPath, part.Assets), rig.transform, false);
             part.Instance = model;
+            var resources = GeneratedRenderResources.For(model);
             model.SetActive(false);
             foreach (var node in model.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = rig.layer;
             if (part.Category == "shoes" && !part.BaseApparel) part.HeelHeight = GroundLegPose.HeelHeight(model);
@@ -241,7 +249,7 @@ namespace FFOne.Content
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
-                    var material = new Material(materials[i]);
+                    var material = resources.Own(new Material(materials[i]));
                     materials[i] = material;
                     part.Materials.Add(material);
                     var emission = NativeAvatarMaterials.Bind(material, part.Category, primary, secondary, skin, skinTint, hairTint);
@@ -342,8 +350,6 @@ namespace FFOne.Content
             playerParts = null;
             playerSkin = null;
             displayedParts.Clear();
-            foreach (var material in hnpcMaterials) if (material) Release(material);
-            hnpcMaterials.Clear();
         }
 
         // XDT puts every face accessory in slot 5 with equipType 0. The published
@@ -462,10 +468,29 @@ namespace FFOne.Content
         }
         void TakeAppearanceAssets(ref ContentAssets.Scope scope)
         {
+            // A cached preview may be discarded in Edit Mode or before its first
+            // activation. Unity can skip OnDestroy on the preview in both cases.
+            if (!previewResources && (!Application.isPlaying || !isActiveAndEnabled))
+            {
+                previewResources = GeneratedRenderResources.For(gameObject);
+                previewResources.Destroyed += ReleasePreviewAssets;
+            }
             var previous = appearanceAssets;
             appearanceAssets = scope;
             scope = null;
             previous?.Dispose();
+        }
+
+        void ReleasePreviewAssets()
+        {
+            // The hierarchy (including this component) may already be gone.
+            appearanceAssets?.Dispose();
+            appearanceAssets = null;
+            vehicleAssets?.Dispose();
+            vehicleAssets = null;
+            if (playerParts != null)
+                foreach (var part in playerParts) part?.Assets?.Dispose();
+            previewResources = null;
         }
 
         static T Load<T>(string relative, ContentAssets.Scope scope) where T : UnityEngine.Object
@@ -491,6 +516,7 @@ namespace FFOne.Content
         {
             TryGetComponent(out replica);
             legPose = GroundLegPose.Bind(actor.transform, actorBones.Values);
+            actorBones.TryGetValue(RigRoot + "/Bip01/Bip01 NonAccum/Bip01 Pelvis", out waist);
             actorBones.TryGetValue(RigRoot + LeftToe, out leftFoot);
             actorBones.TryGetValue(RigRoot + LeftToe.Replace(" L ", " R "), out rightFoot);
             anchoredStance = 0;
@@ -560,7 +586,7 @@ namespace FFOne.Content
             FinishZiplinePose();
             FinishBoardPose();
             waistLayers?.Apply();
-            playerAnimation?.SampleWeaponTrail();
+            if (playerAnimation) playerAnimation.SampleWeaponTrail();
         }
         const float MaxLookYaw = 84, MaxLookPitch = 30;
 
@@ -793,10 +819,12 @@ namespace FFOne.Content
             TickEmote();
             TickBlink(Time.deltaTime);
             FinishPose();
-            if ((AdaptFeet || heelHeight > 0) && playerAnimation && !HasTransportPose &&
+            if ((AdaptFeet || AdaptMovingFeet || heelHeight > 0) && playerAnimation && !HasTransportPose &&
                 !HasActiveEmote && !playerAnimation.IsDying)
             {
-                legPose?.Apply(AdaptFeet && playerAnimation.CanPlantFeet, heelHeight, Time.deltaTime);
+                // Human NPCs follow their own foot placement option and have no player speed profile.
+                bool adapt = playerAnimation.CanPlantFeet(AdaptFeet, AdaptMovingFeet, requireSlope: playerParts != null);
+                legPose?.Apply(adapt, heelHeight, Time.deltaTime);
                 waistLayers?.Apply();
             }
             skirtPose?.ProjectSkirt(FixSkirt && !HasTransportPose);
@@ -805,8 +833,34 @@ namespace FFOne.Content
             TickComputer();
         }
 
+        void BindMotionAudio()
+        {
+            if (!playerAnimation || playerParts == null) return;
+            playerAnimation.VoiceCue = PlayMotionVoice;
+            playerAnimation.SourceSound += PlayMotionSound;
+        }
+
+        void UnbindMotionAudio()
+        {
+            if (!playerAnimation || playerParts == null) return;
+            playerAnimation.VoiceCue = null;
+            playerAnimation.SourceSound -= PlayMotionSound;
+        }
+
+        void OnEnable()
+        {
+            BindMotionAudio();
+            ResumeTraversal();
+        }
+
         void OnDisable()
         {
+            UnbindMotionAudio();
+            if (EndEmote(stopAllAudio: true) && playerAnimation && playerAnimation.Animator && playerAnimation.Animator.isInitialized)
+                playerAnimation.Play("stand1");
+            ClearSkywayMount();
+            ClearZiplineTrolley();
+            skirtPose?.ProjectSkirt(false);
             legPose?.Restore();
             RestoreHeadPose();
             ResetHeadTracking();
@@ -818,11 +872,11 @@ namespace FFOne.Content
         public void Clear()
         {
             ClearComputer();
-            if (playerAnimation) playerAnimation.SourceSound -= PlayMotionSound;
+            UnbindMotionAudio();
             SetSkywayPresentation(false);
             SetZiplinePresentation(false);
             SetLauncherPresentation(false);
-            CancelEmote();
+            EndEmote(stopAllAudio: true);
             ClearPersonalVehicle();
             skirtPose?.Dispose();
             skirtPose = null;
@@ -836,7 +890,7 @@ namespace FFOne.Content
             blink = null;
             previewing = false;
             HnpcWeaponIdle = null;
-            anchoredStance = 0; leftFoot = rightFoot = head = null;
+            anchoredStance = 0; leftFoot = rightFoot = head = waist = null;
             ResetHeadTracking();
             actorGender = null; playerAnimation = null; actorBones = null;
             ready = false;
@@ -848,6 +902,17 @@ namespace FFOne.Content
         {
             if (Application.isPlaying) Destroy(value); else DestroyImmediate(value);
         }
-        void OnDestroy() => Clear();
+        void OnDestroy()
+        {
+            if (previewResources) previewResources.Destroyed -= ReleasePreviewAssets;
+            Clear();
+            // The component may be removed while its host and unrelated audio stay alive.
+            if (avatarVoice) Destroy(avatarVoice);
+            if (reactionVoice) Destroy(reactionVoice);
+            if (damageVoice) Destroy(damageVoice);
+            if (emoteVoice) Destroy(emoteVoice);
+            if (danceMusic) Destroy(danceMusic);
+            if (contactSound) Destroy(contactSound);
+        }
     }
 }

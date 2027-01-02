@@ -6,6 +6,9 @@ namespace FFOne.World
     public sealed class SliderGroundContact : MonoBehaviour
     {
         internal NetworkWorldController Owner;
-        void OnControllerColliderHit(ControllerColliderHit hit) => Owner?.SliderContact(hit);
+        void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (Owner) Owner.SliderContact(hit);
+        }
     }
 }

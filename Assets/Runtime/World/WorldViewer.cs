@@ -5,21 +5,25 @@ using UnityEngine.InputSystem;
 
 namespace FFOne.World
 {
+    [RequireComponent(typeof(WorldStreamer))]
     public sealed class WorldViewer : MonoBehaviour
     {
         WorldStreamer stream;
+        WorldBenchmark benchmark;
         float yaw = 135, pitch, frames, elapsed, fps;
         int tile;
         void Start()
         {
             stream = GetComponent<WorldStreamer>();
+            TryGetComponent(out benchmark);
             if (Environment.GetCommandLineArgs().Contains("--world-boundary-smoke")) { enabled=false; return; }
             if (Environment.GetCommandLineArgs().Contains("--world-benchmark") || (Environment.GetCommandLineArgs().Contains("--world-district-smoke") || Environment.GetCommandLineArgs().Contains("--whole-world-smoke"))) return;
             PlaceCamera();
         }
         void Update()
         {
-            if (!stream || GetComponent<WorldBenchmark>()?.Running == true || (Environment.GetCommandLineArgs().Contains("--world-district-smoke") || Environment.GetCommandLineArgs().Contains("--whole-world-smoke"))) return;
+            if (!stream || benchmark && benchmark.Running ||
+                Environment.GetCommandLineArgs().Contains("--world-district-smoke") || Environment.GetCommandLineArgs().Contains("--whole-world-smoke")) return;
             var keys = Keyboard.current; var mouse = Mouse.current;
             if (keys != null)
             {
@@ -50,7 +54,7 @@ namespace FFOne.World
         }
         void OnGUI()
         {
-            if (!stream || GetComponent<WorldBenchmark>()?.Running == true) return;
+            if (!stream || benchmark && benchmark.Running) return;
             GUI.Box(new Rect(12, 12, 550, 95), $"Native world — {fps:F1} FPS | tiles {stream.ResidentTiles}/9 | pending {stream.PendingTiles}\n" +
                 $"WASD move · Q/E height · Shift speed · RMB look · F8 next tile\nNative position {-stream.Anchor.x:F1} {stream.Anchor.y:F1} {stream.Anchor.z:F1}\n{stream.LastError}");
         }

@@ -24,7 +24,14 @@ namespace FFOne.Tutorial
         public event Action MenuRequested;
         public TutorialStage Stage { get; private set; }
         public TutorialPanPlayer PanPlayer { get; private set; }
-        internal Transform DexterHologram => cinematics?.Stage?.DexterHologram;
+        internal Transform DexterHologram
+        {
+            get
+            {
+                var stage = cinematics?.Stage;
+                return stage ? stage.DexterHologram : null;
+            }
+        }
         public Transform NanoTransform => companion && companion.Model ? companion.Model.transform : nano ? nano.transform : null;
         public bool IsCinematic => Stage.Scene != TutorialScene.None && cinematics != null && !cinematics.Finished;
         public bool Russian { get; private set; }
@@ -44,6 +51,7 @@ namespace FFOne.Tutorial
         readonly Dictionary<int, TutorialActor> actors = new();
         readonly List<AudioSource> loops = new();
         OneShotAudio animationSounds;
+        internal readonly MobSoundCooldown MobSounds = new();
         TutorialContent content;
         TutorialCinematics cinematics;
         TutorialCinematicEffects effects;
@@ -54,9 +62,21 @@ namespace FFOne.Tutorial
         bool invertMouseY, invertPadY;
         float padSensitivity = 5;
         NativeAvatarPreview avatar;
+        NativePlayerAnimator PlayerAnimation => avatar ? avatar.PlayerAnimation : null;
+        Transform PlayerModel
+        {
+            get
+            {
+                var animation = PlayerAnimation;
+                return animation ? animation.transform : null;
+            }
+        }
         TutorialPlayerEquipment equipment;
         WorldWeaponDefinition tutorialWeapon;
-        GameObject worldRoot, playerRoot, cameraRoot, nano;
+        GameObject worldRoot, playerRoot, cameraRoot, playbackRoot, nano;
+        internal Transform PlaybackRoot => playbackRoot ? playbackRoot.transform : transform;
+        readonly List<AudioSource> pausedAudio = new();
+        bool suspended, resumeCamera;
         AudioSource voice, sound;
         RetrobutionAudioChannel ambient, music;
         float ambientGain = .35f, musicGain = 1;
@@ -80,7 +100,7 @@ namespace FFOne.Tutorial
                 ClearCameraFocus();
                 isometric.Reset();
                 cameraInput.Release();
-                if (projection) projection.SetSilhouette(cameraInput.Secret ? avatar?.PlayerAnimation?.transform : null);
+                if (projection) projection.SetSilhouette(cameraInput.Secret ? PlayerModel : null);
             }
             tutorialWindow?.EnableInClassList("npc-dialogue-fullscreen", cameraInput.Dialogue != DialogueCameraMode.Normal);
             if (!cameraConfigured) cameraDistance = distance;
@@ -160,6 +180,50 @@ namespace FFOne.Tutorial
             catch (Exception) { /* BeginAsync records the failure for legacy callers. */ }
         }
 
+        void OnDisable()
+        {
+            // FrontendWorldFlow disables the controller before BeginAsync to prepare the first frame.
+            if (starting) { Stop(); return; }
+            if (!IsReady || ending) return;
+
+            suspended = true;
+            StopAllCoroutines();
+            cameraInput.Flush();
+            cameraInput.Release();
+            jumpInput.CancelPress();
+            autoRun = false;
+            cinematics?.SetSuspended(true);
+            if (playbackRoot)
+            {
+                playbackRoot.GetComponentsInChildren(false, pausedAudio);
+                for (int i = pausedAudio.Count - 1; i >= 0; i--)
+                {
+                    if (pausedAudio[i].isPlaying) pausedAudio[i].Pause();
+                    else pausedAudio.RemoveAt(i);
+                }
+            }
+            resumeCamera = cameraRoot && cameraRoot.activeInHierarchy;
+            if (resumeCamera) cameraRoot.SetActive(false);
+            if (worldRoot) worldRoot.SetActive(false);
+            if (playerRoot) playerRoot.SetActive(false);
+            if (tutorialHudRoot != null) tutorialHudRoot.style.display = UnityEngine.UIElements.DisplayStyle.None;
+            tutorialOverlay?.Refresh();
+        }
+
+        void OnEnable()
+        {
+            if (!suspended) return;
+            suspended = false;
+            if (worldRoot) worldRoot.SetActive(true);
+            if (playerRoot) playerRoot.SetActive(true);
+            if (resumeCamera && cameraRoot) cameraRoot.SetActive(true);
+            if (nanoActive && companion) companion.SetNano(1);
+            cinematics?.SetSuspended(false);
+            foreach (var source in pausedAudio)
+                if (source && source.isActiveAndEnabled) source.UnPause();
+            pausedAudio.Clear();
+        }
+
         void Update()
         {
             try
@@ -171,7 +235,7 @@ namespace FFOne.Tutorial
         }
         internal bool TrySkipTutorial(bool pressed)
         {
-            if (!pressed || !IsReady || ending || ExternalInputBlocked) return false;
+            if (!pressed || !IsReady || suspended || ending || ExternalInputBlocked) return false;
             Finish();
             return true;
         }
@@ -187,7 +251,7 @@ namespace FFOne.Tutorial
             {
                 float eyeHeight = speaker.HeadBone ? speaker.HeadBone.position.y : speaker.transform.position.y + .8f * speaker.Height;
                 conversationCamera.TrackSpeaker(avatar, speaker.transform, speaker.HeadBone, eyeHeight,
-                    cameraInput.NpcDialogueLook, speaker.IsFusionPortal);
+                    cameraInput.NpcDialogueLook, speaker.Definition?.HorizontalLook ?? speaker.IsFusionPortal);
                 return;
             }
             conversationCamera.StopSpeakerLook();
@@ -214,7 +278,8 @@ namespace FFOne.Tutorial
                     if (search.Consider(actor.transform.position)) nearest = actor;
                 }
             }
-            if (nearest) avatar.SetLookTarget(nearest.transform, nearest.transform.position.y + .8f * nearest.Height, nearest.IsFusionPortal);
+            if (nearest) avatar.SetLookTarget(nearest.transform, nearest.transform.position.y + .8f * nearest.Height,
+                nearest.Definition?.HorizontalLook ?? nearest.IsFusionPortal);
             else avatar.SetLookTarget(headTracking && ViewCamera ? ViewCamera.transform : null);
         }
 
@@ -286,9 +351,9 @@ namespace FFOne.Tutorial
             if (nanoStamina < nanoMaxStamina && Time.time >= nanoRestoreAt) nanoStamina = nanoMaxStamina;
         }
 
-        void HandleInput(float delta)
+        internal void HandleInput(float delta)
         {
-            bool journalPressed = GameplayInput.Pressed(GameplayAction.Journal);
+            bool journalPressed = !journalNotice.DismissPressed() && GameplayInput.Pressed(GameplayAction.Journal);
             bool close = Gamepad.current?.buttonEast.wasPressedThisFrame == true;
             if (journal || mainMenu)
             {
@@ -428,7 +493,7 @@ namespace FFOne.Tutorial
             if (moving || Mathf.Abs(vertical) > 2) Moved?.Invoke(Player.position, Player.eulerAngles.y);
             if (Player.position.y < -285) WarpPlayer(stageOrigin);
             if (Stage.Allows(8) && GameplayInput.Pressed(GameplayAction.Menu)) mainMenu = true;
-            if (Stage.Allows(11) && GameplayInput.Pressed(GameplayAction.Journal)) { journal = true; if (Stage.Chapter == 3 && Stage.Step == 6) mainMenu = true; }
+            if (Stage.Allows(11) && journalPressed) { journal = true; if (Stage.Chapter == 3 && Stage.Step == 6) mainMenu = true; }
             if (Stage.Allows(18) && GameplayInput.NanoPressed(GameplayAction.Nano1, nanoSummonGuard, nanoActive)) ToggleNano();
         }
 
@@ -448,7 +513,7 @@ namespace FFOne.Tutorial
                 Animate(Player.gameObject, walking && !ready ? "walk" : prefix + (forward < 0 ? "runback" : forward != 0 || side != 0 ? "run" : "stand1"));
         }
 
-        void ToggleNano()
+        internal void ToggleNano()
         {
             nanoActive = !nanoActive;
             companion.SetNano(nanoActive ? 1 : 0);
@@ -544,7 +609,7 @@ namespace FFOne.Tutorial
             if (hideIdleWeapon) weaponDrawnUntil = 0;
             if (equipment) equipment.SetVisible(!hideIdleWeapon);
             jumpInput = default;
-            var animation = avatar?.PlayerAnimation;
+            var animation = PlayerAnimation;
             if (!animation) return;
             animation.ResetLocomotion();
             animation.CancelUpperMotion();
@@ -575,14 +640,14 @@ namespace FFOne.Tutorial
             nanoPowerUsed = true;
         }
 
-        void StunEnemy(TutorialActor actor, float duration)
+        internal void StunEnemy(TutorialActor actor, float duration)
         {
             const int stunCondition = 1 << 9;
             // The lesson ends when the player talks to the guide. No second cast is required.
             actor.StunUntil = Stage.Chapter == 5 && actor.RuntimeId == 5000
                 ? float.PositiveInfinity : Time.time + duration;
-            if (!actor.Status)
-                actor.Status = actor.GetComponent<NativeBuffPresentation>() ?? actor.gameObject.AddComponent<NativeBuffPresentation>();
+            if (!actor.Status && !actor.TryGetComponent(out actor.Status))
+                actor.Status = actor.gameObject.AddComponent<NativeBuffPresentation>();
             actor.Status.SetCondition(stunCondition, ViewCamera, actor.Radius * 2);
             foreach (var receiver in actor.Animations)
                 if (receiver.PlayNpc("stun", TutorialAnimationEffectReceiver.Completion.Loop, .15f) ||
@@ -609,7 +674,7 @@ namespace FFOne.Tutorial
         bool InAttackRange(TutorialActor actor) => tutorialWeapon != null &&
             Vector3.Distance(Player.position, actor.transform.position) <= tutorialWeapon.Range + Mathf.Max(actor.Radius, actor.Height * .5f);
 
-        bool IsPlayerGrounded()
+        internal bool IsPlayerGrounded()
         {
             return motor && NativePlayerMotor.IsGrounded(motor, vertical);
         }
@@ -627,7 +692,7 @@ namespace FFOne.Tutorial
         readonly SpeedEffects speedEffects = new();
         float speedClass;
 
-        void UpdateCamera()
+        internal void UpdateCamera()
         {
             var (fov, blur) = speedEffects.Evaluate(SecretCamera || interacting != 0 ? 0 : speedClass, cameraInput.Fov);
             if (projection) projection.SetSpeedBlur(blur);
@@ -654,8 +719,9 @@ namespace FFOne.Tutorial
                 (!TutorialWarpOpen || speaker.IsFusionPortal && cameraInput.Dialogue == DialogueCameraMode.Shoulder))
             {
                 conversationCamera.Frame(ViewCamera, Player, speaker.transform, speaker.Height, speaker.Radius,
-                    turnSpeaker: false, shot: cameraInput.Dialogue, model: avatar?.PlayerAnimation?.transform,
-                    shoulder: cameraInput.Shoulder, distanceScale: speaker.DialogueDistanceScale, fusionPortal: speaker.IsFusionPortal);
+                    turnSpeaker: false, shot: cameraInput.Dialogue, model: PlayerModel,
+                    shoulder: cameraInput.Shoulder, distanceScale: speaker.DialogueDistanceScale, fusionPortal: speaker.IsFusionPortal,
+                    waist: speaker.Definition?.IsNanoStation == true && avatar ? avatar.Waist : null);
                 return;
             }
             Vector3 focus = Player.position + Vector3.up * focusHeight;
@@ -712,7 +778,7 @@ namespace FFOne.Tutorial
                 targetContact = null;
             }
         }
-        void Attack(TutorialActor actor)
+        internal void Attack(TutorialActor actor)
         {
             weaponDrawnUntil = Time.time + 5;
             if (equipment) equipment.SetVisible(true);
@@ -722,7 +788,7 @@ namespace FFOne.Tutorial
             actor.Damaged = true; damageNpc++;
             actor.Hp = Mathf.Max(0, actor.Hp - VirtualDamage(nanoActive ? 1 : -1, actor.Style, actor.Invulnerable));
             FaceCombatTarget(actor);
-            var playerAnimation = avatar?.PlayerAnimation;
+            var playerAnimation = PlayerAnimation;
             if (playerAnimation) playerAnimation.Play("rifleattack1upper", true);
             else Animate(Player.gameObject, "rifleattack1");
             attackAnimationEnd = Time.time + (playerAnimation ? playerAnimation.Duration("rifleattack1upper") : 1);
@@ -756,7 +822,7 @@ namespace FFOne.Tutorial
                 if (actor.RuntimeId == 1100) AdvanceTutorialTask(2249);
             }
         }
-        void UpdateEnemies()
+        internal void UpdateEnemies()
         {
             if (Time.time < nextEnemyAttack || interacting != 0) return;
             int id = Stage.Chapter switch {
@@ -781,11 +847,11 @@ namespace FFOne.Tutorial
             // the wind-up so the sound, hit reaction and FX follow the moving player.
             if (bullet != null && bullet.NpcWindUp > 0)
                 yield return new WaitForSeconds(bullet.NpcWindUp);
-            if (!actor || actor.Hp <= 0 || !Player || !IsReady || ending || IsCinematic ||
+            if (!this || !isActiveAndEnabled || !actor || actor.Hp <= 0 || !Player || !IsReady || ending || IsCinematic ||
                 actor.StunUntil > Time.time || Actor(actor.RuntimeId) != actor.gameObject) yield break;
             damageUser++;
             ReceiveTutorialDamage(50);
-            effects?.PresentMobAttack(actor, Player, bullet, NativeNpcAnimator.MobSoundGain * (sound ? sound.volume : 1));
+            if (effects) effects.PresentMobAttack(actor, Player, bullet, NativeNpcAnimator.MobSoundGain * (sound ? sound.volume : 1));
         }
         // Spawn positions are already in the world. The script's headings, including
         // its default facing, are relative to the authored stage like the Timeline cast.
@@ -848,9 +914,12 @@ namespace FFOne.Tutorial
             if (!actor.Hostile && !actor.HiddenMarker && !actor.IsScenery && !actor.Body)
             {
                 actor.Body = actor.Definition?.CreateBody(actor.transform, actor.HeadBone);
-                var bones = actor.GetComponentsInChildren<Transform>(true);
-                foreach (var rig in actor.GetComponentsInChildren<NativeNpcAnimator>(true))
-                    rig.BindLegs(actor.transform, bones);
+                if (actor.Definition?.Team == 1)
+                {
+                    var bones = actor.GetComponentsInChildren<Transform>(true);
+                    foreach (var rig in actor.GetComponentsInChildren<NativeNpcAnimator>(true))
+                        rig.BindLegs(actor.transform, bones);
+                }
             }
             actor.AnimationPose = TutorialNpcPose.Rest;
             string clip = skipped ? member.SkipMotion : member.ExitMotion;
@@ -877,8 +946,8 @@ namespace FFOne.Tutorial
                 else WorldNpcSkins.Apply(model, npcType);
                 foreach (var animation in model.GetComponentsInChildren<NativeNpcAnimator>(true))
                 {
-                    distanceScale = Mathf.Max(distanceScale, animation.DialogueDistanceScale);
-                    if (!stagedModel && !definition.Hostile) animation.BindLegs(go.transform, bones);
+                    distanceScale = Mathf.Max(distanceScale, animation.DialogueDistanceScale(npcType));
+                    if (!stagedModel && !definition.Hostile && npc?.Team == 1) animation.BindLegs(go.transform, bones);
                     animation.gameObject.AddComponent<TutorialAnimationEffectReceiver>().Initialize(this, definition, effects);
                     if (stagedModel) animation.GetMotions();
                 }
@@ -905,7 +974,7 @@ namespace FFOne.Tutorial
                 actor.ContactShadow = go.AddComponent<Characters.PlayerContactShadow>();
                 actor.ContactShadow.enabled = useContactShadows;
                 var capsule = go.AddComponent<CapsuleCollider>(); capsule.height = Mathf.Max(.01f, definition.Height); capsule.radius = Mathf.Max(.01f, definition.Radius);
-                capsule.center = Vector3.up * definition.Height * .5f;
+                capsule.center = Vector3.up * (definition.Height * .5f);
                 capsule.isTrigger = true;
                 if (!stagedModel && !actor.Hostile) actor.Body = npc?.CreateBody(go.transform, headBone);
             }
@@ -913,7 +982,7 @@ namespace FFOne.Tutorial
             return actor;
         }
         public GameObject Actor(int runtimeId) => runtimeId == -1 ? nano : actors.TryGetValue(runtimeId, out var actor) && actor ? actor.gameObject : null;
-        void GroundActors(float delta)
+        internal void GroundActors(float delta)
         {
             foreach (var actor in actors.Values)
             {
@@ -954,12 +1023,13 @@ namespace FFOne.Tutorial
             vertical = 0; jumpAge = 0;
             jumpInput = default;
             surface = NativePlayerMotor.Surface.Other;
-            if (avatar) avatar.PlayerAnimation?.ResetLocomotion();
+            var animation = PlayerAnimation;
+            if (animation) animation.ResetLocomotion();
             infectionTime = 0;
             Moved?.Invoke(unityPosition, yaw);
         }
         public void FacePlayer(Quaternion rotation) { Player.rotation = rotation; yaw = rotation.eulerAngles.y; }
-        void SkipScene()
+        internal void SkipScene()
         {
             cinematics.Skip();
             yaw = Player.eulerAngles.y;
@@ -1017,16 +1087,18 @@ namespace FFOne.Tutorial
         internal bool GuidanceVoiceFinished => pendingGuidance.cue == null && !GuidancePlaying;
         internal float GuidanceSecondsLeft => GuidancePlaying && voice.clip ? Mathf.Max(0, voice.clip.length - voice.time) : 0;
 
-        public void PlayVoice(string cue)
-        {
-            var row = content?.Audio.FirstOrDefault(a => string.Equals(a.Cue, cue, StringComparison.OrdinalIgnoreCase));
-            PlayVoiceClip(cue, row);
-        }
+        TutorialAudioDefinition FindAudio(string cue) => content
+            ? content.Audio.FirstOrDefault(a => string.Equals(a.Cue, cue, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        public void PlayVoice(string cue) => PlayVoiceClip(cue, FindAudio(cue));
 
         internal void PlayVoiceClip(string cue, TutorialAudioDefinition row, AudioClip fallback = null)
         {
+            if (suspended) return;
             bool localizedVoice = VoiceRussian && row != null && row.Russian && row.Russian != row.English;
-            var clip = localizedVoice ? row.Russian : row?.English ?? fallback;
+            var clip = localizedVoice ? row.Russian : row?.English;
+            if (!clip) clip = fallback;
             voiceSubtitles.Play(cue, Russian, Localized, localizedVoice ? clip.length : 0);
             bool computress = cue?.StartsWith("Computress_", StringComparison.OrdinalIgnoreCase) == true;
             if (computress) AppendComputressGuidance();
@@ -1037,7 +1109,8 @@ namespace FFOne.Tutorial
         }
         public void PlaySound(string cue, bool loop = false)
         {
-            var definition = content?.Audio.FirstOrDefault(a => string.Equals(a.Cue, cue, StringComparison.OrdinalIgnoreCase));
+            if (suspended) return;
+            var definition = FindAudio(cue);
             var clip = definition?.English;
             if (!clip) return;
             // The archive stores the scripted BGM stings in the SFX bank.
@@ -1052,8 +1125,8 @@ namespace FFOne.Tutorial
 
         internal void PlayLoop(AudioClip clip)
         {
-            if (!cameraRoot || !cameraRoot.activeInHierarchy || !sound || !clip) return;
-            GameAudio.PlayLoop(cameraRoot, loops, clip, sound.volume, unique: true);
+            if (suspended || !playbackRoot || !playbackRoot.activeInHierarchy || !sound || !clip) return;
+            GameAudio.PlayLoop(playbackRoot, loops, clip, sound.volume, unique: true);
         }
 
         public void StopLoops()
@@ -1062,19 +1135,20 @@ namespace FFOne.Tutorial
         }
         public void PlaySpatialSound(string cue, Vector3 position)
         {
-            var clip = content?.Audio.FirstOrDefault(a => string.Equals(a.Cue, cue, StringComparison.OrdinalIgnoreCase))?.English;
+            var clip = FindAudio(cue)?.English;
             if (!clip) return;
             PlayAnimationSound(clip, position);
         }
         public int AnimationSoundsPlayed { get; private set; }
-        public void PlayAnimationSound(AudioClip clip, Vector3 position, float gain = 1)
+        public void PlayAnimationSound(AudioClip clip, Vector3 position, float gain = 1, int mobType = 0)
         {
             if (!worldRoot || !worldRoot.activeInHierarchy || !sound || !clip || !ViewCamera) return;
             bool playerFocus = spatialAudioTarget == "Player";
             Vector3 focus = playerFocus ? Player.position : ViewCamera.transform.position;
             int active = animationSounds ? animationSounds.ActiveCount : 0;
             float range = playerFocus ? active < 6 ? 18 : 16 : active < 6 ? 40 : 30;
-            if (Vector3.Distance(position, focus) > range) return;
+            if (Vector3.Distance(position, focus) > range || sound.volume * gain <= 0 ||
+                !MobSounds.TryPlay(mobType, Time.unscaledTimeAsDouble)) return;
             if (!animationSounds)
             {
                 // Only animation cues count towards the tutorial's shorter audible range.
@@ -1157,6 +1231,12 @@ namespace FFOne.Tutorial
         public void Stop() { ending = true; Cleanup(); }
         void Cleanup()
         {
+            StopAllCoroutines();
+            suspended = false;
+            pausedAudio.Clear();
+            pendingGuidance = default;
+            pendingWarp = -1;
+            MobSounds.Clear();
             conversationCamera.Restore();
             cameraInput.Flush();
             cameraInput.Release();
@@ -1166,6 +1246,7 @@ namespace FFOne.Tutorial
             loops.Clear();
             animationSounds = null;
             if (worldRoot) Destroy(worldRoot); if (playerRoot) Destroy(playerRoot); if (cameraRoot) Destroy(cameraRoot);
+            if (playbackRoot) { playbackRoot.SetActive(false); Destroy(playbackRoot); }
             actors.Clear();
             if (ambientCaptured) { RenderSettings.ambientLight = oldAmbient; ambientCaptured = false; }
         }

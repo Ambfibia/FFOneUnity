@@ -44,6 +44,18 @@ namespace FFOne.World
             return local.x >= 0 && local.z >= 0 && local.x < size.x && local.z < size.z;
         }
 
+        internal bool HasTerrainOverhead(Vector3 point)
+        {
+            // Some indoor warps stay on the overworld map, a full storey or more
+            // below its terrain. A painted hole is still open to the sky.
+            var local = point - terrain.GetPosition();
+            if (local.y + 2 >= terrain.SampleHeight(point)) return false;
+            var data = terrain.terrainData;
+            int x = Mathf.FloorToInt(local.x * data.holesResolution / data.size.x);
+            int z = Mathf.FloorToInt(local.z * data.holesResolution / data.size.z);
+            return !data.IsHole(x, z);
+        }
+
         internal bool Painted(Vector3 point)
         {
             var data = terrain.terrainData;

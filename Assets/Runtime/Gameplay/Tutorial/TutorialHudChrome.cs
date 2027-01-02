@@ -13,13 +13,14 @@ namespace FFOne.Tutorial
 {
     public sealed partial class TutorialController
     {
-        VisualElement tutorialChat;
+        VisualElement tutorialChat, tutorialChatWindow;
         ScrollView tutorialChatHistory;
         GameplayHudStatus tutorialHudStatus;
         float tutorialLastCombatResult = float.NegativeInfinity;
         float tutorialLastDamage = float.NegativeInfinity;
         string lastComputressGuidance, lastTutorialInstruction;
         readonly Queue<MissionCall> missionCalls = new();
+        readonly GameplayJournalNotice journalNotice = new();
         VisualElement missionCall, missionBubble, missionBubbleTail;
         Label missionBubbleText;
         TutorialActor bubbleSpeaker;
@@ -40,6 +41,7 @@ namespace FFOne.Tutorial
         {
             await ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tables/xdt"), cancellation);
             var catalog = GameplayUiCatalog.Load();
+            var actors = content ? content.Actors : null;
             string[] shared = { "mop_info", "npc_info", "target_icon1a", "target_icon2", "nano_win", "nano_draw", "nano_lose" };
             string[] affinity = { "blue_icon", "red_icon", "yellow_icon", "a_icon", "b_icon", "c_icon" };
             string[] instructions = { "tut_mouse", "tut_right", "tut_left", "tut_up", "tut_down", "tut_lmouse", "tut_rmouse", "tut_move", "tut_move_w", "tut_move_s", "tut_jump", "tut_one" };
@@ -52,7 +54,7 @@ namespace FFOne.Tutorial
                 .Concat(affinity.Select(value => GameplayTargetHud.AffinityArt + value))
                 .Concat(instructions.Select(value => "ui/en/gameplay/tutorial/" + value))
                 .Concat(new[] { "ui/en/gameplay/group/hp_bar", "ui/en/gameplay/player/DiskFront", "ui/en/gameplay/nano/active/nano_info", "ui/en/gameplay/nano/stamina/nano_st_bar", "ui/en/gameplay/shared/combat-frame", "ui/en/gameplay/shared/danger", "ui/ru/gameplay/shared/danger", catalog.SkillIcon(1) })
-                .Concat((content?.Actors ?? Array.Empty<TutorialActorDefinition>()).SelectMany(actor =>
+                .Concat((actors ?? Array.Empty<TutorialActorDefinition>()).SelectMany(actor =>
                     new[] { catalog.NpcPortrait(actor.NpcType), catalog.NpcPortrait(actor.NpcType, "ru") }))
                 .Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal);
             await Task.WhenAll(addresses.Select(value => (Task)ContentAssets.GetAsync<Texture2D>(value, cancellation))
@@ -73,6 +75,7 @@ namespace FFOne.Tutorial
             tutorialChat = FFView.InstantiateClass("ui/views/Retrobution/Chat", "ff-chat-root");
             tutorialChat.name = "tutorial-chat";
             GameplayChatPresentation.Configure(tutorialChat);
+            tutorialChatWindow = FFView.RequireClass<VisualElement>(tutorialChat, "ff-chat-window");
             ApplyTutorialChatSize();
             // The tutorial never unlocks Social/FreeChat input. Keep the original
             // receiving surface and menu lesson without dispatching shard messages.
@@ -127,6 +130,7 @@ namespace FFOne.Tutorial
 
         void PublishTutorialDialogue(WorldMissionDefinition task, GameplayMissionEdge edge)
         {
+            journalNotice.OnMissionEdge(task, edge);
             var row = GameplayMissionProgression.Dialogue(task, edge);
             if (row == null) return;
             string line = GameplayUiCatalog.Load().MissionLine(row.BubbleString, Language);
@@ -203,7 +207,11 @@ namespace FFOne.Tutorial
                     GameplayWorldAnnotations.PlaceAnnotation(missionBubble, tutorialHudRoot, point, 20, missionBubbleTail);
                 }
             }
-            if (journal || interacting != 0 || eventScene && Stage.Scene != TutorialScene.None)
+            bool hidden = journal || interacting != 0 || eventScene && Stage.Scene != TutorialScene.None;
+            journalNotice.Tick(tutorialHud.View, Language, Time.deltaTime,
+                !hidden && TutorialHudCanInteract && missionCall == null && missionCalls.Count == 0,
+                tutorialHud.StatusEffects, tutorialChatWindow);
+            if (hidden)
             {
                 if (missionCall != null) missionCall.style.display = DisplayStyle.None;
                 return;
@@ -285,10 +293,9 @@ namespace FFOne.Tutorial
 
         void ApplyTutorialChatSize()
         {
-            if (tutorialChat == null || !tutorialChatSize.HasValue) return;
-            var window = FFView.RequireClass<VisualElement>(tutorialChat, "ff-chat-window");
-            window.style.width = tutorialChatSize.Value.x;
-            window.style.height = tutorialChatSize.Value.y;
+            if (tutorialChatWindow == null || !tutorialChatSize.HasValue) return;
+            tutorialChatWindow.style.width = tutorialChatSize.Value.x;
+            tutorialChatWindow.style.height = tutorialChatSize.Value.y;
         }
 
         void LayoutTutorialChat()
@@ -384,6 +391,7 @@ namespace FFOne.Tutorial
 
         void ReleaseTutorialChrome()
         {
+            journalNotice.Clear();
             missionCalls.Clear();
             DismissTutorialBubble();
             missionCall = null;
@@ -391,7 +399,7 @@ namespace FFOne.Tutorial
             if (effects) { effects.DestroyNamed(TutorialMissionSymbol); effects.DestroyNamed(TutorialMissionGoal); }
             missionSymbol = missionGoal = null; missionSymbolEffect = 0; missionSymbolMesh = null;
             missionCallAge = 0; missionCallFrame = -1; openingCall = null;
-            tutorialMovementMarker = null; tutorialChat = null; tutorialHudStatus = null;
+            tutorialMovementMarker = null; tutorialChat = tutorialChatWindow = null; tutorialHudStatus = null;
             tutorialChatHistory = null; lastComputressGuidance = lastTutorialInstruction = null;
             tutorialLastCombatResult = tutorialLastDamage = float.NegativeInfinity;
         }

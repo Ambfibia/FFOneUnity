@@ -208,6 +208,47 @@ namespace FFOne.Tests
             finally { ((IDisposable)view).Dispose(); }
         }
         [Test]
+        public void PausingPreviewReleasesDisplayedAndPendingFramesAndSupportsAnotherResize()
+        {
+            object view = PreviewView();
+            var type = view.GetType();
+            var camera = (Camera)type.GetField("Camera").GetValue(view);
+            var image = (Image)type.GetField("Target").GetValue(view);
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var resize = typeof(PreviewStage).GetMethod("ResizeTexture", flags);
+            var present = typeof(PreviewStage).GetMethod("PublishRenderedFrame", flags);
+            void Resize(int size)
+            {
+                for (int i = 0; i < 3; i++)
+                    resize.Invoke(null, new object[] { view, new Vector2Int(size, size) });
+            }
+            try
+            {
+                Resize(24);
+                present.Invoke(null, new[] { view });
+                var displayed = camera.targetTexture;
+                Resize(40);
+                var intermediate = camera.targetTexture;
+                Resize(56);
+                var pending = camera.targetTexture;
+                Assert.IsFalse(intermediate);
+                Assert.IsTrue(displayed && pending);
+                Assert.AreSame(displayed, image.image);
+
+                type.GetMethod("Pause").Invoke(view, null);
+                Assert.IsFalse(displayed || pending);
+                Assert.IsNull(image.image);
+                Assert.IsNull(camera.targetTexture);
+                camera.transform.parent.gameObject.SetActive(true);
+                Resize(24);
+                present.Invoke(null, new[] { view });
+                Assert.IsTrue(camera.targetTexture.IsCreated());
+                Assert.AreSame(camera.targetTexture, image.image);
+            }
+            finally { ((IDisposable)view).Dispose(); }
+        }
+
+        [Test]
         public void FramingAnAvatarDoesNotEnableItsHiddenCamera()
         {
             var owner = new GameObject("Preview stage test");

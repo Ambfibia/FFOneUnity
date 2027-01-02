@@ -1,3 +1,4 @@
+using FFOne.Content;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -15,6 +16,9 @@ namespace FFOne.World
         internal sealed class CellMaterials
         {
             readonly Dictionary<(Material Source, bool Crown), Material> materials = new();
+            readonly GeneratedRenderResources resources;
+
+            internal CellMaterials(GeneratedRenderResources resources = null) => this.resources = resources;
 
             internal Material Filter(Material source, bool crown = false)
             {
@@ -33,6 +37,7 @@ namespace FFOne.World
                 if (!glow && !solid && !fixMask && !crown) return source;
 
                 var material = new Material(source) { name = source.name };
+                if (resources) resources.Own(material);
                 if (crown) material.SetFloat("_FoliageWind", 1);
                 if (additiveOverlay) material.SetFloat("_LateDstBlend", 1);
                 if (glow) material.SetShaderPassEnabled("UniversalForwardOnly", false);

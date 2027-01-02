@@ -77,6 +77,8 @@ namespace FFOne.Tests
                 "A circular close icon must render as a single image.");
             AssertArtwork(root.Q("settings-frame"), "ui/en/option/outer-frame");
             WritePreview("settings-en-graphics.png");
+            yield return CheckRenderer("en");
+            yield return CheckShadowRefresh("en");
             yield return CheckUpscaling("en");
             yield return CheckTabs(root, "en", true);
             yield return CheckToonControls(root, "en");
@@ -166,8 +168,9 @@ namespace FFOne.Tests
             Submit(adminTab); yield return null; yield return null;
             Assert.That(admin.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(admin.Q<Slider>(className: "option-walk").worldBound.width, Is.GreaterThan(0));
-            foreach (string key in new[] { "graphics.day_cycle", "graphics.wind", "graphics.toon_objects",
-                "graphics.toon_ground", "display.technical_mission_sounds", "display.foot_ik", "display.skirt_fix" })
+            foreach (string key in new[] { "graphics.wind", "graphics.toon_objects",
+                "graphics.toon_ground", "display.technical_mission_sounds", "display.foot_ik", "display.moving_foot_ik",
+                "display.npc_foot_ik", "display.skirt_fix" })
             {
                 var on = admin.Q<Button>(key + "-on");
                 Assert.That(root.panel.Pick(on.worldBound.center), Is.SameAs(on), key);
@@ -177,6 +180,9 @@ namespace FFOne.Tests
             Submit(admin.Q<Button>(className: "option-role-default-trials"));
             Assert.False(preferences.Get<bool>("graphics.toon_objects"));
             Assert.False(preferences.Get<bool>("graphics.toon_ground"));
+            Assert.False(preferences.Get<bool>("display.npc_foot_ik"));
+            Assert.False(preferences.Get<bool>("display.moving_foot_ik"));
+            yield return null; yield return null;
             WritePreview("settings-en-admin.png");
             yield return CheckMovementLayouts(root, admin, "en");
             Submit(root.Q<Button>("tab-social")); yield return null;
@@ -276,7 +282,7 @@ namespace FFOne.Tests
             Submit(root.Q<Button>("tab-game-ui")); yield return null; yield return null;
             AssertGameUiGeometry(gameUi);
             WritePreview("settings-ru-game-ui.png");
-            foreach (var key in new[] { "player_status", "minimap", "nano_hud", "compass" })
+            foreach (var key in new[] { "player_status", "minimap", "nano_hud", "compass", "journal_new_text_only" })
             {
                 bool desired = key == "compass";
                 var choice = root.Q<Button>("display." + key + (desired ? "-on" : "-off"));
@@ -303,6 +309,7 @@ namespace FFOne.Tests
             Assert.That(preferences.Get<bool>("display.objective_auto"), Is.False);
             Submit(root.Q<Button>("default-display"));
             Assert.That(preferences.Get<bool>("display.objective"), Is.True);
+            Assert.True(preferences.Get<bool>("display.journal_new_text_only"));
             Assert.That(preferences.Get<bool>("display.nano_hud_auto"), Is.False);
             Assert.True(preferences.Get<bool>("display.head_tracking"));
             Submit(root.Q<Button>("tab-gameplay")); yield return null; yield return null;
@@ -497,6 +504,8 @@ namespace FFOne.Tests
             yield return CheckTabs(root, "ru", false);
             AssertRanges(root.Q("page-graphics"), 2);
             WritePreview("settings-ru-graphics.png");
+            yield return CheckRenderer("ru");
+            yield return CheckShadowRefresh("ru");
             yield return CheckUpscaling("ru");
             yield return CheckToonControls(root, "ru");
             var mode = root.Q<Button>(className: "option-role-screen-mode");
@@ -710,10 +719,84 @@ namespace FFOne.Tests
         {
             WritePreview($"settings-{locale}-movement.png");
             AssertMovementGeometry(admin);
+            var on = admin.Q<Button>("display.moving_foot_ik-on");
+            var off = admin.Q<Button>("display.moving_foot_ik-off");
+            Assert.True(off.ClassListContains("selected"));
+            Assert.That(root.panel.Pick(on.worldBound.center), Is.SameAs(on));
+            Submit(on);
+            yield return null; yield return null;
+            Assert.True(on.ClassListContains("selected"));
+            Assert.True(settings.Preferences.Get<bool>("display.moving_foot_ik"));
+            Assert.False(settings.Preferences.Get<bool>("display.foot_ik"));
+            Assert.False(settings.Preferences.Get<bool>("display.npc_foot_ik"));
+            WritePreview($"settings-{locale}-moving-feet-on.png");
             root.style.width = 960; root.style.height = 600;
             yield return null; yield return null;
-            WritePreview($"settings-{locale}-movement-small.png");
             AssertMovementGeometry(admin);
+            Assert.That(root.panel.Pick(off.worldBound.center), Is.SameAs(off));
+            Submit(off);
+            yield return null; yield return null;
+            Assert.True(off.ClassListContains("selected"));
+            Assert.False(settings.Preferences.Get<bool>("display.moving_foot_ik"));
+            WritePreview($"settings-{locale}-movement-small.png");
+            var trigger = admin.Q<Button>(className: "option-role-compass-priorities");
+            Assert.That(root.panel.Pick(trigger.worldBound.center), Is.SameAs(trigger));
+            Submit(trigger);
+            yield return null; yield return null;
+            var dialog = settings.ActiveDialog;
+            Assert.That(dialog, Is.Not.Null);
+            Assert.True(settings.BlocksTabNavigation);
+            Assert.True(dialog.Contains(root.panel.Pick(trigger.worldBound.center)) || root.panel.Pick(trigger.worldBound.center) == dialog);
+            var cells = dialog.Query(className: "option-compass-cell").ToList();
+            Assert.AreEqual(GameplayCompass.IconOrder.Length, cells.Count);
+            foreach (var cell in cells)
+            {
+                Assert.That(cell.Q<Image>().image, Is.Not.Null);
+                var input = cell.Q<TextField>();
+                Assert.That(input.Contains(root.panel.Pick(input.worldBound.center)), Is.True);
+            }
+            WritePreview($"settings-{locale}-compass-priorities.png");
+            var tracked = cells[0].Q<TextField>();
+            var confirm = dialog.Q<Button>(className: "option-role-keep-compass");
+            tracked.value = "-1";
+            Submit(confirm);
+            Assert.That(settings.ActiveDialog, Is.SameAs(dialog));
+            Assert.True(tracked.ClassListContains("option-compass-invalid"));
+            tracked.value = "5";
+            string original = settings.CompassFile;
+            string file = settings.CompassFile = Path.GetTempFileName();
+            try
+            {
+                Submit(dialog.Q<Button>(className: "option-role-export-compass"));
+                tracked.value = "4";
+                Submit(dialog.Q<Button>(className: "option-role-import-compass"));
+                Assert.AreEqual("5", tracked.value);
+                File.WriteAllText(file, "{}");
+                Submit(dialog.Q<Button>(className: "option-role-import-compass"));
+                Assert.AreEqual("5", tracked.value);
+                Assert.That(dialog.Q<Label>(className: "option-compass-feedback").text, Does.Contain(file));
+            }
+            finally
+            {
+                settings.CompassFile = original;
+                File.Delete(file);
+            }
+            Submit(confirm);
+            yield return null;
+            Assert.IsNull(settings.ActiveDialog);
+            Assert.That(root.panel.focusController.focusedElement, Is.SameAs(trigger));
+            Assert.AreEqual(5, settings.Preferences.Get<int>("compass_priorities.2"));
+            Assert.AreEqual(0, (int)settings.Preferences.Committed["compass_priorities"]["2"]);
+            Submit(trigger);
+            yield return null;
+            Submit(dialog.Q<Button>(className: "option-role-reset-compass"));
+            Assert.AreEqual("0", tracked.value);
+            settings.GoBack();
+            Assert.AreEqual(5, settings.Preferences.Get<int>("compass_priorities.2"));
+            Submit(trigger);
+            yield return null;
+            Submit(dialog.Q<Button>(className: "option-role-reset-compass"));
+            Submit(confirm);
             root.style.width = 1264; root.style.height = 681;
             yield return null; yield return null;
         }
@@ -781,6 +864,15 @@ namespace FFOne.Tests
         static void AssertMovementGeometry(VisualElement page)
         {
             AssertHeaders(page, 3);
+            foreach (var key in new[] { "foot_ik", "moving_foot_ik" })
+            {
+                var row = page.Q<Button>($"display.{key}-on").parent;
+                var caption = row.Q<Label>(className: "option-label");
+                var size = caption.MeasureTextSize(caption.text, 0, VisualElement.MeasureMode.Undefined,
+                    0, VisualElement.MeasureMode.Undefined);
+                Assert.That(size.x, Is.LessThanOrEqualTo(caption.contentRect.width + 1), caption.text);
+            }
+            Assert.That(page.Q(className: "option-trials").worldBound.yMax, Is.LessThanOrEqualTo(page.worldBound.yMax));
             var speeds = page.Q(className: "option-speed");
             Assert.That(speeds.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             var rows = speeds.Query(className: "option-camera-row").ToList()
@@ -1001,6 +1093,80 @@ namespace FFOne.Tests
             yield return null;
         }
         void ApplyBindings() => GameplayInput.Apply(settings.Preferences.Committed);
+        IEnumerator CheckRenderer(string locale)
+        {
+            var button = root.Q<Button>(className: "option-role-renderer");
+            var preferences = settings.Preferences;
+            string automatic = locale == "ru" ? "Автоматически" : "Automatic";
+            Assert.AreEqual(automatic, button.text);
+            Assert.AreSame(button, root.panel.Pick(button.worldBound.center));
+            Submit(button);
+            yield return null; yield return null;
+            var choices = root.Query<Button>(className: "option-choice").ToList();
+            CollectionAssert.AreEqual(new[] { automatic, "Direct3D 12", "Direct3D 11", "Vulkan" },
+                choices.Select(choice => choice.text));
+            foreach (var option in choices) Assert.AreSame(option, root.panel.Pick(option.worldBound.center));
+            WritePreview($"settings-{locale}-renderer.png");
+            Submit(choices[3]);
+            yield return null; yield return null;
+            Assert.AreEqual(3, preferences.Get<int>("graphics.renderer"));
+            Assert.AreEqual(0, (int)preferences.Committed["graphics"]["renderer"]);
+            Assert.AreEqual("Vulkan", button.text);
+            WritePreview($"settings-{locale}-renderer-vulkan.png");
+            Submit(button);
+            yield return null;
+            Submit(root.Query<Button>(className: "option-choice").ToList()[0]);
+            yield return null;
+        }
+
+        IEnumerator CheckShadowRefresh(string locale)
+        {
+            var graphics = root.Q("page-graphics");
+            var refresh = graphics.Q<Button>(className: "option-role-shadow-refresh");
+            Assert.That(root.Q("page-admin").Q(className: "option-role-shadow-refresh"), Is.Null);
+            Assert.That(root.panel.Pick(refresh.worldBound.center), Is.SameAs(refresh));
+            Assert.That(refresh.worldBound.yMin, Is.GreaterThanOrEqualTo(graphics.Q("shadow").worldBound.yMax));
+            Assert.That(refresh.worldBound.yMax, Is.LessThanOrEqualTo(graphics.Q("texture").worldBound.yMin));
+            var prefs = settings.Preferences;
+            int original = prefs.Get<int>("graphics.shadow_refresh");
+            Submit(refresh);
+            yield return null; yield return null;
+            var options = root.Query<Button>(className: "option-choice").ToList();
+            Assert.AreEqual(8, options.Count);
+            Assert.AreEqual(locale == "ru" ? "Никогда" : "Never", options[0].text);
+            Assert.AreEqual(locale == "ru" ? "В реальном времени" : "Real time", options[7].text);
+            foreach (var option in options)
+                Assert.That(root.panel.Pick(option.worldBound.center), Is.SameAs(option));
+            WritePreview($"settings-{locale}-shadow-refresh.png");
+            Submit(options[5]);
+            yield return null; yield return null;
+            Assert.AreEqual(5, prefs.Get<int>("graphics.shadow_refresh"));
+            Assert.AreEqual(original, (int)prefs.Committed["graphics"]["shadow_refresh"]);
+            Assert.AreEqual(locale == "ru" ? "30 минут" : "30 minutes", refresh.text);
+            WritePreview($"settings-{locale}-shadow-30.png");
+            Submit(refresh);
+            yield return null;
+            Key(root.Q("settings-overlay"), KeyCode.Escape);
+            yield return null;
+            Assert.True(settings.Visible);
+            Assert.AreSame(refresh, root.panel.focusController.focusedElement);
+            Assert.AreEqual(5, prefs.Get<int>("graphics.shadow_refresh"));
+            if (locale == "ru")
+            {
+                Submit(root.Q<Button>("settings-apply"));
+                settings.Close();
+                settings.Open();
+                yield return null; yield return null;
+                Assert.AreEqual("30 минут", refresh.text);
+                WritePreview("settings-ru-shadow-reopened.png");
+            }
+            Submit(refresh);
+            yield return null;
+            Submit(root.Query<Button>(className: "option-choice").ToList()[original]);
+            if (locale == "ru") Submit(root.Q<Button>("settings-apply"));
+            yield return null;
+        }
+
         IEnumerator CheckUpscaling(string locale)
         {
             var upscaler = root.Q<Button>(className: "option-role-upscaler");
@@ -1010,14 +1176,18 @@ namespace FFOne.Tests
             Assert.False(generation.enabledSelf, "The editor does not own a standalone swap chain.");
             Assert.That(preset.worldBound.yMin, Is.GreaterThan(upscaler.worldBound.yMax));
             Assert.That(generation.worldBound.yMin, Is.GreaterThan(preset.worldBound.yMax));
+            bool dlss = World.WorldUpscaling.Available(3);
+            if (dlss) Assert.True(upscaler.enabledSelf);
             if (!upscaler.enabledSelf) yield break;
             Submit(upscaler);
             yield return null;
             yield return null;
             var options = root.Query<Button>(className: "option-choice").ToList();
+            if (dlss) Assert.AreEqual("NVIDIA DLSS", options.Last().text);
             WritePreview("settings-" + locale + "-upscalers.png");
             Submit(options.Last());
             yield return null;
+            if (dlss) Assert.AreEqual(3, settings.Preferences.Get<int>("graphics.upscaler"));
             Assert.True(preset.enabledSelf);
             Submit(preset);
             yield return null;

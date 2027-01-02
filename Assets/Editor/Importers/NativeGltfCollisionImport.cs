@@ -23,7 +23,8 @@ namespace FFOne.Editor
         {
             if (!source || source.HasPreBakeCollisionMesh(false) || !AssetDatabase.IsSubAsset(source)) return source;
             var path = AssetDatabase.GetAssetPath(source);
-            if (AssetImporter.GetAtPath(path)?.userData != Refine + source.name) return source;
+            var importer = AssetImporter.GetAtPath(path);
+            if (!importer || importer.userData != Refine + source.name) return source;
             return AssetDatabase.LoadAllAssetsAtPath(path).OfType<Mesh>()
                 .Single(mesh => mesh.name == CollisionName(source));
         }
@@ -85,15 +86,21 @@ namespace FFOne.Editor
                     {
                         // Only the physics mesh can be split. The renderer keeps
                         // the original vertex attributes, indices and local ID.
-                        collision = new Mesh
+                        collision = new Mesh();
+                        try
                         {
-                            name = CollisionName(mesh),
-                            indexFormat = mesh.indexFormat,
-                            vertices = mesh.vertices,
-                            triangles = mesh.triangles
-                        };
-                        NativeCollisionMeshRefinement.Refine(collision);
-                        refinedContext.AddObjectToAsset("FFOne/Collision/" + meshName, collision);
+                            collision.name = CollisionName(mesh);
+                            collision.indexFormat = mesh.indexFormat;
+                            collision.vertices = mesh.vertices;
+                            collision.triangles = mesh.triangles;
+                            NativeCollisionMeshRefinement.Refine(collision);
+                            refinedContext.AddObjectToAsset("FFOne/Collision/" + meshName, collision);
+                        }
+                        catch
+                        {
+                            UnityEngine.Object.DestroyImmediate(collision);
+                            throw;
+                        }
                     }
                     collision.SetPreBakeCollisionMesh(isConvex: false, preBake: true);
                     gltf = null;

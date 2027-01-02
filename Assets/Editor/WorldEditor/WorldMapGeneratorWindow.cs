@@ -113,9 +113,10 @@ namespace FFOne.Editor
             int height = Mathf.RoundToInt(uv.height * texture.height * 4);
             var previous = RenderTexture.active;
             var target = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
-            var image = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            Texture2D image = null;
             try
             {
+                image = new Texture2D(width, height, TextureFormat.RGBA32, false);
                 Graphics.Blit(texture, target, uv.size, uv.position);
                 RenderTexture.active = target;
                 image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
@@ -125,7 +126,7 @@ namespace FFOne.Editor
             {
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(target);
-                DestroyImmediate(image);
+                if (image) DestroyImmediate(image);
             }
         }
 

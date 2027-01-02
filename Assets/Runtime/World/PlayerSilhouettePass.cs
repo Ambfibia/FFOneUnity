@@ -11,9 +11,24 @@ namespace FFOne.World
 {
     internal sealed class PlayerSilhouettePass : ScriptableRenderPass, IDisposable
     {
+        internal readonly struct Part
+        {
+            internal readonly Renderer Renderer;
+            internal readonly int Submesh, VisiblePass;
+            internal readonly Material Surface;
+
+            internal Part(Renderer renderer, int submesh, Material surface)
+            {
+                Renderer = renderer;
+                Submesh = submesh;
+                Surface = surface;
+                VisiblePass = surface ? surface.FindPass("PlayerVisibility") : -1;
+            }
+        }
+
         readonly Material material;
-        readonly List<(Renderer renderer, int count)> parts = new();
-        readonly List<(Renderer renderer, int count)> equipment = new();
+        readonly List<Part> parts = new();
+        readonly List<Part> equipment = new();
         NativeAvatarPreview avatar;
         WorldNanoCompanion companion;
         GameObject vehicle, nano;
@@ -56,19 +71,21 @@ namespace FFOne.World
             if (nano) AddPart(nano, equipment);
         }
 
-        static void AddPart(GameObject part, List<(Renderer renderer, int count)> target)
+        static void AddPart(GameObject part, List<Part> target)
         {
             foreach (var renderer in part.GetComponentsInChildren<Renderer>(true))
             {
                 if (renderer is not (SkinnedMeshRenderer or MeshRenderer)) continue;
-                target.Add((renderer, renderer.sharedMaterials.Length));
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                    target.Add(new Part(renderer, i, materials[i]));
             }
         }
 
         sealed class MaskData
         {
             internal Material Material;
-            internal List<(Renderer renderer, int count)> Parts, Equipment;
+            internal List<Part> Parts, Equipment;
         }
 
         sealed class CompositeData
@@ -103,12 +120,15 @@ namespace FFOne.World
                     // A visible vehicle or Nano also counts as visible player
                     // coverage (G), without contributing to the hidden outline (R).
                     for (int draw = 0; draw < 3; ++draw)
-                    foreach (var (renderer, count) in draw == 2 ? pass.Equipment : pass.Parts)
+                    foreach (var part in draw == 2 ? pass.Equipment : pass.Parts)
                     {
+                        var renderer = part.Renderer;
                         if (!renderer || !renderer.enabled || renderer.forceRenderingOff ||
                             !renderer.gameObject.activeInHierarchy) continue;
-                        for (int submesh = 0; submesh < count; ++submesh)
-                            context.cmd.DrawRenderer(renderer, pass.Material, submesh, draw == 0 ? 0 : 1);
+                        if (draw != 0 && part.VisiblePass >= 0 && part.Surface)
+                            context.cmd.DrawRenderer(renderer, part.Surface, part.Submesh, part.VisiblePass);
+                        else
+                            context.cmd.DrawRenderer(renderer, pass.Material, part.Submesh, draw == 0 ? 0 : 1);
                     }
                 });
             }

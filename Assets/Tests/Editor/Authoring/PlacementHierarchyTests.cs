@@ -45,7 +45,11 @@ namespace FFOne.Tests
         static GameObject Prefab(EnvironmentLibrary.Entry entry) =>
             AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(PlacementLibrary.PrefabGuid(entry)));
 
-        Transform Branch(string name) => scene.GetRootGameObjects().SingleOrDefault(root => root.name == name)?.transform;
+        Transform Branch(string name)
+        {
+            var root = scene.GetRootGameObjects().SingleOrDefault(candidate => candidate.name == name);
+            return root ? root.transform : null;
+        }
 
         [TestCase("Architecture/Columns", "Environment")]
         [TestCase("Technical/Collision", "Collision")]

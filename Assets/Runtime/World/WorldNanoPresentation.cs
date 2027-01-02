@@ -249,13 +249,15 @@ namespace FFOne.World
         {
             sceneGeneration++;
             foreach (var fx in effects)
-                if (fx) { fx.SetActive(false); Destroy(fx); }
+                if (fx) { fx.SetActive(false); UnityEngine.Rendering.CoreUtils.Destroy(fx); }
             effects.Clear();
             for (int i = sounds.Count - 1; i >= 0; i--) ReleaseSound(i);
         }
 
         void OnDestroy()
         {
+            if (previewResources) previewResources.Destroyed -= Clear;
+            Clear();
             voices?.Dispose();
             effectsAudio?.Dispose();
         }

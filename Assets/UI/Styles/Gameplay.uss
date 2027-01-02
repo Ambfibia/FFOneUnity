@@ -136,6 +136,7 @@
 .npc-service-root--russian .npc-service-window { width:272px; }
 .npc-service-root--russian .npc-service-name { width:217px; }
 .npc-service-root--russian .npc-service-action { width:242px; }
+.npc-service-root .npc-service-destination { white-space:nowrap; }
 .npc-service-icon { position:absolute; left:9px; top:7.5px; width:38px; height:33px; }
 .npc-service-journal {
     align-items:center; justify-content:center;
@@ -359,6 +360,10 @@
 .ff-mission-row--selected .ff-mission-row-compact-frame { display:none; }
 .ff-mission-row--selected .ff-mission-row-expanded-frame { display:flex; }
 .ff-mission-row-portrait { display:none; left:10px; top:10px; width:68px; height:68px; }
+.ff-mission-row-portrait > .retro-background {
+    left:1px; top:1px; right:1px; bottom:1px;
+    background-color:black; border-width:1px; border-color:#00FFFF;
+}
 .ff-mission-row--selected .ff-mission-row-portrait { display:flex; }
 .ff-mission-row--current .ff-mission-row-portrait { top:20px; }
 .ff-mission-row--no-icon .ff-mission-row-portrait { display:none; }
@@ -766,6 +771,15 @@
     /* The source 30 + 30 overlaps on this 58px image. Stretch the two rows between separators. */
     -unity-slice-left:10; -unity-slice-right:8; -unity-slice-top:30; -unity-slice-bottom:26;
 }
+.ff-rank-locations-fill {
+    position:absolute; left:2px; top:168px; width:473px; height:434px; background-color:black;
+}
+.ff-rank-section-header, .ff-rank-scores-fill, .ff-rank-local-fill {
+    position:absolute; left:2px; width:468px;
+}
+.ff-rank-section-header { height:25px; background-color:rgb(203,255,255); }
+.ff-rank-scores-fill { background-color:black; }
+.ff-rank-local-fill { background-color:rgb(255,255,0); }
 .ff-rank-right-back {
     width:472px; height:632px; background-image:url('../Artwork/en/race/rank/skin/right_back.png');
     -unity-slice-left:10; -unity-slice-right:10; -unity-slice-top:10; -unity-slice-bottom:23;
@@ -1043,3 +1057,30 @@
 }
 .nanocom-mail-alert--visible { display:flex; }
 .mail-row-unread .mail-row-subject { -unity-font-style:bold; }
+
+.ff-achievement-template, .ff-achievement-empty.ff-achievement-populated { display:none; }
+.ff-achievement-empty {
+    position:absolute; top:40%; left:0; right:0; color:rgb(185,222,239); -unity-text-align:middle-center;
+}
+.ff-achievement-list { flex-grow:1; flex-basis:0; min-height:0; }
+.ff-achievement-row {
+    height:86px; padding:6px 12px; flex-direction:row; align-items:center;
+    border-bottom-width:1px; border-bottom-color:rgb(27,87,113); background-color:rgb(0,30,51); color:white;
+}
+.ff-achievement-icon {
+    width:60px; height:60px; flex-shrink:0; background-color:rgb(2,23,42); border-width:2px;
+    border-color:#12ced3; border-radius:5px; justify-content:center; align-items:center;
+}
+.ff-achievement-icon .ff-achievement-question { color:#12ced3; font-size:26px; -unity-text-align:middle-center; }
+.ff-achievement-has-icon .ff-achievement-question { display:none; }
+.ff-achievement-info { flex-grow:1; flex-basis:0; min-width:0; margin-left:12px; justify-content:center; }
+.ff-achievement-info Label { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.ff-achievement-info .ff-achievement-name { color:#00ffff; font-size:14px; }
+.ff-achievement-info .ff-achievement-description, .ff-achievement-info .ff-achievement-rule {
+    -unity-font-definition:url("../../Fonts/chaletbook-regular-sdf.asset"); font-size:14px;
+}
+.ff-achievement-info .ff-achievement-description { height:32px; white-space:normal; -unity-text-align:middle-left; }
+.ff-achievement-info .ff-achievement-rule { color:rgb(154,212,233); }
+.ff-achievement-row .ff-achievement-progress { width:125px; font-size:12px; -unity-text-align:middle-center; }
+.ff-achievement-earned .ff-achievement-progress { color:#ffeb04; }
+.ff-achievement-reset { width:106px; }

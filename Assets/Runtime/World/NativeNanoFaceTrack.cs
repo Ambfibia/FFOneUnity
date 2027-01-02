@@ -28,7 +28,15 @@ namespace FFOne.World
             if (!face || !texture && !previous) return;
             properties ??= new MaterialPropertyBlock();
             face.GetPropertyBlock(properties, 0);
-            if (!previous) previous = properties.GetTexture(MainTexture) ?? face.sharedMaterial.GetTexture(MainTexture);
+            if (!previous)
+            {
+                previous = properties.GetTexture(MainTexture);
+                if (!previous)
+                {
+                    var material = face.sharedMaterial;
+                    if (material) previous = material.GetTexture(MainTexture);
+                }
+            }
             properties.SetTexture(MainTexture, texture ? texture : previous);
             face.SetPropertyBlock(properties, 0);
             if (!texture) previous = null;

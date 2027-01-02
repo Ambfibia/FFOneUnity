@@ -76,6 +76,8 @@
     background-image:url('../Artwork/en/gameplay/speech/freechat_tail.png');
 }
 .world-speech--quest .world-speech-tail { background-image:url('../Artwork/en/gameplay/speech/quick-chat-tail.png'); }
+.world-speech-layer--night .world-speech,
+.world-speech-layer--night .world-speech-tail { -unity-background-image-tint-color:rgb(179,179,179); }
 .world-annotations--hidden { display:none; }
 .hud-portrait { left:7px; top:-2px; width:54px; height:60px; }
 .ff-active-nano-track { position:absolute; left:18px; top:19px; width:104px; height:4px; }
@@ -178,26 +180,24 @@
     position:absolute; left:-21px; top:7px; width:119px; height:24px;
     background-image:url('../Artwork/en/gameplay/minimap/pingbar_bg.png');
 }
-.ff-clock-rail {
+.ff-clock-signal {
     position:absolute; left:7px; top:7px; width:13px; height:11px;
-    background-image:url('../Artwork/en/gameplay/minimap/pingbar_3.png');
-    -unity-background-image-tint-color:rgba(255,255,255,0.28);
+    flex-direction:row; align-items:flex-end; justify-content:space-between;
 }
-.ff-clock-signal { width:13px; height:11px; overflow:hidden; }
-.ff-clock-bars {
-    position:absolute; left:0; top:0; width:13px; height:11px;
-    background-image:url('../Artwork/en/gameplay/minimap/pingbar_3.png');
-}
+.ff-clock-bar { width:3px; background-color:#00FFFF; }
+.ff-clock-bar--short { height:5px; }
+.ff-clock-bar--medium { height:8px; }
+.ff-clock-bar--tall { height:11px; }
+.ff-clock-empty > .ff-clock-bar,
+.ff-clock-slow > .ff-clock-bar--medium,
+.ff-clock-slow > .ff-clock-bar--tall,
+.ff-clock-fair > .ff-clock-bar--tall { background-color:rgba(0,255,255,.28); }
 .ff-minimap-clock .ff-clock-time {
     position:absolute; left:23px; top:2px; height:20px;
     color:rgb(196,204,209);
     -unity-font-definition:url('../../Fonts/chaletbook-regular-sdf.asset');
     font-size:12px; -unity-text-align:middle-left;
 }
-
-.ff-clock-signal.ff-clock-fair { width:8px; }
-.ff-clock-signal.ff-clock-slow { width:3px; }
-.ff-clock-signal.ff-clock-empty { width:0; }
 
 .ff-minimap { position:absolute; top:-4px; left:0; width:187px; height:183px; }
 .ff-minimap-face { position:absolute; top:0; left:0; width:187px; height:183px; }
@@ -220,4 +220,19 @@
 .ff-compass-axis { position:absolute; left:122px; top:0; bottom:0; width:2px; background-color:rgba(255,230,59,.8); }
 .ff-compass-icons { position:absolute; left:0; top:0; right:0; bottom:0; }
 .ff-compass-icon { position:absolute; width:16px; height:15px; left:0; top:0; }
-.ff-compass-secondary { opacity:0.6; width:12px; height:12px; top:2px; left:2px; }
+
+.ff-achievement-toast {
+    display:none; position:absolute; top:186px; right:8px; width:298px; height:46px;
+    flex-direction:row; align-items:center; padding:0 10px 0 6px; border-radius:6px;
+    background-color:rgba(1,28,53,.94); border-width:1px; border-color:rgb(21,114,155);
+}
+.ff-achievement-toast .ff-achievement-icon { width:38px; height:38px; }
+.ff-achievement-toast .ff-achievement-info { margin-left:8px; }
+.ff-achievement-toast .ff-achievement-unlocked { color:#ffeb04; font-size:12px; }
+.ff-achievement-toast .ff-achievement-name { color:#00ffff; font-size:14px; }
+.ff-achievement-visible .ff-achievement-toast { display:flex; }
+.ff-achievement-visible .ff-current-objective { top:238px; }
+.ff-achievement-visible .ff-race-hud { top:270px; }
+.ff-map-collapsed .ff-achievement-toast { top:132px; }
+.ff-map-collapsed.ff-achievement-visible .ff-current-objective { top:184px; }
+.ff-map-collapsed.ff-achievement-visible .ff-race-hud { top:211px; }

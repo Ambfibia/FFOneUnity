@@ -113,14 +113,21 @@ namespace FFOne.Editor
                 if (!pixels.Any(pixel => pixel.a > 0))
                     throw new InvalidOperationException("Модель вне кадра. Проверьте сдвиг и масштаб.");
                 if (frame.Outline > 0) Outline(pixels, frame.Outline, frame.Ink);
-                var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+                var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
+                try
                 {
-                    name = appearance == null ? prefab.name : $"HNPC_{appearance["index"]}",
-                    hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp
-                };
-                texture.SetPixels32(pixels);
-                texture.Apply();
-                return texture;
+                    texture.name = appearance == null ? prefab.name : $"HNPC_{appearance["index"]}";
+                    texture.hideFlags = HideFlags.HideAndDontSave;
+                    texture.wrapMode = TextureWrapMode.Clamp;
+                    texture.SetPixels32(pixels);
+                    texture.Apply();
+                    return texture;
+                }
+                catch
+                {
+                    Object.DestroyImmediate(texture);
+                    throw;
+                }
             }
             finally
             {
@@ -139,14 +146,16 @@ namespace FFOne.Editor
             {
                 var stand = animation.Cast<AnimationState>().FirstOrDefault(state =>
                     string.Equals(state.name, "stand1", StringComparison.OrdinalIgnoreCase));
-                (stand?.clip ?? animation.clip)?.SampleAnimation(animation.gameObject, 0);
+                var clip = stand != null ? stand.clip : null;
+                if (!clip) clip = animation.clip;
+                if (clip) clip.SampleAnimation(animation.gameObject, 0);
                 animation.enabled = false;
             }
             foreach (var animator in model.GetComponentsInChildren<Animator>())
             {
                 var clips = NpcPreview.Motions(animator);
-                var clip = clips.FirstOrDefault(c => c.name.StartsWith("stand1", StringComparison.OrdinalIgnoreCase)) ??
-                    clips.FirstOrDefault(c => c.name.StartsWith("idle", StringComparison.OrdinalIgnoreCase));
+                var clip = clips.FirstOrDefault(c => c.name.StartsWith("stand1", StringComparison.OrdinalIgnoreCase));
+                if (!clip) clip = clips.FirstOrDefault(c => c.name.StartsWith("idle", StringComparison.OrdinalIgnoreCase));
                 animator.fireEvents = false;
                 animator.enabled = false;
                 if (clip) clip.SampleAnimation(animator.gameObject, 0);

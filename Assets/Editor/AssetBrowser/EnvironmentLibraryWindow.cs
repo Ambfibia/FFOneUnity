@@ -61,7 +61,8 @@ namespace FFOne.Editor
                         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(string.IsNullOrEmpty(entry.AssemblyGuid) ? entry.PrefabGuid : entry.AssemblyGuid));
                         using (new EditorGUILayout.VerticalScope("box", GUILayout.Width(148)))
                         {
-                            var texture = prefab ? AssetPreview.GetAssetPreview(prefab) ?? AssetPreview.GetMiniThumbnail(prefab) : null;
+                            var texture = prefab ? AssetPreview.GetAssetPreview(prefab) : null;
+                            if (prefab && !texture) texture = AssetPreview.GetMiniThumbnail(prefab);
                             if (GUILayout.Button(new GUIContent(texture, entry.Name), GUILayout.Width(138), GUILayout.Height(100))) selected = entry;
                             var rect = GUILayoutUtility.GetLastRect();
                             if (prefab && Event.current.type == EventType.MouseDrag && rect.Contains(Event.current.mousePosition))

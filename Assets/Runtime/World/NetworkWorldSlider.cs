@@ -1,8 +1,6 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using FFOne.Content;
 using FFOne.Network;
 using UnityEngine;
 
@@ -10,26 +8,21 @@ namespace FFOne.World
 {
     public sealed partial class NetworkWorldEntities
     {
-        IEnumerator LoadSlider((WorldEntityKind, int) key, NetworkEntityView view)
+        bool BindSliderModel(NetworkEntityView view, GameObject model)
         {
-            view.LoadingModel = true;
-            var request = NativeModelAssets.LoadAsync(ProtocolSlider.Model); requests[key] = request;
-            yield return request;
-            if (!views.TryGetValue(key, out var current) || current != view) yield break;
-            view.LoadingModel = false;
-            if (!(request.asset is GameObject prefab)) { ContentFailure("Slider model cannot load."); yield break; }
-            var model = Instantiate(prefab, view.transform, false);
-            view.LegacyAnimation = model.GetComponentInChildren<Animation>(); view.Animate("stand1");
             var node = model.GetComponentsInChildren<Transform>(true).SingleOrDefault(t => t.name == "collision");
-            if (!node) { ContentFailure("Slider source collision node is missing."); yield break; }
+            if (!node) { ContentFailure("Slider source collision node is missing."); return false; }
             // The editable vehicle prefab owns its standard Unity colliders,
             // including their embedded mesh. No separate collision GLB is loaded.
             var colliders = node.GetComponentsInChildren<MeshCollider>(true);
             if (colliders.Length == 0 || colliders.Any(c => !c.sharedMesh || !c.enabled || c.isTrigger || c.convex))
-            { ContentFailure("Slider native Unity collision is missing or invalid."); yield break; }
+            { ContentFailure("Slider native Unity collision is missing or invalid."); return false; }
+            view.LegacyAnimation = model.GetComponentInChildren<Animation>();
+            view.Animate("stand1");
             // Network interest begins at a cell boundary. Fade only the visuals so the deck
             // can support a passenger immediately, even when loading into a moving bus.
             view.FadeModel(true);
+            return true;
         }
     }
 
@@ -92,7 +85,7 @@ namespace FFOne.World
             // An animated chassis or world platform can move independently of
             // the actor transforms synchronized by NetworkWorldEntities.
             if (!carrier || carrier.IsNpc) Physics.SyncTransforms();
-            if (!carrier) return motor.Move(delta);
+            if (!carrier) return NativePlayerMotor.MovePlayer(motor, delta, VehicleBody());
 
             // NetworkWorldEntities has already placed the vehicle at the end of
             // the step. Sweep through its own geometry, then restore the deck
@@ -106,7 +99,7 @@ namespace FFOne.World
                     Physics.IgnoreCollision(motor, part);
                     ignoredForCarry.Add(part);
                 }
-                return motor.Move(delta);
+                return NativePlayerMotor.MovePlayer(motor, delta, VehicleBody());
             }
             finally
             {
@@ -156,9 +149,13 @@ namespace FFOne.World
             // Cars and trucks are NPCs with a solid mesh under the animated
             // chassis. Keep that local anchor without sending a bus ID for an NPC.
             bool chassis = platform && platform.IsNpc && !platform.Entity.Hidden && surface is MeshCollider;
-            if (!chassis && platform?.Entity?.Kind != WorldEntityKind.Transportation) platform = null;
-            var next = chassis ? surface.transform : platform ? platform.transform :
-                surface.GetComponentInParent<MovingWorldPlatform>()?.transform;
+            if (!chassis && (!platform || platform.Entity?.Kind != WorldEntityKind.Transportation)) platform = null;
+            var next = chassis ? surface.transform : platform ? platform.transform : null;
+            if (!next)
+            {
+                var moving = surface.GetComponentInParent<MovingWorldPlatform>();
+                if (moving) next = moving.transform;
+            }
             if (!next) return;
             supportSurface = surface;
             if (next != support)

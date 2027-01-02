@@ -30,6 +30,23 @@ namespace FFOne.Tests
             Assert.That(PlayerSettings.GetGraphicsAPIs(BuildTarget.StandaloneWindows64), Does.Contain(GraphicsDeviceType.Vulkan));
         }
 
+        [TestCase("Assets/World/Settings/RenderPipeline.asset")]
+        [TestCase("Assets/Settings/Rendering/PC_RPAsset.asset")]
+        public void DesktopPipelinesOwnBothTemporalUpscalerSettings(string path)
+        {
+            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
+            // The registry can omit unsupported devices on a build machine.
+            // Check the serialized data independently of this GPU.
+            void Check<T>(string id) where T : UpscalerOptions
+            {
+                var options = pipeline.upscalerOptions.SingleOrDefault(o => o && o.upscalerId == id);
+                Assert.That(options, Is.TypeOf<T>(), id);
+                Assert.That(AssetDatabase.GetAssetPath(options), Is.EqualTo(path), id);
+            }
+            Check<FSR3Options>(FSR3IUpscaler.registeredId);
+            Check<DLSSOptions>(DLSSIUpscaler.registeredId);
+        }
+
         [TestCase("Assets/World/Settings/Renderer.asset")]
         [TestCase("Assets/Settings/Rendering/PC_Renderer.asset")]
         [TestCase("Assets/Settings/Rendering/Mobile_Renderer.asset")]
@@ -144,13 +161,9 @@ namespace FFOne.Tests
                 Object.DestroyImmediate(pixels);
                 Object.DestroyImmediate(material);
                 Object.DestroyImmediate(root);
-                if (profile)
-                {
-                    foreach (var component in profile.components) Object.DestroyImmediate(component);
-                    Object.DestroyImmediate(profile);
-                }
                 ShaderUtil.allowAsyncCompilation = asynchronous;
             }
+            Assert.False(profile);
         }
     }
 }

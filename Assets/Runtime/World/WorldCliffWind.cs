@@ -20,10 +20,15 @@ namespace FFOne.World
         const float HighestSeaLevel = -90, MinimumDrop = 16;
         const float Heading = 47.5f, Spread = 22.5f;
         const float Spacing = 12, Radius = 52, SampleStep = 4;
+        const float MinimumDistance = 2000 * .01f; // Server coordinates are centimetres.
+        internal const int WeatherLanes = 7;
         const int Segments = 28;
         readonly WorldCastBuffer hits = new();
         readonly List<Gust> gusts = new();
         readonly WorldWind windField = new();
+        internal Vector3 PlayerDrift => windField.PlayerDrift;
+        CharacterLocations.Location district;
+        string settingsDirectory;
         float overrideUntil;
         int overrideStrength;
 
@@ -32,7 +37,9 @@ namespace FFOne.World
             overrideStrength = strength;
             overrideUntil = Time.realtimeSinceStartup + 60;
         }
-        bool usingWeather;
+        enum WindMode { Off, Sheltered, Coastal, Weather }
+        WindMode mode;
+        int map;
         float ribbonFade;
         readonly List<Vector3> vertices = new();
         readonly List<Color32> colors = new();
@@ -50,9 +57,10 @@ namespace FFOne.World
         void Awake()
         {
             stream = GetComponent<WorldStreamer>();
+            settingsDirectory = System.IO.Path.GetDirectoryName(Application.dataPath);
             var root = new GameObject("Cliff wind");
+            mesh = GeneratedRenderResources.For(root).Own(new Mesh { name = "Wind ribbons" });
             root.transform.SetParent(transform, false);
-            mesh = new Mesh { name = "Wind ribbons" };
             mesh.MarkDynamic();
             root.AddComponent<MeshFilter>().sharedMesh = mesh;
             ribbons = root.AddComponent<MeshRenderer>();
@@ -70,28 +78,31 @@ namespace FFOne.World
 
         void LateUpdate()
         {
+            if (!stream || !stream.isActiveAndEnabled || !stream.View || stream.Tutorial || !string.IsNullOrEmpty(stream.LastError))
+            {
+                if (mode != WindMode.Off) Clear(suspendWeather: stream && !stream.Tutorial);
+                return;
+            }
             var anchor = stream.Anchor;
             if (view != stream.View)
             {
                 view = stream.View;
                 projection = view ? view.GetComponent<WorldCameraProjection>() : null;
             }
-            bool weather = Time.realtimeSinceStartup < overrideUntil ||
-                stream.WindEnabled && !(projection && projection.IsCave(anchor));
-            if (usingWeather != weather) Clear();
-            if (!stream.isActiveAndEnabled || !stream.View || stream.Tutorial || !string.IsNullOrEmpty(stream.LastError) ||
-                !weather && RetrobutionMapLayout.Zone(stream.MapNumber, anchor) != RetrobutionMapLayout.Future)
+            var next = ModeAt(stream.MapNumber, anchor);
+            if (mode != next || map != stream.MapNumber)
             {
-                if (version != -1 || usingWeather) Clear();
-                return;
+                Clear();
+                map = stream.MapNumber;
+                mode = next;
+                if (mode == WindMode.Sheltered) windField.Shelter();
             }
-
-            if (weather)
+            if (mode == WindMode.Weather)
             {
-                usingWeather = true;
                 DrawWeather(anchor, stream.View.transform.position);
                 return;
             }
+            if (mode != WindMode.Coastal) return;
 
             if (version != stream.PresentedVersion || (sampled - anchor).sqrMagnitude >= SampleStep * SampleStep)
                 SampleWater(anchor);
@@ -99,12 +110,46 @@ namespace FFOne.World
             UpdateGusts(anchor, stream.View.transform.position);
         }
 
+        WindMode ModeAt(int mapNumber, Vector3 anchor)
+        {
+            // Check shelter before either the admin override or the Future's coastal fallback.
+            bool outdoors = mapNumber == 0 ? !CharacterLocations.InInteriorBlock(anchor) :
+                WorldTravelCatalog.Load().InfectedZones.ContainsKey(mapNumber);
+            if (outdoors && stream.SurfaceAt(anchor)?.HasTerrainOverhead(anchor) == true) outdoors = false;
+            if (!(projection ? projection.AllowsWind(mapNumber, anchor, outdoors) : outdoors)) return WindMode.Sheltered;
+            if (stream.WindEnabled || Time.realtimeSinceStartup < overrideUntil) return WindMode.Weather;
+            return RetrobutionMapLayout.Zone(mapNumber, anchor) == RetrobutionMapLayout.Future
+                ? WindMode.Coastal : WindMode.Off;
+        }
+
+        internal void ApplyDistribution(CharacterLocations.Location place, WindDistribution distribution)
+        {
+            if (place.Key == district?.Key) windField.SetDistribution(distribution);
+        }
+
+        void UpdateDistrict(Vector3 anchor)
+        {
+            if (district != null && (map != 0 || district.Bounds.Contains(new Vector2(anchor.x, anchor.z)))) return;
+            var previous = district;
+            district = WindDistribution.Resolve(map, anchor);
+            if (previous?.Key == district?.Key) return;
+            if (district == null)
+            {
+                windField.SetDistribution(WindDistribution.Default);
+                return;
+            }
+            string path = WindDistribution.FilePath(settingsDirectory, district);
+            windField.SetDistribution(WindDistribution.Load(path, out var error));
+            if (error != null) Debug.LogWarning($"Wind settings {path}: {error}");
+        }
+
         void DrawWeather(Vector3 anchor, Vector3 eye)
         {
+            UpdateDistrict(anchor);
             int? command = Time.realtimeSinceStartup < overrideUntil ? overrideStrength : null;
             float gain = windField.Advance(WorldSimulationClock.Seconds, Time.deltaTime, wind ? wind.length : 0, command);
             SetVolume(gain);
-            ribbonFade = Mathf.MoveTowards(ribbonFade, windField.ShowRibbons ? 1 : 0, Time.deltaTime * 2);
+            ribbonFade = windField.CanGust ? Mathf.MoveTowards(ribbonFade, windField.ShowRibbons ? 1 : 0, Time.deltaTime * 2) : 0;
             if (ribbonFade <= 0 || !ribbon || stream.ParticleQuality < 2)
             {
                 ribbons.enabled = false;
@@ -114,16 +159,9 @@ namespace FFOne.World
             vertices.Clear();
             colors.Clear();
             triangles.Clear();
-            float yaw = windField.Heading;
-            var rotation = Quaternion.Euler(0, yaw, 0);
-            // Stagger the strokes across world-space lanes. Their speed, not
-            // the player's motion or the frame rate, advances the wave.
-            for (int i = 0; i < 7; i++)
-            {
-                float seed = Mathf.Repeat(i * .618f, 1);
-                var center = anchor + rotation * new Vector3((i - 3) * 1.8f, 1 + 3 * seed, 0);
-                DrawGust(new Gust(center, seed, yaw, 4), eye, ribbonFade);
-            }
+            float heading = windField.Heading;
+            for (int i = 0; i < WeatherLanes; i++)
+                DrawGust(Gust.Weather(anchor, heading, i), anchor, eye, ribbonFade);
             UploadRibbons();
         }
 
@@ -141,7 +179,7 @@ namespace FFOne.World
                 nearest = Mathf.Min(nearest, distance);
                 if (!draw || distance >= Radius) continue;
                 float fade = Mathf.InverseLerp(Radius, Radius - 16, distance) * Mathf.InverseLerp(3, 10, offset.y);
-                DrawGust(gust, eye, fade);
+                DrawGust(gust, anchor, eye, fade);
             }
             UploadRibbons();
             UpdateSound(Mathf.InverseLerp(43, 21, nearest));
@@ -221,17 +259,36 @@ namespace FFOne.World
         internal readonly struct Gust
         {
             public readonly Vector3 Center, Side;
-            public readonly float Seed;
+            public readonly float Seed, PeakOpacity;
             readonly Vector3 reach;
 
-            public Gust(Vector3 center, float seed, float heading = Heading, float spread = Spread)
+            internal static Gust Weather(Vector3 anchor, float heading, int lane)
+            {
+                float seed = Mathf.Repeat(lane * .618f, 1);
+                var radial = Quaternion.Euler(0, lane * (360f / WeatherLanes), 0) * Vector3.forward;
+                var center = anchor + radial * (MinimumDistance + 16 + 4 * seed) + Vector3.up * (1 + 3 * seed);
+                return new Gust(center, seed, heading, 4, peakOpacity: .3f);
+            }
+
+            public Gust(Vector3 center, float seed, float heading = Heading, float spread = Spread, float peakOpacity = .72f)
             {
                 Center = center;
                 Seed = seed;
+                PeakOpacity = peakOpacity;
                 float yaw = heading + (2 * seed - 1) * spread;
                 var rotation = Quaternion.Euler(0, yaw, 0);
                 reach = rotation * Vector3.forward * (7 + 4 * Mathf.Repeat(seed * 13, 1));
                 Side = rotation * Vector3.right;
+            }
+
+            internal float ProximityFade(Vector3 anchor)
+            {
+                // Reserve the entire swept ribbon, including the 1.25 m wave,
+                // the second stroke's .42 m offset and both strokes' width.
+                var offset = anchor - Center;
+                offset.y = 0;
+                float clearance = offset.magnitude - reach.magnitude - 2;
+                return Mathf.InverseLerp(MinimumDistance, MinimumDistance + 3, clearance);
             }
 
             public Vector3 Point(float t)
@@ -243,14 +300,16 @@ namespace FFOne.World
             }
         }
 
-        void DrawGust(Gust gust, Vector3 eye, float fade)
+        void DrawGust(Gust gust, Vector3 anchor, Vector3 eye, float fade)
         {
-            float time = usingWeather ? windField.Phase * .42f : WorldSimulationClock.Seconds;
+            float opacity = gust.PeakOpacity * fade * gust.ProximityFade(anchor);
+            if (opacity <= 0) return;
+            float time = mode == WindMode.Weather ? windField.Phase * .42f : WorldSimulationClock.Seconds;
             float phase = Mathf.Repeat(time + 13 * gust.Seed, 3.8f + gust.Seed * 2);
             float head = phase / (2 + gust.Seed);
-            if (head >= 1.6f || fade <= 0) return;
-            Stroke(gust, eye, head, .6f, .12f, .72f * fade, Vector3.zero);
-            Stroke(gust, eye, head - .09f, .35f, .06f, .45f * fade, gust.Side * .42f - Vector3.up * .36f);
+            if (head >= 1.6f) return;
+            Stroke(gust, eye, head, .6f, .12f, opacity, Vector3.zero);
+            Stroke(gust, eye, head - .09f, .35f, .06f, .625f * opacity, gust.Side * .42f - Vector3.up * .36f);
         }
 
         void Stroke(Gust gust, Vector3 eye, float head, float length, float width, float opacity, Vector3 offset)
@@ -283,31 +342,35 @@ namespace FFOne.World
             }
         }
 
-        void Clear()
+        void Clear(bool suspendWeather = false)
         {
-            usingWeather = false;
-            windField.Stop();
+            // Losing the camera during a reload does not start a new forecast.
+            // Recheck map, shelter and district on the first frame back.
+            if (suspendWeather && mode == WindMode.Weather)
+                windField.Suspend();
+            else
+            {
+                mode = WindMode.Off;
+                district = null;
+                windField.SetDistribution(WindDistribution.Default);
+                windField.Stop();
+            }
             ribbonFade = 0;
             version = -1;
             exposure = 0;
             gusts.Clear();
             if (ribbons) ribbons.enabled = false;
-            if (source)
+            if (source && (source.isPlaying || source.volume > 0))
             {
                 source.Stop();
                 source.volume = 0;
             }
         }
 
-        void OnDisable()
-        {
-            overrideUntil = 0;
-            Clear();
-        }
+        void OnDisable() => Clear(suspendWeather: true);
 
         void OnDestroy()
         {
-            if (mesh) CoreUtils.Destroy(mesh);
             if (ribbons && gameObject.scene.isLoaded) CoreUtils.Destroy(ribbons.gameObject);
         }
     }

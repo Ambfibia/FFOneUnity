@@ -73,7 +73,8 @@ namespace FFOne.Editor
                 var prefab=AssetDatabase.LoadAssetAtPath<GameObject>(entry);
                 using(new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
                 {
-                    var preview=prefab ? AssetPreview.GetAssetPreview(prefab) ?? AssetPreview.GetMiniThumbnail(prefab) : null;
+                    var preview = prefab ? AssetPreview.GetAssetPreview(prefab) : null;
+                    if (prefab && !preview) preview = AssetPreview.GetMiniThumbnail(prefab);
                     Rect image=GUILayoutUtility.GetRect(64,64,GUILayout.Width(64));
                     if(preview)GUI.DrawTexture(image,preview,ScaleMode.ScaleToFit);
                     string owner=entry.Replace("Assets/","").Replace("/Prefabs/"," / ");

@@ -33,6 +33,224 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
+        public IEnumerator InterruptedDepartureDestroysOnlyTheOldPlayer()
+        {
+            yield return new EnterPlayMode();
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+
+            owner = new GameObject("Remote player departure");
+            var replicas = owner.AddComponent<NetworkWorldEntities>();
+            replicas.Begin(7, null);
+            const int id = 52;
+            var character = OverworldCharacter();
+            var appearance = new byte[76];
+            Protocol0104.WriteAppearance(appearance, character.Style);
+            var entry = new byte[232];
+            Protocol0104.Write32(entry, 0, id);
+            appearance.CopyTo(entry, 4);
+            Protocol0104.Write64(entry, 4, character.Uid);
+            Protocol0104.Write32(entry, 88, 100);
+            for (int i = 0; i < character.Equipment.Length; i++)
+                ProtocolServices.WriteItem(entry, 112 + i * 12, character.Equipment[i]);
+
+            replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerEnter, entry));
+            foreach (bool disableComponent in new[] { false, true })
+            {
+                var departing = replicas.FindActor(WorldEntityKind.Player, id);
+                float deadline = Time.realtimeSinceStartup + 60;
+                while (departing.LoadingModel)
+                {
+                    Assert.Less(Time.realtimeSinceStartup, deadline);
+                    yield return null;
+                }
+                Assert.IsEmpty(replicas.ContentFailures);
+                Assert.IsTrue(departing.Avatar.IsReady);
+                float fadeIn = Time.time + .4f;
+                while (Time.time < fadeIn) yield return null;
+
+                // The same interruption while still in interest cancels the companion load
+                // and resumes the current player instead of retiring the view.
+                replicas.Receive(new ProtocolFrame(ProtocolGameplay.NanoActiveBroadcast,
+                    ProtocolTravel.Words(id, 1, 55, 0, 0)));
+                Assert.IsTrue(departing.Nano.ModelPending);
+                departing.enabled = false;
+                Assert.IsFalse(departing.Nano.ModelPending);
+                yield return null;
+                Assert.IsTrue(departing);
+                Assert.IsFalse(departing.Nano.Model);
+                departing.enabled = true;
+                Assert.AreEqual(1, departing.Nano.NanoId);
+                Assert.IsTrue(departing.Nano.ModelPending);
+
+                var oldRoot = departing.gameObject;
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerLeave, ProtocolTravel.Words(id, 0)));
+                Assert.IsTrue(departing.isActiveAndEnabled);
+                Assert.IsEmpty(replicas.Actors);
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.PlayerEnter, entry));
+                var replacement = replicas.FindActor(WorldEntityKind.Player, id);
+                if (disableComponent)
+                {
+                    departing.enabled = false;
+                    departing.enabled = true;
+                }
+                else
+                {
+                    oldRoot.SetActive(false);
+                    oldRoot.SetActive(true);
+                }
+                yield return null;
+                Assert.IsFalse(oldRoot);
+                Assert.IsTrue(replacement && replacement.isActiveAndEnabled);
+                Assert.AreSame(replacement, replicas.Actors.Single());
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DisabledNpcAppliesOnlyTheLatestSnapshotWhenReactivated()
+        {
+            yield return new EnterPlayMode();
+            owner = new GameObject("Paused NPC presentation");
+            var replicas = owner.AddComponent<NetworkWorldEntities>();
+            replicas.Begin(7, null);
+            const int id = 569;
+            replicas.Receive(new ProtocolFrame(ProtocolWorld.NpcEnter,
+                ProtocolTravel.Words(id, 1386, 100, 0, 130715, 223861, -16066, 0, 0)));
+            var actor = replicas.FindNpc(id);
+            var surface = actor.gameObject.AddComponent<MeshRenderer>();
+            var initial = actor.transform.position;
+            void Move(int x) => replicas.Receive(new ProtocolFrame(ProtocolWorld.NpcMove,
+                ProtocolTravel.Words(id, x, 223861, -16066, 200, 0)));
+
+            // An in-flight correction would snap in Update even with a zero frame delta.
+            Move(135715);
+            actor.enabled = false;
+            Move(136715);
+            Move(137715);
+            replicas.Receive(new ProtocolFrame(0x3100013c,
+                ProtocolTravel.Words(id, 1, System.BitConverter.SingleToInt32Bits(1.5f))));
+            yield return null;
+            Assert.IsFalse(actor.LoadingModel);
+            Assert.AreEqual(137715, actor.Entity.X);
+            Assert.IsTrue(actor.Entity.Hidden);
+            Assert.AreEqual(initial, actor.transform.position);
+            Assert.AreEqual(Vector3.one, actor.transform.localScale);
+            Assert.IsTrue(surface.enabled);
+
+            actor.enabled = true;
+            var expected = WorldCoordinates.FromServer(137715, 223861, -16066);
+            Assert.AreEqual(expected, actor.transform.position);
+            Assert.AreEqual(expected, actor.Destination);
+            Assert.AreEqual(Vector3.one * 1.5f, actor.transform.localScale);
+            Assert.IsFalse(surface.enabled);
+            Assert.IsTrue(actor.LoadingModel);
+
+            actor.gameObject.SetActive(false);
+            Move(138715);
+            Assert.AreEqual(expected, actor.transform.position);
+            actor.gameObject.SetActive(true);
+            Assert.AreEqual(WorldCoordinates.FromServer(138715, 223861, -16066), actor.transform.position);
+            Assert.AreSame(actor, replicas.FindNpc(id));
+            Assert.IsEmpty(replicas.ContentFailures);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyingAnNpcDuringLoadRetiresOnlyItsView()
+        {
+            yield return new EnterPlayMode();
+            var root = new GameObject("NPC lifetime");
+            try
+            {
+                var replicas = root.AddComponent<NetworkWorldEntities>();
+                replicas.Begin(7, null);
+                const int id = 569;
+                replicas.Receive(new ProtocolFrame(ProtocolWorld.NpcEnter,
+                    ProtocolTravel.Words(id, 1386, 100, 0, 130715, 223861, -16066, 0, 0)));
+                var actor = replicas.FindNpc(id);
+                Assert.IsTrue(actor && actor.LoadingModel);
+
+                Object.DestroyImmediate(actor.gameObject);
+                yield return null;
+                Assert.IsEmpty(replicas.Actors);
+                Assert.IsNull(replicas.FindNpc(id));
+                Assert.IsTrue(replicas.Session.TryGet(WorldEntityKind.Npc, id, out _));
+                Assert.IsEmpty(replicas.ContentFailures);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [UnityTest]
+        public IEnumerator NpcAndTransportModelsResumeOnceAfterReactivation()
+        {
+            yield return new EnterPlayMode();
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+
+            owner = new GameObject("Network model lifetime");
+            var replicas = owner.AddComponent<NetworkWorldEntities>();
+            replicas.Begin(7, null);
+            void EnterNpc(int id, int type) => replicas.Receive(new ProtocolFrame(ProtocolWorld.NpcEnter,
+                ProtocolTravel.Words(id, type, 100, 0, 130715, 223861, -16066, 0, 0)));
+
+            EnterNpc(77, 646);
+            var retired = replicas.FindNpc(77);
+            Assert.IsTrue(retired.LoadingModel);
+            EnterNpc(77, 646);
+            var human = replicas.FindNpc(77);
+            Assert.AreNotSame(retired, human);
+            Assert.IsFalse(retired.LoadingModel);
+
+            EnterNpc(569, 1386);
+            var recall = replicas.FindNpc(569);
+            replicas.Receive(new ProtocolFrame(ProtocolSlider.Enter, ProtocolTravel.Words(3, 23, 1, 334990, 333162, -5723)));
+            var bus = replicas.FindActor(WorldEntityKind.Transportation, 23);
+            Assert.IsTrue(human.LoadingModel && recall.LoadingModel && bus.LoadingModel);
+
+            human.enabled = false;
+            recall.gameObject.SetActive(false);
+            bus.gameObject.SetActive(false);
+            Assert.IsFalse(replicas.ModelsPending);
+            yield return null;
+            Assert.IsFalse(human.Avatar.IsReady);
+            Assert.IsFalse(recall.GetComponent<RecallPointPresentation>());
+            Assert.IsEmpty(bus.GetComponentsInChildren<MeshCollider>(true));
+
+            human.enabled = true;
+            recall.gameObject.SetActive(true);
+            bus.gameObject.SetActive(true);
+            Assert.IsTrue(human.LoadingModel && recall.LoadingModel && bus.LoadingModel);
+            owner.SetActive(false);
+            Assert.IsFalse(replicas.ModelsPending);
+            owner.SetActive(true);
+            Assert.IsTrue(human.LoadingModel && recall.LoadingModel && bus.LoadingModel);
+            float deadline = Time.realtimeSinceStartup + 60;
+            while (replicas.ModelsPending)
+            {
+                Assert.Less(Time.realtimeSinceStartup, deadline);
+                yield return null;
+            }
+
+            Assert.IsEmpty(replicas.ContentFailures);
+            Assert.IsFalse(replicas.WaitingForAssets);
+            Assert.AreSame(human, replicas.FindNpc(77));
+            Assert.IsTrue(human.Avatar.IsReady);
+            var rig = human.GetComponentsInChildren<Content.NativePlayerAnimator>(true).Single();
+            var marker = recall.GetComponents<RecallPointPresentation>().Single();
+            var deck = bus.GetComponentsInChildren<MeshCollider>(true).Single();
+
+            owner.SetActive(false);
+            owner.SetActive(true);
+            Assert.IsFalse(replicas.ModelsPending);
+            yield return null;
+            Assert.AreSame(rig, human.GetComponentsInChildren<Content.NativePlayerAnimator>(true).Single());
+            Assert.AreSame(marker, recall.GetComponents<RecallPointPresentation>().Single());
+            Assert.AreSame(deck, bus.GetComponentsInChildren<MeshCollider>(true).Single());
+            Assert.IsEmpty(replicas.ContentFailures);
+        }
+
+        [UnityTest]
         public IEnumerator TutorialDexterKeepsHisOwnNanoAcrossCostumesAndSkip()
         {
             yield return new EnterPlayMode();
@@ -314,6 +532,16 @@ namespace FFOne.Tests
                 Assert.That(lamp && lamp.enabled, Is.True);
                 Assert.That(lamp.color, Is.EqualTo(WorldNanoCompanion.NanoLightColor(style)));
                 Assert.That(lamp.shadows, Is.EqualTo(LightShadows.Soft));
+                var properties = new MaterialPropertyBlock();
+                var meshes = nano.Model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                Assert.IsNotEmpty(meshes);
+                foreach (var mesh in meshes)
+                {
+                    Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.Off, mesh.shadowCastingMode);
+                    mesh.GetPropertyBlock(properties, 0);
+                    Assert.AreEqual(1f, properties.GetFloat("_SelfLit"), mesh.name);
+                    Assert.AreEqual(0f, mesh.sharedMaterial.GetFloat("_SelfLit"), "The original material stays unchanged.");
+                }
                 SaveFrame("cave-nano-" + id);
                 if (id == 2 && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
                     CheckPlayerShadow(world.View, world.Player, nano.Model.transform);
@@ -682,6 +910,60 @@ namespace FFOne.Tests
             world.Stop();
         }
 
+        static Network.CharacterInfo OverworldCharacter()
+        {
+            var catalog = new CreationCatalog();
+            int Item(string category) => (int)catalog.Choices(category, 1)[0]["value"];
+            return CreationCatalog.Preview(new CharacterCreation {
+                Style = new CharacterStyle { Gender = 1, FaceStyle = Item("face"), HairStyle = Item("hair"), EyeColor = 1 },
+                UpperBodyId = Item("shirt"), LowerBodyId = Item("pants"), FootId = Item("shoes")
+            });
+        }
+
+        [UnityTest]
+        public IEnumerator RideRequestedBeforeActivationAttachesOnceWhenTheRigArrives()
+        {
+            yield return new EnterPlayMode();
+            yield return ExerciseRideAttachments();
+        }
+
+        IEnumerator ExerciseRideAttachments()
+        {
+            var initialization = Content.ContentAssets.InitializeAsync();
+            while (!initialization.IsCompleted) yield return null;
+            initialization.GetAwaiter().GetResult();
+            owner = new GameObject("Ride before avatar activation");
+            var avatar = owner.AddComponent<Content.NativeAvatarPreview>();
+            owner.SetActive(false);
+            avatar.SetZiplinePresentation(true);
+            owner.SetActive(true);
+            avatar.SetZiplinePresentation(true);
+            avatar.Apply(OverworldCharacter());
+            Assert.True(avatar.IsReady, avatar.LastError);
+            yield return WaitForAttachment("Zipline trolley");
+            avatar.SetZiplinePresentation(false);
+            avatar.SetSkywayPresentation(true);
+            avatar.enabled = false;
+            avatar.enabled = true;
+            yield return WaitForAttachment("Monkey Skyway");
+            avatar.SetSkywayPresentation(false);
+            Assert.False(avatar.HasTransportPose);
+
+            IEnumerator WaitForAttachment(string name)
+            {
+                float deadline = Time.realtimeSinceStartup + 20;
+                while (!avatar.GetComponentsInChildren<Transform>().Any(node => node.name == name))
+                {
+                    Assert.Less(Time.realtimeSinceStartup, deadline, name);
+                    yield return null;
+                }
+                yield return null;
+                var attachment = avatar.GetComponentsInChildren<Transform>().Single(node => node.name == name);
+                Assert.IsTrue(attachment.IsChildOf(avatar.PlayerAnimation.transform));
+                Assert.IsNotEmpty(attachment.GetComponentsInChildren<Renderer>());
+            }
+        }
+
         [UnityTest]
         public IEnumerator ImportedOverworldLoadsAtServerPositionAndRestoresPresentation()
         {
@@ -692,12 +974,7 @@ namespace FFOne.Tests
             var initialization = Content.ContentAssets.InitializeAsync();
             while (!initialization.IsCompleted) yield return null;
             initialization.GetAwaiter().GetResult();
-            var catalog = new CreationCatalog();
-            int Item(string category) => (int)catalog.Choices(category, 1)[0]["value"];
-            var character = CreationCatalog.Preview(new CharacterCreation {
-                Style = new CharacterStyle { Gender = 1, FaceStyle = Item("face"), HairStyle = Item("hair"), EyeColor = 1 },
-                UpperBodyId = Item("shirt"), LowerBodyId = Item("pants"), FootId = Item("shoes")
-            });
+            var character = OverworldCharacter();
             var entry = new WorldEntry();
             void Set(string name, int value) => typeof(WorldEntry).GetProperty(name).SetValue(entry, value);
             // Current RustyFusion's authoritative post-tutorial snapshot, captured by the isolated live smoke.
@@ -726,6 +1003,15 @@ namespace FFOne.Tests
             Assert.That(world.Player.position, Is.EqualTo(WorldCoordinates.FromServer(entry.X, entry.Y, entry.Z)));
             Assert.That(world.Player.eulerAngles.y, Is.EqualTo(135).Within(.001f));
             Assert.That(world.MovementEnabled, Is.False, "Loading must not emit gameplay movement before server acknowledgement.");
+            // With no frontend, the camera must consume pending changes on the first active frame.
+            world.enabled = false;
+            world.View.fieldOfView = 15;
+            world.ConfigureCamera(new UI.SettingsPreferences());
+            yield return null;
+            Assert.That(world.View.fieldOfView, Is.EqualTo(15).Within(.001f));
+            world.enabled = true;
+            yield return null;
+            Assert.That(world.View.fieldOfView, Is.GreaterThan(15));
             float deadline = Time.realtimeSinceStartup + 120;
             while (!world.IsReady)
             {
@@ -1012,6 +1298,10 @@ namespace FFOne.Tests
                 TickGrenade();
                 var arc = world.GetComponentsInChildren<LineRenderer>().SingleOrDefault(line => line.name == "Grenade arc");
                 Assert.True(arc && arc.enabled, "A distant pending scene cancelled the held grenade.");
+                Assert.AreEqual(LineTextureMode.Tile, arc.textureMode, "Moving the endpoint must not stretch earlier dashes.");
+                Assert.AreEqual(world.Player.position + Vector3.up * .8f, arc.GetPosition(0));
+                Assert.That(arc.positionCount, Is.InRange(2, GrenadeAimArc.PointCount));
+                Assert.AreNotEqual(arc.GetPosition(arc.positionCount - 2), arc.GetPosition(arc.positionCount - 1));
                 InputState.Change(mouse, new MouseState());
                 TickGrenade();
                 Assert.False(arc.enabled);

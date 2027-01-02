@@ -1,0 +1,17 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="text-row">
+        <ui:VisualElement class="text-icon">
+            <ui:Image class="text-portrait" scale-mode="ScaleToFit" picking-mode="Ignore" />
+            <ui:Label class="text-kind" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement class="text-column text-en">
+            <ui:Label class="author-note text-hidden" enable-rich-text="false" />
+            <ui:TextField class="text-cell" multiline="true" />
+        </ui:VisualElement>
+        <ui:VisualElement class="text-space" />
+        <ui:VisualElement class="text-column text-ru">
+            <ui:Label class="author-note text-hidden" enable-rich-text="false" />
+            <ui:TextField class="text-cell" multiline="true" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

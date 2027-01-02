@@ -157,6 +157,33 @@ namespace FFOne.Tests
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }
+
+        [Test]
+        public void TutorialSceneryRequiresAColliderOnlyForTerrainAndChecksBeforeMovingIt()
+        {
+            var root = new GameObject("Tutorial placement");
+            var data = new TerrainData { heightmapResolution = 33 };
+            try
+            {
+                var scenery = root.AddComponent<TutorialScenery>();
+                scenery.Place();
+                Assert.AreEqual(TutorialScenery.TransformPoint(Vector3.zero), root.transform.position);
+                Assert.IsFalse(root.TryGetComponent<TerrainCollider>(out _));
+
+                root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                var terrain = root.AddComponent<Terrain>();
+                terrain.terrainData = data;
+                Assert.Throws<InvalidOperationException>(() => scenery.Place());
+                Assert.AreEqual(Vector3.zero, root.transform.position);
+                Assert.AreSame(data, terrain.terrainData);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(data);
+            }
+        }
+
         [Test]
         public void ImportedTutorialHasExactTerrainAndCollisionWorld()
         {

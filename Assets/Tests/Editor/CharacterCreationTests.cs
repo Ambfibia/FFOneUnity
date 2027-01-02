@@ -2,15 +2,74 @@ using ContentPaths = FFOne.Content.ContentPaths;
 using System;
 using System.Collections;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using FFOne.Creation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace FFOne.Tests
 {
     public sealed class CharacterCreationTests
     {
+        [Test]
+        public async Task DisablingCreatorCancelsPendingDraftAndUnbindsFrontend()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var host = new GameObject("Character creation lifecycle");
+            using var session = new Network.FusionClient();
+            using var resources = new Content.ContentAssets.Scope();
+            using var operation = new CancellationTokenSource();
+            var token = operation.Token;
+            try
+            {
+                // Supply the frontend's root without starting the login or the introduction.
+                var frontend = host.AddComponent<UI.FrontendController>();
+                typeof(UI.FrontendController).GetProperty(nameof(frontend.Root)).SetValue(frontend, new VisualElement());
+                typeof(UI.FrontendController).GetProperty(nameof(frontend.Session)).SetValue(frontend, session);
+                var creator = host.AddComponent<CharacterCreationController>();
+                LifecycleTest.Invoke(creator, "Awake");
+                void CheckSubscriptions(int expected)
+                {
+                    foreach (string name in new[] { nameof(frontend.CreateCharacterRequested), nameof(frontend.NetworkEventReceived) })
+                    {
+                        var handlers = (Delegate)typeof(UI.FrontendController).GetField(name, flags).GetValue(frontend);
+                        Assert.AreEqual(expected, handlers?.GetInvocationList().Count(d => d.Target is CharacterCreationController owner && owner == creator) ?? 0, name);
+                    }
+                }
+
+                LifecycleTest.Invoke(creator, "OnEnable");
+                CheckSubscriptions(1);
+                var overlay = new VisualElement();
+                frontend.Root.Add(overlay);
+                var type = typeof(CharacterCreationController);
+                type.GetField("overlay", flags).SetValue(creator, overlay);
+                type.GetField("creationAssets", flags).SetValue(creator, resources);
+                type.GetField("creationLifetime", flags).SetValue(creator, operation);
+                type.GetField("busy", flags).SetValue(creator, true);
+                var wait = (Task)type.GetMethod("WaitForDraftAsync", flags).Invoke(creator, new object[] { token });
+                Assert.False(wait.IsCompleted);
+
+                LifecycleTest.Invoke(creator, "OnDisable");
+                CheckSubscriptions(0);
+                Assert.True(token.IsCancellationRequested);
+                Assert.False(creator.IsOpen);
+                Assert.IsNull(overlay.parent);
+                Assert.Throws<ObjectDisposedException>(() => resources.Load<Texture2D>(""));
+                LifecycleTest.Invoke(creator, "OnEnable");
+                CheckSubscriptions(1);
+                await wait;
+                Assert.False(creator.IsOpen);
+                Assert.False((bool)type.GetField("busy", flags).GetValue(creator));
+                LifecycleTest.Invoke(creator, "OnDisable");
+                CheckSubscriptions(0);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(host); }
+        }
+
         [TestCase(30)]
         [TestCase(60)]
         [TestCase(144)]

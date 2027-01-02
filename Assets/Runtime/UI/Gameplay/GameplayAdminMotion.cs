@@ -81,7 +81,7 @@ namespace FFOne.UI
             MotionProfile Profile() => draft.For(walking ? 0 : Item().ItemId);
             float Maximum() => Profile().Get(MotionField.TopSpeed, Item().VehicleSpeed);
             float Default(MotionField field) => MotionProfile.Default(field,
-                field == MotionField.DownhillBonusClasses ? Maximum() : Item().VehicleSpeed, locationDebugWorld?.Preferences);
+                field == MotionField.DownhillBonusClasses ? Maximum() : Item().VehicleSpeed, locationDebugWorld ? locationDebugWorld.Preferences : null);
             string Format(float value, string format = "0.0") => value == -1 ? "-1" :
                 value.ToString(format, CultureInfo.InvariantCulture).Replace('.', language == "ru" ? ',' : '.');
 

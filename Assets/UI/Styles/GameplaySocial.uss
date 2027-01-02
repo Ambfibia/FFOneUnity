@@ -127,7 +127,7 @@
 .buddy-add-cancel { position:absolute; left:40px; top:125px; width:152px; height:27px; font-size:12px; }
 .buddy-add-submit { position:absolute; left:335px; top:125px; width:152px; height:27px; font-size:12px; }
 .buddy-add-window { position:absolute; left:0px; top:0px; width:526px; height:164px; background-image:url("../Artwork/en/character/selection/controls/CSDeleteWindow.png"); -unity-background-scale-mode:stretch-to-fill; }
-.buddy-add-dialog { position:absolute; left:0; top:0; right:0; bottom:0; background-image:url("../Artwork/en/character/selection/controls/CSDeleteBG.png"); -unity-background-scale-mode:stretch-to-fill; -unity-background-image-tint-color:rgba(0,0,0,.75); }
+.buddy-add-dialog { position:absolute; left:0; top:0; right:0; bottom:0; background-color:rgba(0,0,0,.75); }
 .player-name { position:absolute; left:14px; top:14px; width:180px; height:28px; font-size:12px; -unity-text-align:middle-left; }
 /* The close-button socket belongs to the fixed upper right corner of the artwork. */
 .player-menu { position:absolute; left:58%; top:27%; width:240px; height:326px; transform-origin:0 0; background-image:url("../Artwork/en/gameplay/mission/journal/window.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:10; -unity-slice-bottom:10; -unity-slice-right:10; -unity-slice-top:10; }
@@ -176,7 +176,10 @@
 .mentor-card-frame { position:absolute; left:0; top:0; right:0; bottom:0; }
 .mentor-background { position:absolute; left:0px; top:0px; width:1920px; height:1440px; background-image:url("../Artwork/en/Controls/panelback.png"); -unity-background-scale-mode:stretch-to-fill; }
 .mentor-computress-frame { position:absolute; left:12px; top:12px; width:365px; height:110px; background-image:url("../Artwork/en/gameplay/guide/comptress_frame.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:8; -unity-slice-bottom:8; -unity-slice-right:8; -unity-slice-top:8; }
-.mentor-computress-icon-back { position:absolute; left:22px; top:22px; width:64px; height:64px; background-image:url("../Artwork/en/gameplay/guide/ncp_icon_back.png"); -unity-background-scale-mode:stretch-to-fill; -unity-slice-left:4; -unity-slice-bottom:4; -unity-slice-right:4; -unity-slice-top:4; }
+.mentor-computress-icon-back {
+    position:absolute; left:23px; top:23px; width:62px; height:62px;
+    background-color:black; border-width:1px; border-color:#00FFFF;
+}
 .computress-icon { position:absolute; left:22px; top:22px; width:64px; height:64px; background-image:url("../Artwork/en/gameplay/guide/compu_icon.png"); -unity-background-scale-mode:stretch-to-fill; }
 .computress-name { position:absolute; left:92px; top:19px; width:260px; height:15px; font-size:12px; -unity-text-align:middle-left; color:yellow; }
 .mentor-heading { position:absolute; left:397px; right:62px; top:52px; height:30px; font-size:14px; -unity-text-align:middle-center; color:yellow; }

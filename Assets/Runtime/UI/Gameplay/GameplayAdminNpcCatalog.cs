@@ -27,8 +27,9 @@ namespace FFOne.UI
                 Kind = 1;
                 eggType = egg;
                 Role = LocalizationCatalog.Lookup("ui.admin_npc_catalog.egg", language);
-                Name = $"{Role} #{egg}";
-                Search = $"Egg Яйцо {egg}";
+                var definition = NativeWorldShinies.Find(egg);
+                Name = definition?.Name(language) ?? $"{Role} #{egg}";
+                Search = $"Egg Яйцо {egg}\n{definition?.NameEn}\n{definition?.NameRu}";
             }
 
             internal AdminNpcEntry(AdminNpcEntry leader, int group, bool boss, string language)

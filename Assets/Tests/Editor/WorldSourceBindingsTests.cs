@@ -73,8 +73,6 @@ namespace FFOne.Tests
             finally
             {
                 LifecycleTest.Invoke(trigger, "OnDisable");
-                foreach (var owner in root.GetComponentsInChildren<WorldRendererMaterials>())
-                    LifecycleTest.Invoke(owner, "OnDestroy");
                 Assert.False(WorldRaceRing.Loaded.Contains(trigger));
                 Object.DestroyImmediate(root);
             }
@@ -234,6 +232,36 @@ namespace FFOne.Tests
             }
         }
 
+        // Warp 24 and 81 lead to the two versions of Fusion Numbuh Two's lair.
+        [TestCase("map_14_14", 3)]
+        [TestCase("map_15_14", 4)]
+        public void FusionSporeVariantsShareTheSlowerPulseInBothLairs(string tile, int variants)
+        {
+            EnvironmentCellBinding.Read(tile, scene =>
+            {
+                var shells = scene.GetComponentsInChildren<WorldLightRange>(true)
+                    .Where(range => range.Glow).Select(range => range.Glow).ToHashSet();
+                var clips = new HashSet<WorldAnimationClip>();
+                foreach (var animation in scene.GetComponentsInChildren<WorldSceneAnimation>(true))
+                {
+                    foreach (var target in animation.Targets)
+                    foreach (var renderer in WorldObjectRange.RenderersOf(target.Models))
+                    {
+                        if (!shells.Remove(renderer)) continue;
+                        var clip = animation.Clip;
+                        Assert.True(animation.PlayAutomatically);
+                        Assert.True(clip.Materials.Any(curve => curve.Target == target.Slot && curve.Attribute == "_Emission.r"));
+                        clips.Add(clip);
+                    }
+                }
+                Assert.IsEmpty(shells, "All glowing shells must have an emission track.");
+                Assert.AreEqual(variants, clips.Count);
+                foreach (var clip in clips)
+                    Assert.That(clip.Duration / clip.PlaybackSpeed, Is.EqualTo(10).Within(.001f), clip.name);
+                return true;
+            });
+        }
+
         [TestCase("map_04_05", 1)]
         [TestCase("map_06_03", 4)]
         public void MonorailPlatformsCarryTheAnimatedRingPivotsAndCollidersTogether(string tile, int expected)
@@ -305,7 +333,6 @@ namespace FFOne.Tests
                 SetActive(false);
                 foreach (var component in components) component.runInEditMode = true;
                 SetActive(true);
-                foreach (var owner in cell.GetComponentsInChildren<WorldRendererMaterials>(true)) owner.runInEditMode = true;
                 foreach (var playback in cell.GetComponentsInChildren<FFOne.Tutorial.TutorialEffectPlayback>(true))
                     playback.runInEditMode = true;
 
@@ -344,7 +371,7 @@ namespace FFOne.Tests
             Assert.IsTrue(PrefabUtility.IsAnyPrefabInstanceRoot(tree), path);
             CollectionAssert.AreEquivalent(
                 new[] { typeof(Transform), typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider) },
-                tree.GetComponents<Component>().Select(c => c?.GetType()), path);
+                tree.GetComponents<Component>().Select(c => c ? c.GetType() : null), path);
 
             string modelPath = CompleteTrees + "Models/" + name + ".glb";
             var trunk = AssertTreeVisual(tree, modelPath);
@@ -364,7 +391,7 @@ namespace FFOne.Tests
             Assert.AreEqual(0, foliage.childCount, path);
             CollectionAssert.AreEquivalent(
                 new[] { typeof(Transform), typeof(MeshFilter), typeof(MeshRenderer) },
-                foliage.GetComponents<Component>().Select(c => c?.GetType()), path);
+                foliage.GetComponents<Component>().Select(c => c ? c.GetType() : null), path);
             Assert.AreSame(inherited.transform.GetChild(0), PrefabUtility.GetCorrespondingObjectFromSource(foliage), path);
             Assert.AreNotSame(trunk, AssertTreeVisual(foliage.gameObject, modelPath), path);
         }

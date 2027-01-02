@@ -97,7 +97,7 @@ namespace FFOne.Content
             if (operation.Status != AsyncOperationStatus.Succeeded)
                 throw new InvalidOperationException("Unable to initialize Addressables.", operation.OperationException);
             var index = BeginAnimationIndex();
-            if (!index.IsDone) index.WaitForCompletion();
+            if (!index.IsDone) { TraceWait(EmbeddedAnimationCatalog.Catalog); index.WaitForCompletion(); }
             FinishInitialization(index);
         }
         internal static bool Known(string key)
@@ -299,10 +299,11 @@ namespace FFOne.Content
             var handle=Addressables.LoadAssetAsync<T>(key);
             try
             {
-                if (!handle.IsDone) TraceWait(key);
-                var asset=handle.WaitForCompletion();
-                if(handle.Status!=AsyncOperationStatus.Succeeded)throw new InvalidOperationException("Unable to read content address: "+key);
-                return read(asset);
+                // WaitForCompletion also pumps ResourceManager.Update for a completed handle.
+                if (!handle.IsDone) { TraceWait(key); handle.WaitForCompletion(); }
+                if (handle.Status != AsyncOperationStatus.Succeeded)
+                    throw new InvalidOperationException("Unable to read content address: " + key);
+                return read(handle.Result);
             }
             finally { if(handle.IsValid())Addressables.Release(handle); }
         }

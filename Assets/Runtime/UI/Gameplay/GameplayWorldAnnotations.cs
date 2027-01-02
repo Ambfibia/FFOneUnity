@@ -30,6 +30,7 @@ namespace FFOne.UI
             showCombatChat = (bool?)display?["combat_in_chat"] ?? false;
             showBalloons = (bool?)display?["balloon"] ?? true;
             showMinimap = (bool?)display?["minimap"] ?? true;
+            Hud.Compass.SetPriorities(preferences?["compass_priorities"]);
             Hud.Compass.SetVisible((bool?)display?["compass"] ?? false);
             ApplyHudVisibility(display);
             UpdateMinimap();
@@ -53,6 +54,7 @@ namespace FFOne.UI
             }
 
             var state = session.Snapshot;
+            worldAnnotations.ApplyNight(world && world.StreetLampsOn);
             worldAnnotations.Tick(world, blocked, state.PlayerId, state.DisplayName,
                 actorNameRole ??= ActorNameRole, showDebugIds || !blocked && showMyName, showNames, language,
                 !interactionSuspended && prompt == null && gameGuide == null ? ConversationNpcId : null,
@@ -115,7 +117,8 @@ namespace FFOne.UI
 
         string ResolveCombatName(WorldEntityKind kind, int id)
         {
-            var entity = worldAnnotations?.FindActor(kind, id)?.Entity;
+            var actor = worldAnnotations?.FindActor(kind, id);
+            var entity = actor ? actor.Entity : null;
             if (entity == null && socialPeers != null)
                 foreach (var peer in socialPeers())
                     if (peer.Kind == kind && peer.Id == id) { entity = peer; break; }
@@ -203,6 +206,8 @@ namespace FFOne.UI
             if (!showDamage) ClearDamage();
             if (!showSpeech) ClearBubbles(keepGreetings: true);
         }
+
+        internal void ApplyNight(bool night) => bubbleLayer.EnableInClassList("world-speech-layer--night", night);
 
         internal void ShowDamage(CombatHit hit, bool incoming)
         {
@@ -460,7 +465,8 @@ namespace FFOne.UI
             NetworkEntityView target = null, IReadOnlyCollection<ShinyInterest> shinies = null,
             VisualElement conversationPanel = null)
         {
-            if (lastWorld != world || replicaSet != world?.Replicas || world && mapNumber != world.MapNumber)
+            var replicas = world ? world.Replicas : null;
+            if (lastWorld != world || replicaSet != replicas || world && mapNumber != world.MapNumber)
             {
                 if (lastWorld)
                 {
@@ -468,7 +474,7 @@ namespace FFOne.UI
                     ClearBubbles();
                 }
                 lastWorld = world;
-                replicaSet = world?.Replicas;
+                replicaSet = replicas;
                 mapNumber = world ? world.MapNumber : 0;
             }
 
@@ -535,7 +541,7 @@ namespace FFOne.UI
                 bool selfSpeech = mark.Kind == WorldEntityKind.Player && mark.ActorId == localId;
                 var actor = selfSpeech ? null : FindActor(mark.Kind, mark.ActorId);
                 bool visible = selfSpeech || VisibleActor(actor) && (mark.Kind != WorldEntityKind.Npc || actor.Entity.NpcType == mark.NpcType);
-                Vector3 point = selfSpeech ? world.Player.position + Vector3.up * PlayerHeight * .9f
+                Vector3 point = selfSpeech ? world.Player.position + Vector3.up * (PlayerHeight * .9f)
                     : visible ? Head(actor, mark.Kind == WorldEntityKind.Npc ? .8f : .9f) : default;
                 // The menu can open before LateUpdate has cut to the speaker.
                 // Projecting with the previous camera puts the greeting behind the menu.

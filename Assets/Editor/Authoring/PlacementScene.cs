@@ -14,6 +14,12 @@ namespace FFOne.Editor
         Scene CurrentScene => SceneManager.GetSceneByPath(EnvironmentWorldWorkspace.ScenePath(location.Tile.Id));
         Vector3 Center => (location.Tile.Minimum + location.Tile.Maximum) * .5f;
 
+        static SceneView PlacementView()
+        {
+            var view = SceneView.lastActiveSceneView;
+            return view ? view : GetWindow<SceneView>();
+        }
+
         bool OpenScene(bool neighborhood = false, JObject target = null, bool dragging = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -33,7 +39,7 @@ namespace FFOne.Editor
                 if (opened.IsValid() && opened.isLoaded && opened != scene && !opened.isDirty && !neighborhood)
                     EditorSceneManager.CloseScene(opened, true);
                 if (opened != scene) opened = !alreadyOpen && !neighborhood ? scene : default;
-                var view = SceneView.lastActiveSceneView ?? GetWindow<SceneView>();
+                var view = PlacementView();
                 var focus = target != null ? PlacementData.Position(target) : Center;
                 var rotation = Quaternion.Euler(target == null ? 68 : 24, 0, 0);
                 if (dragging) view.LookAtDirect(focus, rotation, 310);
@@ -80,7 +86,7 @@ namespace FFOne.Editor
             if (placing)
             {
                 if (ShowNpcs) markers.value = true;
-                (SceneView.lastActiveSceneView ?? GetWindow<SceneView>()).Focus();
+                PlacementView().Focus();
             }
             UpdateToolbar();
             SceneView.RepaintAll();

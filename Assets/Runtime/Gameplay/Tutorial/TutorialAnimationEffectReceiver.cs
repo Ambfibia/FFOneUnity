@@ -8,6 +8,7 @@ namespace FFOne.Tutorial
 {
     // Animation lives on the model child; the controller/effect owner lives
     // outside it. Preserve the original tag_p time and bone name in the clip.
+    [RequireComponent(typeof(NativeNpcAnimator))]
     public sealed class TutorialAnimationEffectReceiver : MonoBehaviour
     {
         public TutorialCinematicEffects Effects;
@@ -133,17 +134,17 @@ namespace FFOne.Tutorial
         {
             if (Effects) Effects.AttachRootAnimationEffect(transform, int.Parse(parameter));
         }
-        internal void ApplyAnimationSound(string parameter)
+        internal void ApplyAnimationSound(string parameter, int mobType)
         {
             var sound = Definition?.AnimationSounds.FirstOrDefault(s => s.Cue == parameter);
             if (sound == null || sound.Variants.Length == 0) throw new InvalidOperationException("Unprepared animation sound: " + parameter);
             var clip = sound.SelectClip(Owner && Owner.VoiceRussian);
-            PlayAnimationSound(clip);
+            PlayAnimationSound(clip, mobType);
         }
 
-        internal void PlayAnimationSound(AudioClip clip)
+        internal void PlayAnimationSound(AudioClip clip, int mobType)
         {
-            if (clip && Owner) Owner.PlayAnimationSound(clip, transform.position, NativeNpcAnimator.SoundGain(Definition.Hostile, 1));
+            if (clip && Owner) Owner.PlayAnimationSound(clip, transform.position, NativeNpcAnimator.SoundGain(Definition.Hostile, 1), mobType);
         }
     }
 }

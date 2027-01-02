@@ -39,10 +39,11 @@ namespace FFOne.UI
             try
             {
                 await ShowLoadingAsync(character.Style.TutorialComplete ? WorldResourceStage(character) : FrontendLoadingStage.Tutorial);
-                audio?.SetMode(RetrobutionAudioController.Mode.Loading);
+                if (!CurrentWorldOperation(operation)) return;
+                if (audio) audio.SetMode(RetrobutionAudioController.Mode.Loading);
                 if (!character.Style.TutorialComplete)
                 {
-                    var cutscene = GetComponent<DexterShipCutscene>() ?? gameObject.AddComponent<DexterShipCutscene>();
+                    var cutscene = DexterShipCutscene.For(gameObject);
                     cutscene.VoiceLanguage = VoiceLanguage;
                     await Task.WhenAll(cutscene.PreloadBeforeTutorialAsync(language, operation.Token),
                         PrepareWorldAssetsAsync(character, operation.Token));
@@ -54,9 +55,12 @@ namespace FFOne.UI
                     SetCreationPresentationActive(true);
                     // World/HUD uploads can stall the main thread. Finish their
                     // preparation under the loading screen before starting voices.
-                    audio?.SetMode(RetrobutionAudioController.Mode.Tutorial);
+                    if (audio) audio.SetMode(RetrobutionAudioController.Mode.Tutorial);
+                    if (!cutscene) throw new OperationCanceledException();
                     await cutscene.PlayBeforeTutorialAsync(Root, language, operation.Token);
-                    if (CurrentWorldOperation(operation)) await ShowLoadingAsync(FrontendLoadingStage.Tutorial, false);
+                    if (!CurrentWorldOperation(operation)) return;
+                    await ShowLoadingAsync(FrontendLoadingStage.Tutorial, false);
+                    if (!CurrentWorldOperation(operation)) return;
                     SetLoadingProgress(1, 1); SetLoadingResourceProgressVisible(false);
                 }
                 else await PrepareWorldAssetsAsync(character, operation.Token);
@@ -103,7 +107,7 @@ namespace FFOne.UI
                 await WaitForWorldPresentationAsync(tutorial.ViewCamera, operation.Token);
                 if (!CurrentWorldOperation(operation)) return;
                 tutorial.enabled = true;
-                audio?.SetMode(RetrobutionAudioController.Mode.Tutorial);
+                if (audio) audio.SetMode(RetrobutionAudioController.Mode.Tutorial);
                 HideLoading();
             }
             catch
@@ -129,7 +133,7 @@ namespace FFOne.UI
             if (!CurrentWorldOperation(operation)) return;
             SetLoadingProgress(1, 1);
             await ShowLoadingAsync(IsFuture(entry.X, entry.Y, character) ? FrontendLoadingStage.FutureArea : FrontendLoadingStage.PastArea, false);
-            audio?.SetMode(RetrobutionAudioController.Mode.Loading);
+            if (audio) audio.SetMode(RetrobutionAudioController.Mode.Loading);
             SetLoadingResourceProgressVisible(false);
             if (!CurrentWorldOperation(operation)) return;
             networkWorld = gameObject.AddComponent<NetworkWorldController>();
@@ -171,12 +175,16 @@ namespace FFOne.UI
             lastSentHeading = WorldCoordinates.ToServerHeading(movementHeading);
             lastMovementAt = nextMovementAt = Time.unscaledTime;
             networkWorld.StartReplication(entry);
-            StartGameplayUi(entry, character);
+            await StartGameplayUiAsync(entry, character);
+            if (!CurrentWorldOperation(operation)) return;
             await WaitForWorldPresentationAsync(networkWorld.View, operation.Token);
             if (!CurrentWorldOperation(operation)) return;
             SetStatus(""); networkWorld.MovementEnabled = true;
-            audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
-            audio?.SetMode(RetrobutionAudioController.Mode.World);
+            if (audio)
+            {
+                audio.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
+                audio.SetMode(RetrobutionAudioController.Mode.World);
+            }
             HideLoading();
             if (gameplayState.Snapshot.Hp > 0) PlayUiSound("resurrectm_warp");
             gameplayUi.WelcomeToWorld(fromTutorial);
@@ -217,8 +225,10 @@ namespace FFOne.UI
             loginRoot.style.display = DisplayStyle.None;
             selectionRoot.style.display = active ? DisplayStyle.None : DisplayStyle.Flex;
             Root.style.backgroundColor = active ? Color.clear : Color.black;
-            if (!active) audio?.SetMode(RetrobutionAudioController.Mode.Lobby);
+            if (!active) ResumeSelectionMusic();
         }
+
+        bool HoldingMovement => worldTransition || gameplayUi?.AwaitingTransport == true;
 
         void QueueTutorialMovement(Vector3 position, float heading)
         {
@@ -246,7 +256,7 @@ namespace FFOne.UI
         void QueueJumpPadMovement(Vector3 position, Vector3 velocity, float heading)
         {
             if (worldTransition || worldLifetime == null) return;
-            audio?.PlayUi("sfx_bouncetech");
+            PlayUiSound("sfx_bouncetech");
             var point = WorldCoordinates.ToServer(position);
             var payload = Protocol0104.JumpPadPayload((point.x, point.y, point.z), velocity.x, velocity.z, velocity.y,
                 WorldCoordinates.ToServerHeading(heading), networkWorld.MoveDirection, (ulong)(Time.realtimeSinceStartup * 1000f));
@@ -264,7 +274,7 @@ namespace FFOne.UI
             try
             {
                 await previous;
-                if (CurrentWorldOperation(operation)) await send(payload, operation.Token);
+                if (CurrentWorldOperation(operation) && !HoldingMovement) await send(payload, operation.Token);
             }
             catch (OperationCanceledException) when (!CurrentWorldOperation(operation)) { }
             catch (Exception error) { if (CurrentWorldOperation(operation)) ShowError(error.Message); }
@@ -292,7 +302,7 @@ namespace FFOne.UI
             try
             {
                 await previous;
-                if (!CurrentWorldOperation(operation)) return;
+                if (!CurrentWorldOperation(operation) || HoldingMovement) return;
                 await client.SendZiplineAsync(payload, operation.Token);
                 if (recall && CurrentWorldOperation(operation)) await client.ActivateNanoAsync(-1, operation.Token);
             }
@@ -350,12 +360,12 @@ namespace FFOne.UI
 
         void TickWorldFlow()
         {
-            if (networkWorld && networkWorld.Player && !worldTransition)
+            if (audio && networkWorld && networkWorld.Player && !worldTransition)
             {
-                audio?.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
-                audio?.SetWalkingSurface(networkWorld.WalkingSurface);
+                audio.SetWorldPosition(networkWorld.Player.position, networkWorld.MapNumber != 0, mapNumber: networkWorld.MapNumber);
+                audio.SetWalkingSurface(networkWorld.WalkingSurface);
             }
-            else if (worldTransition) audio?.SetWalkingSurface(null);
+            else if (audio && worldTransition) audio.SetWalkingSurface(null);
             if (tutorial && !string.IsNullOrEmpty(tutorial.LastError) && !worldTransition)
             { string error = tutorial.LastError; CancelTutorial(); ShowError(error); return; }
             if (networkWorld && !string.IsNullOrEmpty(networkWorld.LastError) && !worldTransition)
@@ -365,7 +375,7 @@ namespace FFOne.UI
             if (!movementPending && lastMovementWasMoving && Time.unscaledTime - lastMovementEventAt >= .15f)
             { movementPosition = lastMovementPosition; movementPending = true; }
             // Do not send a queued STOP from the origin after the shard has committed a trip.
-            if (worldTransition || gameplayUi?.AwaitingTransport == true || networkWorld && (networkWorld.Riding || networkWorld.Ziplining) ||
+            if (HoldingMovement || networkWorld && (networkWorld.Riding || networkWorld.Ziplining) ||
                 movementSending || !movementTask.IsCompleted || !movementPending || worldLifetime == null ||
                 !Session.IsWorldLoaded || Time.unscaledTime < nextMovementAt) return;
             movementTask = SendTutorialMovementAsync(worldLifetime, Session);
@@ -463,7 +473,7 @@ namespace FFOne.UI
                 if (!CurrentWorldOperation(operation)) return;
                 await ShowLoadingAsync(IsFuture(entry.X, entry.Y, SelectedCharacter) ? FrontendLoadingStage.FutureAssets : FrontendLoadingStage.PastAssets);
                 if (!CurrentWorldOperation(operation)) return;
-                audio?.SetMode(RetrobutionAudioController.Mode.Loading);
+                if (audio) audio.SetMode(RetrobutionAudioController.Mode.Loading);
                 tutorial.Moved -= QueueTutorialMovement; tutorial.Stop(); Destroy(tutorial); tutorial = null;
                 WorldEntered?.Invoke(entry);
                 await PrepareWorldAssetsAsync(SelectedCharacter, operation.Token);

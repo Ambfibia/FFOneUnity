@@ -39,6 +39,8 @@ namespace FFOne.Editor
         readonly JArray missions, warps;
         readonly Dictionary<int, int> taskMaps;
         int nextActor, nextMob;
+        // Each RustyFusion spawn table has a separate network ID range.
+        const int PlacementKeyLimit = 1_000_000;
 
         internal PlacementData(WorldTileReference[] tiles, JObject xdt, JToken npcTable, JToken mobTable, JToken paths)
         {
@@ -89,8 +91,19 @@ namespace FFOne.Editor
             }
         }
 
-        static int NextKey(JObject table) =>
-            checked(table.Properties().Select(p => int.Parse(p.Name, CultureInfo.InvariantCulture)).DefaultIfEmpty(-1).Max() + 1);
+        static int NextKey(JObject table)
+        {
+            int largest = table.Properties().Select(p => int.Parse(p.Name, CultureInfo.InvariantCulture)).DefaultIfEmpty(-1).Max();
+            return Math.Max(checked(largest + 1), (int?)table.Root["iNextPlacementKey"] ?? 0);
+        }
+
+        internal void PreservePlacementKeys()
+        {
+            // Removing the highest key would otherwise give a different character
+            // its ID on the next editor session. Keep each file independent.
+            if (nextActor > NextKey(actors)) actors.Root["iNextPlacementKey"] = nextActor;
+            if (nextMob > NextKey(mobs)) mobs.Root["iNextPlacementKey"] = nextMob;
+        }
 
         internal IEnumerable<KeyValuePair<int, string>> Tasks(int map, int type = 0)
         {
@@ -183,6 +196,8 @@ namespace FFOne.Editor
             bool mob = Hostiles.Contains(type);
             if (!mob)
                 while (linkedPlacements.Contains(checked(nextActor + 1))) nextActor++;
+            if ((mob ? nextMob : nextActor) >= PlacementKeyLimit)
+                throw new InvalidDataException("Закончились свободные номера размещений в таблице.");
             int key = checked(mob ? nextMob++ : nextActor++);
             (mob ? mobs : actors).Add(key.ToString(CultureInfo.InvariantCulture), row);
             return row;

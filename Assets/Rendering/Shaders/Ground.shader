@@ -52,5 +52,7 @@ Shader "FFOne/Ground"
     Dependency "AddPassShader" = "Hidden/FFOne/GroundAdd"
     Dependency "BaseMapShader" = "Hidden/FFOne/GroundBase"
     Dependency "BaseMapGenShader" = "Hidden/Universal Render Pipeline/Terrain/Lit (Basemap Gen)"
-    Fallback "Universal Render Pipeline/Terrain/Lit"
+    // Terrain/Lit supplies the utility passes above. Its full fallback would
+    // also bring a second terrain pass chain without the world stencil.
+    Fallback Off
 }

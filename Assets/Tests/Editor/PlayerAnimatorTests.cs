@@ -348,12 +348,16 @@ namespace FFOne.Tests
 
         [TestCase("male")]
         [TestCase("female")]
-        public void CombatWalkKeepsTheRunningWeaponPoseAndStepsWithBothLegs(string gender)
+        public void CombatWalkUsesStandingShotsAboveTheStrideAndRunningUsesOriginalUpperClips(string gender)
         {
             using var running = new AnimatedRig(gender, true);
             using var walking = new AnimatedRig(gender, true);
+            using var stride = new AnimatedRig(gender, true);
+            using var standing = new AnimatedRig(gender, true);
             int layer = walking.Animator.GetLayerIndex(NativePlayerAnimator.CombatWalkLayer);
-            Assert.That(layer, Is.GreaterThan(1));
+            int shot = walking.Animator.GetLayerIndex(NativePlayerAnimator.WalkingShotLayer);
+            Assert.That(shot, Is.GreaterThan(1));
+            Assert.That(layer, Is.GreaterThan(shot));
             int[] spine = Enumerable.Range(0, walking.Paths.Length).Where(i => walking.Paths[i].Contains("/Bip01 Spine")).ToArray();
             int[] legs = Enumerable.Range(0, walking.Paths.Length).Where(i => walking.Paths[i].Contains(" Thigh")).ToArray();
             Assert.That(spine, Is.Not.Empty);
@@ -366,22 +370,113 @@ namespace FFOne.Tests
                     {
                         running.Motion.Play(prefix + "attack1upper", true);
                         walking.Motion.Play(prefix + "attack1upper", true);
+                        standing.Motion.Play(prefix + "attack1", true);
                     }
                     running.Motion.UpdateLocomotion(0, 1, true, false, prefix, true, Frame);
                     walking.Motion.UpdateLocomotion(0, 1, true, false, prefix, true, Frame, walking: true);
+                    stride.Motion.UpdateLocomotion(0, 1, true, false, prefix, true, Frame, walking: true);
                     running.Step(Frame);
                     walking.Step(Frame);
+                    stride.Step(Frame);
+                    standing.Step(Frame);
                     if (i < 20) continue;
-                    AssertPoseEqual(running.Pose(), walking.Pose(), .1f, .001f, prefix, spine);
+                    if (i < 22)
+                    {
+                        AssertPoseEqual(running.Pose(), walking.Pose(), .1f, .001f, prefix, spine);
+                        continue;
+                    }
+                    bool ranged = prefix != "stick";
+                    Assert.That(running.Animator.GetLayerWeight(shot), Is.Zero);
+                    Assert.That(walking.Animator.GetLayerWeight(shot), Is.EqualTo(ranged ? 1 : 0));
+                    var attack = running.Animator.IsInTransition(1)
+                        ? running.Animator.GetNextAnimatorStateInfo(1) : running.Animator.GetCurrentAnimatorStateInfo(1);
+                    Assert.That(attack.IsName(prefix + "attack1upper"), Is.True);
+                    if (i == 23 && ranged)
+                        Assert.That(running.Animator.GetAnimatorTransitionInfo(1).duration, Is.EqualTo(.15f).Within(.001f));
+                    AssertPoseEqual(ranged ? standing.Pose() : running.Pose(), walking.Pose(), .1f, .001f, prefix, spine);
+                    AssertPoseEqual(stride.Pose(), walking.Pose(), .1f, .001f, prefix, legs);
                 }
                 Assert.That(walking.Animator.GetLayerWeight(layer), Is.EqualTo(1));
                 Assert.That(MaxAngle(running.Pose(), walking.Pose(), legs), Is.GreaterThan(1), prefix);
+                walking.Motion.CancelUpperMotion();
+                running.Motion.CancelUpperMotion();
             }
+            walking.Motion.Play("rifleattack1upper", true);
             walking.Motion.UpdateLocomotion(1, -.08f, true, false, "rifle", true, .5f, walking: true);
             Assert.That(walking.Animator.GetFloat("RightTurn"), Is.EqualTo(1));
             Assert.That(walking.Animator.GetFloat("WalkDirection"), Is.EqualTo(1));
             walking.Motion.UpdateLocomotion(0, 1, false, true, "rifle", true, Frame, walking: true);
             Assert.That(walking.Animator.GetLayerWeight(layer), Is.Zero);
+            Assert.That(walking.Animator.GetLayerWeight(shot), Is.Zero);
+        }
+
+        [TestCase("male")]
+        [TestCase("female")]
+        public void RunningShotBlendsInWithoutDelayingTheCueOrSofteningABurst(string gender)
+        {
+            using var rig = new AnimatedRig(gender, true);
+            rig.Motion.UpdateLocomotion(0, 1, true, false, "rifle", true, Frame);
+            rig.Advance(.4f);
+            int cues = 0;
+            void Fire()
+            {
+                Assert.That(rig.Motion.Play("rifleattack1upper", true), Is.True);
+                rig.Motion.QueueWeaponSound(() => cues++);
+            }
+            Fire();
+            rig.Advance(.08f);
+            Assert.That(rig.Animator.GetLayerWeight(1), Is.InRange(.4f, .65f));
+            rig.Advance(.16f);
+            Assert.That(cues, Is.Zero);
+            rig.Advance(.02f);
+            Assert.That(cues, Is.EqualTo(1));
+            Fire();
+            rig.Step(Frame);
+            Assert.That(rig.Animator.GetLayerWeight(1), Is.EqualTo(1));
+            Assert.That(rig.Animator.GetCurrentAnimatorStateInfo(1).normalizedTime, Is.LessThan(.03f));
+            rig.Advance(.25f);
+            Assert.That(cues, Is.EqualTo(2));
+        }
+
+        [TestCase("male")]
+        [TestCase("female")]
+        public void SlopePlantingFollowsGroundedStridesAndStopsInTheAirAndWater(string gender)
+        {
+            using var rig = new AnimatedRig(gender, true);
+            foreach (bool armed in new[] { false, true })
+            foreach (bool walk in new[] { false, true })
+            {
+                void Move(float side, float forward, bool slopeAdjusted = false)
+                {
+                    bool idle = side == 0 && forward == 0;
+                    bool slopeStep = !idle && walk && slopeAdjusted;
+                    for (int i = 0; i < 60; i++)
+                    {
+                        rig.Motion.UpdateLocomotion(side, forward, true, false, armed ? "rifle" : "", armed,
+                            Frame, walking: walk, slopeAdjusted: slopeAdjusted);
+                        rig.Step(Frame);
+                        if (i <= 30) continue;
+                        Assert.True(rig.Motion.CanPlantFeet(true, true, requireSlope: false), "Unrestricted NPC pose");
+                        Assert.AreEqual(idle, rig.Motion.CanPlantFeet(true, false), "Standing only");
+                        Assert.AreEqual(slopeStep, rig.Motion.CanPlantFeet(false, true), "Slope walking only");
+                        Assert.AreEqual(idle || slopeStep, rig.Motion.CanPlantFeet(true, true), "Both options");
+                        Assert.False(rig.Motion.CanPlantFeet(false, false));
+                    }
+                }
+                Move(0, 0);
+                Move(0, 1);
+                Move(0, 1, slopeAdjusted: true);
+                Move(1, 0);
+                Move(0, -1, slopeAdjusted: true);
+                Move(0, -1);
+                Move(0, 0);
+                rig.Motion.UpdateLocomotion(0, 1, false, true, "", false, Frame, walking: walk, slopeAdjusted: true);
+                rig.Advance(.4f);
+                Assert.False(rig.Motion.CanPlantFeet(true, true));
+                rig.Motion.UpdateLocomotion(0, 1, true, false, "", false, Frame, inWater: true, walking: walk, slopeAdjusted: true);
+                rig.Advance(.4f);
+                Assert.False(rig.Motion.CanPlantFeet(true, true));
+            }
         }
 
         [TestCase("male")]
@@ -463,6 +558,99 @@ namespace FFOne.Tests
                 Move(1, NativePlayerMotor.DefaultWalkSpeed, "walk");
                 Assert.That(animator.GetLayerWeight(legs), Is.Zero);
                 Move(0, 0, "stand1");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void RemoteHolsterChangesIdleImmediatelyAndKeepsTheNextRunUnarmed(int gender)
+        {
+            var root = new GameObject("Remote weapon pose");
+            try
+            {
+                var actor = root.AddComponent<NetworkEntityView>();
+                var character = CreationCatalog.Preview(Draft(gender));
+                character.Equipment[0] = new EquipmentItem { ItemType = 0, ItemId = 313, Option = 1 };
+                actor.Entity = new WorldEntity { Kind = WorldEntityKind.Player, Hp = 100, Character = character };
+                actor.Avatar = root.AddComponent<NativeAvatarPreview>();
+                actor.Avatar.Apply(character);
+                Assert.That(actor.Avatar.IsReady, Is.True, actor.Avatar.LastError);
+                var animator = actor.Avatar.PlayerAnimation.Animator;
+                void Expect(string name)
+                {
+                    for (int i = 0; i < 30; i++) animator.Update(Frame);
+                    Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(name), Is.True, name);
+                }
+                actor.PresentPlayerMovement();
+                Expect("riflestand1");
+                actor.Entity.Pose = new PlayerPose(100, true, false, 0, 0);
+                actor.PresentWeaponPose();
+                Assert.True(actor.Avatar.WeaponHolstered);
+                Expect("stand1");
+                actor.Entity.Speed = 800;
+                actor.Entity.MoveDirection = 1;
+                actor.PresentPlayerMovement();
+                Expect("run");
+                actor.Entity.Pose = new PlayerPose(100, false, false, 0, 0);
+                actor.PresentWeaponPose();
+                Assert.False(actor.Avatar.WeaponHolstered);
+                Expect("riflerun");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void RemoteShotKeepsItsPhaseAcrossStrafingWalkingAndRunning(int gender)
+        {
+            var root = new GameObject("Remote shot");
+            try
+            {
+                var actor = root.AddComponent<NetworkEntityView>();
+                var character = CreationCatalog.Preview(Draft(gender));
+                character.Equipment[0] = new EquipmentItem { ItemType = 0, ItemId = 313, Option = 1 };
+                actor.Entity = new WorldEntity
+                {
+                    Kind = WorldEntityKind.Player, Hp = 100, Character = character,
+                    Speed = NativePlayerMotor.DefaultWalkSpeed, MoveDirection = 3
+                };
+                actor.Avatar = root.AddComponent<NativeAvatarPreview>();
+                actor.Avatar.Apply(character);
+                Assert.That(actor.Avatar.IsReady, Is.True, actor.Avatar.LastError);
+                var motion = actor.Avatar.PlayerAnimation;
+                var animator = motion.Animator;
+                int legs = animator.GetLayerIndex(NativePlayerAnimator.CombatWalkLayer);
+                int shot = animator.GetLayerIndex(NativePlayerAnimator.WalkingShotLayer);
+                void Step()
+                {
+                    animator.Update(Frame);
+                    AnimatorLateUpdate.Invoke(motion, null);
+                }
+                actor.PresentPlayerMovement();
+                for (int i = 0; i < 30; i++) Step();
+                Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName("walk"), Is.True);
+                actor.Animate("attack1");
+                float phase = 0;
+                foreach (int speed in new[] { NativePlayerMotor.DefaultWalkSpeed, 800, NativePlayerMotor.DefaultWalkSpeed })
+                {
+                    actor.Entity.Speed = speed;
+                    actor.PresentPlayerMovement();
+                    for (int i = 0; i < 8; i++) Step();
+                    var upper = animator.GetCurrentAnimatorStateInfo(1);
+                    Assert.That(upper.IsName("rifleattack1upper"), Is.True);
+                    Assert.That(upper.normalizedTime, Is.GreaterThan(phase));
+                    phase = upper.normalizedTime;
+                    Assert.That(animator.GetFloat("RightTurn"), Is.EqualTo(1));
+                    Assert.That(animator.GetLayerWeight(legs), Is.EqualTo(speed == 800 ? 0 : 1));
+                    Assert.That(animator.GetLayerWeight(shot), Is.EqualTo(speed == 800 ? 0 : 1));
+                }
+                actor.FinishPlayerAttack(Time.time + 1);
+                for (int i = 0; i < 100; i++) Step();
+                Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName("walk"), Is.True);
+                Assert.That(animator.GetLayerWeight(shot), Is.Zero);
+                Assert.That(animator.GetLayerWeight(legs), Is.Zero);
+                Assert.That(animator.GetLayerWeight(1), Is.Zero);
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
@@ -943,8 +1131,9 @@ namespace FFOne.Tests
                 Assert.That(avatar.IsReady, Is.True, avatar.LastError);
                 var motion = avatar.PlayerAnimation;
                 // Clothing prefabs retain their own copies of the source skeleton.
-                var rig = motion.transform.Find("m/Bip01") ?? motion.transform.Find("w/Bip01");
-                Assert.That(rig, Is.Not.Null);
+                var rig = motion.transform.Find("m/Bip01");
+                if (!rig) rig = motion.transform.Find("w/Bip01");
+                Assert.IsTrue(rig, "Missing avatar skeleton");
                 var feet = rig.GetComponentsInChildren<Transform>().Where(t => t.name.EndsWith(" Toe0")).ToArray();
                 Assert.That(feet.Length, Is.EqualTo(2));
                 Vector3 Center() => (feet[0].position + feet[1].position) * .5f;
@@ -1270,7 +1459,8 @@ namespace FFOne.Tests
                 Assert.That(animator.runtimeAnimatorController, Is.SameAs(controller));
                 Assert.That(animator.GetCurrentAnimatorStateInfo(0).normalizedTime, Is.EqualTo(state.normalizedTime).Within(1e-5));
                 Assert.That(root.GetComponentsInChildren<Renderer>().SelectMany(r => r.sharedMaterials)
-                    .Any(m => m.GetTexture("_MainTex")?.name == "m_shirt_baseballset"), Is.True);
+                    .Select(m => m.GetTexture("_MainTex"))
+                    .Any(texture => texture && texture.name == "m_shirt_baseballset"), Is.True);
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }

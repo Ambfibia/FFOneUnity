@@ -151,6 +151,11 @@ namespace FFOne.UI
             if (nanoComSlide != null && nanoComSlide.Root.parent == null)
                 LocalizationTarget.Refresh(nanoComSlide.Root, key, language);
             worldAnnotations?.RefreshSpeech(key, language);
+            if (!disposed && guideMails.Count > 0)
+            {
+                guideMails = BuildGuideMail();
+                if (mailGuideFolder && mailDraft == null) RefreshMail();
+            }
             if (!disposed && Windows.Current == GameplayWindow.Journal) RefreshJournal();
             objectiveLanguage = null;
             districtHud.InvalidateLanguage();

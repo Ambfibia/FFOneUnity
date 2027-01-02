@@ -164,7 +164,7 @@ namespace FFOne.Tests
                 replicas.Begin(99, new[] { Registration(569) });
                 replicas.Receive(NpcEnter(569)); replicas.Receive(NpcEnter(570));
                 float deadline = Time.realtimeSinceStartup + 30;
-                while (replicas.Actors.Count(a => a.GetComponent<RecallPointPresentation>()?.EffectRoot) != 2)
+                while (replicas.Actors.Count(a => a && a.TryGetComponent<RecallPointPresentation>(out var marker) && marker.EffectRoot) != 2)
                 {
                     Assert.That(replicas.ContentFailures, Is.Empty);
                     Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "The actual asynchronous RXcom route must load for both network actors.");

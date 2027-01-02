@@ -27,6 +27,24 @@ def accounts(database):
         return {row[0] for row in connection.execute("SELECT Login FROM Accounts WHERE Login LIKE 'Recovery%'")}
 
 
+def world_entry_waits(text):
+    """Count blocking loads from each resource screen through its first presented HUD."""
+    waiting_for_hud = False
+    waits = []
+    for line in text.splitlines():
+        if line.startswith(("FRONTEND LOADING: Tutorial/", "FRONTEND LOADING: PastAssets/",
+                            "FRONTEND LOADING: FutureAssets/")):
+            waiting_for_hud = True
+        elif line.startswith(("FRONTEND RECOVERY CAPTURE: tutorial-opening;",
+                              "FRONTEND RECOVERY CAPTURE: tutorial-second-character;",
+                              "FRONTEND RECOVERY CAPTURE: tutorial-reentry;",
+                              "FRONTEND RECOVERY CAPTURE: overworld-entry;")):
+            waiting_for_hud = False
+        elif waiting_for_hud and line.startswith("CONTENT SYNC WAIT: "):
+            waits.append(line.removeprefix("CONTENT SYNC WAIT: "))
+    return waits
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--player", type=Path, default=ROOT / "Builds/Windows/FFOne.exe")
@@ -109,7 +127,9 @@ def main():
         blocking_appearances = [address for address, stack in re.findall(
             r"^CONTENT SYNC WAIT: ([^\n]+)\n((?:[^\n]+\n)*)", text, re.M)
             if "NativeHnpcAvatar.cs" in stack or address.endswith("/CSCharButtonNormal")]
-        passed = process.returncode == 0 and "FRONTEND RECOVERY SMOKE PASSED" in text and not errors and not blocking_appearances
+        entry_waits = world_entry_waits(text)
+        passed = (process.returncode == 0 and "FRONTEND RECOVERY SMOKE PASSED" in text
+                  and not errors and not blocking_appearances and not entry_waits)
         if phase == "creation-world" and args.tutorial_cinematics:
             passed = passed and len(set(cinematic_scenes)) == 10 and cinematic_hud and cinematic_motion and cinematic_bridge and bool(cinematic_environment) and not missing_animations
             # NanoPowerA2 is the five-second music-only transition.
@@ -130,7 +150,7 @@ def main():
                "tutorialEnvironment": cinematic_environment, "nativeInputPassed": native_input,
                "missingAnimations": missing_animations,
                "audibleSfx": audible_sfx,
-               "syncWaits": waits, "blockingAppearanceWaits": blocking_appearances,
+               "syncWaits": waits, "blockingAppearanceWaits": blocking_appearances, "worldEntryWaits": entry_waits,
                "timings": re.findall(r"^FRONTEND (?:STARTUP READY|RECOVERY TIMING|RECOVERY FRAME): .+$", text, re.M)}
         receipt["runs"].append(run)
         (output / "validation.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

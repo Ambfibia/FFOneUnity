@@ -28,6 +28,7 @@ namespace FFOne.World
         public readonly List<NpcWarp> Warps = new();
         public readonly Dictionary<int, (int X, int Z)> Maps = new();
         public readonly HashSet<int> EpisodeMaps = new();
+        internal readonly Dictionary<int, string> InfectedZones = new();
         public readonly HashSet<int> LairMaps = new();
         public readonly Dictionary<int, CrocOdds> Croc = new();
 
@@ -68,9 +69,14 @@ namespace FFOne.World
             {
                 int id = N(r, "m_iInstanceNameID");
                 c.Maps[id] = (N(r, "m_iZoneX"), N(r, "m_iZoneY"));
-                if (id >= 0 && id < warpNames.Length && Text(warpNames[id], "m_pstrNameString").IndexOf("lair", StringComparison.OrdinalIgnoreCase) >= 0)
-                    c.LairMaps.Add(id);
-                if (N(r, "m_iIsEP") > 0) c.EpisodeMaps.Add(id);
+                string name = id >= 0 && id < warpNames.Length ? Text(warpNames[id], "m_pstrNameString").Trim() : "";
+                if (name.IndexOf("lair", StringComparison.OrdinalIgnoreCase) >= 0) c.LairMaps.Add(id);
+                bool episode = N(r, "m_iIsEP") > 0;
+                if (episode) c.EpisodeMaps.Add(id);
+                // The non-racing versions of KND Training Ground and Sweet Revenge
+                // have no EP number. Their XDT warp names still identify them.
+                if (episode || name.EndsWith(" Infected Zone", StringComparison.OrdinalIgnoreCase))
+                    c.InfectedZones[id] = name;
             }
             foreach (int r in Rows(Child(t, "m_pWarpData")))
             {

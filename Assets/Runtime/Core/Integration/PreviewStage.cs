@@ -35,13 +35,32 @@ namespace FFOne.Integration
             public int FrameDelay, ResizeStableFrames;
             public int RenderedFrames;
             public Vector2Int PendingSize;
-            public void Dispose()
+            public void Pause()
             {
-                if (Target != null && Target.image == Texture) Target.image = null;
-                if (Target != null && Target.image == PresentedTexture) Target.image = null;
-                if (Camera) Camera.targetTexture = null;
+                Revision++;
+                PendingKey = null;
+                ReleaseTextures();
+                if (Root) Root.SetActive(false);
+            }
+            public void ReleaseTextures()
+            {
+                if (Camera)
+                {
+                    Camera.enabled = false;
+                    if (Camera.targetTexture == Texture || Camera.targetTexture == PresentedTexture)
+                        Camera.targetTexture = null;
+                }
+                if (Target is { resourcesReleased: false } && (Target.image == Texture || Target.image == PresentedTexture))
+                    Target.image = null;
                 if (PresentedTexture && PresentedTexture != Texture) ReleaseTexture(PresentedTexture);
                 if (Texture) ReleaseTexture(Texture);
+                Texture = PresentedTexture = null;
+                PresentedKey = null;
+                ResizeStableFrames = 0;
+            }
+            public void Dispose()
+            {
+                ReleaseTextures();
                 if (Root) Release(Root);
             }
         }
@@ -52,21 +71,23 @@ namespace FFOne.Integration
         CharacterInfo draftPreview;
         Image gameplayPortrait;
         Image gameplayAvatar;
-        int gameplaySlot;
+        CharacterInfo gameplayCharacter;
         AudioSource voiceSample;
         ContentAssets.Request sampleClip;
         int voiceRequest;
-        readonly CancellationTokenSource lifetime = new();
+        CancellationTokenSource lifetime;
         float zoom = 3;
         public RenderTexture Texture => main?.Texture;
         static bool Presented(View view) => view != null && view.PendingKey == null && view.Avatar.IsReady &&
-            view.Camera.enabled && view.AppearanceKey != null && view.PresentedKey == view.AppearanceKey;
+            view.Camera && view.Camera.isActiveAndEnabled && view.Texture && view.Texture.IsCreated() &&
+            view.AppearanceKey != null && view.PresentedKey == view.AppearanceKey;
         public bool DraftReady => creatorTarget != null && Presented(main);
         public string DraftError => main?.Error;
         public bool GameplayPortraitReady => !Displayed(gameplayPortrait) || slots.Exists(view => view.Target == gameplayPortrait && Presented(view));
-        public bool SelectedPreviewReady => main?.Target == frontend?.PreviewImage && Presented(main);
-        public bool SelectedPreviewFailed => main?.Target == frontend?.PreviewImage && main?.Error != null;
-        public bool SelectionReady => (frontend?.SelectedCharacter == null || SelectedPreviewReady) &&
+        Image SelectionTarget => frontend ? frontend.PreviewImage : null;
+        public bool SelectedPreviewReady => main?.Target == SelectionTarget && Presented(main);
+        public bool SelectedPreviewFailed => main?.Target == SelectionTarget && main?.Error != null;
+        public bool SelectionReady => isActiveAndEnabled && (!frontend || frontend.SelectedCharacter == null || SelectedPreviewReady) &&
             slots.TrueForAll(view => view.AppearanceKey == null && view.PendingKey == null || Presented(view));
         public string SelectionError => main?.Error ?? slots.Find(view => view.Error != null)?.Error;
         public float SelectionResourceProgress
@@ -74,7 +95,7 @@ namespace FFOne.Integration
             get
             {
                 float total = 0; int count = 0;
-                if (frontend?.SelectedCharacter != null) { total += main.PreloadProgress; count++; }
+                if (main != null && frontend && frontend.SelectedCharacter != null) { total += main.PreloadProgress; count++; }
                 foreach (var view in slots) if (view.AppearanceKey != null || view.PendingKey != null) { total += view.PreloadProgress; count++; }
                 return count == 0 ? 1 : total / count;
             }
@@ -84,15 +105,22 @@ namespace FFOne.Integration
         public void SetGameplayPortrait(Image image)
         {
             gameplayPortrait = image;
-            if (image == null) gameplaySlot = 0;
+            if (image == null) gameplayCharacter = null;
         }
         public void SetGameplayAvatar(Image image) { gameplayAvatar = image; RequestFrame(main, 0); }
-        void Start()
+        void Awake()
         {
             if (!frontend) TryGetComponent(out frontend);
             frontend.BindRosterPreview(this);
             main = CreateView(0);
             for (var i = 0; i < 4; i++) slots.Add(CreateView(i + 1));
+        }
+
+        void OnEnable()
+        {
+            lifetime = new CancellationTokenSource();
+            main.Root.SetActive(true);
+            foreach (var slot in slots) slot.Root.SetActive(true);
             frontend.CharacterSelected += Select;
             frontend.RosterChanged += Roster;
             frontend.RotatePreview += Rotate;
@@ -101,6 +129,15 @@ namespace FFOne.Integration
             if (Debug.isDebugBuild && Array.IndexOf(Environment.GetCommandLineArgs(), "--gameplay-ui-smoke") >= 0)
                 RenderPipelineManager.endCameraRendering += DiagnoseRenderedCamera;
 #endif
+            // Roster changes and draft edits can arrive while the stage is paused.
+            if (gameplayCharacter != null) RefreshGameplayAppearance(gameplayCharacter);
+            else
+            {
+                var selected = frontend.SelectedCharacter;
+                Roster(selected != null ? frontend.Session.Characters : Array.Empty<CharacterInfo>());
+                if (draftPreview == null) Select(selected);
+            }
+            if (draftPreview != null) Apply(main, draftPreview);
         }
         View CreateView(int index)
         {
@@ -148,7 +185,7 @@ namespace FFOne.Integration
             draftPreview = null;
             zoom = 3;
             RequestFrame(main, 2);
-            Select(frontend.SelectedCharacter);
+            if (frontend) Select(gameplayCharacter ?? frontend.SelectedCharacter);
         }
 
         void StopVoiceSample()
@@ -159,22 +196,42 @@ namespace FFOne.Integration
             sampleClip = null;
         }
 
-        void OnDisable() => StopVoiceSample();
+        void OnDisable()
+        {
+            RenderPipelineManager.endCameraRendering -= PresentedCamera;
+#if UNITY_EDITOR || DEBUG
+            RenderPipelineManager.endCameraRendering -= DiagnoseRenderedCamera;
+#endif
+            if (frontend)
+            {
+                frontend.CharacterSelected -= Select;
+                frontend.RosterChanged -= Roster;
+                frontend.RotatePreview -= Rotate;
+            }
+            StopVoiceSample();
+            main?.Pause();
+            foreach (var view in slots) view.Pause();
+            var active = lifetime;
+            lifetime = null;
+            active?.Cancel();
+            active?.Dispose();
+        }
 
         internal async Task PreviewVoiceAsync(AvatarVoice voice, int gender)
         {
             StopVoiceSample();
             if (creatorTarget == null || !isActiveAndEnabled || frontend.VoiceVolume <= 0) return;
+            var token = lifetime.Token;
             int request = voiceRequest;
             bool male = CharacterInfo.UsesMaleVoice(voice, gender);
             try
             {
                 string cue = "yes" + UnityEngine.Random.Range(1, 4).ToString("00");
                 string address = NativeAvatarPreview.VoiceAddress(cue, male, frontend.VoiceLanguage);
-                await ContentAssets.InitializeAsync(lifetime.Token);
+                await ContentAssets.InitializeAsync(token);
                 if (!this || request != voiceRequest || !isActiveAndEnabled) return;
                 sampleClip = ContentAssets.AcquireAsync<AudioClip>(address);
-                await sampleClip.WaitAsync(lifetime.Token);
+                await sampleClip.WaitAsync(token);
                 if (!this || request != voiceRequest || !isActiveAndEnabled) return;
                 if (sampleClip.asset is not AudioClip clip) { StopVoiceSample(); return; }
                 if (!voiceSample) voiceSample = GameAudio.AddCenteredSource(gameObject, AudioBus.Voice);
@@ -196,8 +253,8 @@ namespace FFOne.Integration
         public void RefreshGameplayAppearance(CharacterInfo character)
         {
             if (character == null) return;
-            gameplaySlot = character.Slot;
-            Select(character);
+            gameplayCharacter = character;
+            if (draftPreview == null) Select(character);
             int index = character.Slot - 1;
             if (index >= 0 && index < slots.Count) Apply(slots[index], character);
         }
@@ -212,8 +269,10 @@ namespace FFOne.Integration
         }
         void Apply(View view, CharacterInfo character, bool roster = false)
         {
+            if (lifetime == null || !isActiveAndEnabled) return;
             if (character == null)
             {
+                if (view.AppearanceKey == null && view.PendingKey == null && view.Error == null) return;
                 view.Revision++; view.PendingKey = null;
                 view.AppearanceKey = null;
                 view.Avatar.Clear();
@@ -222,8 +281,7 @@ namespace FFOne.Integration
                 view.PresentedKey = view.Error = null; view.Head = view.Neck = null; view.PreloadProgress = 0;
                 if (view == main) zoom = 3;
                 view.HasFrame = view.NeedsFraming = false;
-                view.Camera.enabled = false;
-                if (view.Target != null) view.Target.image = null;
+                view.ReleaseTextures();
                 return;
             }
             var s = character.Style;
@@ -249,15 +307,15 @@ namespace FFOne.Integration
             }
             if (key == view.PendingKey) return;
             view.PendingKey = key; view.Error = null; view.PreloadProgress = 0;
-            _ = ApplyAsync(view, NativeAvatarPreview.Snapshot(character), key, ++view.Revision, roster, draft);
+            _ = ApplyAsync(view, NativeAvatarPreview.Snapshot(character), key, ++view.Revision, roster, draft, lifetime.Token);
         }
-        async Task ApplyAsync(View view, CharacterInfo character, string key, int revision, bool roster, bool draft)
+        async Task ApplyAsync(View view, CharacterInfo character, string key, int revision, bool roster, bool draft, CancellationToken token)
         {
             try
             {
                 if (roster && !character.Style.AppearanceComplete)
-                    character = await FFOne.Creation.CreationCatalog.RosterPreviewAsync(character, lifetime.Token);
-                if (!this || revision != view.Revision || lifetime.IsCancellationRequested) return;
+                    character = await FFOne.Creation.CreationCatalog.RosterPreviewAsync(character, token);
+                if (token.IsCancellationRequested || !this || revision != view.Revision) return;
                 var previous = view.Avatar;
                 if (!view.Genders.TryGetValue(character.Style.Gender, out var next))
                 {
@@ -272,9 +330,9 @@ namespace FFOne.Integration
                     view.Genders.Add(character.Style.Gender, next);
                 }
                 using var change = new NativeAvatarPreview.OutfitChange(next, character);
-                await change.PreloadAsync(lifetime.Token,
+                await change.PreloadAsync(token,
                     value => { if (revision == view.Revision) view.PreloadProgress = value; });
-                if (!this || revision != view.Revision || lifetime.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || !this || revision != view.Revision) return;
                 next.gameObject.layer = view.Root.layer;
                 next.gameObject.SetActive(true);
                 next.transform.localRotation = previous.transform.localRotation;
@@ -361,11 +419,11 @@ namespace FFOne.Integration
         {
             if (voiceSample && voiceSample.clip && !voiceSample.isPlaying) StopVoiceSample();
             if (main == null) return;
-            SetTarget(main, gameplayAvatar ?? creatorTarget ?? frontend.PreviewImage);
+            SetTarget(main, gameplayAvatar ?? creatorTarget ?? SelectionTarget);
             Bind(main);
             for (int i = 0; i < slots.Count; i++)
             {
-                bool gameplay = gameplayPortrait != null && (gameplaySlot > 0 ? gameplaySlot : frontend.SelectedCharacter?.Slot) == i + 1;
+                bool gameplay = gameplayPortrait != null && (gameplayCharacter?.Slot ?? frontend.SelectedCharacter?.Slot) == i + 1;
                 SetTarget(slots[i], gameplay ? gameplayPortrait : frontend.SlotPreviewImages != null && i < frontend.SlotPreviewImages.Length ? frontend.SlotPreviewImages[i] : null);
                 Bind(slots[i]);
             }
@@ -375,7 +433,7 @@ namespace FFOne.Integration
             if (view == null || view.Target == target) return;
             // The previous target must not retain a texture that this view may resize
             // and release after switching from a creator panel to the inventory.
-            if (view.Target != null && view.Target.image == view.PresentedTexture) view.Target.image = null;
+            if (view.Target is { resourcesReleased: false } && view.Target.image == view.PresentedTexture) view.Target.image = null;
             view.Target = target;
             RequestFrame(view, 0);
             // Appearance controls rebuild their Image. Keep its last rendered avatar while the new
@@ -393,14 +451,16 @@ namespace FFOne.Integration
                 // New or temporarily detached UI elements have no usable pixel rectangle yet.
                 if (float.IsFinite(physicalSize.x) && float.IsFinite(physicalSize.y) && physicalSize.x >= 1 && physicalSize.y >= 1)
                     ResizeTexture(view, PreviewRenderQuality.Resolution(view.Target));
-                if (view.Texture != null)
+                if (view.Texture && view.Texture.IsCreated())
                 {
+                    if (view.Camera.targetTexture != view.Texture) view.Camera.targetTexture = view.Texture;
                     bool followHead = view != main || creatorTarget != null && zoom < 3 && gameplayAvatar == null;
                     if (view.NeedsFraming && view.FrameDelay > 0) view.FrameDelay--;
                     else if (view.NeedsFraming || followHead && view.HasFrame) Frame(view);
                 }
             }
-            view.Camera.enabled = view.Visible && view.HasFrame && view.Texture != null;
+            view.Camera.enabled = view.Visible && view.HasFrame && view.Texture && view.Texture.IsCreated() &&
+                view.Camera.targetTexture == view.Texture;
         }
         static bool Displayed(VisualElement target)
         {
@@ -426,11 +486,18 @@ namespace FFOne.Integration
                 if (view.ResizeStableFrames < 3) return;
             }
             var next = PreviewRenderQuality.Create(size, view.Root.name);
-            if (!next.Create()) { Release(next); return; }
             var previous = view.Texture;
-            view.Texture = next;
-            view.Camera.targetTexture = next;
-            view.Camera.aspect = (float)size.x / size.y;
+            try
+            {
+                if (!next.Create()) return;
+                view.Camera.aspect = (float)size.x / size.y;
+                view.Camera.targetTexture = next;
+                view.Texture = next;
+            }
+            finally
+            {
+                if (view.Texture != next) ReleaseTexture(next);
+            }
             view.ResizeStableFrames = 0;
             view.NeedsFraming = true;
             view.PresentedKey = null;
@@ -449,19 +516,7 @@ namespace FFOne.Integration
         public static Vector2Int PreviewResolution(Vector2 physicalSize) => PreviewRenderQuality.Resolution(physicalSize);
         void OnDestroy()
         {
-            StopVoiceSample();
-            lifetime.Cancel(); lifetime.Dispose();
             if (voiceSample) Release(voiceSample);
-            RenderPipelineManager.endCameraRendering -= PresentedCamera;
-#if UNITY_EDITOR || DEBUG
-            RenderPipelineManager.endCameraRendering -= DiagnoseRenderedCamera;
-#endif
-            if (frontend != null)
-            {
-                frontend.CharacterSelected -= Select;
-                frontend.RosterChanged -= Roster;
-                frontend.RotatePreview -= Rotate;
-            }
             main?.Dispose();
             foreach (var view in slots) view.Dispose();
         }
@@ -474,17 +529,28 @@ namespace FFOne.Integration
             var pipeline = camera.GetUniversalAdditionalCameraData();
             string culling = camera.TryGetCullingParameters(out var parameters)
                 ? $"mask={parameters.cullingMask}" : "unavailable";
-            Debug.Log($"AVATAR RENDER DIAGNOSTIC {view.Root.name}: frames={view.RenderedFrames}, cameraType={camera.cameraType}, renderType={pipeline.renderType}, renderer={pipeline.scriptableRenderer?.GetType().Name}, culling={culling}, target={camera.targetTexture?.name}, msaa={camera.targetTexture?.antiAliasing}, forward={camera.transform.forward}");
+            var target = camera.targetTexture;
+            Debug.Log($"AVATAR RENDER DIAGNOSTIC {view.Root.name}: frames={view.RenderedFrames}, cameraType={camera.cameraType}, renderType={pipeline.renderType}, renderer={pipeline.scriptableRenderer?.GetType().Name}, culling={culling}, target={(target ? target.name : null)}, msaa={(target ? target.antiAliasing : (int?)null)}, forward={camera.transform.forward}");
             foreach (var renderer in view.Avatar.GetComponentsInChildren<Renderer>(true))
             {
                 var skin = renderer as SkinnedMeshRenderer;
-                Debug.Log($"AVATAR RENDERER {renderer.name}: active={renderer.gameObject.activeInHierarchy}, enabled={renderer.enabled}, forceOff={renderer.forceRenderingOff}, layer={renderer.gameObject.layer}, renderingLayers={renderer.renderingLayerMask}, maskMatch={(camera.cullingMask & (1 << renderer.gameObject.layer)) != 0}, visible={renderer.isVisible}, bounds={renderer.bounds}, frustum={GeometryUtility.TestPlanesAABB(planes, renderer.bounds)}, skinMesh={skin?.sharedMesh?.name}, vertices={skin?.sharedMesh?.vertexCount}, bones={skin?.bones.Length}, rootBone={skin?.rootBone?.name}, offscreen={skin?.updateWhenOffscreen}");
+                var mesh = skin ? skin.sharedMesh : null;
+                var rootBone = skin ? skin.rootBone : null;
+                Debug.Log($"AVATAR RENDERER {renderer.name}: active={renderer.gameObject.activeInHierarchy}, enabled={renderer.enabled}, forceOff={renderer.forceRenderingOff}, layer={renderer.gameObject.layer}, renderingLayers={renderer.renderingLayerMask}, maskMatch={(camera.cullingMask & (1 << renderer.gameObject.layer)) != 0}, visible={renderer.isVisible}, bounds={renderer.bounds}, frustum={GeometryUtility.TestPlanesAABB(planes, renderer.bounds)}, " +
+                    $"skinMesh={(mesh ? mesh.name : null)}, vertices={(mesh ? mesh.vertexCount : (int?)null)}, bones={(skin ? skin.bones.Length : (int?)null)}, " +
+                    $"rootBone={(rootBone ? rootBone.name : null)}, offscreen={(skin ? skin.updateWhenOffscreen : (bool?)null)}");
                 foreach (var material in renderer.sharedMaterials)
                 {
                     if (!material) { Debug.Log("AVATAR MATERIAL null"); continue; }
                     string Props(string property) => material.HasProperty(property) ? material.GetColor(property).ToString() : "absent";
-                    string TextureName(string property) => material.HasProperty(property) ? material.GetTexture(property)?.name ?? "null" : "absent";
-                    Debug.Log($"AVATAR MATERIAL {material.name}: shader={material.shader?.name}, supported={material.shader?.isSupported}, queue={material.renderQueue}, passes={material.passCount}, surface={material.FindPass("Surface")}, color={Props("_Color")}, emission={Props("_Emission")}, main={TextureName("_MainTex")}, ramp={TextureName("_ShaderMap")}");
+                    string TextureName(string property)
+                    {
+                        if (!material.HasProperty(property)) return "absent";
+                        var texture = material.GetTexture(property);
+                        return texture ? texture.name : "null";
+                    }
+                    var shader = material.shader;
+                    Debug.Log($"AVATAR MATERIAL {material.name}: shader={(shader ? shader.name : null)}, supported={(shader ? shader.isSupported : (bool?)null)}, queue={material.renderQueue}, passes={material.passCount}, surface={material.FindPass("Surface")}, color={Props("_Color")}, emission={Props("_Emission")}, main={TextureName("_MainTex")}, ramp={TextureName("_ShaderMap")}");
                 }
             }
         }

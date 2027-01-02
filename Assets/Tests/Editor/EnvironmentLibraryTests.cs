@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using FFOne.Editor;
 using UnityEditor;
+using UnityEditor.Rendering;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -37,6 +38,8 @@ namespace FFOne.Tests
         static TerrainData SceneTerrain(string tile) => EnvironmentCellBinding.Read(tile,
             scene => NativeWorldColliderTests.AssertTerrain(scene).terrainData);
 
+        [TestCase("map_01_01", 74, 121)] // Solar panel behind Numbuh Two
+        [TestCase("map_01_01", 75, 130)]
         [TestCase("map_06_03", 29, 193)]
         [TestCase("map_06_03", 32, 193)]
         [TestCase("map_06_05", 86, 80)]
@@ -216,6 +219,52 @@ namespace FFOne.Tests
             Assert.That(glass.GetFloat("_ZWrite"), Is.Zero);
             Assert.That(frame.GetFloat("_ZWrite"), Is.EqualTo(1f));
             Assert.That(glass.renderQueue, Is.GreaterThan(frame.renderQueue));
+        }
+
+        [TestCase(ShaderCompilerPlatform.D3D11)]
+        [TestCase(ShaderCompilerPlatform.D3D12)]
+        [TestCase(ShaderCompilerPlatform.Vulkan)]
+        [UnityEngine.TestTools.UnityPlatform(RuntimePlatform.WindowsEditor)]
+        public void GroundResolvesAndCompilesForwardPlusPasses(ShaderCompilerPlatform platform)
+        {
+            // Resolve through Terrain.mat before loading any helper shader by path.
+            var ground = AssetDatabase.LoadAssetAtPath<Material>("Assets/World/Settings/Terrain.mat");
+            var shader = ground.shader;
+            Assert.That(shader.name, Is.EqualTo("FFOne/Ground"));
+            Assert.That(shader.subshaderCount, Is.EqualTo(1), "Ground must not inherit another terrain pass chain.");
+            var add = shader.GetDependency("AddPassShader");
+            var baseMap = shader.GetDependency("BaseMapShader");
+            var generator = shader.GetDependency("BaseMapGenShader");
+            Assert.That(add, Is.Not.Null, "AddPassShader");
+            Assert.That(baseMap, Is.Not.Null, "BaseMapShader");
+            Assert.That(generator, Is.Not.Null, "BaseMapGenShader");
+            Assert.That(add.name, Is.EqualTo("Hidden/FFOne/GroundAdd"));
+            Assert.That(baseMap.name, Is.EqualTo("Hidden/FFOne/GroundBase"));
+            Assert.That(generator.name, Is.EqualTo("Hidden/Universal Render Pipeline/Terrain/Lit (Basemap Gen)"));
+            Assert.That(generator.isSupported, Is.True, generator.name);
+            foreach (var passName in new[] { "ShadowCaster", "DepthOnly", "DepthNormals", "SceneSelectionPass", "Meta" })
+                Assert.That(ground.FindPass(passName), Is.GreaterThanOrEqualTo(0), passName);
+
+            string[] keywords =
+            {
+                "INSTANCING_ON", "_TERRAIN_INSTANCED_PERPIXEL_NORMAL", "_ALPHATEST_ON", "_CLUSTER_LIGHT_LOOP",
+                "_LIGHT_LAYERS", "_ADDITIONAL_LIGHT_SHADOWS", "_MAIN_LIGHT_SHADOWS", "_REFLECTION_PROBE_ATLAS",
+                "_REFLECTION_PROBE_BLENDING"
+            };
+            // Unity compiles both Vulkan stages together as a vertex program.
+            var stage = platform == ShaderCompilerPlatform.Vulkan ? ShaderType.Vertex : ShaderType.Fragment;
+            foreach (var terrainShader in new[] { shader, add, baseMap })
+            {
+                Assert.That(terrainShader.isSupported, Is.True, terrainShader.name);
+                var pass = ShaderUtil.GetShaderData(terrainShader).GetSubshader(0).GetPass(0);
+                Assert.That(pass.Name, Is.EqualTo("ForwardLit").IgnoreCase, terrainShader.name);
+                var result = pass.CompileVariant(stage, keywords, platform, BuildTarget.StandaloneWindows64);
+                foreach (var message in result.Messages)
+                    if (message.severity is ShaderCompilerMessageSeverity.Error or ShaderCompilerMessageSeverity.Warning)
+                        Assert.Fail($"{terrainShader.name} {message.file}({message.line}) {message.message}");
+                Assert.That(result.Success, Is.True, terrainShader.name);
+                Assert.That(result.ShaderData, Is.Not.Empty, terrainShader.name);
+            }
         }
 
         [Test]

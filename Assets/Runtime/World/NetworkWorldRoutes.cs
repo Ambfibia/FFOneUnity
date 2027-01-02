@@ -112,8 +112,9 @@ namespace FFOne.World
             Velocity = delta > 0 ? displacement / delta : Vector3.zero;
             bool moving = displacement.sqrMagnitude > .000001f;
             MoveDirection = WorldCoordinates.Direction(0, moving ? 1 : 0);
-            avatar.PlayerAnimation?.UpdateLocomotion(0, moving ? 1 : 0, true, false, LocomotionPrefix,
-                false, delta, walking: !route.Running);
+            if (TryGetPlayerAnimation(out var animation))
+                animation.UpdateLocomotion(0, moving ? 1 : 0, true, false, LocomotionPrefix,
+                    false, delta, walking: !route.Running);
             if (moving) Moved?.Invoke(position, Player.eulerAngles.y);
             Stream.Anchor = position;
             cameraPending = true;

@@ -39,14 +39,20 @@
     border-width: 2px; border-radius: 6px; border-color: rgb(255, 235, 65);
     background-color: rgba(255, 235, 65, .1);
 }
+.ff-input, .ff-input-frame {
+    background-image: none;
+    background-color: black;
+    border-color: #0099ff;
+    border-width: 1px;
+    border-radius: 0;
+}
 .ff-input {
-    margin: 0; padding: 0; border-width: 0; border-radius: 0;
+    margin: 0; padding: 0;
     -unity-font-definition: url("../../Fonts/chaletbook-regular-sdf.asset"); font-size: 14px;
-    background-image: url("../Artwork/en/launcher/login/ff-textfield-normal.png");
-    -unity-slice-left: 2; -unity-slice-right: 2; -unity-slice-top: 2; -unity-slice-bottom: 2;
 }
 .ff-input > .unity-text-field__input {
-    margin: 0;
+    /* The original frame lay behind the editor without reducing its hit or text area. */
+    margin: -1px;
     padding: 5px;
     background-color: rgba(0, 0, 0, 0);
     border-width: 0;

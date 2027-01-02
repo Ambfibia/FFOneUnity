@@ -15,6 +15,7 @@ namespace FFOne.Content
             Quaternion lastRotation;
             Vector2 previousLook;
             float stillTime;
+            bool singleSideTail;
 
             internal HairPose(Transform head, Vector3 forward)
             {
@@ -48,12 +49,20 @@ namespace FFOne.Content
 
             internal void Bind(GameObject hair)
             {
+                singleSideTail = false;
                 foreach (var strand in strands) strand.bound = false;
                 if (!hair) return;
                 foreach (var skin in hair.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                     foreach (var joint in skin.bones)
                         foreach (var strand in strands)
                             if (joint == strand.joint) strand.bound = true;
+                // Side Pony and Cord Tails share the same rig. Only one side
+                // of that rig is actually weighted on Side Pony.
+                int sideRoots = 0;
+                foreach (var strand in strands)
+                    if (strand.bound && strand.joint.parent == head && strand.joint.name.StartsWith("Twinhair[", StringComparison.Ordinal))
+                        sideRoots++;
+                singleSideTail = sideRoots == 1;
             }
 
             internal void Reset()
@@ -77,7 +86,7 @@ namespace FFOne.Content
                 Vector3 gaze = head.TransformDirection(forward);
                 Vector3 wind = standing ? World.WorldWind.Velocity : Vector3.zero;
                 foreach (var strand in strands)
-                    if (strand.bound) strand.Step(gaze, delta, settled, wind);
+                    if (strand.bound) strand.Step(gaze, delta, settled, wind, singleSideTail);
             }
 
             sealed class Strand
@@ -96,7 +105,7 @@ namespace FFOne.Content
                     bindRotation = joint.localRotation;
                 }
 
-                internal void Step(Vector3 gaze, float delta, float settled, Vector3 wind)
+                internal void Step(Vector3 gaze, float delta, float settled, Vector3 wind, bool singleSideTail)
                 {
                     // Discard the clip's canned swing. The head and preceding joint
                     // carry the rest direction, while the tip has world-space inertia.
@@ -110,7 +119,10 @@ namespace FFOne.Content
                     if (wind.sqrMagnitude > .0001f)
                     {
                         var blown = rest + wind * (.09f * length);
-                        blown -= gaze * Mathf.Max(0, Vector3.Dot(blown, gaze));
+                        // Let the side tail follow every wind heading at rest.
+                        // Keep the face guard for inertial swing while moving.
+                        float guard = singleSideTail ? 1 - settled : 1;
+                        blown -= gaze * (Mathf.Max(0, Vector3.Dot(blown, gaze)) * guard);
                         var target = Vector3.RotateTowards(rest, blown, .65f, 0).normalized * length;
                         joint.rotation = Quaternion.FromToRotation(rest, target) * joint.rotation;
                         rest = target;

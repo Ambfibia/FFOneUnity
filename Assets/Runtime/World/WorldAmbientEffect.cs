@@ -13,6 +13,7 @@ namespace FFOne.World
         Vector2Int grid;
         Quaternion authoredRotation;
         float authoredRate;
+        bool emissionStopped;
 
         void Awake()
         {
@@ -45,23 +46,39 @@ namespace FFOne.World
             bool restart = !effect.enabled || (position - transform.position).sqrMagnitude > 8 * 8;
             transform.position = position;
             if (!effect.enabled) effect.enabled = true;
-            if (restart) effect.Reinit();
+            if (restart)
+            {
+                effect.Reinit();
+                emissionStopped = false;
+            }
+            ApplyWind();
+        }
+
+        void ApplyWind()
+        {
+            var wind = WorldWind.Velocity;
+            bool calm = WorldWind.Enabled && wind.sqrMagnitude < .0001f;
+            // Only leaves need wind to spawn. Spores keep rising over infected ground.
+            if (!requireInfection && emissionStopped != calm)
+            {
+                if (calm) effect.Stop();
+                else effect.Play();
+                emissionStopped = calm;
+            }
             // Particles remain in world space. Only the force vector in each
             // graph is local, so a change of heading never rotates live leaves.
             if (WorldWind.Enabled)
             {
-                var wind = WorldWind.Velocity;
                 var force = requireInfection ? new Vector3(.07f, 0, -.06f) : new Vector3(-.38f, 0, .24f);
                 if (wind.sqrMagnitude > .0001f)
                     transform.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(force, wind, Vector3.up), Vector3.up);
-                effect.pause = wind.sqrMagnitude < .0001f;
-                if (!effect.pause) effect.playRate = authoredRate * Mathf.Min(2, wind.magnitude * .5f);
+                // Both graphs need a running simulation to move and age live particles in a lull.
+                effect.playRate = authoredRate * Mathf.Clamp(wind.magnitude * .5f, .5f, 2);
             }
             else
             {
                 transform.rotation = authoredRotation;
                 effect.playRate = authoredRate;
-                effect.pause = false;
             }
         }
 
@@ -88,7 +105,6 @@ namespace FFOne.World
             if (effect)
             {
                 effect.enabled = false;
-                effect.pause = false;
                 effect.playRate = authoredRate;
                 transform.rotation = authoredRotation;
             }

@@ -6,6 +6,7 @@ using FFOne.World;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
+using UnityEngine.Rendering;
 
 namespace FFOne.UI
 {
@@ -46,14 +47,73 @@ namespace FFOne.UI
                 arg.Equals("-screen-width", StringComparison.OrdinalIgnoreCase) ||
                 arg.Equals("-screen-height", StringComparison.OrdinalIgnoreCase) ||
                 arg.Equals("-screen-fullscreen", StringComparison.OrdinalIgnoreCase));
-            preferences.Changed += ApplyOptions;
             settings = new SettingsWindow(UiLayers.For(Root).Host(UiLayer.Settings), preferences, PlayUiSound);
             settings.Closed += OnSettingsClosed;
             settings.UnignoreRequested += slot => gameplayUi?.UnignorePlayer(slot);
-            ApplyOptions();
         }
 
-        void PrepareAudioPreferences()
+        internal static string RendererSwitch(int renderer, GraphicsDeviceType active, string[] arguments)
+        {
+            // A launcher override also prevents relaunch loops if the requested driver falls back.
+            if (arguments.Any(arg => arg.Equals("-force-d3d11", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-force-d3d12", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-force-vulkan", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("-force-glcore", StringComparison.OrdinalIgnoreCase))) return null;
+            return renderer switch
+            {
+                1 when active != GraphicsDeviceType.Direct3D12 => "-force-d3d12",
+                2 when active != GraphicsDeviceType.Direct3D11 => "-force-d3d11",
+                3 when active != GraphicsDeviceType.Vulkan => "-force-vulkan",
+                _ => null
+            };
+        }
+
+        bool LaunchSelectedRenderer()
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (Application.isBatchMode) return false;
+            LoadPreferences();
+            string pending = Integration.DevelopmentConnection.OptionsPath(Application.persistentDataPath) + ".renderer-pending";
+            try
+            {
+                // A failed device initialization never reaches managed code. Leave the next
+                // normal launch on Unity's default API so the player can change the setting.
+                if (File.Exists(pending))
+                {
+                    File.Delete(pending);
+                    return false;
+                }
+                var args = Environment.GetCommandLineArgs();
+                var flag = RendererSwitch(preferences.Get<int>("graphics.renderer"), SystemInfo.graphicsDeviceType, args);
+                if (flag == null) return false;
+
+                // Unity creates its graphics device before the first scene. Start the same
+                // executable before loading content or signing in, preserving launcher options.
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                var info = new System.Diagnostics.ProcessStartInfo(process.MainModule.FileName,
+                    string.Join(" ", args.Skip(1).Select(QuoteArgument).Append(flag))) { UseShellExecute = false };
+                File.WriteAllText(pending, flag);
+                using var next = System.Diagnostics.Process.Start(info);
+                if (next == null) return false;
+                Application.Quit();
+                return true;
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning("Could not switch renderer: " + error.Message);
+            }
+#endif
+            return false;
+        }
+
+        internal static string QuoteArgument(string value)
+        {
+            // Windows doubles backslashes before an embedded quote or the closing quote.
+            return "\"" + System.Text.RegularExpressions.Regex.Replace(value, @"(\\*)(""|$)",
+                match => match.Groups[1].Value + (match.Groups[2].Length == 0 ? "" : "\\") + match.Value) + "\"";
+        }
+
+        void LoadPreferences()
         {
             if (preferences == null)
             {
@@ -67,10 +127,18 @@ namespace FFOne.UI
                     preferences.Open();
                 }
             }
+        }
+
+        void PrepareAudioPreferences()
+        {
+            LoadPreferences();
             var value = preferences.Committed;
             GameAudio.SetMasterGain(AudioGain(value, "master"));
-            audio?.SetEffectsGain(AudioGain(value, "effects"));
-            audio?.SetGain(AudioGain(value, "music"), AudioGain(value, "ambient"), playMusic);
+            if (audio)
+            {
+                audio.SetEffectsGain(AudioGain(value, "effects"));
+                audio.SetGain(AudioGain(value, "music"), AudioGain(value, "ambient"), playMusic);
+            }
         }
 
         public void OpenSettings()
@@ -127,9 +195,9 @@ namespace FFOne.UI
             string nextLanguage = (string)value["text_locale"];
             if (nextLanguage != language) SetLanguage(nextLanguage);
             PrepareAudioPreferences();
-            tutorial?.ConfigureCamera(preferences, Session?.World?.UserLevel);
+            if (tutorial) tutorial.ConfigureCamera(preferences, Session?.World?.UserLevel);
             float walkSpeed = preferences.WalkSpeed(Session?.World?.UserLevel);
-            tutorial?.ApplyPreferences(value, playMusic, walkSpeed);
+            if (tutorial) tutorial.ApplyPreferences(value, playMusic, walkSpeed);
             if (networkWorld)
             {
                 networkWorld.Preferences = value;

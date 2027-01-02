@@ -14,6 +14,8 @@ namespace FFOne.UI
     {
         internal string AdminOutputDirectory { get; set; } = System.IO.Path.GetDirectoryName(Application.dataPath);
 
+        internal SettingsPreferences AdminPreferences { get; set; }
+
         bool AdminAvailable => ChatCommandCatalog.HasAdminAccess(chatUserLevel) && SocialAvailable &&
             session.Snapshot.IsActive && !session.Snapshot.IsTutorial && !rewardPreview && pendingChatReply == null;
 
@@ -35,7 +37,9 @@ namespace FFOne.UI
             var switches = Find<VisualElement>("switches");
             var stats = Find<VisualElement>("stats");
             GameplayAdminMap map = null;
-            Find<Label>("title").text = T("ui.admin.admin_menu");
+            var heading = Find<Label>("title");
+            heading.text = T("ui.admin.admin_menu");
+            FFWidgets.AutoFit(heading);
             Find<Button>("close").clicked += () => Windows.Close();
             var selectCatalog = BindAdminBrowser(catalog, Status,
                 (entry, amount) => _ = Execute(() => GiveAdminItem(entry, amount)),
@@ -43,6 +47,35 @@ namespace FFOne.UI
             var persist = Find<Button>("persist");
             var dialogue = Find<Button>("dialogues");
             BindAdminDialogues(root, dialogue);
+            BindAdminWind(root, Find<Button>("wind"));
+            BindProfile(Find<Button>("export"), true);
+            BindProfile(Find<Button>("import"), false);
+
+            void BindProfile(Button button, bool export)
+            {
+                string path = System.IO.Path.Combine(AdminOutputDirectory, "PlayerSettings.txt");
+                button.text = T(export ? "ui.transfer.export" : "ui.transfer.import");
+                button.tooltip = T("ui.transfer.except_graphics") + "\n" + path;
+                button.SetEnabled(AdminPreferences != null);
+                button.clicked += () =>
+                {
+                    if (chatPending || !AdminAvailable || Windows.View != root) return;
+                    playSound?.Invoke("button");
+                    try
+                    {
+                        if (export) AdminPreferences.ExportProfile(path);
+                        else AdminPreferences.ImportProfile(path);
+                        // Importing another language may have rebuilt this window.
+                        if (Windows.Current == GameplayWindow.Admin)
+                        {
+                            var message = FFView.RequireClass<Label>(Windows.View, "ff-admin-status");
+                            message.RemoveFromClassList("ff-admin-error");
+                            message.text = T(export ? "ui.motion.exported" : "ui.transfer.loaded") + (export ? path : "");
+                        }
+                    }
+                    catch (Exception) { Status(T("ui.transfer.error") + " " + path, true); }
+                };
+            }
             persist.text = T("ui.admin.make_last_summon_permanent");
             persist.clicked += () => _ = Execute(async () =>
             {
@@ -71,14 +104,30 @@ namespace FFOne.UI
             var refreshRoutes = BindAdminRoutes(routePanel, Execute, Status);
             Action showMotion = null;
             int waypointFilter = 0;
-            var pages = new[] { items, nanos, character, npcs, teleport, labels, nearby, quests, motion, routes };
+            var achievements = Find<Button>("achievements");
+            var achievementPanel = Find<VisualElement>("achievement-panel");
+            var refreshAchievements = BindAdminAchievements(achievementPanel, Execute, Status);
+            // Keep the persisted tab indices independent of the order in UXML.
+            var pages = new[] { items, nanos, character, npcs, teleport, labels, nearby, quests, motion, routes, achievements };
             var refreshNearby = BindAdminNearby(nearPanel, Execute, Status, () => waypointFilter, () => waypointFilter = 0);
-            Action refreshQuests = null;
-            refreshQuests = BindAdminQuests(questPanel, Execute, Status, type =>
+            var available = tabs.Query<Button>(className: "ff-admin-tab").ToList()
+                .Where(button => CanSummonNpc || button != npcs && button != nearby).ToList();
+            var left = Find<Button>("scroll-left");
+            var right = Find<Button>("scroll-right");
+            const int visibleTabs = 8;
+            int first = 0;
+            left.clicked += () => Scroll(first - 1);
+            right.clicked += () => Scroll(first + 1);
+            void Scroll(int index)
             {
-                waypointFilter = type;
-                Select(nearby);
-            });
+                first = Mathf.Clamp(index, 0, Mathf.Max(0, available.Count - visibleTabs));
+                for (int i = 0; i < available.Count; i++)
+                    available[i].EnableInClassList("ff-admin-offscreen", i < first || i >= first + visibleTabs);
+                left.SetEnabled(first > 0);
+                right.SetEnabled(first + visibleTabs < available.Count);
+            }
+
+            Action refreshQuests = null;
             Tab(items, T("ui.admin.items"));
             Tab(nanos, T("ui.admin.nanos"));
             Tab(character, T("ui.admin.character"));
@@ -91,6 +140,12 @@ namespace FFOne.UI
             Tab(quests, T("ui.admin.quest"));
             Tab(motion, T("ui.motion.tab"));
             Tab(routes, T("ui.routes.tab"));
+            Tab(achievements, T("ui.database.achievements"));
+            refreshQuests = BindAdminQuests(questPanel, Execute, Status, type =>
+            {
+                waypointFilter = type;
+                Select(nearby);
+            });
             int lastTab = PlayerPrefs.GetInt("FFOne.Admin.Tab", 0);
             Select((uint)lastTab < pages.Length && !pages[lastTab].ClassListContains("ff-admin-hidden") ? pages[lastTab] : items);
             root.RegisterCallback<DetachFromPanelEvent>(_ => PlayerPrefs.Save());
@@ -110,6 +165,10 @@ namespace FFOne.UI
 
             void Select(Button active)
             {
+                int index = available.IndexOf(active);
+                Scroll(Mathf.Clamp(first, index - visibleTabs + 1, index));
+                if (active != achievements && !achievementPanel.ClassListContains("ff-admin-hidden")) closeAdminPopup?.Invoke();
+                achievementPanel.EnableInClassList("ff-admin-hidden", active != achievements);
                 if (active != nearby) waypointFilter = 0;
                 PlayerPrefs.SetInt("FFOne.Admin.Tab", Array.IndexOf(pages, active));
                 nearPanel.EnableInClassList("ff-admin-hidden", active != nearby);
@@ -124,7 +183,9 @@ namespace FFOne.UI
                 dialogue.EnableInClassList("ff-admin-hidden", active != npcs);
                 mapPanel.EnableInClassList("ff-admin-hidden", active != teleport);
                 switches.EnableInClassList("ff-admin-hidden", active != labels);
-                if (active == routes)
+                if (active == achievements)
+                    refreshAchievements();
+                else if (active == routes)
                     Activate(refreshRoutes);
                 else if (active == motion)
                 {

@@ -10,19 +10,30 @@ namespace FFOne
     {
         RaycastHit[] hits = new RaycastHit[16];
 
-        public System.ReadOnlySpan<RaycastHit> Sphere(Vector3 origin, float radius, Vector3 direction, float distance)
+        public System.ReadOnlySpan<RaycastHit> Box(Vector3 center, Vector3 extents, Quaternion rotation,
+            Vector3 direction, float distance)
         {
             int count;
-            while ((count = Physics.SphereCastNonAlloc(origin, radius, direction, hits, distance,
+            while ((count = Physics.BoxCastNonAlloc(center, extents, direction, hits, rotation, distance,
                 ~(1 << 31), QueryTriggerInteraction.Ignore)) == hits.Length)
                 System.Array.Resize(ref hits, hits.Length * 2);
             return new System.ReadOnlySpan<RaycastHit>(hits, 0, count);
         }
 
-        public System.ReadOnlySpan<RaycastHit> Ray(Ray ray, float distance, QueryTriggerInteraction triggers, bool sorted = false)
+        public System.ReadOnlySpan<RaycastHit> Sphere(Vector3 origin, float radius, Vector3 direction, float distance,
+            QueryTriggerInteraction triggers = QueryTriggerInteraction.Ignore, int layers = ~(1 << 31))
         {
             int count;
-            while ((count = Physics.RaycastNonAlloc(ray, hits, distance, ~(1 << 31), triggers)) == hits.Length)
+            while ((count = Physics.SphereCastNonAlloc(origin, radius, direction, hits, distance, layers, triggers)) == hits.Length)
+                System.Array.Resize(ref hits, hits.Length * 2);
+            return new System.ReadOnlySpan<RaycastHit>(hits, 0, count);
+        }
+
+        public System.ReadOnlySpan<RaycastHit> Ray(Ray ray, float distance, QueryTriggerInteraction triggers,
+            bool sorted = false, int layers = ~(1 << 31))
+        {
+            int count;
+            while ((count = Physics.RaycastNonAlloc(ray, hits, distance, layers, triggers)) == hits.Length)
                 System.Array.Resize(ref hits, hits.Length * 2);
             // Preserve the relative order of equal-distance NPC triggers.
             if (sorted)
@@ -58,6 +69,7 @@ namespace FFOne
         Collider[] obstacles = new Collider[16];
         Vector3 stagedOffset, lastSpeakerPosition;
         float stagedDistance, nextCheck;
+        float? waistHeight;
 
         internal float HeadTop => subject ? subject.position.y + subjectHeight : float.NegativeInfinity;
 
@@ -73,13 +85,12 @@ namespace FFOne
         internal void Restore()
         {
             StopSpeakerLook();
-            if (player is null) return;
             foreach (var renderer in hidden)
                 if (renderer) renderer.forceRenderingOff = false;
             hidden.Clear();
             if (pose)
             {
-                if (stagedModel && stagedModel.parent == pose) stagedModel.SetParent(player, false);
+                if (stagedModel && stagedModel.parent == pose) stagedModel.SetParent(player ? player : null, false);
                 if (Application.isPlaying) Object.Destroy(pose.gameObject);
                 else Object.DestroyImmediate(pose.gameObject);
             }
@@ -91,10 +102,10 @@ namespace FFOne
         }
 
         internal void TrackSpeaker(NativeAvatarPreview avatar, Transform speaker, Transform head,
-            float eyeHeight, bool lookBack, bool fusionPortal = false)
+            float eyeHeight, bool lookBack, bool horizontalOnly = false)
         {
-            avatar.SetLookTarget(speaker, eyeHeight, fusionPortal);
-            if (!lookBack || mode != DialogueCameraMode.Shoulder || subject != speaker || !head || fusionPortal)
+            avatar.SetLookTarget(speaker, eyeHeight, horizontalOnly);
+            if (!lookBack || mode != DialogueCameraMode.Shoulder || subject != speaker || !head || horizontalOnly)
             {
                 StopSpeakerLook();
                 return;
@@ -136,7 +147,7 @@ namespace FFOne
                     // Quest markers are skinned meshes too, parented to GameIcon.
                     if (!mesh.enabled || mesh.forceRenderingOff || !mesh.sharedMesh ||
                         mesh.GetComponentInParent<World.NativeCombatEffect>()) continue;
-                    pose ??= new Mesh();
+                    if (!pose) pose = new Mesh();
                     // Keep vertices in mesh space. The world matrix already includes
                     // the rig's unit conversion and the NPC's scale.
                     mesh.BakeMesh(pose, useScale: true);
@@ -158,7 +169,8 @@ namespace FFOne
 
         internal void Frame(Camera view, Transform avatar, Transform speaker, float height, float radius,
             GameObject nano = null, bool turnSpeaker = true, DialogueCameraMode shot = DialogueCameraMode.Normal,
-            Transform model = null, Vector3 shoulder = default, float distanceScale = 1, bool fusionPortal = false)
+            Transform model = null, Vector3 shoulder = default, float distanceScale = 1, bool fusionPortal = false,
+            Transform waist = null)
         {
             if (player != avatar || companion != nano || subject != speaker || mode != shot ||
                 shot == DialogueCameraMode.Shoulder && stagedModel != model)
@@ -167,6 +179,8 @@ namespace FFOne
                 player = avatar;
                 companion = nano;
                 mode = shot;
+                // Sample once before staging so idle animation never shakes the camera.
+                waistHeight = waist ? waist.position.y - player.position.y : null;
                 if (mode == DialogueCameraMode.Normal) Hide(avatar);
                 if (mode != DialogueCameraMode.Stationary && nano) Hide(nano.transform);
                 if (mode == DialogueCameraMode.Shoulder && model)
@@ -321,7 +335,8 @@ namespace FFOne
             right = Vector3.Cross(Vector3.up, forward);
             if (pose) pose.SetPositionAndRotation(feet, Quaternion.LookRotation(towardSpeaker));
             if (turnSpeaker) subject.rotation = Quaternion.LookRotation(-towardSpeaker);
-            var eye = feet + Vector3.up * 1.35f;
+            var eye = feet + Vector3.up * (waistHeight ?? 1.35f);
+            if (waistHeight.HasValue) offset.y = 0;
             var boom = right * offset.x + Vector3.up * offset.y - forward * offset.z;
             var lens = eye + NativePlayerCamera.ResolveOffset(view, player, eye, boom);
             var target = subject.position + Vector3.up * (.73f * height);
@@ -416,20 +431,33 @@ namespace FFOne
     {
         static readonly WorldCastBuffer cameraHits = new();
 
-        public static Vector3 ResolveOffset(Camera camera, Transform player, Vector3 focus, Vector3 offset)
+        public static Vector3 ResolveOffset(Camera camera, Transform player, Vector3 focus, Vector3 offset, bool photo = false)
         {
             // Sweep the near plane as well as the camera centre. A centre ray
             // leaves the corners of the image inside rocks at grazing angles.
-            float radius = Mathf.Max(.2f, camera.nearClipPlane * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f) * camera.aspect);
+            float halfHeight = camera.nearClipPlane * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f);
+            float halfWidth = halfHeight * camera.aspect;
+            float radius = Mathf.Max(.2f, photo ? new Vector3(halfWidth, halfHeight, camera.nearClipPlane).magnitude : halfWidth);
             float length = offset.magnitude;
-            if (length < .001f) return offset;
-            foreach (var hit in cameraHits.Sphere(focus, radius, offset / length, length))
+            if (length < .001f) return photo ? Vector3.zero : offset;
+            var triggers = photo ? QueryTriggerInteraction.Collide : QueryTriggerInteraction.Ignore;
+            foreach (var hit in cameraHits.Sphere(focus, radius, offset / length, length, triggers))
             {
                 // Liquid supports the player, but the lens can cross its surface.
                 if (hit.collider is MeshCollider && hit.collider.gameObject.layer is
                     World.SurfaceInfection.WaterLayer or World.SurfaceInfection.FusionMatterLayer) continue;
-                if (hit.collider.transform.IsChildOf(player) || hit.collider.gameObject.layer == World.WorldNpcDefinition.BodyLayer) continue;
-                length = Mathf.Min(length, Mathf.Max(.05f, hit.distance - .05f));
+                if (hit.collider.transform.IsChildOf(player)) continue;
+                if (!photo && hit.collider.gameObject.layer == World.WorldNpcDefinition.BodyLayer) continue;
+                if (hit.collider.isTrigger)
+                {
+                    // Mobs and scenery may only have an interaction capsule.
+                    // Prefer a speaker's fitted body to its larger use trigger.
+                    if (!hit.collider.TryGetComponent<World.NetworkEntityView>(out var actor) || !actor.IsNpc ||
+                        actor.Entity.Hidden || actor.Definition?.HiddenMarker == true || actor.Body && actor.Body.enabled) continue;
+                }
+                // A minimum boom length on a free-moving camera would let it
+                // advance a few centimetres through the same wall every tick.
+                length = Mathf.Min(length, Mathf.Max(photo ? 0 : .05f, hit.distance - .05f));
             }
             return offset.normalized * length;
         }

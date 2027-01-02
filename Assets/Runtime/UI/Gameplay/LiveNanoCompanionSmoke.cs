@@ -90,6 +90,7 @@ namespace FFOne.UI
                     first = int.Parse(ids[0]); second = int.Parse(ids[1]);
                 }
                 Check(!Model, "starts without a companion");
+                if (!this || !isActiveAndEnabled) return;
                 BeginPresentationChecks();
                 ArmPresentation("spawn", first);
                 await Barrier("start");
@@ -247,7 +248,7 @@ namespace FFOne.UI
             var focus = (bounds.center + subject.position + Vector3.up) * .5f;
             var camera = World.View;
             var cameraPose = camera.transform;
-            var position = cameraPose.position; var rotation = cameraPose.rotation;
+            cameraPose.GetPositionAndRotation(out var position, out var rotation);
             var previous = camera.targetTexture;
             var surface = RenderTexture.GetTemporary(800, 450, 24);
             try
@@ -293,8 +294,11 @@ namespace FFOne.UI
             }
             finally
             {
-                camera.targetTexture = previous;
-                cameraPose.SetPositionAndRotation(position, rotation);
+                if (camera && camera.targetTexture == surface)
+                {
+                    camera.targetTexture = previous ? previous : null;
+                    cameraPose.SetPositionAndRotation(position, rotation);
+                }
                 RenderTexture.ReleaseTemporary(surface);
             }
         }
@@ -304,15 +308,7 @@ namespace FFOne.UI
             var request = new UniversalRenderPipeline.SingleCameraRequest { destination = surface };
             if (!RenderPipeline.SupportsRenderRequest(camera, request)) throw new InvalidOperationException("Render request unsupported.");
             RenderPipeline.SubmitRenderRequest(camera, request);
-            var old = RenderTexture.active;
-            try
-            {
-                RenderTexture.active = surface;
-                var texture = new Texture2D(surface.width, surface.height, TextureFormat.RGBA32, false);
-                texture.ReadPixels(new Rect(0,0,surface.width,surface.height),0,0); texture.Apply();
-                return texture;
-            }
-            finally { RenderTexture.active = old; }
+            return UiSmokeCapture.ReadTexture(surface);
         }
         static float[] Pos(Vector3 p) => new[] { p.x,p.y,p.z };
         static float Horizontal(Vector3 p) => new Vector2(p.x, p.z).magnitude;

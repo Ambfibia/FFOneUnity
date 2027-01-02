@@ -54,6 +54,14 @@ namespace FFOne.UI
 
         bool ApplyBuffFrame(ProtocolFrame frame)
         {
+            if (frame.PacketType == ProtocolItemUse.TravelVouchers)
+            {
+                var result = ProtocolItemUse.ReadTravelVouchers(frame.Payload);
+                if (result.item != null)
+                    Inventory.FinishUse(ProtocolItemUse.Success, false, result.item.Slot);
+                Publish(Snapshot.WithTravelVouchers(result.active, result.item));
+                return true;
+            }
             if (frame.PacketType is ProtocolItemUse.PresetFailed or ProtocolItemUse.ConversionFailed)
             {
                 Protocol0104.RequireSize(frame.Payload, 4);

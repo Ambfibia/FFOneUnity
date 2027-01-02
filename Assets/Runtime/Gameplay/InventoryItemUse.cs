@@ -39,12 +39,16 @@ namespace FFOne.Gameplay
         internal static bool IsNanoTool(GameplayItemState item) =>
             item.ItemType == 7 && item.ItemId is ProtocolItemUse.NanoSummonerId or ProtocolItemUse.NanoConverterId;
 
+        internal static bool IsVoucher(GameplayItemState item) =>
+            item.ItemType == 7 && ProtocolItemUse.VoucherBit(item.ItemId) != 0;
+
         internal bool CanUseNanoTool(GameplayItemState item) => IsNanoTool(item) && !UsePending && !Pending &&
             session.Snapshot.Hp > 0 && (item.ItemId == ProtocolItemUse.NanoConverterId ? convertNano != null : summonPreset != null);
 
         internal ItemTarget Target(GameplayItemState item)
         {
             if (item.ItemType != 7 || useInventoryItem == null || IsNanoTool(item)) return ItemTarget.None;
+            if (IsVoucher(item)) return ItemTarget.Player;
             var row = GameplayUiCatalog.Load().Item(item);
             if (row == null || row.GeneralKind is not (3 or 4)) return ItemTarget.None;
             var skill = WorldSkillCatalog.Load().Find(row.LinkedSkillId);
@@ -55,9 +59,12 @@ namespace FFOne.Gameplay
         bool InBag(GameplayItemState item) => session.Snapshot.IsActive && !item.IsEmpty &&
             item.Slot >= 0 && item.Slot < session.Snapshot.Inventory.Count && item.Equals(session.Snapshot.Inventory[item.Slot]);
 
+        internal bool VoucherActive(GameplayItemState item) =>
+            item.ItemType == 7 && (session.Snapshot.ActiveTravelVouchers & ProtocolItemUse.VoucherBit(item.ItemId)) != 0;
+
         internal Task UseAsync(GameplayItemState item, int nanoSlot)
         {
-            if (!InBag(item) || UsePending || Pending || session.Snapshot.Hp <= 0) return Task.CompletedTask;
+            if (!InBag(item) || UsePending || Pending || session.Snapshot.Hp <= 0 || VoucherActive(item)) return Task.CompletedTask;
             var target = Target(item);
             var nanos = session.Snapshot.NanoSlots;
             if (target == ItemTarget.None || target == ItemTarget.Player && nanoSlot != 0 ||

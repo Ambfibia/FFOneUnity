@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using FFOne.Content;
 using FFOne.Network;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -203,8 +204,9 @@ namespace FFOne.UI
                 row.EnableInClassList("mail-row-no-attachment", !summary.HasAttachments);
                 var sender = MailRole<Label>(row, "mail-row-from");
                 var subject = MailRole<Label>(row, "mail-row-subject");
-                sender.text = summary.Sender;
-                subject.text = summary.Subject?.Length > 24 ? summary.Subject.Substring(0, 21) + "..." : summary.Subject;
+                sender.SetCopy(summary.Sender);
+                subject.SetCopy(LocalizedText.Transform(summary.Subject ?? "",
+                    text => text.Length > 24 ? text.Substring(0, 21) + "..." : text));
                 FFWidgets.AutoFit(sender);
                 FFWidgets.AutoFit(subject);
                 row.clicked += () =>

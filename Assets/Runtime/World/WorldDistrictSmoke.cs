@@ -17,7 +17,8 @@ namespace FFOne.World
         [Serializable] sealed class Observation { public string label; public string[] cells; public bool terrainHit; public float groundHeight; }
         [Serializable] sealed class Result { public bool passed; public string error; public string[] visited; public int maxResident,groundHits,steps,renderedFrames; public long peakAllocatedBytes; public bool unloaded,reloaded,cancelledLoadReleased; public int expectedCells,expectedSteps,edgeCrossings; public string[] centersVisited; public List<Observation> observations=new List<Observation>(); }
         Result result=new Result();
-        RenderTexture capture;
+        RenderTexture capture, previousTarget;
+        Camera captureCamera;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
         {
@@ -37,13 +38,17 @@ namespace FFOne.World
             if(!Environment.GetCommandLineArgs().Contains("--world-district-smoke") && !Environment.GetCommandLineArgs().Contains("--whole-world-smoke"))yield break;
             var routine=Exercise();
             // The exercised routine owns waits directly so exceptions are reported in JSON.
-            while(true)
+            try
             {
-                object next;
-                try { if(!routine.MoveNext())break;next=routine.Current; }
-                catch(Exception error){result.error=error.ToString();Debug.LogException(error);break;}
-                yield return next;
+                while (true)
+                {
+                    object next;
+                    try { if (!routine.MoveNext()) break; next = routine.Current; }
+                    catch (Exception error) { result.error = error.ToString(); Debug.LogException(error); break; }
+                    yield return next;
+                }
             }
+            finally { ReleaseCapture(); }
             string path=ReportPath();Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllText(path,JsonUtility.ToJson(result,true));
             Debug.Log(result.passed ? "WORLD DISTRICT PLAYER PASSED" : "WORLD DISTRICT PLAYER FAILED: "+result.error);
             Application.Quit(result.passed ? 0 : 1);
@@ -55,7 +60,9 @@ namespace FFOne.World
         }
         IEnumerator Exercise()
         {
-            var stream=GetComponent<WorldStreamer>();var view=GetComponent<WorldViewer>();if(view)view.enabled=false;
+            if (!TryGetComponent<WorldStreamer>(out var stream))
+                throw new InvalidOperationException("The district scene needs a WorldStreamer on " + name);
+            if (TryGetComponent<WorldViewer>(out var view)) view.enabled = false;
             float deadline=Time.realtimeSinceStartup+180;
             var refs=stream.AvailableTiles();var visited=new HashSet<string>();var centers=new HashSet<string>();result.expectedCells=WholeWorld ? 161 : 9;
             if(refs.Length!=result.expectedCells)throw new InvalidOperationException("Unexpected number of scenes: "+refs.Length);
@@ -66,7 +73,7 @@ namespace FFOne.World
                     refs.Any(tile => tile.X < 3 && tile.Z < 3))
                     throw new InvalidOperationException("The tutorial district must be published separately from overworld coverage.");
             }
-            capture=new RenderTexture(1280,720,24,RenderTextureFormat.ARGB32);capture.Create();stream.View.targetTexture=capture;
+            BeginCapture(stream.View);
             var points=new List<Step>();
             if(WholeWorld)
             {
@@ -134,18 +141,24 @@ namespace FFOne.World
                 if(WholeWorld ? step.render : result.steps==1 || result.steps==5 || result.steps==9)
                 {
                     for(int frame=0;frame<3;frame++)yield return null;
-                    stream.View.Render();
-                    var previous=RenderTexture.active;RenderTexture.active=capture;
-                    var image=new Texture2D(capture.width,capture.height,TextureFormat.RGB24,false);
+                    var previous = RenderTexture.active;
+                    Texture2D image = null;
                     try
                     {
+                        captureCamera.Render();
+                        RenderTexture.active = capture;
+                        image = new Texture2D(capture.width, capture.height, TextureFormat.RGB24, false);
                         image.ReadPixels(new Rect(0,0,capture.width,capture.height),0,0);image.Apply();
                         var pixels=image.GetPixels32();int varied=pixels.Select(c=>(c.r>>3)*1024+(c.g>>3)*32+(c.b>>3)).Distinct().Count();
                         if((!WholeWorld && varied<32) || pixels.All(c=>c.r<2 && c.g<2 && c.b<2))throw new InvalidOperationException("World camera produced an empty/flat frame: "+varied+" colors");
                         string path=result.steps==1 ? Path.ChangeExtension(ReportPath(),"png") : Path.ChangeExtension(ReportPath(),null)+"-step"+result.steps+".png";
                         if(!WholeWorld || centers.Count%15==1 || centers.Count==result.expectedCells)File.WriteAllBytes(path,image.EncodeToPNG());result.renderedFrames++;
                     }
-                    finally {RenderTexture.active=previous;Destroy(image);}
+                    finally
+                    {
+                        RenderTexture.active = previous;
+                        if (image) Destroy(image);
+                    }
                 }
                 Debug.Log("WORLD DISTRICT STEP "+result.steps+": "+point+" scenes="+string.Join(",",stream.LoadedSceneTileIds));
                 result.visited=visited.OrderBy(x=>x).ToArray();result.centersVisited=centers.OrderBy(x=>x).ToArray();File.WriteAllText(ReportPath(),JsonUtility.ToJson(result,true));
@@ -188,6 +201,38 @@ namespace FFOne.World
             }
         }
 
-        void OnDestroy(){if(capture){capture.Release();Destroy(capture);}}
+        internal void BeginCapture(Camera camera)
+        {
+            ReleaseCapture();
+            captureCamera = camera;
+            previousTarget = camera.targetTexture;
+            capture = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
+            if (!capture.Create())
+            {
+                ReleaseCapture();
+                throw new InvalidOperationException("Failed to create the district capture texture.");
+            }
+            camera.targetTexture = capture;
+        }
+
+        void ReleaseCapture()
+        {
+            if (captureCamera && captureCamera.targetTexture == capture)
+                captureCamera.targetTexture = previousTarget ? previousTarget : null;
+            captureCamera = null;
+            previousTarget = null;
+            if (!capture) return;
+            capture.Release();
+            UnityEngine.Rendering.CoreUtils.Destroy(capture);
+            capture = null;
+        }
+
+        void OnDisable()
+        {
+            StopAllCoroutines();
+            ReleaseCapture();
+        }
+
+        void OnDestroy() => ReleaseCapture();
     }
 }

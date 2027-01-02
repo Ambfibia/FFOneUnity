@@ -206,12 +206,26 @@ namespace FFOne
                 hit.distance * hit.normal.y <= motor.radius + motor.skinWidth + ContactTolerance;
         }
 
+        static int SweepCount(float delta) => Mathf.Max(1, Mathf.CeilToInt(delta / (1f / 60)));
+
+        // At x = 6000 m a 1 cm/s wind moves less than one float increment per frame.
+        // Carry only rounding loss between sweeps, never motion blocked by a collider.
+        internal static Vector3 DriftSweep(Vector3 position, Vector3 horizontal, float delta, ref Vector3 remainder)
+        {
+            if (delta <= 0) return horizontal;
+            int count = SweepCount(delta);
+            var distance = horizontal * delta + remainder;
+            var sweep = (position + distance / count) - position;
+            remainder = distance - sweep * count;
+            return sweep * (count / delta);
+        }
+
         public static CollisionFlags Step(CharacterController motor, Vector3 horizontal, ref float vertical,
             ref float jumpAge, float delta, bool jumpHeld, bool launched, bool jumpPadFlight = false,
-            float fallAcceleration = 0)
+            float fallAcceleration = 0, PersonalVehicleMotion vehicle = null)
         {
             var flags = CollisionFlags.None;
-            int count = Mathf.Max(1, Mathf.CeilToInt(delta / (1f / 60)));
+            int count = SweepCount(delta);
             float dt = delta / count;
             for (int i = 0; i < count; i++)
             {
@@ -226,7 +240,7 @@ namespace FFOne
                             : AdvanceJump(vertical, dt, fallAcceleration);
                     jumpAge += dt;
                 }
-                flags = (flags & ~CollisionFlags.Below) | Move(motor, horizontal, ref vertical, dt, grounded);
+                flags = (flags & ~CollisionFlags.Below) | Move(motor, horizontal, ref vertical, dt, grounded, vehicle);
             }
             return flags;
         }
@@ -286,12 +300,19 @@ namespace FFOne
             return float.IsFinite(nearest);
         }
 
-        public static CollisionFlags Move(CharacterController motor, Vector3 horizontal, ref float vertical, float delta, bool wasGrounded)
+        internal static CollisionFlags MovePlayer(CharacterController motor, Vector3 displacement, PersonalVehicleMotion vehicle)
+        {
+            var flags = vehicle != null ? vehicle.SweepBody(motor, ref displacement) : CollisionFlags.None;
+            return flags | motor.Move(displacement);
+        }
+
+        public static CollisionFlags Move(CharacterController motor, Vector3 horizontal, ref float vertical, float delta,
+            bool wasGrounded, PersonalVehicleMotion vehicle = null)
         {
             // Keep contact on descending slopes and split hitch-sized movement
             // into capsule sweeps. A micron bias loses Below on modern PhysX.
             CollisionFlags flags = CollisionFlags.None;
-            int steps = Mathf.Max(1, Mathf.CeilToInt(delta / (1f / 60)));
+            int steps = SweepCount(delta);
             float step = delta / steps;
             for (int i = 0; i < steps; i++)
             {
@@ -302,7 +323,7 @@ namespace FFOne
                 // input and doubles only the displacement, not accumulated gravity.
                 if (!wasGrounded && vertical <= 0 && TrySlide(motor, out var downhill))
                     velocity = downhill.normalized * SlideSpeed + Vector3.up * (vertical * 2);
-                var collision = motor.Move(velocity * step);
+                var collision = MovePlayer(motor, velocity * step, vehicle);
                 // PhysX can climb a lip under a low ceiling even when there is
                 // no room for both skin margins. Once wedged it rejects even
                 // reverse motion. Reject only the sweep entering that contact.

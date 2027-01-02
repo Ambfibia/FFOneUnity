@@ -124,7 +124,30 @@ namespace FFOne.Tests
             Assert.IsFalse(store.ChangedOnDisk());
         }
 
-        [TestCase(typeof(TextWindow), "content.npc.646.name")]
+        [Test]
+        public void TranslationEditorCanLookUpExactKeyAndClearResults()
+        {
+            var window = ScriptableObject.CreateInstance<TextWindow>();
+            try
+            {
+                window.ShowUtility();
+                var root = window.rootVisualElement;
+                var list = root.Q<ListView>();
+                var status = root.Q<Label>(className: "author-status");
+                var search = root.Q<TextField>(className: "author-search");
+                Assert.IsFalse(status.ClassListContains("error"), status.text);
+                search.value = "content.npc.646.name";
+                CollectionAssert.AreEqual(new[] { search.value }, list.itemsSource);
+                Assert.IsFalse(list.ClassListContains("text-hidden"));
+                search.value = "ffone-unknown-test-90d778f";
+                Assert.AreEqual(0, list.itemsSource.Count);
+                Assert.IsTrue(list.ClassListContains("text-hidden"));
+                Assert.IsFalse(status.ClassListContains("error"), status.text);
+                Assert.IsFalse(window.hasUnsavedChanges);
+            }
+            finally { window.Close(); }
+        }
+
         [TestCase(typeof(NpcWindow), "Fusion Eduardo")]
         [TestCase(typeof(HnpcWindow), "646")]
         [TestCase(typeof(QuestWindow), "этап 657")]

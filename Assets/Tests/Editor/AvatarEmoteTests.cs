@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FFOne.Content;
 using FFOne.Creation;
 using FFOne.Network;
+using FFOne.Tutorial;
 using FFOne.UI;
 using FFOne.World;
 using NUnit.Framework;
@@ -211,6 +212,38 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void RestingSidePonyFollowsWindFromEveryHeading()
+        {
+            ApplyAvatar(2, hairStyle: 27);
+            var motion = avatar.PlayerAnimation;
+            motion.Play("stand1", true);
+            motion.Animator.Update(.25f);
+            avatar.FinishPose();
+            var joints = motion.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(renderer => renderer.bones).Distinct().ToArray();
+            var anchor = joints.Single(b => b.name == "Twinhair[L]00");
+            var tip = joints.Single(b => b.name == "Twinhair[L]01");
+            var wind = new WorldWind();
+            try
+            {
+                for (int yaw = 0; yaw < 360; yaw += 45)
+                {
+                    root.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                    wind.Advance(yaw, .016f, 0, 0);
+                    for (int frame = 0; frame < 24; frame++) avatar.TickHair(.016f);
+                    var rest = tip.position - anchor.position;
+                    wind.Advance(yaw + 1, .016f, 0, 8);
+                    avatar.TickHair(.016f);
+                    var blown = tip.position - anchor.position;
+                    var offset = Vector3.ProjectOnPlane(blown - rest, Vector3.up);
+                    Assert.That(Vector3.Dot(offset.normalized, wind.Flow.normalized), Is.GreaterThan(.85f), $"yaw {yaw}");
+                    Assert.That(blown.magnitude, Is.EqualTo(rest.magnitude).Within(.0001f));
+                }
+            }
+            finally { wind.Stop(); }
+        }
+
+        [Test]
         public void TwinTailsLagBehindTheHeadButResetAfterATeleport()
         {
             ApplyAvatar(2, hairStyle: 28);
@@ -256,6 +289,27 @@ namespace FFOne.Tests
             root.transform.position += Vector3.forward * .08f;
             avatar.TickHair(.016f);
             Assert.True(joints.Where((joint, i) => Quaternion.Angle(settled[i], joint.localRotation) > 2).Any());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VehicleTrailsReleaseBothGraphicsBuffersWhenRemoved(bool destroyAvatar)
+        {
+            ApplyAvatar(1);
+            Assert.True(avatar.SetPersonalVehicle(1), avatar.LastError);
+            var effects = avatar.PersonalVehicleObject.GetComponentsInChildren<TutorialEffectPlayback>(true);
+            Assert.That(effects, Has.Length.EqualTo(2));
+            var field = typeof(NativeWoundTrail).GetField("history", PrivateInstance);
+            var buffers = effects.Select(effect => (GraphicsBuffer)field.GetValue(effect.Trail)).ToArray();
+            var materials = effects.Select(effect => effect.Trail.Renderer.sharedMaterial).ToArray();
+            Assert.AreNotSame(buffers[0], buffers[1]);
+            foreach (var buffer in buffers) Assert.True(buffer.IsValid());
+
+            if (destroyAvatar) UnityEngine.Object.DestroyImmediate(root);
+            else Assert.True(avatar.SetPersonalVehicle(0), avatar.LastError);
+
+            foreach (var buffer in buffers) Assert.False(buffer.IsValid());
+            foreach (var material in materials) Assert.False(material);
         }
 
         [TestCase(1, 18f)]
@@ -387,7 +441,7 @@ namespace FFOne.Tests
             gate.localPosition = new Vector3(1, 0, 1);
             var gaze = (Vector3)typeof(NativeAvatarPreview).GetField("headForward", PrivateInstance).GetValue(avatar);
             var camera = new ConversationCamera();
-            camera.TrackSpeaker(avatar, gate, null, avatar.Head.position.y + 5, false, fusionPortal: true);
+            camera.TrackSpeaker(avatar, gate, null, avatar.Head.position.y + 5, false, horizontalOnly: true);
             avatar.TickHeadTracking(1);
             Assert.That(Vector3.Angle(gate.localPosition, avatar.Head.TransformDirection(gaze)), Is.LessThan(.1f));
             LifecycleTest.Invoke(avatar, "Update");
@@ -396,8 +450,9 @@ namespace FFOne.Tests
             Assert.That(Vector3.Angle(gate.localPosition, avatar.Head.TransformDirection(gaze)), Is.EqualTo(30).Within(.1f));
         }
 
-        [Test]
-        public void DialogueLooksAtTheSpeakerWithProximityTrackingOff()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DialogueLooksAtTheSpeakerWithProximityTrackingOff(bool station)
         {
             ApplyAvatar(1);
             var world = root.AddComponent<NetworkWorldController>();
@@ -410,10 +465,10 @@ namespace FFOne.Tests
             speaker.transform.SetParent(root.transform, false);
             speaker.transform.localPosition = new Vector3(4, 0, 4);
             speaker.Entity = new WorldEntity { Kind = WorldEntityKind.Npc, Id = 1, Hp = 100 };
-            speaker.Definition = new WorldNpcDefinition { Team = 1, Height = 2 };
+            speaker.Definition = station ? WorldNpcCatalog.Load().Find(639) : new WorldNpcDefinition { Team = 1, Height = 2 };
             var head = new GameObject("Bip01 Head").transform;
             head.SetParent(speaker.transform, false);
-            head.localPosition = Vector3.up * avatar.Head.position.y;
+            head.localPosition = Vector3.up * (avatar.Head.position.y + (station ? 3 : 0));
             speaker.BindNpcRig(null);
             views.Add((WorldEntityKind.Npc, 1), speaker);
             world.ConversationNpcId = 1;
@@ -514,6 +569,81 @@ namespace FFOne.Tests
             avatar.SetLookTarget(world.View.transform);
             avatar.TickHeadTracking(1);
             Assert.That(Vector3.Angle(Vector3.forward, head.TransformDirection(gaze)), Is.LessThan(.1f));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SkirtProjectionReleasesItsBufferAndBakedMeshes(bool reactivate)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null || SystemInfo.graphicsShaderLevel < 45)
+                Assert.Ignore("The skirt projection needs structured buffers.");
+            ApplyAvatar(2, pants: 160);
+            avatar.FixSkirt = true;
+            avatar.PlayEmote(22, "en", 0, null);
+            avatar.PlayerAnimation.Animator.Update(.25f);
+            LifecycleTest.Invoke(avatar, "LateUpdate");
+            var skirt = typeof(NativeAvatarPreview).GetField("skirtPose", PrivateInstance).GetValue(avatar);
+            T Get<T>(string name) => (T)skirt.GetType().GetField(name, PrivateInstance).GetValue(skirt);
+            var buffer = Get<GraphicsBuffer>("clothBuffer");
+            var fabric = Get<Mesh>("fabricBake");
+            var legs = Get<Mesh>("legBake");
+            Assert.True(buffer.IsValid());
+            Assert.True(fabric && legs);
+            if (reactivate)
+            {
+                root.SetActive(false);
+                Assert.False(buffer.IsValid());
+                root.SetActive(true);
+                LifecycleTest.Invoke(avatar, "LateUpdate");
+                buffer = Get<GraphicsBuffer>("clothBuffer");
+                Assert.True(buffer.IsValid());
+
+                ApplyAvatar(2, pants: 315);
+                Assert.False(buffer.IsValid(), "Changing the fabric must detach its old projection.");
+                LifecycleTest.Invoke(avatar, "LateUpdate");
+                buffer = Get<GraphicsBuffer>("clothBuffer");
+                Assert.True(buffer.IsValid());
+            }
+
+            UnityEngine.Object.DestroyImmediate(root);
+            Assert.False(buffer.IsValid());
+            Assert.False(fabric);
+            Assert.False(legs);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RigDestructionReleasesGeneratedMaterialsAndSwordMesh(bool replaceRig)
+        {
+            ApplyAvatar(1, weapon: 165);
+            var sword = avatar.PlayerAnimation.transform.Find("Sword trail");
+            var blade = sword.GetComponent<MeshFilter>().sharedMesh;
+            var bladeMaterial = sword.GetComponent<MeshRenderer>().sharedMaterial;
+            var face = FaceDecal();
+            Assert.True(avatar.SetPersonalVehicle(1), avatar.LastError);
+            var board = avatar.PersonalVehicleObject.GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            Assert.True(blade && bladeMaterial && face && board);
+
+            if (replaceRig) ApplyAvatar(2);
+            else UnityEngine.Object.DestroyImmediate(root);
+
+            Assert.False(blade);
+            Assert.False(bladeMaterial);
+            Assert.False(face);
+            Assert.False(board);
+            if (replaceRig) Assert.True(FaceDecal());
+        }
+
+        [Test]
+        public void NpcPreviewDestructionReleasesOnlyGeneratedMaterials()
+        {
+            avatar.ApplyHnpc(1);
+            Assert.True(avatar.IsReady, avatar.LastError);
+            var face = FaceDecal();
+            var texture = face.mainTexture;
+            UnityEngine.Object.DestroyImmediate(root);
+            Assert.False(face);
+            Assert.True(texture);
         }
 
         [TestCase(160)]
@@ -633,6 +763,59 @@ namespace FFOne.Tests
             AssertWeaponVisible(false);
             avatar.SetLauncherPresentation(false);
             AssertWeaponVisible(true);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TraversalResumesAfterDisableWithoutKeepingThePreviousRequest(bool skyway)
+        {
+            ApplyAvatar(1, weapon: 165);
+            var field = typeof(NativeAvatarPreview).GetField(skyway ? "skywayModel" : "ziplineModel", PrivateInstance);
+            NativeModelAssets.Request Request() => (NativeModelAssets.Request)field.GetValue(avatar);
+            void Ride(bool active)
+            {
+                if (skyway) avatar.SetSkywayPresentation(active);
+                else avatar.SetZiplinePresentation(active);
+            }
+
+            root.SetActive(false);
+            LifecycleTest.Invoke(avatar, "OnDisable");
+            Ride(true);
+            Assert.True(avatar.HasTransportPose);
+            Assert.IsNull(Request());
+            Assert.IsNull(avatar.PlayerAnimation.VoiceCue);
+
+            root.SetActive(true);
+            LifecycleTest.Invoke(avatar, "OnEnable");
+            var first = Request();
+            Assert.NotNull(first);
+            AssertWeaponVisible(false);
+            avatar.enabled = false;
+            LifecycleTest.Invoke(avatar, "OnDisable");
+            Assert.IsNull(Request());
+            Assert.IsNull(first.asset);
+            Assert.True(avatar.HasTransportPose);
+
+            avatar.enabled = true;
+            LifecycleTest.Invoke(avatar, "OnEnable");
+            var second = Request();
+            Assert.NotNull(second);
+            Assert.AreNotSame(first, second);
+            Ride(true);
+            Assert.AreSame(second, Request());
+            Assert.NotNull(avatar.PlayerAnimation.VoiceCue);
+            var sound = (Delegate)typeof(NativePlayerAnimator).GetField(nameof(NativePlayerAnimator.SourceSound), PrivateInstance)
+                .GetValue(avatar.PlayerAnimation);
+            Assert.AreEqual(1, sound.GetInvocationList().Count(listener => listener.Target is NativeAvatarPreview owner && owner == avatar));
+
+            Ride(false);
+            Assert.IsNull(Request());
+            Assert.IsNull(second.asset);
+            Assert.False(avatar.HasTransportPose);
+            AssertWeaponVisible(true);
+            LifecycleTest.Invoke(avatar, "OnDisable");
+            LifecycleTest.Invoke(avatar, "OnEnable");
+            Assert.IsNull(Request());
         }
 
         [Test]

@@ -58,9 +58,13 @@ namespace FFOne.World
         internal event Action<string> LauncherSound;
         internal bool HasLauncherTarget => LauncherTarget() != null;
 
-        WorldLauncher LauncherTarget() =>
-            motor && LocalReady && MovementEnabled && !InputBlocked && !playerDead && !BuffMovementBlocked &&
-            !Riding && !Ziplining && !PersonalVehicleMounted && !UsingLauncher ? contacts.Nearest<WorldSceneLauncher>(Stream)?.Launcher : null;
+        WorldLauncher LauncherTarget()
+        {
+            if (!motor || !LocalReady || !MovementEnabled || InputBlocked || playerDead || BuffMovementBlocked ||
+                Riding || Ziplining || PersonalVehicleMounted || UsingLauncher) return null;
+            var target = contacts.Nearest<WorldSceneLauncher>(Stream);
+            return target ? target.Launcher : null;
+        }
 
         internal bool TryStartLauncher()
         {
@@ -74,7 +78,7 @@ namespace FFOne.World
             MoveDirection = 0;
             Velocity = Vector3.zero;
             avatar.CancelEmote();
-            avatar.PlayerAnimation?.CancelUpperMotion();
+            if (TryGetPlayerAnimation(out var animation)) animation.CancelUpperMotion();
 
             launcher = target;
             launcherEntryFrame = Time.frameCount;
@@ -218,8 +222,9 @@ namespace FFOne.World
                 vertical = jumpAge = JumpLaunchVelocity = 0;
                 Jumping = (flags & CollisionFlags.Below) == 0;
                 if (Jumping) JumpKey = JumpKey == uint.MaxValue ? 1073741823 : JumpKey + 1;
-                avatar.PlayerAnimation?.UpdateLocomotion(0, 0, !Jumping, Jumping,
-                    WorldWeaponCatalog.AnimationPrefix(weaponEquipType), false, dt, vertical);
+                if (TryGetPlayerAnimation(out var animation))
+                    animation.UpdateLocomotion(0, 0, !Jumping, Jumping,
+                        WorldWeaponCatalog.AnimationPrefix(weaponEquipType), false, dt, vertical);
                 LauncherMoved?.Invoke(Player.position, Vector3.zero, Player.eulerAngles.y);
             }
             else if (Time.unscaledTime >= nextLaunchUpdate)

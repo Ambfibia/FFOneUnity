@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -16,8 +15,8 @@ namespace FFOne.Content
         static JObject vehicles;
         static Task<JObject> vehicleCatalogWarmup;
         GameObject personalVehicle;
+        Bounds vehicleBounds;
         ContentAssets.Scope vehicleAssets;
-        readonly List<Material> vehicleMaterials = new();
         int vehicleId;
         string vehiclePrefix;
         NativeVehicleTilt vehicleTilt;
@@ -27,7 +26,8 @@ namespace FFOne.Content
         BoardPose boardPose;
         public int PersonalVehicleId => vehicleId;
         public GameObject PersonalVehicleObject => personalVehicle;
-        internal bool HasTransportPose => PersonalVehicleId > 0 || ziplinePresentation || launcherPresentation || skywayModel != null;
+        internal Bounds VehicleBounds => vehicleBounds;
+        internal bool HasTransportPose => PersonalVehicleId > 0 || ziplinePresentation || launcherPresentation || skywayPresentation;
         public string LocomotionClip(string clip) => vehicleId > 0 && clip is "stand1" or "run" or "runback" or "jumpstart" or "jump" or "jumpend" or "jumplandrun" or "inven"
             ? vehiclePrefix + clip : clip;
         public bool PlayLocomotion(string clip, bool restart = false)
@@ -129,13 +129,13 @@ namespace FFOne.Content
         {
             if (vehicleId == itemId && (itemId == 0 || personalVehicle)) return true;
             CancelEmote();
-            playerAnimation?.ResetLocomotion();
+            if (playerAnimation) playerAnimation.ResetLocomotion();
             ClearPersonalVehicle();
             try
             {
                 if (itemId == 0 || !actor || actorBones == null)
                 {
-                    if (itemId == 0) playerAnimation?.Play("stand1");
+                    if (itemId == 0 && playerAnimation) playerAnimation.Play("stand1");
                     return itemId == 0;
                 }
                 var appearance = VehicleAppearance(itemId);
@@ -170,7 +170,7 @@ namespace FFOne.Content
             catch (Exception e)
             {
                 ClearPersonalVehicle();
-                playerAnimation?.Play("stand1");
+                if (playerAnimation) playerAnimation.Play("stand1");
                 LastError = e.Message;
                 Debug.LogWarning("FFOne vehicle: " + LastError, this);
                 return false;
@@ -185,14 +185,26 @@ namespace FFOne.Content
                 animation.wrapMode = WrapMode.Loop; if (animation.clip) animation.Play();
             }
             var texture = Load<Texture2D>(texturePath, vehicleAssets);
+            var resources = GeneratedRenderResources.For(personalVehicle);
+            // Measure once in chassis axes, before exhaust and other effects are
+            // attached. World renderer bounds would grow as the rider turns.
+            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            var toVehicle = personalVehicle.transform.worldToLocalMatrix;
             foreach (var renderer in personalVehicle.GetComponentsInChildren<Renderer>(true))
+            {
+                var bounds = renderer is SkinnedMeshRenderer skin && skin.sharedMesh
+                    ? skin.sharedMesh.bounds : renderer.localBounds;
+                World.WorldObjectRange.Accumulate(bounds.min, bounds.max, toVehicle * renderer.transform.localToWorldMatrix,
+                    ref min, ref max);
                 renderer.sharedMaterials = renderer.sharedMaterials.Select(source => {
-                    var material = new Material(source); vehicleMaterials.Add(material);
+                    var material = resources.Own(new Material(source));
                     if (!source.name.Contains("override", StringComparison.OrdinalIgnoreCase))
                         material.SetTexture("_MainTex", texture);
                     NativeAvatarMaterials.Configure(material, "vehicle");
                     return material;
                 }).ToArray();
+            }
+            if (float.IsFinite(min.x)) vehicleBounds.SetMinMax(min, max);
             foreach (var node in personalVehicle.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
             personalVehicle.AddComponent<NativeVehicleExhaust>().Initialize(modelPath);
         }
@@ -218,8 +230,7 @@ namespace FFOne.Content
             vehicleTilt = default;
             if (personalVehicle) { personalVehicle.SetActive(false); Release(personalVehicle); }
             personalVehicle = null;
-            foreach (var material in vehicleMaterials) if (material) Release(material);
-            vehicleMaterials.Clear();
+            vehicleBounds = default;
             vehicleAssets?.Dispose();
             vehicleAssets = null;
             vehicleId = 0;

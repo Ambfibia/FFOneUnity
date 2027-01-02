@@ -183,9 +183,11 @@ namespace FFOne.UI
             afterDismount = null;
             if (Windows.Current != GameplayWindow.Trade) tradeChatList = null;
             if (Windows.Current != GameplayWindow.Mail) mailDraft = null;
+            else if (guideMailNotice.Visible) DismissGuideMailNotice();
             if (Windows.Current != GameplayWindow.Nanos) stationNpcId = null;
             if (Windows.Current != GameplayWindow.Contacts) selectedPeer = null;
-            if (previousWindow == GameplayWindow.Barber && Windows.Current != GameplayWindow.Barber) appearancePreview?.EndDraft();
+            if (previousWindow == GameplayWindow.Barber && Windows.Current != GameplayWindow.Barber && appearancePreview)
+                appearancePreview.EndDraft();
             UpdateNpcConversation();
             if (gameGuide != null) CloseGuide(false);
             if (!disposed && session.Snapshot.IsActive && previousWindow != Windows.Current)
@@ -291,6 +293,7 @@ namespace FFOne.UI
             ApplyChatPreferences(preferences);
             technicalMissionSounds = (bool?)preferences?["display"]?["technical_mission_sounds"] ?? false;
             showNpcMessagesInChat = (bool?)preferences?["display"]?["npc_messages_in_chat"] ?? true;
+            journalNotice.NewTextOnly = (bool?)preferences?["display"]?["journal_new_text_only"] ?? true;
             firstUseHintsEnabled = (bool?)preferences?["display"]?["game_hint"] ?? true;
             ApplyWorldDisplayPreferences(preferences);
         }
@@ -306,11 +309,13 @@ namespace FFOne.UI
             TickNanoReward();
             TickFirstUse(delta);
             TickMissionCalls();
+            TickMissionNotices(delta);
             Hud.Tick(delta);
             TickHudVisibility(delta, objectiveMarker, conversationNpc != null || missionDialog || missionDialogue != null);
             districtHud.Tick(delta);
+            TickAchievements(delta);
             // Reward notifications live above the HUD, which hides itself during conversations.
-            bool showRewards = conversationNpc == null && Windows.Current != GameplayWindow.NanoCom &&
+            bool showRewards = Windows.Current != GameplayWindow.NanoCom &&
                 !rewardPreview && !interactionSuspended;
             rewardCounters.Tick(delta, showRewards, !InputBlocked && !externalModal);
             TickMissionClock();
@@ -330,12 +335,14 @@ namespace FFOne.UI
             if (DetachedCameraActive || launcherHud != null || CrocInProgress || AwaitingTransport) return;
             if (Windows.Current == GameplayWindow.Race && raceScreen == RaceScreen.Result) return;
             if (Windows.Current == GameplayWindow.Barber || rewardPreview || expandedInvitation || gameGuide != null || buddyEntry != null || Windows.Current == GameplayWindow.Mentor || externalModal || disposed || Time.frameCount == lastWindowChangeFrame || !session.Snapshot.IsActive || prompt != null || TradeWindowActive || ServiceActive) return;
+            bool editingText = EditingText;
+            if (journalNotice.DismissPressed(editingText)) return;
             if (GameplayInput.PressedOnGamepad(GameplayAction.Menu))
             {
                 Windows.Toggle(GameplayWindow.NanoCom);
                 return;
             }
-            if (EditingText) return;
+            if (editingText) return;
             // While a window owns navigation, its buttons must not also open another window.
             bool Shortcut(GameplayAction action) => Windows.IsOpen
                 ? GameplayInput.WindowShortcut(action) : GameplayInput.Pressed(action);
@@ -372,7 +379,7 @@ namespace FFOne.UI
         void RefreshWindowInput()
         {
             Windows.View?.SetEnabled(!interactionSuspended && gameGuide == null && !(ApplyingNanoPreset && StationRoot != null));
-            if (Windows.View?.userData is InventorySlots slots) slots.RefreshSummonerAction?.Invoke();
+            if (Windows.View?.userData is InventorySlots slots) slots.RefreshUseAction?.Invoke();
         }
 
         public void SetInteractionSuspended(bool value)
@@ -390,7 +397,7 @@ namespace FFOne.UI
         public bool CloseWindow()
         {
             if (EditingTranslation) { translationDialog.Cancel(); return true; }
-            if (closeNpcDialogueTable != null) { closeNpcDialogueTable(); return true; }
+            if (closeAdminPopup != null) { closeAdminPopup(); return true; }
             if (CrocInProgress) return true;
             if (Windows.Current == GameplayWindow.Barber && barberPending == FFOne.Network.ProtocolBarber.Result) return true;
             if (rewardPreview)
@@ -429,6 +436,7 @@ namespace FFOne.UI
             Hud.Bind(state);
             if (!state.IsActive || boundState.PlayerId != state.PlayerId || boundState.CharacterUid != state.CharacterUid)
             {
+                journalNotice.Clear();
                 stationRequest = null;
                 mailDraft = null;
                 if (Windows.Current == GameplayWindow.Mail || StationRoot != null) Windows.Close();
@@ -439,7 +447,7 @@ namespace FFOne.UI
                 LoadGuideReceipts(state.CharacterUid);
                 guideMails = Array.Empty<GuideMailEntry>();
                 mailUnread = 0;
-                guideMailPending = false;
+                ClearGuideMailNotices();
             }
             if (!state.IsActive) DismissWorldWelcome();
             UpdateMinimap();
@@ -458,6 +466,9 @@ namespace FFOne.UI
             if (!ReferenceEquals(boundState.Inventory, state.Inventory) || !ReferenceEquals(boundState.Equipment, state.Equipment)) RefreshInventoryItems();
             if (!ReferenceEquals(boundState.Inventory, state.Inventory) || boundState.Taros != state.Taros) RefreshCrocInventory(boundState, state);
             if (!ReferenceEquals(boundState.Bank, state.Bank) || boundState.Taros != state.Taros || boundState.WeaponBattery != state.WeaponBattery || boundState.NanoBattery != state.NanoBattery) RefreshService();
+            if (Windows.Current == GameplayWindow.Travel && transportHub != null &&
+                (boundState.ActiveTravelVouchers != state.ActiveTravelVouchers || boundState.Taros != state.Taros))
+                RefreshTravel();
             bool missionsChanged = state.MissionDataChanged(boundState);
             if (missionsChanged) missionIconsDirty = mapContentsDirty = true;
             if (boundState.CurrentMissionId != state.CurrentMissionId) missionIconsDirty = true;
@@ -823,7 +834,7 @@ namespace FFOne.UI
             ShowLauncher(false, 0);
             targetHud.SetPlayerPortrait(null);
             hudStatus.RemoveFrame();
-            foreach (var texture in waypointArt.Values) UnityEngine.Object.Destroy(texture);
+            foreach (var texture in waypointArt.Values) UnityEngine.Rendering.CoreUtils.Destroy(texture);
             waypointArt.Clear();
             travelClient = null;
             CancelItemDrag(); itemSlots.Clear();

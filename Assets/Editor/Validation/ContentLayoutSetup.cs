@@ -37,7 +37,8 @@ namespace FFOne.Editor
                 var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
                 if (!settings) return null;
                 bool sound = key.StartsWith("audio/", StringComparison.Ordinal);
-                string prefix = key.StartsWith("vfx/", StringComparison.Ordinal) ? "VFX-" : "Characters-Player-";
+                string prefix = key.StartsWith("vfx/", StringComparison.Ordinal) ? "VFX-" :
+                    key.StartsWith("ui/styles/", StringComparison.Ordinal) ? "UI-Styles" : "Characters-Player-";
                 foreach (var group in settings.groups)
                 {
                     if (!group || (sound ? group.Name != "Audio-SFX" : !group.Name.StartsWith(prefix, StringComparison.Ordinal))) continue;

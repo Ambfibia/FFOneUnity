@@ -44,6 +44,18 @@ namespace FFOne.UI
         public void OpenMail()
         {
             if (!SocialAvailable || Windows.Current == GameplayWindow.Mail) return;
+            // Choose the previewed letter before building the inbox, which marks its selection read.
+            if (guideMailNotice.Visible && pendingGuideMail.TryPeek(out int body))
+            {
+                int index = GuideLetterIndex(body);
+                if (index >= 0)
+                {
+                    mailGuideFolder = true;
+                    guideMailPage = index / 5;
+                    mailSelected = guideMails[index].Index;
+                    mailDetail = null;
+                }
+            }
             Windows.Open(GameplayWindow.Mail);
             if (!mailGuideFolder) _ = LoadMailPage(mailPage);
         }
@@ -66,15 +78,6 @@ namespace FFOne.UI
         {
             if (mailPending != 0 && Time.unscaledTime >= mailDeadline)
                 MailFault(T("ui.mail.mail_action_was_not_acknowledged"));
-            // The two-second HUD alarm would otherwise expire behind a Nano
-            // ceremony, warp, or NPC conversation before the player can see it.
-            if (!guideMailPending || interactionSuspended || rewardView != null || conversationNpc != null || TravelBusy) return;
-            if (Windows.Current == GameplayWindow.Mail && mailGuideFolder) guideMailPending = false;
-            else if (!Windows.IsOpen)
-            {
-                guideMailPending = false;
-                SignalNewMail();
-            }
         }
         bool ReceiveMail(ProtocolFrame frame)
         {
@@ -156,8 +159,14 @@ namespace FFOne.UI
             bool playerRead = !mailGuideFolder && mailDetail != null && mailDetail.Index == mailSelected;
             bool read = guideMessage != null || playerRead;
             var selectedMessage = mailSummaries.FirstOrDefault(m => m.Index == mailSelected);
-            MailRole<Label>(root, "mail-detail-from").text = guideMessage?.Sender ?? selectedMessage?.Sender ?? "";
-            MailRole<Label>(root, "mail-detail-subject").text = guideMessage?.Subject ?? selectedMessage?.Subject ?? "";
+            void SetMessageText(Label label, string text)
+            {
+                label.SetCopy(text);
+                // The detail pane is reused when switching from a guide to a player letter.
+                if (guideMessage == null) LocalizationTarget.Exclude(label);
+            }
+            SetMessageText(MailRole<Label>(root, "mail-detail-from"), guideMessage?.Sender ?? selectedMessage?.Sender ?? "");
+            SetMessageText(MailRole<Label>(root, "mail-detail-subject"), guideMessage?.Subject ?? selectedMessage?.Subject ?? "");
             var message = MailRole<VisualElement>(root, "mail-message");
             SetMailVisibility(message, read);
             SetMailVisibility(MailRole<Label>(root, "mail-no-selection"), !read);
@@ -172,7 +181,7 @@ namespace FFOne.UI
             portrait.image = guideMessage == null ? null : FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(guideMessage.Npc, language));
             SetMailVisibility(portrait, portrait.image != null);
             var body = MailRole<ScrollView>(message, "mail-read-body");
-            MailRole<Label>(body, "mail-detail-body").text = guideMessage?.Body ?? (playerRead ? mailDetail.Body : "");
+            SetMessageText(MailRole<Label>(body, "mail-detail-body"), guideMessage?.Body ?? (playerRead ? mailDetail.Body : ""));
             var selection = (mailGuideFolder, mailSelected);
             if (!read) body.userData = null;
             else if (body.userData is not ValueTuple<bool, long> previous || selection != previous)

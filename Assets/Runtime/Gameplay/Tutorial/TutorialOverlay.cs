@@ -79,7 +79,7 @@ namespace FFOne.Tutorial
                 skip = Role<Button>("tutorial-cinematic-skip");
                 skip.clicked += () =>
                 {
-                    if (owner.IsCinematic && !owner.ExternalInputBlocked) owner.SkipScene();
+                    if (!owner.suspended && owner.IsCinematic && !owner.ExternalInputBlocked) owner.SkipScene();
                 };
             }
 
@@ -95,7 +95,7 @@ namespace FFOne.Tutorial
 
             internal void Refresh()
             {
-                bool ready = owner.IsReady && !owner.ending && Root.parent != null;
+                bool ready = owner.IsReady && !owner.suspended && !owner.ending && Root.parent != null;
                 Show(Root, ready);
                 if (!ready) return;
                 float width = Root.parent.resolvedStyle.width;

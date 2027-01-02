@@ -1,5 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:Template name="AchievementRow" src="AchievementRow.uxml" />
   <ui:Template name="AdminParameter" src="AdminParameter.uxml" />
+  <ui:Template name="AdminWindRow" src="AdminWindRow.uxml" />
   <Style src="../../Styles/FFTheme.uss" />
   <Style src="../../Styles/RetrobutionScrollbars.uss" />
   <Style src="../../Styles/GameplayAdmin.uss" />
@@ -8,9 +10,13 @@
       <ui:VisualElement class="ff-admin-line ff-admin-header">
         <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
         <ui:Label class="ff-label ff-admin-title" />
+        <ui:Button class="ff-button ff-button--primary ff-admin-profile ff-admin-export" />
+        <ui:Button class="ff-button ff-button--primary ff-admin-profile ff-admin-import" />
+        <ui:Button class="ff-button ff-button--primary ff-admin-wind" />
         <ui:Button class="ff-button ff-admin-close" />
       </ui:VisualElement>
       <ui:VisualElement class="ff-admin-line ff-admin-tabs">
+        <ui:Button class="ff-button ff-admin-prev ff-admin-scroll-left" />
         <ui:Button class="ff-button ff-admin-tab ff-admin-items">
           <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
           <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
@@ -51,8 +57,72 @@
           <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
           <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
         </ui:Button>
+        <ui:Button class="ff-button ff-admin-tab ff-admin-achievements">
+          <ui:VisualElement picking-mode="Ignore" class="ff-admin-tab-icon" />
+          <ui:Label picking-mode="Ignore" class="ff-label ff-admin-tab-label" />
+        </ui:Button>
+        <ui:Button class="ff-button ff-admin-next ff-admin-scroll-right" />
       </ui:VisualElement>
       <ui:VisualElement class="ff-admin-body">
+        <ui:VisualElement class="ff-admin-achievement-panel ff-admin-hidden">
+          <ui:VisualElement class="ff-achievement-table">
+          <ui:Instance template="AchievementRow" class="ff-achievement-template" />
+          <ui:Label class="ff-label ff-achievement-empty" />
+          <ui:ListView class="ff-achievement-list retro-scrollbar" fixed-item-height="90" selection-type="None" />
+            <ui:VisualElement class="ff-admin-line ff-achievement-actions">
+              <ui:Button class="ff-button ff-button--primary ff-achievement-add" />
+              <ui:Button class="ff-button ff-button--primary ff-achievement-export" />
+              <ui:Button class="ff-button ff-button--primary ff-achievement-import" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-achievement-editor ff-admin-hidden">
+            <ui:VisualElement class="ff-admin-line ff-achievement-details">
+              <ui:VisualElement class="ff-achievement-art">
+                <ui:Image class="ff-achievement-icon" scale-mode="ScaleToFit">
+                  <ui:Label class="ff-label ff-achievement-question" text="?" picking-mode="Ignore" />
+                </ui:Image>
+                <ui:DropdownField class="ff-dropdown ff-achievement-icon-choice" />
+              </ui:VisualElement>
+              <ui:VisualElement class="ff-achievement-fields">
+                <ui:VisualElement class="ff-admin-line">
+                  <ui:VisualElement class="ff-achievement-title-block">
+                    <ui:Label class="ff-label ff-achievement-title-caption" />
+                    <ui:TextField class="ff-input ff-achievement-title" max-length="64" />
+                  </ui:VisualElement>
+                  <ui:VisualElement class="ff-achievement-secrecy-block">
+                    <ui:Label class="ff-label ff-achievement-secrecy-caption" />
+                    <ui:DropdownField class="ff-dropdown ff-achievement-secrecy" />
+                  </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:Label class="ff-label ff-achievement-copy-caption" />
+                <ui:TextField class="ff-input ff-achievement-copy" max-length="256" multiline="true" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label class="ff-label ff-achievement-conditions" />
+            <ui:VisualElement class="ff-admin-line ff-achievement-selectors">
+              <ui:VisualElement class="ff-achievement-event-block">
+                <ui:Label class="ff-label ff-achievement-event-caption" />
+                <ui:DropdownField class="ff-dropdown ff-achievement-event" />
+              </ui:VisualElement>
+              <ui:VisualElement class="ff-achievement-npc-block">
+                <ui:Label class="ff-label ff-achievement-npc-caption" />
+                <ui:DropdownField class="ff-dropdown ff-achievement-npc" />
+              </ui:VisualElement>
+              <ui:VisualElement class="ff-achievement-compare-block">
+                <ui:Label class="ff-label ff-achievement-compare-caption" />
+                <ui:DropdownField class="ff-dropdown ff-achievement-compare" />
+              </ui:VisualElement>
+              <ui:VisualElement class="ff-achievement-value-block">
+                <ui:Label class="ff-label ff-achievement-value-caption" />
+                <ui:DropdownField class="ff-dropdown ff-achievement-value" />
+              </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="ff-admin-line ff-achievement-actions">
+              <ui:Button class="ff-button ff-button--primary ff-achievement-save" />
+              <ui:Button class="ff-button ff-button--primary ff-achievement-cancel" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
         <ui:VisualElement class="ff-admin-line ff-admin-route-panel ff-admin-hidden">
           <ui:VisualElement class="ff-route-browser">
             <ui:TextField class="ff-input ff-route-search" max-length="64" />
@@ -310,6 +380,47 @@
         </ui:VisualElement>
       </ui:VisualElement>
       <ui:Label class="ff-admin-status" enable-rich-text="false" />
+    </ui:VisualElement>
+    <ui:VisualElement class="ff-screen ff-wind-editor ff-admin-hidden" picking-mode="Position">
+      <ui:VisualElement class="ff-admin-window">
+        <ui:VisualElement class="ff-admin-line ff-admin-header">
+          <ui:VisualElement class="ff-admin-logo" picking-mode="Ignore" />
+          <ui:Label class="ff-label ff-admin-title ff-wind-title" />
+          <ui:Button class="ff-button ff-admin-close ff-wind-close" />
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-body ff-admin-line ff-wind-body">
+          <ui:VisualElement class="ff-wind-places">
+            <ui:TextField class="ff-input ff-wind-search" max-length="64" />
+            <ui:ListView class="ff-wind-list retro-scrollbar" fixed-item-height="26" selection-type="Single" />
+          </ui:VisualElement>
+          <ui:VisualElement class="ff-wind-table">
+            <ui:VisualElement class="ff-admin-line ff-wind-head">
+              <ui:Label class="ff-wind-strength" />
+              <ui:Label class="ff-wind-chance" />
+            </ui:VisualElement>
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:Instance template="AdminWindRow" />
+            <ui:VisualElement class="ff-admin-line ff-wind-summary">
+              <ui:Label class="ff-wind-total-label" />
+              <ui:Label class="ff-wind-total" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement class="ff-admin-line ff-wind-actions">
+          <ui:Label class="ff-admin-status ff-wind-status" enable-rich-text="false" />
+          <ui:Button class="ff-button ff-button--primary ff-wind-defaults" />
+          <ui:Button class="ff-button ff-button--primary ff-wind-save" />
+        </ui:VisualElement>
+      </ui:VisualElement>
     </ui:VisualElement>
     <ui:VisualElement class="ff-screen ff-dialogue-editor ff-admin-hidden" picking-mode="Position">
       <ui:VisualElement class="ff-admin-window ff-l10n-window">

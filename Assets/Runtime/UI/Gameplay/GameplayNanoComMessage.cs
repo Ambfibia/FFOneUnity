@@ -107,11 +107,12 @@ namespace FFOne.UI
             return card;
         }
 
-        internal static void Place(VisualElement card, float age)
+        internal static float Reveal(float age)
         {
             float remaining = Mathf.Clamp01(1 - age / RevealSeconds);
-            float reveal = Mathf.Pow(Mathf.Sin(remaining * remaining * Mathf.PI / 2), 2);
-            card.style.width = 372 * (1 - reveal);
+            return 1 - Mathf.Pow(Mathf.Sin(remaining * remaining * Mathf.PI / 2), 2);
         }
+
+        internal static void Place(VisualElement card, float age) => card.style.width = 372 * Reveal(age);
     }
 }

@@ -26,6 +26,9 @@ namespace FFOne.World
         internal bool IsFusionBoss;
         internal bool IsFusionPortal;
         internal bool IsNanoStation => Category == 8;
+        // WOOSH shares the warp service and its legacy icon with S.C.A.M.P.E.R.
+        internal static bool IsWooshOperator(int type) => type is >= 973 and <= 976;
+        internal bool HorizontalLook => IsFusionPortal || IsNanoStation;
         internal bool FixedConversationHeading;
         internal bool AmbientOnly;
         internal bool IsWarpAgent;
@@ -219,6 +222,11 @@ namespace FFOne.World
                 int category = Number(d, row, "m_iNpcType");
                 bool human = Number(d, row, "m_iHNpc") != 0;
                 int team = Number(d, row, "m_iTeam"), icon = Number(d, row, "m_iMapIcon");
+                float scale = Real(d, row, "m_fScale", 1);
+                // NPC character GLBs are in metres. Some XDT rows still include the
+                // centimetre conversion. Props and mobs use their own model units.
+                if (!human && Mathf.Approximately(scale, .01f) && logical.StartsWith("npc_", StringComparison.OrdinalIgnoreCase))
+                    scale = 1;
                 result.definitions[type] = new WorldNpcDefinition { Type = type, MaxHp = Number(d, row, "m_iHP"), Team = team,
                     // Later lairs use the normal mob icon for some bosses. Merely sharing
                     // a Fusion rig (e.g. the Megawatt swarms) does not make a boss.
@@ -229,7 +237,7 @@ namespace FFOne.World
                         (Number(d, row, "m_iActiveSkill1"), Number(d, row, "m_iActiveSkill1Ani")),
                         (Number(d, row, "m_iActiveSkill2"), Number(d, row, "m_iActiveSkill2Ani")),
                         (Number(d, row, "m_iSupportSkill"), Number(d, row, "m_iSupportSkillAni")) },
-                    MapIcon = icon, Sound = Number(d, row, "m_iSound"),
+                    MapIcon = WorldNpcDefinition.IsWooshOperator(type) ? 34 : icon, Sound = Number(d, row, "m_iSound"),
                     Style = Child(d, row, "m_iNpcStyle") >= 0 ? Number(d, row, "m_iNpcStyle") : -1,
                     AiType = Number(d, row, "m_iAiType"), Category = category, SightRange = Number(d, row, "m_iSightRange"), Effect = Number(d, row, "m_iEffect"), EruptionSkill = Number(d, row, "m_iMegaType"),
                     IsVendor = vendors.Contains(type) || category == 2,
@@ -250,7 +258,7 @@ namespace FFOne.World
                         logical.Trim().ToLowerInvariant(), Text(d, meshes[mesh], "m_pstrMTextureString").Trim().ToLowerInvariant(),
                         Text(d, meshes[mesh], "m_pstrMTextureString2").Trim().ToLowerInvariant() } : null,
                     Model = model, HnpcAppearance = human ? Number(d, row, "m_iHNpcNum") : -1,
-                    Scale = Real(d, row, "m_fScale", 1), Height = Number(d, row, "m_iHeight") / 100f,
+                    Scale = scale, Height = Number(d, row, "m_iHeight") / 100f,
                     Radius = Number(d, row, "m_iRadius") / 100f,
                     AttackDelay = Number(d, row, "m_iDelayTime") * .1f,
                     WalkAnimationSpeed = AnimationSpeed(d, row, "m_fWalkAnimationSpeed"),

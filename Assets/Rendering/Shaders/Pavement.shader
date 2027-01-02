@@ -36,10 +36,10 @@ Shader "FFOne/Pavement"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             #include "WorldParallax.hlsl"
             #include "WorldLighting.hlsl"
+            float4 _FFWorldFog;
 
             // Sidewalks are opaque URP Lit meshes, separate from the terrain.
             void PavementFragment(Varyings input, out half4 color : SV_Target0)
@@ -52,6 +52,12 @@ Shader "FFOne/Pavement"
                 {
                     half3 base = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb * _BaseColor.rgb;
                     color.rgb = WorldNightLight(color.rgb, base, input.positionWS, input.positionCS, input.normalWS);
+                }
+                // Match the district and underwater fog of the adjacent ground.
+                if (_FFWorldFog.a > 0)
+                {
+                    float depth = _FFWorldFog.a * max(0, -TransformWorldToView(input.positionWS).z);
+                    color.rgb = SRGBToLinear(lerp(_FFWorldFog.rgb, LinearToSRGB(color.rgb), exp(-depth * depth)));
                 }
             }
             ENDHLSL

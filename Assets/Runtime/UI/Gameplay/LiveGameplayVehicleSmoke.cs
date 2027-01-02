@@ -201,8 +201,12 @@ namespace FFOne.UI
             await Wait(() => peerFrames.Any(f => f.PacketType == ProtocolInventory.MoveSuccess), "peer equips its vehicle through the production server");
             await peer.SetVehicleAsync(true);
             NativeAvatarPreview remoteVehicle = null;
-            await Wait(() => (remoteVehicle = frontend.LiveWorld.Replicas.Actors.FirstOrDefault(a => a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peer.World.PlayerId)?.Avatar) &&
-                remoteVehicle.PersonalVehicleId == 1 && remoteVehicle.PersonalVehicleObject, "native interest renderer attaches a peer's confirmed vehicle");
+            await Wait(() =>
+            {
+                var actor = frontend.LiveWorld.Replicas.Actors.FirstOrDefault(a => a && a.Entity.Kind == WorldEntityKind.Player && a.Entity.Id == peer.World.PlayerId);
+                remoteVehicle = actor ? actor.Avatar : null;
+                return remoteVehicle && remoteVehicle.PersonalVehicleId == 1 && remoteVehicle.PersonalVehicleObject;
+            }, "native interest renderer attaches a peer's confirmed vehicle");
             Check(remoteVehicle.LocomotionClip("run") == "board_run", "peer locomotion uses the mounted animation family");
             if (extended) await PeerComputer(remoteVehicle, 833, "board_");
             peerFrames.Clear(); await peer.SendItemMoveAsync(ItemContainer.Equipment, 8, ItemContainer.Inventory, 47);

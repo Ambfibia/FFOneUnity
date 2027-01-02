@@ -70,8 +70,7 @@
     -unity-font-style: normal;
     -unity-text-align: middle-left;
     color: rgb(204, 255, 255);
-    background-image: url("../Artwork/en/gameplay/game-guide/controls/help-button-normal.png");
-    -unity-background-scale-mode: stretch-to-fill;
+    background-color: #085286;
 }
 .guide-topics .guide-topic-button { left: -3px; width: 135px; font-size: 9.2px; padding-top: 2px; }
 .game-guide--russian .guide-topics .guide-topic-button { font-size: 10px; padding-top: 1px; }
@@ -80,7 +79,7 @@
 .guide-topic-button:focus,
 .guide-topic-button:active {
     color: rgb(0, 51, 102);
-    background-image: url("../Artwork/en/gameplay/game-guide/controls/help-button-hover.png");
+    background-color: #C3FFFF;
 }
 .guide-content { left: 199px; top: 200px; width: 810px; height: 380px; }
 .guide-row { width: 790px; flex-shrink: 0; margin-left: 1px; margin-top: 25px; }
@@ -99,8 +98,7 @@
     min-height: 22px;
     padding-left: 8px;
     color: rgb(204, 255, 255);
-    background-image: url("../Artwork/en/gameplay/game-guide/controls/title.png");
-    -unity-background-scale-mode: stretch-to-fill;
+    background-color: #052552;
 }
 .guide-line--caption { min-height: 20px; color: black; }
 .guide-navigation,
@@ -149,3 +147,10 @@
 }
 .database-lessons { position:absolute; left:0; top:0; right:0; bottom:0; }
 .database-lessons.ui-suppressed { display:none; }
+
+.database-achievements {
+    position:absolute; left:37px; top:62px; right:37px; bottom:34px;
+    padding:12px; background-color:rgb(0,22,44); border-width:1px; border-radius:8px; border-color:#12ced3;
+}
+.database-achievements.ui-suppressed { display:none; }
+.database-achievements .ff-achievement-list { background-color:transparent; }

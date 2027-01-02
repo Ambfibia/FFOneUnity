@@ -92,7 +92,7 @@ namespace FFOne.Tests
                 Assert.That(untouched.sharedMaterial, Is.SameAs(source));
                 Assert.That(source.renderQueue, Is.EqualTo(originalQueue));
                 Assert.That(animatedMaterials[0], Is.Not.SameAs(source));
-                LifecycleTest.Invoke(first.GetComponent<WorldRendererMaterials>(), "OnDestroy");
+                Object.DestroyImmediate(first.GetComponent<WorldRendererMaterials>());
                 Assert.AreSame(source, animated.sharedMaterial);
                 Assert.IsFalse(animatedMaterials[0]);
             }

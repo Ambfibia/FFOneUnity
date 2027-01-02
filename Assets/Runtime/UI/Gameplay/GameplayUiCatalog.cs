@@ -544,7 +544,7 @@ namespace FFOne.UI
         static string AtlasNanoIconSlug(int number) => number < 0 ? null : number < NanoIconSlugs.Length ? NanoIconSlugs[number]
             : ExtendedNanoIconSlugs.TryGetValue(number, out var slug) ? slug : null;
 
-        static string NanoIconSlug(string model, int iconType, int iconNumber)
+        internal static string NanoIconSlug(string model, int iconType, int iconNumber)
         {
             // Accepted native additions share legacy atlas numbers with unrelated Nanos.
             // Their exact mesh identity owns the custom portrait and matching authored ready

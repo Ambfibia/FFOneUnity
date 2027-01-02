@@ -87,7 +87,7 @@ namespace FFOne.UI
                         if (!actor.Hostile || view.orthographic || InWeaponReticleRange(player.position, view.transform.forward, actor, weapon))
                         {
                             targetHud.AimAt(view, actor.transform.position, actor.TargetHeight,
-                                actor.Hostile, overheadTop: overhead);
+                                actor.Hostile, overheadTop: overhead, night: cameraWorld && cameraWorld.StreetLampsOn);
                             if (selection.Primary == actor)
                             {
                                 if (selection.Secondary) targetHud.AimAt(view, selection.Secondary.transform.position,

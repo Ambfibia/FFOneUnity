@@ -62,6 +62,37 @@ namespace FFOne.Tests
             return actor;
         }
 
+        [Test]
+        public void ChowderAnimatesOnTheSpotThroughAllThreeIdles()
+        {
+            var actor = Load("NPCs", "npc_chowder");
+            try
+            {
+                var animator = actor.Animator;
+                var arm = actor.GetComponentInChildren<SkinnedMeshRenderer>().bones.Single(b => b.name == "Bip01 L Forearm");
+                var origin = actor.transform.position;
+                Assert.That(animator.GetCurrentAnimatorClipInfo(0).Single().clip, Is.SameAs(actor.GetClip("stand1", true)));
+                foreach (var (roll, idle) in new[] { (0, "stand1"), (50, "stand2"), (80, "stand3"), (0, "stand1") })
+                {
+                    Assert.That(actor.PlayWorldIdle(roll, false), Is.True);
+                    Assert.That(actor.CurrentClip, Is.EqualTo(idle));
+                    // Skip the crossfade so a frozen pose cannot pass on the blend alone.
+                    for (int i = 0; i < 24; i++) animator.Update(1f / 60);
+                    Assert.That(animator.GetCurrentAnimatorClipInfo(0).Single().clip, Is.SameAs(actor.CurrentMotion));
+                    var start = arm.localRotation;
+                    float swing = 0;
+                    for (int i = 0; i < 60; i++)
+                    {
+                        animator.Update(actor.CurrentMotion.length / 60);
+                        swing = Mathf.Max(swing, Quaternion.Angle(start, arm.localRotation));
+                        Assert.That(actor.transform.position, Is.EqualTo(origin));
+                    }
+                    Assert.That(swing, Is.GreaterThan(5f), idle);
+                }
+            }
+            finally { Object.DestroyImmediate(actor.transform.root.gameObject); }
+        }
+
         [TestCase(2880, "npc_arturo")]
         [TestCase(2881, "npc_big_billy")]
         [TestCase(2882, "npc_grubber")]
@@ -228,6 +259,7 @@ namespace FFOne.Tests
         {
             var actor = Load("NPCs", "npc_numbuh_two_tutorial");
             var other = Load("NPCs", "npc_numbuh_two_tutorial");
+            var root = actor.transform.root.gameObject;
             try
             {
                 var shared = other.Animator.runtimeAnimatorController;
@@ -243,10 +275,15 @@ namespace FFOne.Tests
                     Assert.That(other.Animator.runtimeAnimatorController, Is.SameAs(shared));
                     Assert.That(other.Animator.GetCurrentAnimatorClipInfo(0).Single().clip, Is.SameAs(other.GetClip("stand1", true)));
                 }
+                var local = actor.Animator.runtimeAnimatorController;
+                Object.DestroyImmediate(root);
+                Assert.False(local, "The shot's controller clone must be released with its actor.");
+                Assert.True(shared);
+                Assert.That(other.Animator.runtimeAnimatorController, Is.SameAs(shared));
             }
             finally
             {
-                Object.DestroyImmediate(actor.transform.root.gameObject);
+                if (root) Object.DestroyImmediate(root);
                 Object.DestroyImmediate(other.transform.root.gameObject);
             }
         }

@@ -45,7 +45,7 @@ namespace FFOne.UI
             var vehicle = session.Vehicle;
             if (vehicle.Remaining <= 0) Hud.UpdateVehicleCooldown(0);
             else if (previous.VehicleMounted || !previous.IsActive)
-                Hud.StartVehicleCooldown(GameplayUiCatalog.Load().Item(10, vehicle.DismountedItemId)?.IconAddress);
+                Hud.StartVehicleCooldown();
         }
 
         void TickVehicle()

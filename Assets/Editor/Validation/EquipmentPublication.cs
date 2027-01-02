@@ -109,9 +109,10 @@ namespace FFOne.Editor
             if (renderers.Length == 0) throw new InvalidDataException("Empty equipment " + prefab);
             foreach (var renderer in renderers)
             {
-                var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
+                    renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
                 if (!mesh || AssetDatabase.GetAssetPath(mesh) != model || renderer.sharedMaterials.Length == 0 ||
-                    renderer.sharedMaterials.Any(m => !m || m.shader.name != "FFOne/NativeToon"))
+                    renderer.sharedMaterials.Any(m => !m || !m.shader || m.shader.name != "FFOne/NativeToon"))
                     throw new InvalidDataException("Check equipment mesh and materials in " + prefab);
             }
             string guid = AssetDatabase.AssetPathToGUID(prefab);

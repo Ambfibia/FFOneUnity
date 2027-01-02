@@ -229,8 +229,14 @@ namespace FFOne.Editor
         internal static AnimationClip[] Motions(Animator animator)
         {
             var actor = animator.GetComponent<NativeNpcAnimator>();
-            IEnumerable<AnimationClip> available = actor ? actor.GetMotions() :
-                animator.runtimeAnimatorController?.animationClips ?? Array.Empty<AnimationClip>();
+            IEnumerable<AnimationClip> available;
+            if (actor) available = actor.GetMotions();
+            else
+            {
+                var controller = animator.runtimeAnimatorController;
+                if (!controller) return Array.Empty<AnimationClip>();
+                available = controller.animationClips;
+            }
             return available.Where(c => c && c.length > 0 && !c.name.StartsWith("Motion.", StringComparison.Ordinal))
                 .Distinct().OrderByDescending(c => c.name.StartsWith("stand1", StringComparison.OrdinalIgnoreCase))
                 .ThenBy(c => c.name, StringComparer.OrdinalIgnoreCase).ToArray();

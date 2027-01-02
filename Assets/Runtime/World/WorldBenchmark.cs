@@ -16,6 +16,7 @@ using Debug = UnityEngine.Debug;
 namespace FFOne.World
 {
     /// <summary>Standalone animated world test. Timed intervals exclude screenshots and serialization.</summary>
+    [RequireComponent(typeof(WorldStreamer))]
     public sealed class WorldBenchmark : MonoBehaviour
     {
         public bool Running { get; private set; }
@@ -124,7 +125,8 @@ namespace FFOne.World
             var coverage = cells.Select(cell => Measure(cell, errors)).ToArray();
             var renderers = cells.SelectMany(cell => cell.GetComponentsInChildren<Renderer>())
                 .Concat(GetComponentsInChildren<Renderer>()).Distinct().ToArray();
-            var meshes = renderers.Select(r => r.GetComponent<MeshFilter>()?.sharedMesh).Where(m => m != null).Distinct().ToArray();
+            var meshes = renderers.Select(r => r.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null)
+                .Where(m => m != null).Distinct().ToArray();
             var materials = renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct().ToArray();
             var process = Process.GetCurrentProcess();
             var report = new JObject {

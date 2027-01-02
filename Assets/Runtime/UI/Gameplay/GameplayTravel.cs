@@ -27,8 +27,8 @@ namespace FFOne.UI
         int warpFlags, looksSlot = -1, statsSlot = -1, selectedRecallPoint;
         long skyway0, skyway1;
         string travelStatus = "";
-        public bool TravelBusy => travelPending != 0 || travelFaulted || travelRiding || CrocBusy;
-        internal bool AwaitingTransport => travelPending == ProtocolTravel.TripOk;
+        public bool TravelBusy => travelPending != 0 || warpBuddyUid != 0 || travelFaulted || travelRiding || CrocBusy;
+        internal bool AwaitingTransport => travelPending == ProtocolTravel.TripOk || warpBuddyUid != 0;
         internal Func<int, NetworkEntityView> ResolveServiceNpc;
         internal Func<WorldEntity, string, Task> ServiceVoice;
         internal Func<WorldEntity, CancellationToken, Task<bool>> SyncWarpPosition;
@@ -370,11 +370,14 @@ namespace FFOne.UI
             var warps = travelCatalog.Warps.Where(w => w.Npc == npc.NpcType && !(category == 23 && w.Id == 76)).ToArray();
             var availability = new Dictionary<NpcWarp,bool>();
             var names = NpcWarpNames(warps, language, session.Snapshot.MapNumber);
+            // A shopkeeper can be the only entrance to two instances with the same scenery.
+            // Solo travel may skip confirmation, so distinguish the destinations before the click.
+            bool showDestinations = definition.IsVendor && warps.Length > 1;
             foreach (var warp in warps)
             {
                 availability.Add(warp, NetworkWorldController.HasCoverage(warp.Map, WorldCoordinates.FromServer(warp.X, warp.Y, warp.Z)));
                 string name = names[warp];
-                rows.Add(("npc-warp-" + warp.Id, T("ui.travel.warp"), quest + "npcicon_warp",
+                rows.Add(("npc-warp-" + warp.Id, showDestinations ? name : T("ui.travel.warp"), quest + "npcicon_warp",
                     () => ConfirmNpcWarp(warp, name)));
             }
             if (definition.IsGroupNpc)
@@ -385,6 +388,9 @@ namespace FFOne.UI
             rows.Add(("npc-dismiss", T("ui.travel.close"), quest+"npcicon_exit", () => Windows.Close()));
             var controls = new Dictionary<string, Button>();
             var root = BuildServiceRows(definition, rows, controls);
+            if (showDestinations)
+                foreach (var warp in warps)
+                    controls["npc-warp-" + warp.Id].AddToClassList("npc-service-destination");
             var status = FFView.RequireClass<Label>(root, "npc-service-status");
             FFWidgets.AutoFit(status);
             void UpdateActions()

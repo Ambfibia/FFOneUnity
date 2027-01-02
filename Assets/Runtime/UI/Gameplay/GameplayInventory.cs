@@ -35,19 +35,22 @@ namespace FFOne.UI
             public readonly InventorySlotView[] Bag = new InventorySlotView[50];
             public readonly InventorySlotView[] Equipment;
             public readonly List<InventoryNanoSlot> Nanos = new();
-            public readonly VisualElement NanoContainer;
+            public readonly VisualElement Cabinet, NanoContainer, MoveFrame;
             public System.Action RebuildNanoGroups;
             public readonly VisualElement ItemDetail;
             public VisualElement PrimaryCard, ComparisonCard;
             public VisualElement ActiveDetail;
             public Button DetailOpener;
-            public Action RefreshSummonerAction;
+            public Action RefreshUseAction;
             public long? DeleteOwner;
 
             public InventorySlots(VisualElement root, bool hasEquipment)
             {
                 Equipment = hasEquipment ? new InventorySlotView[EquipmentKinds.Length] : Array.Empty<InventorySlotView>();
-                NanoContainer = FFView.RequireClass<VisualElement>(root, "nano-inventory-slots");
+                Cabinet = FFView.RequireClass<VisualElement>(root, "inventory-stuff");
+                MoveFrame = FFView.RequireClass<VisualElement>(Cabinet, "inventory-move-frame");
+                MoveFrame.RemoveFromHierarchy();
+                NanoContainer = FFView.RequireClass<VisualElement>(Cabinet, "nano-inventory-slots");
                 ItemDetail = root.Q(className: "inventory-item-detail");
             }
         }
@@ -56,6 +59,21 @@ namespace FFOne.UI
             (root?.ClassListContains("inventory-screen") == true ? root : root?.Q(className: "inventory-screen"))?.userData as InventorySlots;
 
         Button InventoryBagSlot(VisualElement root, int index) => FindInventorySlots(root).Bag[index].Button;
+
+        internal static Button EmbeddedBagTarget(VisualElement root, out VisualElement cabinet)
+        {
+            cabinet = null;
+            if (!root.ClassListContains("inventory-embedded") || root.userData is not InventorySlots slots) return null;
+            cabinet = slots.Cabinet;
+            Button first = null;
+            foreach (var slot in slots.Bag)
+            {
+                if (!slot.Button.enabledInHierarchy || !slot.Button.focusable) continue;
+                if (slot.Button.ClassListContains("inventory-item-occupied")) return slot.Button;
+                first ??= slot.Button;
+            }
+            return first;
+        }
 
         // The Nano Book shortcut opens the same cabinet on a different initial page.
         bool PersonalInventoryOpen => (Windows.Current is GameplayWindow.Inventory or GameplayWindow.Nanos) &&
@@ -188,7 +206,7 @@ namespace FFOne.UI
                 if (cancelled) playSound?.Invoke("button");
                 // The next item reuses this card. A late reply must not dismiss its new contents.
                 chestDetail = null;
-                slots.RefreshSummonerAction = null;
+                slots.RefreshUseAction = null;
                 detail.RemoveFromClassList("inventory-item-detail--open");
                 detail.userData = null;
             }
@@ -269,6 +287,7 @@ namespace FFOne.UI
             bool weapon = !equipped && item.ItemType == 0;
             bool chest = !equipped && item.ItemType == 9;
             bool nanoTool = !equipped && InventoryActions.IsNanoTool(item);
+            bool voucher = !equipped && InventoryActions.IsVoucher(item);
             slots.DetailOpener = opener;
             slots.ActiveDetail = detail;
             detail.AddToClassList("inventory-item-detail--open");
@@ -290,18 +309,19 @@ namespace FFOne.UI
             var action = FFView.RequireClass<Button>(primary, "inventory-detail-action");
             var secondary = FFView.RequireClass<Button>(primary, "inventory-detail-secondary");
             var trash = FFView.RequireClass<Button>(primary, "inventory-detail-trash");
-            action.style.display = wearable || chest || nanoTool ? DisplayStyle.Flex : DisplayStyle.None;
-            action.text = nanoTool ? T("ui.item_use.use_2") :
+            action.style.display = wearable || chest || nanoTool || voucher ? DisplayStyle.Flex : DisplayStyle.None;
+            action.text = nanoTool || voucher ? T("ui.item_use.use_2") :
                 InventoryText("action." + (chest ? "open" : equipped ? "unequip" : weapon ? "equip_primary" : "equip"));
             secondary.text = InventoryText("action.equip_secondary");
             trash.tooltip = InventoryText("action.delete");
             var destination = session.Inventory.EquipmentDestination(container, item);
             bool canMove = wearable && session.Inventory.CanMoveTo(container, index, destination.container, destination.slot) &&
                 (equipped || !content.UnavailableTo(session.Snapshot));
-            if (nanoTool)
+            if (nanoTool || voucher)
             {
-                slots.RefreshSummonerAction = () => action.SetEnabled(CanUseNanoTool(item) && item.Equals(ItemAt(container, index)));
-                slots.RefreshSummonerAction();
+                slots.RefreshUseAction = () => action.SetEnabled(item.Equals(ItemAt(container, index)) &&
+                    (nanoTool ? CanUseNanoTool(item) : CanUseVoucher(item)));
+                slots.RefreshUseAction();
             }
             else action.SetEnabled(chest ? CanOpenChest && item.MetadataComplete : canMove);
             secondary.SetEnabled(weapon && canMove);
@@ -318,6 +338,7 @@ namespace FFOne.UI
                 if (chest) { _ = OpenInventoryChest(index, detail); return; }
                 CloseInventoryDetail(cancelled: false);
                 if (nanoTool) { PickNanoToolTarget(opener, item); return; }
+                if (voucher) { _ = RunInventoryAction(session.Inventory.UseAsync(item, 0)); return; }
                 var target = session.Inventory.EquipmentDestination(container, item, button == secondary);
                 _ = RequestItemMove(container, index, target.container, target.slot);
             });

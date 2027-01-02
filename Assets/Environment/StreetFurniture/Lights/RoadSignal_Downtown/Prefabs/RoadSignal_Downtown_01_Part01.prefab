@@ -108,7 +108,8 @@ Transform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children: []
+  m_Children:
+  - {fileID: 1457114619328259828}
   m_Father: {fileID: 5629932660799919552}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!33 &8740448442733892505
@@ -168,3 +169,41 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1001 &1567739868190340085
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 4452799790686810365}
+    m_Modifications:
+    - target: {fileID: 7051318265974301011, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0.0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7051318265974301011, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7051318265974301011, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0.002
+      objectReference: {fileID: 0}
+    - target: {fileID: 7051318265974301013, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+      propertyPath: visibleWith
+      value:
+      objectReference: {fileID: 6900056265802017344}
+    - target: {fileID: 7051318265974301013, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+      propertyPath: glow
+      value:
+      objectReference: {fileID: 6900056265802017344}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+--- !u!4 &1457114619328259828 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7051318265974301011, guid: 506a9deef0314ff89d475928f7154e4c, type: 3}
+  m_PrefabInstance: {fileID: 1567739868190340085}
+  m_PrefabAsset: {fileID: 0}

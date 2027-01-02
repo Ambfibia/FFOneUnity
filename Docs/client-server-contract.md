@@ -100,7 +100,12 @@ Reuse these actual codec fixtures; do not substitute tests that only match sourc
 
 ## World map clock
 
-The shard starts at noon. The default rate is 0.2 game minutes per second.
+The shard starts at noon. From 06:00 inclusive until 22:00 each real second
+advances the clock by four game minutes. From 22:00 until 06:00 each real
+second advances it by eight game seconds. One cycle takes 64 real minutes
+(four minutes of day and sixty minutes of night). Both sides apply these
+boundaries locally, including during loading and across midnight.
+
 One game minute always occupies 5,000 clock units. After successful world entry
 and the Nano book, the shard sends one `0x31000152` frame before loading
 completion. Its only field is a little-endian i32 containing clock units
@@ -111,10 +116,11 @@ An administrator can set `/timescale minutes_per_second`. The shard samples
 the current phase before changing rate and broadcasts `0x31000159` with
 that i32 phase followed by a little-endian f32 rate. Zero pauses the clock.
 Reject negative and non-finite rates. Once set, the shard also sends this
-frame after `0x31000152` on entry. The rate applies to the map clock and
-to the day/night cycle when that option is enabled.
+frame after `0x31000152` on entry. The explicit rate overrides the automatic
+schedule, including across 06:00 and 22:00.
 
 The client uses a monotonic timer from receipt, including time spent loading.
+The map and outdoor lighting share this clock from the initial time sample.
 It discards the sample on world exit and hides the map clock without a sample.
 The clock has no effect on simulation, gameplay timers or the NanoCom clock.
 
@@ -130,6 +136,32 @@ The shard uses the sender's identity, validates the fields and forwards
 `0x3100015a` with a little-endian i32 player ID preceding those four bytes.
 It retains the pose during the session and sends a non-default pose after
 the player enters another client's view. These fields are cosmetic.
+
+## Finders Keepers
+
+Skill 40 on Bloo or from egg 68 reveals white Coco eggs (type 141).
+Other detectors share condition 14 but retain their original markers
+and cannot reveal or collect white eggs. A placement in
+`tabledata/eggs.json` or the world editor uses ordinary `SHINY_ENTER`
+interest and has no compass or minimap marker. Reevaluate nearby placements
+on condition changes even when the player stays in the same chunk.
+
+The shard reserves a unique shiny ID for one private egg per owner and
+selects a landing sample in the current 51,200 cm square and instance.
+When no samples remain it tries nearby points at the player's elevation.
+It sends only the owner `0x31000176` with six little-endian i32 fields
+(ID, type, map, X, Y, Z). This is a proposed location. Unity checks open
+sky, dry footing and clearance against the loaded scene before replying
+with `0x130000b4` (ID and floor Z, two i32 fields). INT32_MIN rejects
+the site. The server rejects height changes over 200 cm and ignores
+stale or foreign IDs. A confirmed site arrives as `SHINY_NEW` with the
+same six fields and final Z. Only that egg has markers within 15,000 cm.
+
+Pickup uses `REQ_SHINY_PICKUP`. Validate the condition, owner, instance,
+range and inventory before consuming the egg. The server keeps the random
+prize on failed pickup. Picking up a white egg or losing the last source
+of skill 40 clears the private egg with `SHINY_EXIT` and starts a
+20-second delay. Repeated toggles during the delay preserve its deadline.
 
 ## Radar
 
@@ -205,12 +237,43 @@ the run.
 Buddy travel (`0x13000051`, 12 bytes) sends the friend's i64 UID, an i8
 slot index and three padding bytes. It requires a mutual, unblocked friendship on the same shard and
 the same Past/Future flag. Both players must be in the public overworld or
-share the exact map, instance number and channel. Public overworld channels
-can change if space is available. The shard rejects travel while racing or
+share the exact map, instance number and channel. In the public overworld
+the current positions must also be on the same side of the Future boundary
+in `RetrobutionMapLayout.Zone`. Admin travel can leave the progression flag
+unchanged. Public overworld channels can change if space is available.
+The shard rejects travel while racing or
 on the Skyway. It sends buddy success (`0x31000101`, one byte) before GOTO
 (`0x31000031`, three i32 coordinates), updates interest immediately and starts
 the 60-second cooldown. Failures (`0x310000c9`, i64 UID and i32 error code)
-leave position, race and cooldown untouched.
+leave position, race and cooldown untouched. Error 3 means travel is
+restricted, 6 means the cooldown is active, 7 means different timelines,
+8 means different instances and 9 means the buddy is unavailable.
+The client holds outgoing movement from the request until GOTO or rejection
+so an intervening MOVE or STOP cannot reverse the relocation.
+
+## Achievements
+
+World editor requests (`0x130000b0`) use the existing request ID and reply
+(`0x31000150`). Only admins may send `achievement` to add a definition or
+`resetAchievement` to clear their own counter. Both carry an `achievement`
+object with a persistent 32-hex-digit `key`, `title`, `description`, `secret`,
+Nano portrait ID `icon` (0 for a question mark), `defeat`, XDT type `npc`,
+`comparison` (-1, 0, 1 for less, equal, greater) and positive `value`.
+Reimporting an identical definition preserves progress. A conflicting key
+is rejected. Definitions live with world edits. Player counters live in
+`Players.Achievements` and follow normal character saves.
+
+Opening a conversation sends `0x13000078` (placed NPC i32, active flag and
+padding to eight bytes). Closing releases the interaction. The shard counts
+a new validated interaction once, or a defeat for each eligible reward
+recipient. It tests the comparison after each matching event and freezes
+a counter once earned. No comparison runs just because a player logged in.
+
+The shard sends UTF-8 JSON `0x3100015b` containing `achievement`, `count`,
+`unlocked` and `notify`. Loading and admin edits never replay unlocks.
+Only admins receive unearned secret definitions. The database view also
+filters those definitions for admins. Text file transfers include definitions
+only. A player's progress stays on the server.
 
 ## Stored buddy messages
 
@@ -319,6 +382,35 @@ client completion flag to reflect an administrative restart.
 
 On abandonment, `0x31000039` with location 2 clears one quest inventory
 counter. It leaves pending location 1 item deletion requests untouched.
+Developer access (level 50 or better) allows an active Nano task to be
+abandoned with the same `0x13000012` request and `0x3100002d` confirmation
+as other tasks. An ordinary player receives `0x3100002e` with i32 error 1.
+Abandonment does not grant or revoke a Nano, level, FM or completion flag.
+
+## Travel vouchers
+
+General items 185 (SCAMPER), 186 (Monkey Skyway) and 187 (Woosh) stack to five.
+Woosh uses the Warp routes of operators 973–976. The other Warp operators
+accept SCAMPER vouchers. The service order also defines bits 0, 1 and 2 of
+the owner's active mask and the order of the three missed reward counters.
+
+Use the existing inventory item request `0x13000073` (location 1, slot,
+Nano slot 0). The shard rejects repeated activation of the same service,
+invalid stacks and use while flying via `0x310000d2` without consuming an item.
+The owner's `0x31000175` response is exactly 20 bytes, with two little-endian
+i32 words (active mask and bag slot) followed by the remaining 12-byte
+`sItemBase`. Entry with an active discount and redemption use slot -1
+and a zero item to update only the mask. No trip request fields change.
+
+Apply the 20% discount after Turbo doubling, rounding the final price down
+to whole Taros. Redeem only when the shard charges the fare, immediately for
+Warp and on landing for Skyway. A rejected or interrupted flight keeps the
+discount. A trip ending with a free bag slot rolls 1 in 20 plus 1 in 20 per
+previous miss for that service. Award one voucher via `REP_REWARD_ITEM`,
+growing a matching partial stack first. Reset only that counter on delivery.
+A full bag skips the roll and keeps its counter. Both databases save
+`Players.TravelVouchers` with the inventory and balance, as an integer whose
+little-endian bytes hold the active mask, then three miss counts (0–19).
 
 ## Monkey Skyway and Slider
 
@@ -391,6 +483,12 @@ invalidation and receive mission overrides in `0x31000151` on entry and
 during play. A waypoint references an NPC type, so moving a placement
 also moves its map destination. Clients discard these changes on logout.
 The source XDT and Unity assets remain the base data.
+
+The 12-byte NPC settings packet `0x3100013c` still carries an ID, flags and
+scale in that order. Flag `0x10` identifies temporary summons in the same
+instance. A standing NPC may inherit its summoner's altitude in midair, so
+the client probes up to ten metres below its feet for support. Ordinary
+placements keep their short probe. The server coordinates stay unchanged.
 
 The `dialogue` editor action targets a friendly NPC type. Its `dialogue`
 object contains `ty` (NPC type), `airborne` (defaults to false), `en` and

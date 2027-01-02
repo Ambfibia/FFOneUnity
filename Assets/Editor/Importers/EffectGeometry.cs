@@ -103,19 +103,28 @@ namespace FFOne.Editor
             var colors = source["m_Colors"];
             if (colors.HasValues && colors.Count() != count)
                 throw new InvalidDataException("Unexpected effect vertex colors.");
-            var mesh = new Mesh
+            var mesh = new Mesh();
+            try
             {
-                name = (string)source["m_Name"], vertices = positions,
-                normals = directions, uv = coords, triangles = indices
-            };
-            // ColorMaterial AmbientAndDiffuse reads this packed Color32 channel.
-            if (colors.HasValues)
-                mesh.colors32 = colors.Select(c =>
-                {
-                    uint rgba = (uint)c["rgba"];
-                    return new Color32((byte)rgba, (byte)(rgba >> 8), (byte)(rgba >> 16), (byte)(rgba >> 24));
-                }).ToArray();
-            return mesh;
+                mesh.name = (string)source["m_Name"];
+                mesh.vertices = positions;
+                mesh.normals = directions;
+                mesh.uv = coords;
+                mesh.triangles = indices;
+                // ColorMaterial AmbientAndDiffuse reads this packed Color32 channel.
+                if (colors.HasValues)
+                    mesh.colors32 = colors.Select(c =>
+                    {
+                        uint rgba = (uint)c["rgba"];
+                        return new Color32((byte)rgba, (byte)(rgba >> 8), (byte)(rgba >> 16), (byte)(rgba >> 24));
+                    }).ToArray();
+                return mesh;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+                throw;
+            }
         }
 
         // PackedQuatVector omits the largest component. The following
@@ -144,11 +153,25 @@ namespace FFOne.Editor
         {
             if (!data["m_CompressedRotationCurves"].Any() && !data["m_RotationCurves"].Any() && !data["m_PositionCurves"].Any() &&
                 !data["m_ScaleCurves"].Any()) return null; // Material-only keys live on the effect prefab.
-            var clip = new AnimationClip
+            var clip = new AnimationClip();
+            try
             {
-                legacy = true, name = (string)data["m_Name"], frameRate = (float)data["m_SampleRate"],
-                wrapMode = WrapMode.Loop
-            };
+                clip.legacy = true;
+                clip.name = (string)data["m_Name"];
+                clip.frameRate = (float)data["m_SampleRate"];
+                clip.wrapMode = WrapMode.Loop;
+                BindCurves(clip, data);
+                return clip;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(clip);
+                throw;
+            }
+        }
+
+        static void BindCurves(AnimationClip clip, JToken data)
+        {
             BindVector(clip, data["m_PositionCurves"], "localPosition.");
             BindVector(clip, data["m_ScaleCurves"], "localScale.");
             BindVector(clip, data["m_RotationCurves"], "localRotation.", "xyzw");
@@ -175,7 +198,6 @@ namespace FFOne.Editor
                     clip.SetCurve((string)channel["m_Path"], typeof(Transform), "localRotation." + "xyzw"[axis], curves[axis]);
             }
             clip.EnsureQuaternionContinuity();
-            return clip;
         }
 
         static void BindVector(AnimationClip clip, JToken channels, string property, string axes = "xyz")

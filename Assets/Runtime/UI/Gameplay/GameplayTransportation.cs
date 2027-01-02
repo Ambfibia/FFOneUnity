@@ -186,10 +186,16 @@ namespace FFOne.UI
                 var region = TransportRole<Label>(row, "transport-route-region");
                 region.text = FFStyle.Caption(TransportRegionName(dest, language));
                 AutoFit(region);
+                int original = TransportFare(trip, turboTravel);
+                int price = Fare(trip);
+                bool discounted = price < original;
+                var previous = TransportRole<VisualElement>(row, "transport-original-price");
+                previous.EnableInClassList("transport-hidden", !discounted);
+                if (discounted) TransportRole<Label>(previous, "transport-original-fare").text = original.ToString();
                 var fare = TransportRole<Label>(row, "transport-route-fare");
-                fare.text = Fare(trip).ToString();
-                fare.EnableInClassList("transport-fare--turbo", turboTravel);
-                fare.EnableInClassList("transport-fare--unavailable", Fare(trip) > session.Snapshot.Taros);
+                fare.text = price.ToString();
+                fare.EnableInClassList("transport-fare--turbo", !discounted && turboTravel);
+                fare.EnableInClassList("transport-fare--unavailable", !discounted && price > session.Snapshot.Taros);
                 bool covered = NetworkWorldController.HasCoverage(0, destination);
                 row.SetEnabled(ready && registered && open && covered);
                 Mark(dest,(open?"registered":"unregistered")+"_"+kind);
@@ -222,8 +228,21 @@ namespace FFOne.UI
             return RetrobutionMapLayout.Clamp(zone, new Rect(center - size / 2, size));
         }
 
-        internal static int TransportFare(TravelTrip trip, bool turbo) => trip.Cost * (turbo && trip.Type == 2 ? 2 : 1);
-        int Fare(TravelTrip trip) => TransportFare(trip, turboTravel);
+        internal static int TransportFare(TravelTrip trip, bool turbo, int activeVouchers = 0)
+        {
+            int price = trip.Cost * (turbo && trip.Type == 2 ? 2 : 1);
+            // Woosh and SCAMPER share the Warp registration table and packet type.
+            int voucher = trip.Type switch
+            {
+                1 when WorldNpcDefinition.IsWooshOperator(trip.Npc) => ProtocolItemUse.WooshVoucherId,
+                1 => ProtocolItemUse.ScamperVoucherId,
+                2 => ProtocolItemUse.SkywayVoucherId,
+                _ => 0
+            };
+            return (activeVouchers & ProtocolItemUse.VoucherBit(voucher)) != 0 ? (int)(price * 4L / 5) : price;
+        }
+
+        int Fare(TravelTrip trip) => TransportFare(trip, turboTravel, session.Snapshot.ActiveTravelVouchers);
         async Task DepartTransport(VisualElement root)
         {
             var trip=selectedTrip;

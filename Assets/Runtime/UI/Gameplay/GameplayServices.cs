@@ -199,10 +199,14 @@ namespace FFOne.UI
                     int slot = item.Slot; var button = new Button(() => _ = WithdrawBank(slot)) { name = "bank-slot-" + slot };
                     button.AddToClassList("ff-bank-slot");
                     PaintServiceItem(button, item); BindItemDrag(button, ItemContainer.Bank, slot); button.SetEnabled(ready); grid.Add(button);
+                    // The bank rebuilds its buttons on search and unrelated currency updates.
+                    if (padMove is { container: ItemContainer.Bank } source && source.item.Slot == slot)
+                        AttachPadMoveFrame(button, source.frame);
                 }
                 if (ready && serviceMessage.Length == 0 && query.Length > 0 && grid.childCount == 0)
                     status.text = T("ui.services.no_bank_items_match_your_search");
             }
+            if (padMove.HasValue && !PadMoveValid()) CancelPadItemMove();
         }
         void PaintServiceItem(Button button, GameplayItemState item)
         {

@@ -44,13 +44,21 @@ namespace FFOne.World
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Point
             };
-            WriteRoadEdges(data, layers, mask.GetPixelData<PaintCell>(0).AsSpan());
-            mask.Apply(false, true);
-            var properties = new MaterialPropertyBlock();
-            terrain.GetSplatMaterialPropertyBlock(properties);
-            properties.SetTexture(RoadEdges, mask);
-            terrain.SetSplatMaterialPropertyBlock(properties);
-            return mask;
+            try
+            {
+                WriteRoadEdges(data, layers, mask.GetPixelData<PaintCell>(0).AsSpan());
+                mask.Apply(false, true);
+                var properties = new MaterialPropertyBlock();
+                terrain.GetSplatMaterialPropertyBlock(properties);
+                properties.SetTexture(RoadEdges, mask);
+                terrain.SetSplatMaterialPropertyBlock(properties);
+                return mask;
+            }
+            catch
+            {
+                UnityEngine.Rendering.CoreUtils.Destroy(mask);
+                throw;
+            }
         }
 
         internal static void WriteRoadEdges(TerrainData data, TerrainLayer[] layers, Span<PaintCell> cells)

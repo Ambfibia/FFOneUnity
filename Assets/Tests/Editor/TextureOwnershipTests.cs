@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using FFOne.Content;
 using FFOne.Editor;
+using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -31,6 +32,41 @@ namespace FFOne.Tests
         [TestCase("layers/rock/albedo.png", false)]
         public void ArchivedLevelNamesAreRecognized(string path, bool expected)
             => Assert.That(IsArchivedLevel(path), Is.EqualTo(expected));
+
+        [Test]
+        public void SmokeCaptureRestoresOnlyItsOwnTarget()
+        {
+            var owner = new GameObject("Smoke camera");
+            var first = owner.AddComponent<Camera>();
+            var other = new GameObject("Next camera").AddComponent<Camera>();
+            other.transform.SetParent(owner.transform);
+            var original = new RenderTexture(16, 16, 0);
+            var capture = new RenderTexture(16, 16, 0);
+            var binding = new UiSmokeCapture.CameraTarget();
+            try
+            {
+                first.targetTexture = original;
+                binding.Bind(first, capture);
+                binding.Bind(first, capture);
+                Assert.AreSame(capture, first.targetTexture);
+                binding.Bind(other, capture);
+                Assert.AreSame(original, first.targetTexture);
+                Assert.AreSame(capture, other.targetTexture);
+                other.targetTexture = original;
+                binding.Restore();
+                binding.Restore();
+                Assert.AreSame(original, other.targetTexture);
+                Assert.True(original);
+            }
+            finally
+            {
+                Object.DestroyImmediate(owner);
+                original.Release();
+                capture.Release();
+                Object.DestroyImmediate(original);
+                Object.DestroyImmediate(capture);
+            }
+        }
 
         [Test]
         public void TextureLevelsAreGeneratedByUnity()

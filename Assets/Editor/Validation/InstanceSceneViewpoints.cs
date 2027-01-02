@@ -53,8 +53,9 @@ namespace FFOne.Editor
                     var surfaces = new List<Surface>();
                     foreach (var renderer in scene.GetComponentsInChildren<MeshRenderer>())
                     {
-                        if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || !renderer.GetComponent<MeshFilter>()?.sharedMesh) continue;
-                        var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                        if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || !renderer.TryGetComponent<MeshFilter>(out var filter)) continue;
+                        var mesh = filter.sharedMesh;
+                        if (!mesh) continue;
                         surfaces.Add(new Surface { Renderer = renderer, Bounds = renderer.bounds, Name = Hierarchy(renderer.transform),
                             Vertices = mesh.vertices.Select(renderer.transform.TransformPoint).ToArray(), Indices = mesh.triangles });
                     }

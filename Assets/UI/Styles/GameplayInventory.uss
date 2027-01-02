@@ -15,6 +15,7 @@
 .inventory-slots, .nano-style-slots { width:345px; flex-direction:row; flex-wrap:wrap; align-content:flex-start; }
 .nano-power-filter { display:none; position:absolute; top:36px; right:22px; width:335px; }
 .inventory-show-nanos .nano-power-filter { display:flex; }
+.inventory-show-nanos .inventory-grid-shadow { display:none; }
 .inventory-show-nanos .nano-inventory-grid { top:64px; height:472px; }
 .nano-style-group { width:345px; flex-shrink:0; }
 .nano-style-heading { height:26px; flex-direction:row; align-items:center; background-color:rgb(0,35,69); margin-bottom:3px; border-radius:4px; }
@@ -44,7 +45,6 @@
 .inventory-tab:focus > .retro-text { color:white; }
 .inventory-tab:hover > .retro-text { color:rgb(48,11,255); }
 .inventory-tab.inventory-tab-selected > .retro-text { color:white; }
-.equipment-title > .equipment-title-caption { font-size:9px; }
 .inventory-screen .inventory-nano-page, .inventory-screen .inventory-inactive-equipment,
 .inventory-screen.inventory-show-nanos .inventory-slots, .inventory-screen.inventory-show-nanos .inventory-inactive-nanos,
 .inventory-screen.inventory-embedded .inventory-nanos-tab, .inventory-screen.inventory-embedded .inventory-inactive-nanos { display:none; }
@@ -162,7 +162,12 @@
 
 .inventory-hammer { display:none; }
 
-.equipment-title { left:0px; top:1px; width:64px; height:11px; }
+.equipment-title { left:0; top:1px; width:64px; height:11px; background-color:#CBFFFF; }
+.equipment-title > .equipment-title-caption {
+    left:0; right:0; top:0; bottom:0; color:#003366;
+    -unity-font-definition:url("../../Fonts/jeffe-sdf.asset"); font-size:9px;
+    -unity-text-align:middle-center; white-space:nowrap; overflow:visible;
+}
 
 .boost-back { left:0px; top:572px; width:64px; height:30px; background-image:url("../Artwork/en/gameplay/quick-slot/slotboxempty.png"); }
 
@@ -267,6 +272,8 @@
 }
 .inventory-item-combined > .inventory-combined-icon { display:flex; }
 .inventory-bag-slot.inventory-drag-source { opacity:0.5; }
+.inventory-move-frame, .inventory-move-source > .ff-pad-focus { display:none; }
+.inventory-move-source > .ff-pad-focus.inventory-move-frame { display:flex; border-color:#00f8f8; }
 .inventory-bag-slot.inventory-drop-target > .retro-background { -unity-background-image-tint-color:rgb(179,179,179); }
 .inventory-equip-target {
     display:none; left:0; right:0; top:0; bottom:0; opacity:0.6;
@@ -346,6 +353,7 @@
 .inventory-detail-close:hover { background-image:url("../Artwork/en/user-equip/close-hover.png"); }
 
 .ff-bank-panel { position:absolute; left:0; top:0; width:495px; height:638px; background-color:rgba(3,15,26,0.98); }
+.ff-bank-panel > .ff-label { color:white; }
 .ff-bank-info { position:absolute; left:3px; top:9px; width:481px; height:87px; background-image:url("../Artwork/en/bank-mode/bank-info.png"); }
 .ff-bank-dialog { position:absolute; left:11px; top:105px; width:482px; height:531px; background-image:url("../Artwork/en/bank-mode/bank-panel.png"); -unity-slice-left:136; -unity-slice-right:10; -unity-slice-top:33; -unity-slice-bottom:51; }
 .ff-bank-viewport { position:absolute; left:40px; top:139px; width:450px; height:445px; }
@@ -359,7 +367,6 @@
 .ff-bank-slot:hover, .ff-bank-slot:focus { background-image:url("../Artwork/en/shared/ec5fbefbf89eed6942f3d3e6.png"); }
 .ff-bank-search { position:absolute; left:242px; top:105px; width:250px; height:32px; background-image:url("../Artwork/en/bank-mode/search-field.png"); }
 .ff-bank-query { position:absolute; left:64px; top:7px; width:177px; height:18px; margin:0; padding:0; font-size:10px; color:white; }
-.ff-bank-query > .unity-text-input { margin:0; padding:1px 3px; border-width:0; color:white; background-image:url("../Artwork/en/launcher/login/ff-textfield-normal.png"); }
 .ff-bank-grid--filtered { height:auto; }
 /* Align with the fixed left slice of the bank frame, including half the sloped edge. */
 .ff-bank-tab {

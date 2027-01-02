@@ -4,11 +4,100 @@ using System.IO;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using FFOne.UI;
+using UnityEngine.Rendering;
 
 namespace FFOne.Tests
 {
     public sealed class SettingsPreferencesTests
     {
+        [Test]
+        public void RendererSelectionSurvivesPresetsAndReopeningButHonoursExplicitLaunchFlags()
+        {
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                var old = SettingsPreferences.Defaults();
+                ((JObject)old["graphics"]).Remove("renderer");
+                File.WriteAllText(path, old.ToString());
+                var preferences = new SettingsPreferences(path);
+                Assert.IsNull(preferences.LoadError);
+                Assert.AreEqual(0, preferences.Get<int>("graphics.renderer"));
+                preferences.Set("graphics.renderer", 3);
+                preferences.Preset(4);
+                preferences.Apply();
+                preferences = new SettingsPreferences(path);
+                Assert.AreEqual(3, preferences.Get<int>("graphics.renderer"));
+                preferences.Open();
+                preferences.Set("graphics.renderer", 1);
+                preferences.Cancel();
+                Assert.AreEqual(3, preferences.Get<int>("graphics.renderer"));
+                preferences.Reset("graphics");
+                Assert.AreEqual(0, preferences.Get<int>("graphics.renderer"));
+                preferences.Set("graphics.renderer", 4);
+                Assert.Throws<InvalidDataException>(() => preferences.Apply());
+                Assert.AreEqual(3, new SettingsPreferences(path).Get<int>("graphics.renderer"));
+            }
+            finally { File.Delete(path); }
+
+            var none = Array.Empty<string>();
+            Assert.IsNull(FrontendController.RendererSwitch(0, GraphicsDeviceType.Direct3D12, none));
+            Assert.IsNull(FrontendController.RendererSwitch(3, GraphicsDeviceType.Vulkan, none));
+            Assert.AreEqual("-force-d3d12", FrontendController.RendererSwitch(1, GraphicsDeviceType.Vulkan, none));
+            Assert.AreEqual("-force-d3d11", FrontendController.RendererSwitch(2, GraphicsDeviceType.Direct3D12, none));
+            Assert.AreEqual("-force-vulkan", FrontendController.RendererSwitch(3, GraphicsDeviceType.Direct3D11, none));
+            foreach (var flag in new[] { "-force-d3d11", "-force-d3d12", "-FORCE-VULKAN", "-force-glcore" })
+                Assert.IsNull(FrontendController.RendererSwitch(3, GraphicsDeviceType.Direct3D11, new[] { flag }));
+            Assert.AreEqual("\"D:\\Game Data\\\\\"", FrontendController.QuoteArgument("D:\\Game Data\\"));
+            Assert.AreEqual("\"a\\\"b\"", FrontendController.QuoteArgument("a\"b"));
+        }
+
+        [Test]
+        public void ProfileTransfersPreserveGraphicsAndRejectBadCompassValuesBeforeSaving()
+        {
+            string file = Path.GetTempFileName();
+            try
+            {
+                var source = new SettingsPreferences();
+                source.Set("graphics.outline_objects", true);
+                source.Set("compass_priorities.2", 18);
+                source.Set("sound.master", 3);
+                source.Set("display.compass", true);
+                source.Set("display.journal_new_text_only", false);
+                source.Set("display.moving_foot_ik", true);
+                source.Apply();
+                source.ExportProfile(file);
+                var exported = JObject.Parse(File.ReadAllText(file));
+                Assert.IsNull(exported["graphics"]);
+                var target = new SettingsPreferences();
+                var graphics = target.Committed["graphics"].DeepClone();
+                exported["graphics"] = source.Committed["graphics"];
+                File.WriteAllText(file, exported.ToString());
+                target.ImportProfile(file);
+                Assert.True(JToken.DeepEquals(graphics, target.Committed["graphics"]));
+                Assert.AreEqual(18, target.Get<int>("compass_priorities.2"));
+                Assert.True(target.Get<bool>("display.compass"));
+                Assert.False(target.Get<bool>("display.journal_new_text_only"));
+                Assert.True(target.Get<bool>("display.moving_foot_ik"));
+                Assert.AreEqual(3, target.Get<int>("sound.master"));
+                ((JObject)exported["display"]).Remove("journal_new_text_only");
+                ((JObject)exported["display"]).Remove("moving_foot_ik");
+                File.WriteAllText(file, exported.ToString());
+                target.ImportProfile(file);
+                Assert.True(target.Get<bool>("display.journal_new_text_only"));
+                Assert.False(target.Get<bool>("display.moving_foot_ik"));
+                var before = target.Committed.DeepClone();
+                exported["compass_priorities"]["2"] = -1;
+                File.WriteAllText(file, exported.ToString());
+                Assert.Throws<InvalidDataException>(() => target.ImportProfile(file));
+                Assert.True(JToken.DeepEquals(before, target.Committed));
+                File.WriteAllText(file, exported["compass_priorities"].ToString());
+                Assert.Throws<InvalidDataException>(() => target.ReadCompass(file));
+                File.WriteAllText(file, source.Committed["compass_priorities"].ToString());
+                Assert.AreEqual(18, (int)target.ReadCompass(file)["2"]);
+            }
+            finally { File.Delete(file); }
+        }
+
         [Test]
         public void OnlyLiveBindingsReserveKeysAndPadAssignmentsSwapWithinTheDraft()
         {
@@ -65,10 +154,34 @@ namespace FFOne.Tests
         public void ControllerUsesGuideUntilAnActiveNanoTakesPriority()
         {
             Assert.AreEqual(UnityEngine.Color.white, FrontendController.ControllerColor(5, null));
+            Assert.AreEqual(new UnityEngine.Color(1, .32f, 0), FrontendController.ControllerColor(1, null));
+            Assert.AreEqual(new UnityEngine.Color(0, .65f, 1), FrontendController.ControllerColor(2, null));
+            Assert.AreEqual(new UnityEngine.Color(.6f, 0, 1), FrontendController.ControllerColor(3, null));
             Assert.AreEqual(UnityEngine.Color.green, FrontendController.ControllerColor(4, null));
             Assert.AreEqual(UnityEngine.Color.blue, FrontendController.ControllerColor(4, 0));
             Assert.AreEqual(UnityEngine.Color.red, FrontendController.ControllerColor(4, 1));
             Assert.AreEqual(UnityEngine.Color.yellow, FrontendController.ControllerColor(4, 2));
+        }
+
+        [TestCase(true, false, 48, 45, "020004", "")]
+        [TestCase(false, false, 32, 6, "0502", "")]
+        [TestCase(true, true, 78, 47, "3120100004", "219B3612")]
+        [TestCase(false, true, 78, 8, "11C40002", "684AEA1E")]
+        [TestCase(true, true, 547, 47, "3120100004", "219B3612")]
+        public void LightBarReportsOnlySetRGB(bool dualSense, bool bluetooth, int length, int rgb, string header, string checksum)
+        {
+            var bytes = new byte[length];
+            string Hex(int offset, int count) => BitConverter.ToString(bytes, offset, count).Replace("-", "");
+            PlayStationLightBar.WriteReport(bytes, dualSense, bluetooth, 18, new UnityEngine.Color32(17, 34, 51, 255));
+            Assert.AreEqual(header, Hex(0, header.Length / 2));
+            Assert.AreEqual("112233", Hex(rgb, 3));
+            if (bluetooth) Assert.AreEqual(checksum, Hex(74, 4));
+            PlayStationLightBar.WriteReport(bytes, dualSense, bluetooth, 19, UnityEngine.Color.black);
+            Assert.AreEqual("000000", Hex(rgb, 3));
+            if (!dualSense || !bluetooth) return;
+            PlayStationLightBar.WriteReport(bytes, true, true, 2, UnityEngine.Color.white, reset: true);
+            Assert.AreEqual("3120100008", Hex(0, 5));
+            Assert.AreEqual("7C21CE7D", Hex(74, 4));
         }
 
         [TestCase("upscale_preset", 1, 4)]
@@ -124,6 +237,34 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void ShadowRefreshBelongsToGraphicsWhenOpeningAnExperimentalProfile()
+        {
+            string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var old = SettingsPreferences.Defaults();
+                old["graphics"]["day_cycle"] = false;
+                old["graphics"]["night_darkness"] = 65;
+                old["graphics"]["shadow_refresh"] = 4;
+                File.WriteAllText(file, old.ToString());
+                var prefs = new SettingsPreferences(file);
+                Assert.IsNull(prefs.LoadError);
+                Assert.IsNull(prefs.Draft["graphics"]["day_cycle"]);
+                Assert.IsNull(prefs.Draft["graphics"]["night_darkness"]);
+                prefs.Reset("trials");
+                Assert.AreEqual(4, prefs.Get<int>("graphics.shadow_refresh"));
+                prefs.Reset("graphics");
+                Assert.AreEqual(7, prefs.Get<int>("graphics.shadow_refresh"));
+                prefs.Cancel();
+                Assert.AreEqual(4, prefs.Get<int>("graphics.shadow_refresh"));
+                prefs.Set("graphics.shadow_refresh", 0);
+                prefs.Apply();
+                Assert.AreEqual(0, new SettingsPreferences(file).Get<int>("graphics.shadow_refresh"));
+            }
+            finally { File.Delete(file); }
+        }
+
+        [Test]
         public void SavedWalkSpeedOnlyAppliesDuringAnAdminSession()
         {
             var prefs = new SettingsPreferences();
@@ -135,6 +276,39 @@ namespace FFOne.Tests
             Assert.That(prefs.WalkSpeed(ChatCommandCatalog.Developer + 1), Is.EqualTo(NativePlayerMotor.WalkSpeed));
             Assert.That(prefs.WalkSpeed(ChatCommandCatalog.Developer), Is.EqualTo(3.3f).Within(.0001f));
             Assert.That(prefs.WalkSpeed(0), Is.EqualTo(3.3f).Within(.0001f));
+        }
+
+        [Test]
+        public void MovingFootPlacementRequiresOptInEvenWithStandingPlacementEnabled()
+        {
+            string file = Path.GetTempFileName();
+            try
+            {
+                var old = SettingsPreferences.Defaults();
+                var display = (JObject)old["display"];
+                display["foot_ik"] = true;
+                display.Remove("moving_foot_ik");
+                File.WriteAllText(file, old.ToString());
+                var prefs = new SettingsPreferences(file);
+                Assert.IsNull(prefs.LoadError);
+                Assert.True(prefs.Get<bool>("display.foot_ik"));
+                Assert.False(prefs.Get<bool>("display.moving_foot_ik"));
+
+                prefs.Set("display.foot_ik", false);
+                prefs.Set("display.moving_foot_ik", true);
+                prefs.Apply();
+                prefs = new SettingsPreferences(file);
+                prefs.Reset("display");
+                prefs.Reset("gameplay");
+                Assert.True(prefs.Get<bool>("display.moving_foot_ik"));
+                Assert.False(prefs.Get<bool>("display.foot_ik"));
+                Assert.False(prefs.Get<bool>("display.npc_foot_ik"));
+                prefs.Reset("trials");
+                Assert.False(prefs.Get<bool>("display.moving_foot_ik"));
+                prefs.Cancel();
+                Assert.True(prefs.Get<bool>("display.moving_foot_ik"));
+            }
+            finally { File.Delete(file); }
         }
 
         [TestCase(false)]

@@ -66,7 +66,7 @@ namespace FFOne.Tutorial
             voiceSubtitles.Set(auxiliaryCaption, duration);
         }
 
-        void TickAuxiliary(float delta)
+        internal void TickAuxiliary(float delta)
         {
             if (!float.IsFinite(delta) || delta < 0) return;
             if (pendingGuidance.cue != null)

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using FFOne.UI;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -71,8 +70,6 @@ namespace FFOne.World
         float stickLookTime;
         int stickDirection;
         bool followMovement, followVehicle, manualLook, admin;
-        readonly Queue<(double due, float heading)> vehicleHeadings = new();
-        float? vehicleTarget;
         bool runAwaitNeutral;
         internal float RunYaw { get; private set; }
         internal float Fov { get; private set; } = 45;
@@ -96,7 +93,6 @@ namespace FFOne.World
             Fov = Secret ? 45 : (float)options["fov"];
             followMovement = !Secret && (bool)options["follow"];
             followVehicle = !Secret && (bool)options["vehicle_follow"];
-            ResetVehicleFollow();
             CombatFocus = !Secret && (bool)options["combat_focus"];
             foot = new Profile(options["foot"]);
             vehicle = new Profile(options["vehicle"]);
@@ -243,36 +239,37 @@ namespace FFOne.World
             return !running;
         }
 
+        internal bool UpdateWorldAutoRun(bool running, bool pressed, float facing, bool wheeled,
+            ref float side, ref float forward)
+        {
+            // Cars and scooters read the stick as a steering wheel. Only the
+            // pedals (including keyboard gas/brake) take over the throttle.
+            bool manual = forward != 0 || !wheeled && side != 0;
+            running = UpdateAutoRun(running, pressed, manual, facing);
+            if (running && (!manual || Secret && !wheeled))
+            {
+                if (!wheeled) side = 0;
+                forward = 1;
+            }
+            return running;
+        }
+
         internal void Follow(ref float yaw, float side, float forward, float delta, bool running, bool stick, bool mounted = false)
         {
             if (!stick || mounted || !followMovement || !running || manualLook ||
                 Mathf.Abs(side) < .01f && forward >= 0) return;
-            float heading = yaw + Mathf.Atan2(side, forward) * Mathf.Rad2Deg;
+            FollowHeading(ref yaw, yaw + Mathf.Atan2(side, forward) * Mathf.Rad2Deg, delta);
+        }
+
+        internal void FollowVehicle(ref float yaw, float heading, float delta)
+        {
+            if (followVehicle && !manualLook) FollowHeading(ref yaw, heading, delta);
+        }
+
+        static void FollowHeading(ref float yaw, float heading, float delta)
+        {
             float turn = Mathf.DeltaAngle(yaw, heading) * (1 - Mathf.Exp(-1.6f * delta));
             yaw += Mathf.Clamp(turn, -75 * delta, 75 * delta);
-        }
-
-        internal void ResetVehicleFollow()
-        {
-            vehicleHeadings.Clear();
-            vehicleTarget = null;
-        }
-
-        internal void FollowVehicle(ref float yaw, float heading, float delta, double now, bool allowed, bool moving)
-        {
-            if (!followVehicle || !allowed || manualLook)
-            {
-                ResetVehicleFollow();
-                return;
-            }
-            // Delay the actual turns, including the end of the last turn after
-            // stopping. Manual camera input discards all outstanding turns.
-            if (moving && delta > 0) vehicleHeadings.Enqueue((now + 1, heading));
-            while (vehicleHeadings.Count > 0 && vehicleHeadings.Peek().due <= now)
-                vehicleTarget = vehicleHeadings.Dequeue().heading;
-            if (vehicleTarget is not float target) return;
-            yaw = Mathf.MoveTowardsAngle(yaw, target, 180 * delta);
-            if (Mathf.Abs(Mathf.DeltaAngle(yaw, target)) < .001f) vehicleTarget = null;
         }
 
         internal static float ApproachDistance(float distance, float target, float delta)

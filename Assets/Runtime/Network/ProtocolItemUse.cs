@@ -20,6 +20,8 @@ namespace FFOne.Network
     {
         internal const int NanoSummonerId = 183;
         internal const int NanoConverterId = 184;
+        internal const int ScamperVoucherId = 185, SkywayVoucherId = 186, WooshVoucherId = 187;
+        internal const uint TravelVouchers = 0x31000175;
         internal const uint ConvertNano = 0x130000b2, NanoConverted = 0x31000156, ConversionFailed = 0x31000157;
         internal const uint SummonPreset = 0x130000b1, PresetApplied = 0x31000154, PresetFailed = 0x31000155;
 
@@ -37,7 +39,7 @@ namespace FFOne.Network
             int id = ProtocolGameplay.I(p, 16), style = ProtocolGameplay.I(p, 20);
             if (id is < 1 or > short.MaxValue || style is < 0 or > 2)
                 throw new ProtocolException("Invalid Nano conversion.");
-            return (ReadNanoItem(p, NanoConverterId, 3), id, style);
+            return (ReadConsumedItem(p, NanoConverterId, 3), id, style);
         }
 
         internal static bool ValidPreset(IReadOnlyList<int> ids)
@@ -64,17 +66,39 @@ namespace FFOne.Network
             Protocol0104.RequireSize(p, 32);
             var ids = new[] { ProtocolGameplay.I(p, 16), ProtocolGameplay.I(p, 20), ProtocolGameplay.I(p, 24) };
             if (!ValidPreset(ids)) throw new ProtocolException("Invalid Nano Summoner post-state.");
-            return (ReadNanoItem(p, NanoSummonerId, 10), ids, ProtocolGameplay.I(p, 28));
+            return (ReadConsumedItem(p, NanoSummonerId, 10), ids, ProtocolGameplay.I(p, 28));
         }
 
-        static ItemUseUpdate ReadNanoItem(byte[] p, int itemId, int stackLimit)
+        internal static int VoucherBit(int itemId) =>
+            itemId is >= ScamperVoucherId and <= WooshVoucherId ? 1 << (itemId - ScamperVoucherId) : 0;
+
+        internal static (int active, ItemUseUpdate item) ReadTravelVouchers(byte[] p)
         {
-            int slot = ProtocolGameplay.I(p, 0);
-            var remaining = ProtocolInventory.ReadItem(p, 4);
+            Protocol0104.RequireSize(p, 20);
+            int active = ProtocolGameplay.I(p, 0);
+            int slot = ProtocolGameplay.I(p, 4);
+            int itemId = Protocol0104.Read16(p, 10);
+            if ((active & ~7) != 0 || slot >= 0 && active == 0 ||
+                itemId != 0 && (active & VoucherBit(itemId)) == 0)
+                throw new ProtocolException("Invalid travel voucher state.");
+            // Login and arrival carry only the active mask, without a bag mutation.
+            if (slot == -1)
+            {
+                if (ProtocolGameplay.I(p, 8) != 0 || ProtocolGameplay.I(p, 12) != 0 || ProtocolGameplay.I(p, 16) != 0)
+                    throw new ProtocolException("Unexpected voucher inventory change.");
+                return (active, null);
+            }
+            return (active, ReadConsumedItem(p, itemId, 5, 4));
+        }
+
+        static ItemUseUpdate ReadConsumedItem(byte[] p, int itemId, int stackLimit, int offset = 0)
+        {
+            int slot = ProtocolGameplay.I(p, offset);
+            var remaining = ProtocolInventory.ReadItem(p, offset + 4);
             if (slot < 0 || slot >= 50 || remaining.TimeLimit != 0 ||
                 (remaining.ItemId == 0 ? remaining.ItemType != 0 || remaining.Option != 0 :
                     remaining.ItemType != 7 || remaining.ItemId != itemId || remaining.Option < 1 || remaining.Option >= stackLimit))
-                throw new ProtocolException("Invalid Nano item post-state.");
+                throw new ProtocolException("Invalid consumed item post-state.");
             return new ItemUseUpdate { Own = true, Slot = slot,
                 Remaining = new GameplayUsedItem(remaining.ItemType, remaining.ItemId, remaining.Option, remaining.TimeLimit) };
         }

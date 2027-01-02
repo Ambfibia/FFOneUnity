@@ -152,6 +152,7 @@ namespace FFOne.Tests
             initialization.GetAwaiter().GetResult();
 
             var owner = new GameObject("Streaming ambient effects");
+            var wind = new WorldWind();
             try
             {
                 var stream = owner.AddComponent<WorldStreamer>();
@@ -179,6 +180,25 @@ namespace FFOne.Tests
                     var spores = effects.Single(effect => effect.visualEffectAsset == Graph("InfectedSpores"));
                     Assert.True(leaves.enabled && spores.enabled);
                     Assert.AreEqual(infected, spores.transform.position);
+                    float authoredRate = leaves.playRate;
+                    float sporeRate = spores.playRate;
+                    wind.Advance(0, .1f, 0, 4);
+                    yield return null;
+                    Assert.AreEqual(authoredRate * 2, leaves.playRate);
+                    Assert.AreEqual(sporeRate * 2, spores.playRate);
+                    wind.Advance(1, .1f, 0, 0);
+                    yield return null;
+                    Assert.False(leaves.pause, "Existing leaves must keep falling in a lull.");
+                    Assert.Positive(leaves.playRate);
+                    Assert.True(spores.enabled);
+                    Assert.False(spores.pause, "Spores must keep rising and fading in a lull.");
+                    Assert.AreEqual(sporeRate * .5f, spores.playRate);
+                    Assert.Positive(spores.playRate);
+                    wind.Stop();
+                    yield return null;
+                    Assert.AreEqual(authoredRate, leaves.playRate);
+                    Assert.AreEqual(sporeRate, spores.playRate);
+                    Assert.False(spores.pause);
                     stream.Anchor = new Vector3(4864, 10, 4864);
                     yield return null;
                     Assert.AreEqual(stream.Anchor, leaves.transform.position);
@@ -202,7 +222,11 @@ namespace FFOne.Tests
                 }
                 else Assert.False(effects.Any(effect => effect.enabled));
             }
-            finally { Object.Destroy(owner); }
+            finally
+            {
+                wind.Stop();
+                Object.Destroy(owner);
+            }
             yield return null;
             yield return new ExitPlayMode();
         }

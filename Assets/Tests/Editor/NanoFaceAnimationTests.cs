@@ -18,9 +18,13 @@ namespace FFOne.Tests
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{folder}/Prefabs/{nano}.prefab");
             var player = prefab.GetComponentInChildren<Animation>();
             Assert.IsNotNull(player.GetComponent<NativeNanoFaceTrack>());
-            foreach (AnimationState motion in player)
+            // Read the clips without creating live AnimationState handles on the prefab asset.
+            var clips = AnimationUtility.GetAnimationClips(player.gameObject);
+            Assert.IsNotEmpty(clips);
+            Assert.AreEqual(player.GetClipCount(), clips.Length);
+            foreach (var motion in clips)
             {
-                var events = motion.clip.events.Where(e => e.functionName == nameof(NativeNanoFaceTrack.SetNanoFace)).ToArray();
+                var events = motion.events.Where(e => e.functionName == nameof(NativeNanoFaceTrack.SetNanoFace)).ToArray();
                 Assert.IsNotEmpty(events, motion.name);
                 Assert.That(events[0].time, Is.Zero, motion.name);
                 Assert.IsNull(events[0].objectReferenceParameter, motion.name);
@@ -103,7 +107,8 @@ namespace FFOne.Tests
                 string TexturePath(Renderer renderer)
                 {
                     renderer.GetPropertyBlock(block, 0);
-                    var texture = block.GetTexture("_MainTex") ?? renderer.sharedMaterial.GetTexture("_MainTex");
+                    var texture = block.GetTexture("_MainTex");
+                    if (!texture) texture = renderer.sharedMaterial.GetTexture("_MainTex");
                     return AssetDatabase.GetAssetPath(texture);
                 }
             }

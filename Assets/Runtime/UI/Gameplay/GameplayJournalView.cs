@@ -228,7 +228,8 @@ namespace FFOne.UI
             if (row.userData is ValueTuple<Image, int, string> contact)
             {
                 var (icon, npc, language) = contact;
-                icon.image = ContactPortrait(npc, language) ?? icon.image;
+                var portrait = ContactPortrait(npc, language);
+                if (portrait) icon.image = portrait;
                 row.EnableInClassList("ff-mission-row--no-icon", icon.image == null);
                 row.userData = null;
             }

@@ -32,7 +32,7 @@ namespace FFOne.UI
             for (int i = 0; i < backgrounds.Length; i++)
             {
                 backgrounds[i] = Find<Image>("background-" + i);
-                backgrounds[i].image = Texture("ui/en/character/selection/backgrounds/future/CSFutureBG_" + (i + 1));
+                backgrounds[i].image = Texture(SelectionFrame(DefaultBackground, i + 1));
             }
             chrome = Find<VisualElement>("selection-chrome");
             avatarGroup = Find<VisualElement>("avatar-group");
@@ -107,11 +107,25 @@ namespace FFOne.UI
             SetSelectionVisible(!active && Session.IsLoggedIn && !Session.IsInWorld);
         }
 
-        public void PlayUiSound(string cue) => audio?.PlayUi(cue);
+        public void PlayUiSound(string cue)
+        {
+            if (audio) audio.PlayUi(cue);
+        }
 
-        public void PlayCreationMusic() => audio?.PlayCreator();
-        public void StopCreationMusic() => audio?.StopCreator();
-        public void ResumeSelectionMusic() => audio?.SetMode(RetrobutionAudioController.Mode.Lobby);
+        public void PlayCreationMusic()
+        {
+            if (audio) audio.PlayCreator();
+        }
+
+        public void StopCreationMusic()
+        {
+            if (audio) audio.StopCreator();
+        }
+
+        public void ResumeSelectionMusic()
+        {
+            if (audio) audio.SetMode(RetrobutionAudioController.Mode.Lobby);
+        }
 
         public void SelectRosterSlot(int slot) => SelectSlot(slot);
 

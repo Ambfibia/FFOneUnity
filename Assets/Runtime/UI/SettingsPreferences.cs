@@ -47,6 +47,12 @@ namespace FFOne.UI
                         }
                         display.Remove("scale_ui");
                     }
+                    if (merged["graphics"] is JObject graphics)
+                    {
+                        // The live cycle replaces the experimental per-profile overrides.
+                        graphics.Remove("day_cycle");
+                        graphics.Remove("night_darkness");
+                    }
                     (merged["input"] as JObject)?.Remove("pad_profile");
                     Validate(merged);
                     if (saved["graphics"]?["ambient_occlusion"] == null && (int)merged["graphics"]["detail"] is 3 or 4)
@@ -88,8 +94,8 @@ namespace FFOne.UI
           'schema':'ffone.unity-options.v1', 'text_locale':'en', 'voice_locale':'en',
           'graphics':{'width':1920,'height':1080,'windowed':false,'exclusive':false,'detail':2,'visibility':5,'particles':2,
             'toon':true,'toon_objects':false,'toon_ground':false,'outline_objects':false,'outline_ground':false,'cel_shading':false,'glow':true,'anisotropic':true,'fade':true,
-            'vegetation':true,'ambient_occlusion':true,'shadow':2,'texture':0,'upscaler':0,'upscale_preset':1,
-            'day_cycle':false,'shadow_refresh':7,'night_darkness':65,'wind':false,'grass_npcs':false,
+            'vegetation':true,'ambient_occlusion':true,'shadow':2,'texture':0,'renderer':0,'upscaler':0,'upscale_preset':1,
+            'shadow_refresh':7,'wind':false,'grass_npcs':false,
             'frame_generation':0,'nvidia_latency':0,'speed_effect':true},
           'sound':{'master':5,'effects':5,'voice':5,'ambient':5,'music':5,
             'master_enabled':true,'effects_enabled':true,'voice_enabled':true,'ambient_enabled':true,'music_enabled':true},
@@ -97,9 +103,10 @@ namespace FFOne.UI
             'floating_numbers':false,'balloon':true,'ui_scale_factor':1.0,'game_hint':true,
             'minimap':true,'player_status':true,'nano_hud':true,'compass':false,'objective':true,
             'player_status_auto':false,'nano_hud_auto':false,'objective_auto':false,
-            'nanocom_clock':true,'chat_timestamp':false,
+            'nanocom_clock':true,'chat_timestamp':false,'journal_new_text_only':true,
             'npc_messages_in_chat':true,'combat_in_chat':false,'animated_nanos':true,
-            'face_movement':true,'hide_idle_weapon':false,'head_tracking':false,'npc_head_tracking':false,'nano_scale':100,'technical_mission_sounds':false,'skirt_fix':false,'foot_ik':false},
+            'face_movement':true,'hide_idle_weapon':false,'head_tracking':false,'npc_head_tracking':false,'nano_scale':100,
+            'technical_mission_sounds':false,'skirt_fix':false,'foot_ik':false,'moving_foot_ik':false,'npc_foot_ik':false},
           'colors':{'general':1,'buddy':2,'group':3},
           'chat':{'width':440,'height':150,'show_in_game':true},
           'social':{'group':true,'buddy':true,'trade':true},
@@ -109,6 +116,7 @@ namespace FFOne.UI
             'vehicle':{'distance':5,'near_x':0,'near_y':0,'mid_x':0,'mid_y':0,'far_x':0,'far_y':0}},
           'input':{'invert_y':false,'sensitivity':5,'pad_invert_y':false,'pad_sensitivity':5,'light_bar':100}
         }");
+            defaults["compass_priorities"] = GameplayCompass.DefaultPriorities();
             defaults["movement"] = new JObject
             {
                 ["speed_curve"] = new JArray(new JObject { ["speed"] = 500, ["fov"] = 0, ["blur"] = 0 }),
@@ -188,8 +196,8 @@ namespace FFOne.UI
             Clean = false;
             if (group == "sound") { Committed[group] = Draft[group].DeepClone(); Persist(); }
         }
-        static readonly string[] AdminGraphics = { "day_cycle", "shadow_refresh", "night_darkness", "wind", "toon_objects", "toon_ground" };
-        static readonly string[] AdminDisplay = { "foot_ik", "skirt_fix", "technical_mission_sounds" };
+        static readonly string[] AdminGraphics = { "wind", "toon_objects", "toon_ground" };
+        static readonly string[] AdminDisplay = { "foot_ik", "moving_foot_ik", "npc_foot_ik", "skirt_fix", "technical_mission_sounds" };
 
         internal bool TryBind(string action, string slot, string path)
         {
@@ -237,6 +245,50 @@ namespace FFOne.UI
             Set("graphics.texture", index < 3 ? 0 : index - 2);
         }
         public void Apply() { Committed = Copy(Draft); Persist(); Clean = true; }
+        internal void ExportProfile(string file)
+        {
+            var profile = Copy(Committed);
+            profile.Remove("graphics");
+            File.WriteAllText(file, profile.ToString(Formatting.Indented));
+        }
+
+        internal void ImportProfile(string file)
+        {
+            var profile = ReadTransfer(file);
+            if ((string)profile["schema"] != Schema) throw new InvalidDataException("Unsupported options schema.");
+            profile["graphics"] = Committed["graphics"].DeepClone();
+            if (profile["display"] is JObject display)
+            {
+                display["journal_new_text_only"] ??= true;
+                display["moving_foot_ik"] ??= false;
+            }
+            Validate(profile);
+            var previous = Committed;
+            Committed = profile;
+            try { Persist(false); }
+            catch { Committed = previous; throw; }
+            Open();
+            Changed?.Invoke();
+        }
+
+        internal JObject ReadCompass(string file)
+        {
+            var priorities = ReadTransfer(file);
+            var test = Copy(Draft);
+            test["compass_priorities"] = priorities;
+            Validate(test);
+            return priorities;
+        }
+
+        static JObject ReadTransfer(string file)
+        {
+            if (new FileInfo(file).Length > 1024 * 1024) throw new InvalidDataException("Options file too large.");
+            return JObject.Parse(File.ReadAllText(file), new JsonLoadSettings
+            {
+                DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error
+            });
+        }
+
         public void Cancel()
         {
             if (Clean) { Apply(); return; }
@@ -324,12 +376,13 @@ namespace FFOne.UI
             Shape(value, defaults, "options");
             if ((string)value["text_locale"] != "en" && (string)value["text_locale"] != "ru" ||
                 (string)value["voice_locale"] != "en" && (string)value["voice_locale"] != "ru") throw new InvalidDataException("Unsupported options locale.");
+            Range("graphics.renderer", 0, 3);
             Range("graphics.upscaler", 0, 3);
             Range("graphics.upscale_preset", 0, 4);
             Range("graphics.frame_generation", 0, 2);
             Range("graphics.nvidia_latency", 0, 2);
             Range("graphics.shadow_refresh", 0, 7);
-            Range("graphics.night_darkness", 0, 100);
+            foreach (int icon in GameplayCompass.IconOrder) Range("compass_priorities." + icon, 0, int.MaxValue);
             if (value["movement"]["speed_curve"] is not JArray rows || rows.Count == 0)
                 throw new InvalidDataException("Invalid speed curve.");
             int previous = 0;

@@ -102,12 +102,12 @@ namespace FFOne.Content
             return true;
         }
 
-        void CancelEmoteRepeats()
+        void CancelPendingEmotes(bool includeManual = false)
         {
             waitingForEmoteReply = false;
             if (pendingEmotes == null) return;
             foreach (var request in pendingEmotes)
-                if (request.Repeat) request.Cancelled = true;
+                if (includeManual || request.Repeat) request.Cancelled = true;
         }
 
         internal void ResetEmotes()
@@ -168,11 +168,11 @@ namespace FFOne.Content
         internal void PlayEmote(int code, string locale, float volume, Action<int> continuation, DanceShuffle shuffle)
         {
             var cue = Emote(code);
-            if (cue.clip == null || !playerAnimation || PersonalVehicleId != 0) return;
+            if (!isActiveAndEnabled || cue.clip == null || !playerAnimation || PersonalVehicleId != 0) return;
             bool continuing = IsDance(code) && emoteCode == code;
             if (!HasActiveEmote) skirtPose?.CapturePose();
             if (!continuing && !playerAnimation.Play(cue.clip, true)) return;
-            CancelEmoteRepeats();
+            CancelPendingEmotes();
             continueEmote = continuation;
             danceShuffle = shuffle;
             emoteStarted = Time.time;
@@ -237,7 +237,7 @@ namespace FFOne.Content
 
         internal void PlayNpcIdleSounds(string clip, string locale, float volume, bool nearby)
         {
-            if (volume <= 0) return;
+            if (!isActiveAndEnabled || volume <= 0) return;
             for (int code = 1; code <= 24; code++)
             {
                 var cue = Emote(code);
@@ -255,7 +255,7 @@ namespace FFOne.Content
 
         internal void PlayDamageVoice(AvatarDamage damage, string locale, float volume)
         {
-            if (volume <= 0 || !IsReady) return;
+            if (!isActiveAndEnabled || volume <= 0 || !IsReady) return;
             string cue = damage switch
             {
                 AvatarDamage.Infection => "goodmg",
@@ -272,7 +272,7 @@ namespace FFOne.Content
 
         internal void PlayContactSound(string address)
         {
-            if (!IsReady || MotionVoiceSettings == null) return;
+            if (!isActiveAndEnabled || !IsReady || MotionVoiceSettings == null) return;
             float gain = MotionVoiceSettings().effects;
             if (gain <= 0) return;
             if (!contactSound)
@@ -298,7 +298,7 @@ namespace FFOne.Content
 
         void PlayMotionVoice(string motion)
         {
-            if (!IsReady || MotionVoiceSettings == null) return;
+            if (!isActiveAndEnabled || !IsReady || MotionVoiceSettings == null) return;
             if (motion is "waterEnter" or "waterExit")
             {
                 PlayContactSound(motion == "waterEnter"
@@ -406,11 +406,22 @@ namespace FFOne.Content
             danceMusic.clip = null;
         }
 
-        public bool CancelEmote()
+        public bool CancelEmote() => EndEmote(stopAllAudio: false);
+
+        bool EndEmote(bool stopAllAudio)
         {
-            CancelEmoteRepeats();
+            // Keep cancelled requests in wire order so a late echo cannot restart
+            // the old dance or consume a new selection with the same code.
+            CancelPendingEmotes(includeManual: stopAllAudio);
+            if (stopAllAudio)
+            {
+                if (avatarVoice) avatarVoice.Stop();
+                if (reactionVoice) reactionVoice.Stop();
+                if (damageVoice) damageVoice.Stop();
+                if (contactSound) contactSound.Stop();
+            }
+            if (stopAllAudio || IsDance(emoteCode)) StopDanceLoop();
             if (emoteCode == 0) return false;
-            if (IsDance(emoteCode)) StopDanceLoop();
             skirtPose?.Restore();
             danceShuffle = null;
             emoteCode = 0; firstEmoteSound = secondEmoteSound = null; continueEmote = null;

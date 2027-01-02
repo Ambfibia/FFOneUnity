@@ -1,3 +1,4 @@
+using FFOne.Content;
 using FFOne.World;
 using UnityEngine;
 
@@ -38,8 +39,6 @@ namespace FFOne.Tutorial
             cell.Maximum.y = source.Maximum.y;
         }
 
-        TerrainData rotatedGround;
-
         void Awake()
         {
             var stream = WorldStreamer.ForScene(gameObject.scene);
@@ -57,12 +56,14 @@ namespace FFOne.Tutorial
 
             // Unity Terrain is axis-aligned. Reverse the samples on a private
             // copy so the visible slopes, paint and PhysX surface stay together.
-            rotatedGround = Instantiate(terrain.terrainData);
+            if (!terrain.terrainData || !TryGetComponent<TerrainCollider>(out var ground))
+                throw new System.InvalidOperationException($"Tutorial terrain '{name}' requires TerrainData and a TerrainCollider.");
+            var rotatedGround = GeneratedRenderResources.For(gameObject).Own(Instantiate(terrain.terrainData));
             var size = rotatedGround.size;
             transform.position = position - new Vector3(size.x, 0, size.z);
             RotateGround(rotatedGround);
             terrain.terrainData = rotatedGround;
-            GetComponent<TerrainCollider>().terrainData = rotatedGround;
+            ground.terrainData = rotatedGround;
         }
 
         static void RotateGround(TerrainData data)
@@ -107,13 +108,6 @@ namespace FFOne.Tutorial
                 samples[z, x] = other;
             }
             return samples;
-        }
-
-        void OnDestroy()
-        {
-            if (!rotatedGround) return;
-            if (Application.isPlaying) Destroy(rotatedGround);
-            else DestroyImmediate(rotatedGround);
         }
     }
 }

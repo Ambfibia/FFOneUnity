@@ -16,6 +16,7 @@ namespace FFOne.UI
 
         async Task InitializeFrontendAsync(CancellationToken cancellation)
         {
+            if (LaunchSelectedRenderer()) return;
             float started = Time.realtimeSinceStartup;
             await ContentAssets.InitializeAsync(cancellation);
             // Root is already published: creator/preview components can subscribe while
@@ -25,6 +26,8 @@ namespace FFOne.UI
                 LocalizationCatalog.PreloadAsync("ru", cancellation),
                 ContentAssets.GetAsync<FontAsset>("fonts/jeffe-sdf", cancellation),
                 ContentAssets.GetAsync<FontAsset>("fonts/chaletbook-regular-sdf", cancellation),
+                // The first loading overlay is a template inside Login.
+                ContentAssets.GetAsync<VisualTreeAsset>("ui/views/Login", cancellation),
                 RetrobutionLoadingPresentation.LoadBackgroundAsync(language, cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/en/gameplay/loading/loadingwindow", cancellation),
                 ContentAssets.GetAsync<Texture2D>("ui/ru/gameplay/loading/loadingwindow", cancellation),
@@ -40,9 +43,9 @@ namespace FFOne.UI
             var styles = ContentAssets.Load<StyleSheet>("ui/styles/Frontend");
             if (styles) Root.styleSheets.Add(styles);
             FFWidgets.Font(Root);
-            Root.RegisterCallback<GeometryChangedEvent>(_ => Layout());
             float buildStarted = Time.realtimeSinceStartup;
             BuildLogin();
+            loginRoot.SetEnabled(false);
             float loginBuild = Time.realtimeSinceStartup - buildStarted;
             await Task.Yield();
             cancellation.ThrowIfCancellationRequested();
@@ -55,10 +58,10 @@ namespace FFOne.UI
             status = FFWidgets.Label(UiLayers.For(Root).Host(UiLayer.Status), "connection-status", "", 0, 0, 580, 60, true, 14);
             status.AddToClassList("frontend-status");
             status.style.display = DisplayStyle.None;
-            Root.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
             buildStarted = Time.realtimeSinceStartup;
-            frontendInitialized = true;
             InitializeOptions();
+            frontendInitialized = true;
+            SetFrontendControlsEnabled(isActiveAndEnabled);
             ShowLogin();
             float optionsBuild = Time.realtimeSinceStartup - buildStarted;
             Debug.Log($"FRONTEND STARTUP READY: elapsed={Time.realtimeSinceStartup - started:F3}s, foundation={foundation:F3}s, preload={preload:F3}s, login-build={loginBuild:F3}s, selection-build={selectionBuild:F3}s, options-build={optionsBuild:F3}s.", this);
@@ -70,7 +73,7 @@ namespace FFOne.UI
             void Load<T>(string address) where T : UnityEngine.Object => requests.Add(async () => { await ContentAssets.GetAsync<T>(address, cancellation); });
             void Skin(string address) { Load<Sprite>(address); Load<Texture2D>(address); }
 
-            foreach (string view in new[] { "Login", "CharacterSelection", "Settings" }) Load<VisualTreeAsset>("ui/views/" + view);
+            foreach (string view in new[] { "CharacterSelection", "Settings" }) Load<VisualTreeAsset>("ui/views/" + view);
             foreach (string style in new[] { "FFTheme", "Frontend", "CharacterSelection", "Settings" }) Load<StyleSheet>("ui/styles/" + style);
             Load<AudioClip>("audio/music/00_main_theme");
             foreach (string cue in new[] { "tab_click01", "yes_button", "no_button", "mouse_click01", "mouse_click02", "mouse_click03", "mouse_click04", "mouse_click05" })
@@ -78,13 +81,12 @@ namespace FFOne.UI
 
             Load<Texture2D>("ui/en/launcher/login/login_screen_bg_16x10");
             Skin("ui/en/launcher/login/login_screen_button_bg");
-            Skin("ui/en/launcher/login/ff-textfield-normal");
             foreach (string state in new[] { "normal", "hover", "active" }) Skin("ui/en/server-selection/ff-button-" + state);
             // Account profiles and options create these controls during their first build.
-            foreach (string image in new[] { "radio-checked", "radio-empty", "color-selected" }) Load<Texture2D>("ui/en/option/" + image);
+            foreach (string image in new[] { "radio-checked", "radio-empty", "color-selected", "slider-track" }) Load<Texture2D>("ui/en/option/" + image);
             foreach (string image in new[] { "scroll-track", "scroll-thumb" }) Skin("ui/en/user-equip/" + image);
 
-            for (int frame = 1; frame <= 10; frame++) Load<Texture2D>("ui/en/character/selection/backgrounds/future/CSFutureBG_" + frame);
+            for (int frame = 1; frame <= backgrounds.Length; frame++) Load<Texture2D>(SelectionFrame(DefaultBackground, frame));
             Load<Texture2D>("ui/en/character/selection/background/CSBG");
             foreach (string image in new[] { "CCRotateLeftNormal", "CCRotateLeftOver", "CCRotateRightNormal", "CCRoatateRightOver" }) Skin("ui/en/character/creation/camera/" + image);
             foreach (string image in new[] { "blue_button_normal", "blue_button_over", "red_button_normal", "red_button_over", "CSEnterButton", "CSEnterGameOver", "CSFullScreenButton", "CSFullToWindow", "FullscreenModeButton_Over" })

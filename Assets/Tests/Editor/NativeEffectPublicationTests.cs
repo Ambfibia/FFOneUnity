@@ -386,13 +386,7 @@ namespace FFOne.Tests
                     Assert.That(trail.sharedMaterial.mainTexture, Is.SameAs(first.TrailMaterial.mainTexture));
                 }
             }
-            finally
-            {
-                foreach (var playback in root.GetComponentsInChildren<TutorialEffectPlayback>(true))
-                    typeof(TutorialEffectPlayback).GetMethod("OnDestroy", System.Reflection.BindingFlags.Instance |
-                        System.Reflection.BindingFlags.NonPublic).Invoke(playback, null);
-                Object.DestroyImmediate(root);
-            }
+            finally { Object.DestroyImmediate(root); }
             Assert.True(first.TrailMaterial);Assert.True(first.TrailMaterial.mainTexture);
         }
     }

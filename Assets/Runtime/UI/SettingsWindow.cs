@@ -82,6 +82,23 @@ namespace FFOne.UI
             {
                 ("ui.option.common.high", "High"), ("ui.option.common.medium", "Medium"), ("ui.option.common.low", "Low")
             }, () => Preferences.Get<int>("graphics.texture"), i => SetGraphics("graphics.texture", i));
+            BindChoice("renderer", new[]
+            {
+                ("ui.option.graphics.renderer_auto", "Automatic"),
+                (null, "Direct3D 12"), (null, "Direct3D 11"), (null, "Vulkan")
+            }, () => Preferences.Get<int>("graphics.renderer"), i => Preferences.Set("graphics.renderer", i));
+            var rendererInfo = FFView.RequireClass<Label>(window, "option-renderer-info");
+            refreshers.Add(() =>
+            {
+                string active = SystemInfo.graphicsDeviceType switch
+                {
+                    UnityEngine.Rendering.GraphicsDeviceType.Direct3D12 => "Direct3D 12",
+                    UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 => "Direct3D 11",
+                    _ => SystemInfo.graphicsDeviceType.ToString()
+                };
+                rendererInfo.SetCopy(T("ui.option.graphics.renderer_info", "Using {api} · Changes after restart")
+                    .Substitute("{api}", active));
+            });
             BindChoice("screen-mode", new[]
             {
                 ("ui.option.graphics.windowed", "Windowed"),
@@ -104,7 +121,7 @@ namespace FFOne.UI
                         LocaleChanged?.Invoke(key, locale);
                     });
             }
-            BindResolution(); BindPalettes(); BindMappings(); BindSpeedEffects(); BindUpscaler();
+            BindResolution(); BindPalettes(); BindMappings(); BindSpeedEffects(); BindCompassPriorities(); BindUpscaler();
             B("default-light").clicked += () => { Preferences.Set("input.light_bar", 100); Refresh(); };
             BindChoice("shadow-refresh", new[]
             {
@@ -364,6 +381,7 @@ namespace FFOne.UI
         void DismissPopup()
         {
             curveShield?.RemoveFromClassList("option-curve-open");
+            compassShield?.RemoveFromClassList("option-compass-open");
             colorPalette?.Close();
             dropdown?.RemoveFromHierarchy();
             dropdown = null;

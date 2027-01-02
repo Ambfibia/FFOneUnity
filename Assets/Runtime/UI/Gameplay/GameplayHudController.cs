@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using FFOne.Content;
 using FFOne.Network;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -185,10 +187,16 @@ namespace FFOne.UI
             }
         }
 
-        internal void StartVehicleCooldown(string address)
+        internal void StartVehicleCooldown()
         {
-            vehicleCell ??= new BuffCell("vehicle-cooldown", circular: true);
-            vehicleCell.Icon.image = FFWidgets.Texture(address ?? GameplayUiCatalog.Load().BuffIcon(1));
+            if (vehicleCell == null)
+            {
+                vehicleCell = new BuffCell("vehicle-cooldown", circular: true);
+                // ES824 is the vehicle dealer's overhead sign. Use its actual particle texture.
+                var sign = EffectPrefabs.Load(EffectPrefabs.Resource(824));
+                var material = sign && sign.Emitters.Length > 0 ? sign.Emitters[0].WorldMaterial : null;
+                vehicleCell.Icon.image = material ? material.GetTexture("_MainTex") : null;
+            }
             UpdateVehicleCooldown(Gameplay.VehicleActions.Cooldown);
         }
 
@@ -201,8 +209,28 @@ namespace FFOne.UI
                 return;
             }
             if (vehicleCell.View.parent == null) buffStrip.Add(vehicleCell.View);
-            vehicleCell.SetFraction(remaining / Gameplay.VehicleActions.Cooldown);
+            vehicleCell.SetFraction(Mathf.Clamp01(remaining / Gameplay.VehicleActions.Cooldown));
             vehicleCell.Timer.style.display = DisplayStyle.None;
+        }
+
+        internal static IEnumerable<string> EntryIcons(GameplayUiState state, int conditions, bool animatedNanos)
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var icons = new HashSet<string>(StringComparer.Ordinal);
+            for (int slot = 0; slot < state.NanoSlots.Count; slot++)
+            {
+                if (GameplayNanoHudController.EquippedNano(state, slot) is not GameplayNanoState nano) continue;
+                Add(catalog.SkillIcon(nano.SkillId));
+                if (!animatedNanos) Add(catalog.Nano(nano.Id)?.IconAddress);
+            }
+            foreach (int id in ConditionOrder)
+                if ((conditions & (1 << (id - 1))) != 0) Add(catalog.BuffIcon(id));
+            return icons;
+
+            void Add(string address)
+            {
+                if (!string.IsNullOrEmpty(address)) icons.Add(address);
+            }
         }
 
         void SyncConditions(int flags)

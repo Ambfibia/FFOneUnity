@@ -20,17 +20,22 @@ namespace FFOne.Editor
     public sealed class NativeGltfAnimationImport : AssetPostprocessor
     {
         const string Prefix = "FFOne.LegacyAnimations=";
-        static readonly AnimationAddon addon = new AnimationAddon();
+        static AnimationAddon addon;
 
-        // glTFast clears its add-on registry during SubsystemRegistration.
-        // Imports after entering Play Mode still need the Animator clips.
-        [InitializeOnLoadMethod]
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
-        static void Register() => ImportAddonRegistry.RegisterImportAddon(addon);
+        // glTFast clears its registry here, including when domain reload is disabled.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetRegistration() => addon = null;
 
         void OnPreprocessAsset()
         {
             if (!assetPath.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) return;
+            // Register before GltfImporter constructs this import. A worker can
+            // start importing before editor initialization callbacks have run.
+            if (addon == null)
+            {
+                addon = new AnimationAddon();
+                ImportAddonRegistry.RegisterImportAddon(addon);
+            }
             addon.CharacterTextures = assetPath.StartsWith("Assets/Characters/", StringComparison.Ordinal);
             var data = assetImporter.userData;
             addon.Pending = data != null && data.StartsWith(Prefix, StringComparison.Ordinal)
@@ -92,10 +97,17 @@ namespace FFOne.Editor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var texture = new Texture2D(2, 2, TextureFormat.RGBA32, generateMipMaps, linear);
-                if (texture.LoadImage(data.AsReadOnlySpan(), !readable))
+                try
+                {
+                    if (!texture.LoadImage(data.AsReadOnlySpan(), !readable))
+                        throw new InvalidDataException("Invalid embedded character PNG.");
                     return Task.FromResult(new ImageResult(texture));
-                UnityEngine.Object.DestroyImmediate(texture);
-                throw new InvalidDataException("Invalid embedded character PNG.");
+                }
+                catch
+                {
+                    UnityEngine.Object.DestroyImmediate(texture);
+                    throw;
+                }
             }
         }
 

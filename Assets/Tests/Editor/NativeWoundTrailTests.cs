@@ -30,6 +30,45 @@ namespace FFOne.Tests
             }
             finally {ShaderUtil.allowAsyncCompilation=previous;}
         }
+        [Test]
+        public void ReactivationRestoresTheLastPointsInANewBuffer()
+        {
+            var root = new GameObject("Trail reactivation");
+            var material = new Material(Shader.Find("FFOne/TutorialParticle"));
+            try
+            {
+                var trail = NativeWoundTrail.Create(root.transform, material, 16, .3f, .25f, Vector3.zero);
+                var field = typeof(NativeWoundTrail).GetField("history",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                trail.Advance(Vector3.right * 4, .1f, null);
+                var first = (GraphicsBuffer)field.GetValue(trail);
+                Assert.True(first.IsValid());
+                root.SetActive(false);
+                Assert.False(first.IsValid());
+                Assert.That(trail.Renderer.positionCount, Is.Zero);
+
+                trail.Renderer.enabled = false;
+                root.SetActive(true);
+                Assert.False(trail.Renderer.enabled, "Keep visibility changes made while the owner was inactive.");
+                Assert.That(trail.Renderer.positionCount, Is.EqualTo(trail.Points.Length));
+                var restored = (GraphicsBuffer)field.GetValue(trail);
+                Assert.AreNotSame(first, restored);
+                var data = new Vector4[trail.Points.Length];
+                restored.GetData(data);
+                for (int i = 0; i < data.Length; i++)
+                    Assert.That((Vector3)data[i], Is.EqualTo(trail.Points[i]));
+
+                trail.Dispose();
+                Assert.False(restored.IsValid());
+                Assert.True(material, "Only the strip's material instance belongs to the trail.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(material);
+            }
+        }
+
         [TestCase(30)]
         [TestCase(60)]
         [TestCase(165)]
@@ -39,18 +78,18 @@ namespace FFOne.Tests
             var material = new Material(Shader.Find("FFOne/TutorialParticle"));
             try
             {
-                using var trail = new NativeWoundTrail(root.transform, material, 16, .3f, .25f, Vector3.zero);
+                using var trail = NativeWoundTrail.Create(root.transform, material, 16, .3f, .25f, Vector3.zero);
                 trail.ConfigurePickup();
                 for (int frame = 1; frame <= fps; ++frame)
                 {
                     float age = (float)frame / fps;
-                    trail.Update(Vector3.forward * (age * 10), age, null);
+                    trail.Advance(Vector3.forward * (age * 10), age, null);
                 }
                 Assert.That(trail.Points[^1].z, Is.EqualTo(10).Within(.001f));
                 Assert.That(trail.Points[0].z, Is.InRange(8.10f, 8.26f));
                 for (int i = 1; i < trail.Points.Length; ++i)
                     Assert.GreaterOrEqual(trail.Points[i].z, trail.Points[i - 1].z);
-                trail.Update(Vector3.forward * 10, 1.25f, null);
+                trail.Advance(Vector3.forward * 10, 1.25f, null);
                 Assert.That(trail.Points.All(p => p == Vector3.forward * 10), Is.True);
             }
             finally
@@ -67,8 +106,8 @@ namespace FFOne.Tests
             NativeWoundTrail trail=null;
             try
             {
-                trail=new NativeWoundTrail(root.transform,material,16,.3f,.25f,Vector3.zero);
-                trail.Update(Vector3.right*4,0,null);
+                trail=NativeWoundTrail.Create(root.transform,material,16,.3f,.25f,Vector3.zero);
+                trail.Advance(Vector3.right*4,0,null);
                 Assert.That(trail.Points[12],Is.EqualTo(Vector3.right));Assert.That(trail.Points[13],Is.EqualTo(Vector3.right*2));
                 Assert.That(trail.Points[14],Is.EqualTo(Vector3.right*3));Assert.That(trail.Points[15],Is.EqualTo(Vector3.right*4));
                 Assert.AreEqual(16,trail.Renderer.positionCount);Assert.That(root.GetComponentsInChildren<MeshFilter>(),Is.Empty);
@@ -84,7 +123,7 @@ namespace FFOne.Tests
                 }
                 finally{Object.DestroyImmediate(mesh);Object.DestroyImmediate(camera.gameObject);}
             }
-            finally{trail?.Dispose();Object.DestroyImmediate(root);Object.DestroyImmediate(material);}
+            finally{if (trail) trail.Dispose();Object.DestroyImmediate(root);Object.DestroyImmediate(material);}
         }
     }
 }

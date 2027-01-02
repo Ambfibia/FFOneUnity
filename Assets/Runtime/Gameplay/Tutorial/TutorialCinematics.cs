@@ -40,7 +40,7 @@ namespace FFOne.Tutorial
             duration = prefab.Timeline.duration;
             // Camera, cast, skip marks and particle tracks all use the stage's local space.
             stage = Object.Instantiate(prefab, TutorialController.ToWorld(prefab.transform.position),
-                TutorialScenery.Rotation * prefab.transform.rotation, owner.transform);
+                TutorialScenery.Rotation * prefab.transform.rotation, owner.PlaybackRoot);
             Finished = false;
             try
             {
@@ -53,6 +53,8 @@ namespace FFOne.Tutorial
                 throw;
             }
         }
+
+        internal void SetSuspended(bool suspended) => presentation?.SetSuspended(suspended);
 
         public void Tick(float seconds)
         {

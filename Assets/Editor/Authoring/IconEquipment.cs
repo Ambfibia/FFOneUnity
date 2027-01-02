@@ -71,7 +71,8 @@ namespace FFOne.Editor
             if (!IsEquipment(prefab) || EditorApplication.isPlayingOrWillChangePlaymode) return Array.Empty<Variant>();
             string path = AssetDatabase.GetAssetPath(Resolve(prefab));
             var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
-            string address = settings?.FindAssetEntry(AssetDatabase.AssetPathToGUID(path))?.address;
+            if (!settings) return Array.Empty<Variant>();
+            string address = settings.FindAssetEntry(AssetDatabase.AssetPathToGUID(path))?.address;
             if (string.IsNullOrEmpty(address)) return Array.Empty<Variant>();
             byAddress ??= Variants().ToLookup(v => v.Address, StringComparer.Ordinal);
             return byAddress[address].GroupBy(v => (v.Primary, v.Secondary, v.Skin)).Select(g => g.First()).ToArray();

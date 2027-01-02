@@ -110,20 +110,30 @@ namespace FFOne.UI
         }
         internal static async Task CheckBridge(RetrobutionAudioController audio)
         {
-            var deck = new Bounds(new Vector3(6142, -55, 884), new Vector3(76, 8, 17));
-            audio.SetWorldPosition(deck.center, false);
-            audio.SetWalkingSurface(deck);
-            await Wait(() => audio.Footing.Source.isPlaying && audio.Footing.Source.volume > 0);
-            Require(audio.Footing.CurrentAddress == RetrobutionAudioCatalog.WoodBridge && audio.Footing.Source.loop,
-                "The wooden bridge did not play its own ambient loop.");
-            int bridgeStarts = audio.Footing.Starts;
-            int samples = audio.Footing.Source.timeSamples;
-            audio.SetWalkingSurface(deck);
-            await Seconds(.2f);
-            Require(audio.Footing.Starts == bridgeStarts && audio.Footing.Source.timeSamples > samples,
-                "Walking across a span interrupted the bridge creak.");
-            audio.SetWalkingSurface(null);
-            await Wait(() => !audio.Footing.Source.isPlaying);
+            var deck = new GameObject("Bridge sound test").AddComponent<BoxCollider>();
+            try
+            {
+                deck.center = new Vector3(6142, -58, 884);
+                deck.size = new Vector3(76, 2, 17);
+                audio.SetWorldPosition(deck.center, false);
+                audio.SetWalkingSurface(deck);
+                await Wait(() => audio.Footing.Source.isPlaying && audio.Footing.Source.volume > 0);
+                Require(audio.Footing.CurrentAddress == RetrobutionAudioCatalog.WoodBridge && !audio.Footing.Source.loop,
+                    "The wooden bridge did not play a single creak.");
+                int bridgeStarts = audio.Footing.Starts;
+                int samples = audio.Footing.Source.timeSamples;
+                audio.SetWalkingSurface(deck);
+                await Seconds(.2f);
+                Require(audio.Footing.Starts == bridgeStarts && audio.Footing.Source.timeSamples > samples,
+                    "Walking across a span interrupted the bridge creak.");
+                audio.SetWalkingSurface(null);
+                await Wait(() => !audio.Footing.Source.isPlaying);
+                audio.SetWalkingSurface(deck);
+                await Seconds(.2f);
+                Require(audio.Footing.Starts == bridgeStarts && !audio.Footing.Source.isPlaying,
+                    "Re-entering the bridge bypassed the cooldown.");
+            }
+            finally { UnityEngine.Object.Destroy(deck.gameObject); }
         }
 
         static async Task CheckSharedNpcVoice(RetrobutionAudioController audio)

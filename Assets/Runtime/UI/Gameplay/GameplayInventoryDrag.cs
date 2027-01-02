@@ -12,6 +12,7 @@ namespace FFOne.UI
     {
         readonly Dictionary<VisualElement, (ItemContainer container, int slot)> itemSlots = new();
         int deletePromptFrame = -1;
+        (ItemContainer container, GameplayItemState item, long owner, VisualElement frame)? padMove;
         (ItemContainer container, int slot)? dragSource;
         Button dragOwner;
         int dragPointer;
@@ -19,6 +20,63 @@ namespace FFOne.UI
         Image dragImage;
         bool inventoryPending => session.Inventory.Pending;
         internal bool WeaponChangePending => session.Inventory.WeaponChangePending;
+
+        internal bool BankInventoryOpen => Windows.Current == GameplayWindow.Service && serviceBank &&
+            ServiceCanAct && session.Snapshot.BankNumber >= 0;
+
+        internal bool PadInventoryOpen => (PersonalInventoryOpen || BankInventoryOpen) &&
+            !Windows.View.ClassListContains("inventory-show-nanos");
+
+        internal void MovePadItem(VisualElement slot)
+        {
+            if (!PadInventoryOpen || InventoryDeleteMode || !CanEditInventory || !session.Inventory.CanMove ||
+                ActiveInventoryDetail != null || prompt != null || gameGuide != null || dragOwner != null ||
+                slot == null || !slot.enabledInHierarchy || !itemSlots.TryGetValue(slot, out var target) ||
+                !Windows.View.Contains(slot) || slot.panel?.GetCapturingElement(PointerId.mousePointerId) != null) return;
+
+            if (padMove is not { } source)
+            {
+                var item = ItemAt(target.container, target.slot);
+                if (item.IsEmpty) return;
+                var frame = ((InventorySlots)Windows.View.userData).MoveFrame;
+                padMove = (target.container, item, session.Snapshot.CharacterUid, frame);
+                AttachPadMoveFrame(slot, frame);
+                playSound?.Invoke("button");
+                return;
+            }
+
+            if (source.frame.parent == slot || !PadMoveValid())
+            {
+                CancelPadItemMove();
+                return;
+            }
+            if (!session.Inventory.CanMoveTo(source.container, source.item.Slot, target.container, target.slot)) return;
+            CancelPadItemMove();
+            _ = RequestItemMove(source.container, source.item.Slot, target.container, target.slot);
+        }
+
+        static void AttachPadMoveFrame(VisualElement slot, VisualElement frame)
+        {
+            frame.parent?.RemoveFromClassList("inventory-move-source");
+            slot.AddToClassList("inventory-move-source");
+            slot.Add(frame);
+        }
+
+        bool PadMoveValid()
+        {
+            if (padMove is not { } source || source.owner != session.Snapshot.CharacterUid || !PadInventoryOpen) return false;
+            var items = session.Items(source.container);
+            return source.item.Slot < items.Count && source.item.Equals(items[source.item.Slot]) &&
+                Windows.View.Contains(source.frame.parent);
+        }
+
+        internal void CancelPadItemMove()
+        {
+            if (padMove is not { } source) return;
+            padMove = null;
+            source.frame.parent?.RemoveFromClassList("inventory-move-source");
+            source.frame.RemoveFromHierarchy();
+        }
 
         bool CanStartDrag(ItemContainer container, int index)
         {
@@ -300,6 +358,7 @@ namespace FFOne.UI
 
         void CancelItemDrag()
         {
+            CancelPadItemMove();
             var owner = dragOwner;
             dragOwner = null; dragSource = null;
             if (dragImage != null)
@@ -313,6 +372,7 @@ namespace FFOne.UI
 
         void RefreshInventoryItems()
         {
+            if (padMove.HasValue && !PadMoveValid()) CancelPadItemMove();
             var root = Windows.View;
             if (Windows.Current != GameplayWindow.Inventory && Windows.Current != GameplayWindow.Nanos && Windows.Current != GameplayWindow.Trade && Windows.Current != GameplayWindow.Service) return;
             var slots = FindInventorySlots(root);

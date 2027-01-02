@@ -15,10 +15,10 @@ namespace FFOne.Tutorial
         Transform socket;
         internal Transform FindFireLink(string name) =>
             weapon && weapon.activeInHierarchy ? FFOne.World.NativeCombatEffect.FindLink(weapon.transform, name) : null;
-        Material[] materials = Array.Empty<Material>();
         public static TutorialPlayerEquipment Equip(Transform player)
         {
-            var equipment = player.GetComponent<TutorialPlayerEquipment>() ?? player.gameObject.AddComponent<TutorialPlayerEquipment>();
+            if (!player.TryGetComponent<TutorialPlayerEquipment>(out var equipment))
+                equipment = player.gameObject.AddComponent<TutorialPlayerEquipment>();
             equipment.Attach();
             return equipment;
         }
@@ -38,26 +38,18 @@ namespace FFOne.Tutorial
             if (sockets.Length != 1) throw new InvalidOperationException("Expected one exact tutorial right-hand socket; found " + sockets.Length);
             socket = sockets[0]; socket.localScale = Vector3.one;
             weapon = Instantiate(prefab, socket, false); weapon.name = "Tutorial weapon 328";
-            weapon.transform.localPosition = Vector3.zero;
-            weapon.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            weapon.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.Euler(90, 0, 0));
             weapon.transform.localScale = Vector3.one;
-            materials = weapon.GetComponentsInChildren<Renderer>(true).SelectMany(r => {
-                var owned = r.sharedMaterials.Select(source => {
-                    var material = new Material(source); material.SetTexture("_MainTex", texture); return material;
-                }).ToArray(); r.sharedMaterials = owned; return owned;
-            }).ToArray();
+            var properties = new MaterialPropertyBlock();
+            foreach (var renderer in weapon.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.GetPropertyBlock(properties);
+                properties.SetTexture("_MainTex", texture);
+                renderer.SetPropertyBlock(properties);
+            }
         }
         public void SetVisible(bool visible) { if (weapon) weapon.SetActive(visible); }
         // The animation clips can rewrite the socket scale each frame.
         void LateUpdate() { if (socket && weapon && weapon.activeSelf) socket.localScale = Vector3.one; }
-        void OnDestroy()
-        {
-            foreach (var material in materials)
-            {
-                if (!material) continue;
-                if (Application.isPlaying) Destroy(material);
-                else DestroyImmediate(material);
-            }
-        }
     }
 }

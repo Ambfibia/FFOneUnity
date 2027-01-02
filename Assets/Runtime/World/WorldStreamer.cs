@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using FFOne.Content;
 using FFOne.Tutorial;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -65,11 +66,13 @@ namespace FFOne.World
             {
                 foreach (var root in Roots)
                     if (root) root.SetActive(false);
-                if (RoadEdges)
-                {
-                    Destroy(RoadEdges);
-                    RoadEdges = null;
-                }
+                ReleaseRoadEdges();
+            }
+
+            internal void ReleaseRoadEdges()
+            {
+                if (RoadEdges) CoreUtils.Destroy(RoadEdges);
+                RoadEdges = null;
             }
 
             internal void ReleaseScene(AsyncOperationHandle<SceneInstance> handle)
@@ -90,20 +93,52 @@ namespace FFOne.World
         }
         public const float LoadDistance = 356, UnloadDistance = 420;
         internal const float MaximumViewRadius = 496;
+        const float PrefetchMargin = LoadDistance - WorldObjectRange.DefaultHorizon;
+        const float MaximumTerrainDistance = MaximumViewRadius - PrefetchMargin;
         // The benchmark's historical "roots" counter measures resident cells.
         public const int MaximumRoots = 9;
 
         // Tile distance is radial. Camera culling uses eye depth, so the far
         // corners on wide displays reach well past the centre of the frustum.
-        internal static float TileRadius(float far, float verticalFov, float aspect)
+        static float CornerScale(float verticalFov, float aspect)
         {
             float halfWidth = Mathf.Tan(verticalFov * Mathf.Deg2Rad * .5f) * aspect;
-            float margin = LoadDistance - WorldObjectRange.DefaultHorizon;
-            return Mathf.Clamp(far * Mathf.Sqrt(1 + halfWidth * halfWidth) + margin, LoadDistance, MaximumViewRadius);
+            return Mathf.Sqrt(1 + halfWidth * halfWidth);
+        }
+
+        internal static float TileRadius(float far, float verticalFov, float aspect) =>
+            Mathf.Clamp(far * CornerScale(verticalFov, aspect) + PrefetchMargin, LoadDistance, MaximumViewRadius);
+
+        // Keep the low presets, isolated instances and cinematic camera cuts intact.
+        // Above low visibility, use the rest of the nine-cell budget for the skyline.
+        internal float TerrainHorizon
+        {
+            get
+            {
+                if (!View) return WorldObjectRange.DefaultHorizon;
+                float far = View.farClipPlane;
+                if (MapNumber != 0 || View.orthographic || far > WorldObjectRange.DefaultHorizon) return far;
+                float extension = Mathf.InverseLerp(WorldCameraProjection.GameplayHorizon(2.5f),
+                    WorldObjectRange.DefaultHorizon, far);
+                return far + extension * (MaximumTerrainDistance - WorldObjectRange.DefaultHorizon);
+            }
+        }
+
+        // Fade the last patches at the screen edges before a neighbouring cell
+        // can enter view. Never shorten the original view on ultrawide displays.
+        internal float FogHorizon
+        {
+            get
+            {
+                float far = TerrainHorizon;
+                if (!View || far <= View.farClipPlane) return far;
+                float covered = MaximumTerrainDistance / CornerScale(View.fieldOfView, View.aspect);
+                return Mathf.Clamp(covered, View.farClipPlane, far);
+            }
         }
 
         float ViewRadius => MapNumber == 0 && View
-            ? TileRadius(View.farClipPlane, View.fieldOfView, View.aspect) : LoadDistance;
+            ? TileRadius(TerrainHorizon, View.fieldOfView, View.aspect) : LoadDistance;
         // Awake runs before the Addressables completion callback. The pending request
         // supplies the view until the exact additive scene is available.
         static readonly List<WorldStreamer> active = new();
@@ -271,6 +306,7 @@ namespace FFOne.World
         bool ViewTilesReady(bool fullView)
         {
             plan.Refresh(this, ViewRadius);
+            if (View && TerrainHorizon > View.farClipPlane) fullView = true;
             bool covered = false;
             foreach (var target in plan.Required)
             {
@@ -378,37 +414,84 @@ namespace FFOne.World
             return false;
         }
 
+        // Packet heights are rounded independently of the collision mesh. Treat a
+        // shallow step above the packet as ground, but never a low overhead deck.
+        const float NpcStep = .25f;
+
         internal float? NpcFloor(Vector3 position, float height)
         {
-            // NpcMoveController casts from the capsule top to ten metres below
-            // its base. Only the current map's authored surfaces can support it.
             var ray = new Ray(position + Vector3.up * height, Vector3.down);
             float? floor = null;
             foreach (var hit in floorHits.Ray(ray, height + 10, QueryTriggerInteraction.Ignore))
             {
                 if (hit.collider is not (MeshCollider or TerrainCollider) || !Owns(hit.collider)) continue;
+                // A trunk or a steep side of a prop can intersect the ray above
+                // the ground. Terrain itself still supports creatures on slopes.
+                if (hit.collider is MeshCollider && hit.normal.y < .5f) continue;
                 if (!floor.HasValue || hit.point.y > floor.Value) floor = hit.point.y;
             }
-            return floor;
+            return floor ?? IsolatedNpcTerrain(position, 25);
         }
 
-        internal float? StandingNpcFloor(Vector3 position, float height, bool vehicle = false)
+        // Some authored altitudes refer to terrain before a district was reshaped.
+        // Only recover across large gaps if there is a single unambiguous terrain
+        // surface. A mesh, including a bridge or liquid, rules out this fallback.
+        float? IsolatedNpcTerrain(Vector3 position, float depth)
         {
-            // A speaker's spawn can be slightly underground. Prefer support
-            // below the feet to a low canopy, and never climb an entire storey.
+            const float rise = 5;
+            var ray = new Ray(position + Vector3.up * rise, Vector3.down);
+            float? terrain = null;
+            foreach (var hit in floorHits.Ray(ray, rise + depth, QueryTriggerInteraction.Ignore))
+            {
+                if (!Owns(hit.collider)) continue;
+                if (hit.collider is not TerrainCollider || terrain.HasValue) return null;
+                terrain = hit.point.y;
+            }
+            return terrain;
+        }
+
+        internal float? StandingNpcFloor(Vector3 position, float height, bool vehicle = false, bool summoned = false,
+            float? previousFloor = null)
+        {
+            // A speaker's spawn can be slightly underground. Prefer nearby
+            // support below the feet to a low canopy, and never climb a storey.
             float rise = Mathf.Min(height * .5f, 1f);
-            // Traffic waypoints can sit a full chassis height above the road.
-            // Extend only the downward probe, keeping the same overhead clearance.
-            float reach = vehicle ? height : height * .5f;
+            float reach = vehicle ? height : height * .5f + NpcStep;
+            // Some overworld spawns carry the altitude of an adjacent deck.
+            // Look farther down for decks. A larger correction onto terrain
+            // requires a separate check for intervening structures below.
+            float depth = summoned || !vehicle && MapNumber == 0 ? Mathf.Max(reach, 10f) : reach;
             var ray = new Ray(position + Vector3.up * rise, Vector3.down);
             float? above = null;
-            foreach (var hit in floorHits.Ray(ray, rise + reach, QueryTriggerInteraction.Ignore, sorted: true))
+            Collider platform = null;
+            foreach (var hit in floorHits.Ray(ray, rise + depth, QueryTriggerInteraction.Ignore, sorted: true))
             {
                 if (hit.normal.y < .5f || hit.collider is not (MeshCollider or TerrainCollider) || !Owns(hit.collider)) continue;
-                if (hit.point.y <= position.y) return hit.point.y;
-                above = hit.point.y;
+                // A gate base or sidewalk can cover terrain even when both
+                // surfaces are above the packet. A canopy has clearance below.
+                if (platform && above.Value - hit.point.y <= rise && platform.bounds.min.y <= hit.point.y + .05f)
+                    return above;
+                float drop = position.y - hit.point.y;
+                if (drop < -NpcStep)
+                {
+                    above = hit.point.y;
+                    platform = hit.collider is MeshCollider && hit.normal.y >= .85f &&
+                        hit.collider.gameObject.layer is not (SurfaceInfection.WaterLayer or SurfaceInfection.FusionMatterLayer)
+                        ? hit.collider : null;
+                    continue;
+                }
+                if (summoned || drop <= reach) return hit.point.y;
+                if (above.HasValue) return above;
+                if (drop <= height || hit.collider is MeshCollider) return hit.point.y;
+                break;
             }
-            return above;
+            if (above.HasValue || vehicle) return above;
+            var recovered = IsolatedNpcTerrain(position, 5);
+            // After initial placement a loaded floor can change or disappear.
+            // Don't transfer an already supported speaker to a different storey.
+            if (recovered.HasValue && previousFloor.HasValue &&
+                Mathf.Abs(previousFloor.Value - recovered.Value) > NpcStep) return null;
+            return recovered;
         }
 
         internal SurfaceInfection SurfaceAt(Vector3 point)
@@ -437,6 +520,8 @@ namespace FFOne.World
         bool initialized;
         RenderPipelineAsset previousPipeline;
         UniversalRenderPipelineAsset worldPipeline, pipelineSource;
+        GeneratedRenderResources pipelineOwner;
+        readonly List<UpscalerOptions> clonedOptions = new();
         WorldUpscaling upscaling = new();
         int shadowQuality = 2;
         internal LightShadows ShadowMode => shadowQuality switch
@@ -449,12 +534,12 @@ namespace FFOne.World
         internal int ApplyUpscaling(Camera camera) =>
             worldPipeline && camera == View ? upscaling.Apply(camera, worldPipeline, pipelineSource) : 0;
 
-        FFOne.Content.ContentAssets.Request pipelineRequest, poisonRequest;
+        ContentAssets.Request pipelineRequest, poisonRequest;
 
         IEnumerator LoadPipeline()
         {
-            pipelineRequest = FFOne.Content.ContentAssets.AcquireAsync<RenderPipelineAsset>("World/RenderPipeline");
-            poisonRequest = FFOne.Content.ContentAssets.AcquireAsync<Texture2D>(SurfaceInfection.PoisonTexture);
+            pipelineRequest = ContentAssets.AcquireAsync<RenderPipelineAsset>("World/RenderPipeline");
+            poisonRequest = ContentAssets.AcquireAsync<Texture2D>(SurfaceInfection.PoisonTexture);
             yield return pipelineRequest;
             yield return poisonRequest;
             if (pipelineRequest.asset is UniversalRenderPipelineAsset source) UsePipeline(source);
@@ -463,29 +548,50 @@ namespace FFOne.World
 
         internal void UsePipeline(UniversalRenderPipelineAsset source)
         {
+            if (worldPipeline && source == worldPipeline) return;
+            ClearPipeline();
             previousPipeline = QualitySettings.renderPipeline;
             pipelineSource = source;
-            worldPipeline = Instantiate(source);
-            // The options are sub-assets. Cloning the pipeline alone still
-            // leaves the DLSS and FSR quality controls pointing at the originals.
-            var options = worldPipeline.upscalerOptions;
-            for (int i = 0; i < options.Count; i++)
-                if (options[i]) options[i] = Instantiate(options[i]);
-            ApplyShadowQuality();
-            QualitySettings.renderPipeline = worldPipeline;
+            if (!pipelineOwner) pipelineOwner = GeneratedRenderResources.For(gameObject);
+            pipelineOwner.Destroyed += ClearPipeline;
+            try
+            {
+                worldPipeline = Instantiate(source);
+                // Keep a separate list of the options we actually cloned. The
+                // pipeline can still reference original sub-assets during a failed setup.
+                var options = worldPipeline.upscalerOptions;
+                for (int i = 0; i < options.Count; i++)
+                {
+                    if (!options[i]) continue;
+                    var copy = Instantiate(options[i]);
+                    clonedOptions.Add(copy);
+                    options[i] = copy;
+                }
+                ApplyShadowQuality();
+                QualitySettings.renderPipeline = worldPipeline;
+            }
+            catch
+            {
+                ClearPipeline();
+                throw;
+            }
+        }
+
+        void ClearPipeline()
+        {
+            if (pipelineOwner) pipelineOwner.Destroyed -= ClearPipeline;
+            if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline ||
+                this && TryGetComponent<WorldBenchmark>(out var benchmark) && benchmark.Running))
+                QualitySettings.renderPipeline = previousPipeline;
+            foreach (var option in clonedOptions) CoreUtils.Destroy(option);
+            clonedOptions.Clear();
+            if (worldPipeline) CoreUtils.Destroy(worldPipeline);
+            previousPipeline = worldPipeline = pipelineSource = null;
         }
 
         internal void ReleasePipeline()
         {
-            if (!quitting && worldPipeline && (QualitySettings.renderPipeline == worldPipeline ||
-                GetComponent<WorldBenchmark>()?.Running == true))
-                QualitySettings.renderPipeline = previousPipeline;
-            if (worldPipeline)
-            {
-                foreach (var option in worldPipeline.upscalerOptions) CoreUtils.Destroy(option);
-                CoreUtils.Destroy(worldPipeline);
-            }
-            previousPipeline = worldPipeline = pipelineSource = null;
+            ClearPipeline();
             upscaling = new WorldUpscaling();
             shadowQuality = 2;
         }
@@ -743,7 +849,10 @@ namespace FFOne.World
             pipelineRequest?.Dispose(); pipelineRequest = null;
             poisonRequest?.Dispose(); poisonRequest = null;
             foreach (var tile in tiles.Values)
+            {
+                tile.ReleaseRoadEdges();
                 if (!quitting && tile.SceneRequested && !tile.SceneUnloading) tile.ReleaseScene(tile.SceneLease);
+            }
             tiles.Clear();
             retiring.Clear();
             loading = VisualCount = ColliderCount = 0;

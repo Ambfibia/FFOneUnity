@@ -14,7 +14,7 @@ namespace FFOne.Tutorial
         sealed class PresentationGate : IDisposable
         {
             readonly Camera camera;
-            readonly float deadline;
+            float deadline;
             readonly List<(AnimationState State, float Speed)> animations = new();
             readonly List<(Animator Animator, float Speed)> animators = new();
             readonly List<TutorialEffectPlayback> effects = new();
@@ -23,7 +23,7 @@ namespace FFOne.Tutorial
 
             public PresentationGate(TutorialController owner)
             {
-                camera = owner.ViewCamera; deadline = Time.realtimeSinceStartup + 30;
+                camera = owner.ViewCamera;
                 var root = owner.WorldStream.gameObject;
                 foreach (var animation in root.GetComponentsInChildren<Animation>())
                     foreach (AnimationState state in animation)
@@ -32,8 +32,16 @@ namespace FFOne.Tutorial
                 if (owner.Player && !owner.Player.IsChildOf(root.transform)) FreezeAnimators(owner.Player);
                 foreach (var effect in root.GetComponentsInChildren<TutorialEffectPlayback>())
                     if (effect.enabled) { effects.Add(effect); effect.enabled = false; }
-                foreach (var source in camera.GetComponents<AudioSource>())
+                foreach (var source in owner.PlaybackRoot.GetComponents<AudioSource>())
                     if (source.isPlaying) { audio.Add(source); source.Pause(); }
+                SetSuspended(false);
+            }
+
+            internal void SetSuspended(bool suspended)
+            {
+                RenderPipelineManager.endCameraRendering -= Rendered;
+                if (suspended) return;
+                deadline = Time.realtimeSinceStartup + 30;
                 RenderPipelineManager.endCameraRendering += Rendered;
             }
 
@@ -64,7 +72,7 @@ namespace FFOne.Tutorial
                 foreach (var item in animations) if (item.State != null) item.State.speed = item.Speed;
                 foreach (var item in animators) if (item.Animator) item.Animator.speed = item.Speed;
                 foreach (var effect in effects) if (effect) effect.enabled = true;
-                foreach (var source in audio) if (source) source.UnPause();
+                foreach (var source in audio) if (source && source.isActiveAndEnabled) source.UnPause();
             }
         }
     }

@@ -77,6 +77,7 @@ namespace FFOne.Network
         public bool Hidden { get; internal set; }
         public bool Interactable { get; internal set; } = true;
         public bool Scenery { get; internal set; }
+        public bool Summoned { get; internal set; }
         public bool MapIcon { get; internal set; }
         public float Scale { get; internal set; } = 1;
         internal WorldEntity Copy() => (WorldEntity)MemberwiseClone();
@@ -223,7 +224,8 @@ namespace FFOne.Network
                     if (float.IsNaN(scale) || float.IsInfinity(scale) || scale <= 0) throw new ProtocolException("Invalid server NPC scale.");
                     result.Add(new WorldUpdate { Kind = WorldUpdateKind.Settings, Entity = new WorldEntity { Kind = WorldEntityKind.Npc,
                         Id = Id(I(p, 0)), Hidden = (flags & 1) != 0, MapIcon = (flags & 2) != 0,
-                        Interactable = (flags & 12) == 0, Scenery = (flags & 8) != 0, Scale = scale } });
+                        Interactable = (flags & 12) == 0, Scenery = (flags & 8) != 0,
+                        Summoned = (flags & 16) != 0, Scale = scale } });
                     break;
                 case 0x31000099: // PC_REGEN: another player's complete revive position
                     Size(p, 36);

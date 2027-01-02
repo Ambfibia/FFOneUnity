@@ -11,65 +11,164 @@ namespace FFOne.World
     public sealed partial class NetworkEntityView : MonoBehaviour
     {
         NetworkWorldEntities replicas;
+        WorldEntity lastPresented;
+        bool deferredMove, deferredHeading;
         CharacterInfo displayed, requested;
         int requestedVehicle;
-        CancellationTokenSource playerLoad;
+        CancellationTokenSource modelLoad;
+        internal bool LoadingModel => modelLoad != null;
+        internal NativeModelAssets.Request PrefabRequest;
         internal Task PlayerModelLoad { get; private set; } = Task.CompletedTask;
 
         int MountedVehicle => Entity.Hp > 0 && (Entity.StateFlags & ProtocolVehicle.MountedFlag) != 0
             ? Entity.Character.Equipment[8].ItemId : 0;
 
-        internal void AttachPlayer(NetworkWorldEntities owner)
+        internal void Attach(NetworkWorldEntities owner, WorldEntity entity)
         {
             replicas = owner;
-            RefreshPlayerModel();
+            Entity = entity;
         }
 
-        internal void DetachPlayer()
+        void OnDestroy()
+        {
+            CancelModelLoad();
+            PrefabRequest?.Dispose();
+            if (replicas) replicas.ForgetView(this);
+        }
+
+        internal void Detach()
         {
             // A departing actor may stay active for the remainder of its fade.
             if (!replicas) return;
             replicas = null;
-            CancelPlayerLoad();
+            CancelModelLoad();
+        }
+
+        internal void DeferPresentation(WorldUpdate update)
+        {
+            // Keep only the endpoints so reactivation skips intermediate moves and one-shot effects.
+            lastPresented ??= Entity;
+            Entity = update.Entity;
+            deferredMove |= update.Kind == WorldUpdateKind.Move;
+            deferredHeading |= update.HasHeading;
         }
 
         void OnDisable()
         {
-            if (!replicas) return;
-            CancelPlayerLoad();
-            if (modelFade != null) StopCoroutine(modelFade);
+            CancelModelLoad();
+            if (Nano && Nano.isActiveAndEnabled) Nano.Clear();
+            StopAllCoroutines();
             modelFade = null;
+            // A departing actor has already left the owner's dictionary.
+            if (fadingOut)
+            {
+                fadingOut = false;
+                Destroy(gameObject);
+            }
         }
 
         void OnEnable()
         {
             if (!replicas) return;
+            var previous = lastPresented;
+            lastPresented = null;
+            if (previous != null)
+            {
+                replicas.ResumeView(this, previous, deferredMove, deferredHeading);
+                deferredMove = deferredHeading = false;
+            }
+            if (Entity.Kind != WorldEntityKind.Player)
+            {
+                if (Definition?.Type == 1386 && TryGetComponent<RecallPointPresentation>(out var recall))
+                    recall.SetSelected(Entity.Id == replicas.SelectedRecallPointId);
+                RefreshWorldModel();
+                return;
+            }
+            if (!Avatar) return;
             if (Avatar.IsReady)
             {
+                if (previous != null)
+                {
+                    PresentWeaponPose();
+                    if ((previous.Hp > 0) != (Entity.Hp > 0)) PresentPlayerHealth(previous.Hp);
+                    if (Entity.Hp > 0) RestorePlayerPose();
+                }
                 RestorePlayerNano();
                 if (modelOpacity < 1) FadeModel(true);
             }
             RefreshPlayerModel();
         }
 
-        void CancelPlayerLoad()
+        void CancelModelLoad()
         {
-            var old = playerLoad;
-            playerLoad = null;
+            var old = modelLoad;
+            modelLoad = null;
             requested = null;
-            LoadingModel = false;
             old?.Cancel();
+        }
+
+        void CompleteModelLoad(CancellationTokenSource request)
+        {
+            // A disabled view can already have a new request when the old one unwinds.
+            if (modelLoad == request)
+            {
+                modelLoad = null;
+                requested = null;
+            }
+            request.Dispose();
+        }
+
+        internal bool IsCurrentModel(CancellationToken token) =>
+            !token.IsCancellationRequested && this && isActiveAndEnabled && replicas &&
+            replicas.FindActor(Entity.Kind, Entity.Id) == this;
+
+        internal void RefreshWorldModel()
+        {
+            if (!replicas || !isActiveAndEnabled || LoadingModel) return;
+            if (Entity.Kind == WorldEntityKind.Transportation)
+            {
+                if (Entity.TransportationType != 1) return;
+                if (PrefabRequest != null && modelOpacity < 1) FadeModel(true);
+            }
+            else if (Definition?.HnpcAppearance >= 0)
+            {
+                if (!Avatar || Avatar.IsReady) return;
+            }
+            else if (Definition?.HiddenMarker == true || string.IsNullOrEmpty(Definition?.Model)) return;
+            if (PrefabRequest != null) return;
+
+            modelLoad = new CancellationTokenSource();
+            _ = LoadWorldModelAsync(modelLoad);
+        }
+
+        async Task LoadWorldModelAsync(CancellationTokenSource request)
+        {
+            var token = request.Token;
+            try
+            {
+                if (Definition?.HnpcAppearance >= 0) await replicas.LoadHnpcAsync(this, token);
+                else await replicas.LoadPrefabAsync(this, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                if (!IsCurrentModel(token)) return;
+                string model = Entity.Kind == WorldEntityKind.Transportation ? "Slider" :
+                    Avatar ? $"HNPC type {Entity.NpcType}" : $"NPC type {Entity.NpcType}";
+                replicas.ContentFailure($"{model}: {error.Message}");
+            }
+            finally { CompleteModelLoad(request); }
         }
 
         internal void RefreshPlayerModel()
         {
-            if (!replicas || !isActiveAndEnabled) return;
+            if (!replicas || !Avatar || !isActiveAndEnabled) return;
             int vehicle = MountedVehicle;
             var character = Entity.Character;
-            if (playerLoad != null && requestedVehicle == vehicle &&
+            if (modelLoad != null && requestedVehicle == vehicle &&
                 NativeAvatarPreview.SameAppearance(requested, character)) return;
 
-            CancelPlayerLoad();
+            CancelModelLoad();
             bool changeBody = !Avatar.IsReady || !NativeAvatarPreview.SameAppearance(displayed, character);
             if (vehicle == 0 && Avatar.PersonalVehicleId != 0)
             {
@@ -82,9 +181,8 @@ namespace FFOne.World
             // prepare one outfit and then bind a newer one through that mutable object.
             requested = changeBody ? NativeAvatarPreview.Snapshot(character) : displayed;
             requestedVehicle = vehicle;
-            playerLoad = new CancellationTokenSource();
-            LoadingModel = true;
-            PlayerModelLoad = LoadPlayerAsync(playerLoad, requested, vehicle, changeBody);
+            modelLoad = new CancellationTokenSource();
+            PlayerModelLoad = LoadPlayerAsync(modelLoad, requested, vehicle, changeBody);
         }
 
         async Task LoadPlayerAsync(CancellationTokenSource request, CharacterInfo snapshot, int vehicle, bool changeBody)
@@ -93,8 +191,7 @@ namespace FFOne.World
             var token = request.Token;
             NativeAvatarPreview.OutfitChange outfit = null;
             ContentAssets.Scope mount = null;
-            bool Current() => !token.IsCancellationRequested && this && owner && isActiveAndEnabled &&
-                owner.FindActor(WorldEntityKind.Player, Entity.Id) == this;
+            bool Current() => IsCurrentModel(token) && Avatar;
             try
             {
                 // Even cache hits must leave the receive loop before resolving item tables.
@@ -123,13 +220,7 @@ namespace FFOne.World
                 // Stale, failed and cancelled preparations retain no references.
                 outfit?.Dispose();
                 mount?.Dispose();
-                if (playerLoad == request)
-                {
-                    playerLoad = null;
-                    requested = null;
-                    LoadingModel = false;
-                }
-                request.Dispose();
+                CompleteModelLoad(request);
             }
         }
 
@@ -170,9 +261,11 @@ namespace FFOne.World
 
         void RestorePlayerNano()
         {
+            if (!Nano) return;
             Nano.SetSummonedScale(Entity.Pose.NanoPercent * .01f);
             Nano.SetWeapon(Entity.Character.Equipment[0].ItemId);
-            if (!Entity.Hidden) Nano.SetNano(Entity.NanoId, Entity.NanoStamina, style: Entity.NanoStyleOverride);
+            if (Entity.Hidden) Nano.Clear();
+            else Nano.SetNano(Entity.NanoId, Entity.NanoStamina, style: Entity.NanoStyleOverride);
         }
     }
 

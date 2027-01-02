@@ -184,7 +184,7 @@ namespace FFOne.UI
                     UpdateMissionClock(root);
                     root.Q<Button>(className: "mission-primary").style.display = DisplayStyle.None;
                     decline.style.display = offered ? DisplayStyle.Flex : DisplayStyle.None;
-                    abandon.style.display = !missionDialog && !completed && !offered && stopMission != null && MissionRules.CanAbandon(rule, state)
+                    abandon.style.display = !missionDialog && !completed && !offered && CanAbandonMission(rule)
                         ? DisplayStyle.Flex : DisplayStyle.None;
                     if (completed) return;
                     int npc = missionNpc?.Id ?? 0;
@@ -221,16 +221,25 @@ namespace FFOne.UI
                 _ = RequestMapPresence();
         }
 
+        bool CanAbandonMission(WorldMissionDefinition rule) =>
+            !showCompletedMissions && stopMission != null &&
+            MissionRules.CanAbandon(rule, session.Snapshot, ChatCommandCatalog.HasAdminAccess(chatUserLevel));
+
         void AbandonSelectedMission()
         {
             var rule = WorldMissionCatalog.Load().Find(selectedMissionTask);
-            if (showCompletedMissions || stopMission == null || !MissionRules.CanAbandon(rule, session.Snapshot)) return;
+            if (!CanAbandonMission(rule)) return;
             playSound?.Invoke("abandon_mission");
             string title = GameplayUiCatalog.Load().Mission(rule.TaskId, language)?.Title ?? rule.TaskId.ToString();
-            string kind = LocalizationCatalog.Lookup("ui.mission.type." + (rule.MissionType == 1 ? "guide" : "quest"), language);
+            string kind = T(rule.MissionType switch
+            {
+                WorldMissionDefinition.Guide => "ui.mission.type.guide",
+                WorldMissionDefinition.Nano => "ui.mission.type.nano",
+                _ => "ui.mission.type.quest"
+            });
             string name = LocalizationCatalog.Lookup("ui.mission.journal.mission_name", language).Substitute("{kind}", kind).Substitute("{title}", title);
             string message = T("ui.mission.delete.confirm").Substitute("{mission}", name);
-            ShowPrompt(message.MessagePart(0), message.MessagePart(1, name), null, _ => MissionRules.CanAbandon(rule, session.Snapshot)
+            ShowPrompt(message.MessagePart(0), message.MessagePart(1, name), null, _ => CanAbandonMission(rule)
                 ? MissionCommand(() => stopMission(rule.TaskId)) : Task.CompletedTask, null, deleteMission: true);
         }
         Task AcceptMission(WorldMissionDefinition rule, int npc, string category)

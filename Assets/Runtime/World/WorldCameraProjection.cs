@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using FFOne.Content;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -20,9 +21,9 @@ namespace FFOne.World
         internal Network.WorldEntry Entry { get; set; }
         readonly Vector4[] contacts = new Vector4[24];
         readonly float[] distances = new float[24];
-        bool grassNpcs, dayCycle;
-        int shadowRefresh;
-        float darknessLimit, flare;
+        bool grassNpcs;
+        int shadowRefresh = 7;
+        float flare;
         Quaternion cameraRotation;
         float cloudYaw;
         Vector3 cloudTilt;
@@ -36,6 +37,8 @@ namespace FFOne.World
         Camera view;
         UniversalAdditionalCameraData pipeline;
         Volume cameraVolume;
+        VolumeProfile cameraProfile;
+        GeneratedRenderResources cameraResources;
         LayerMask previousVolumeMask;
         WorldFrameGeneration frameGeneration;
         int generationMode;
@@ -47,10 +50,10 @@ namespace FFOne.World
         internal void SetSpeedBlur(float intensity)
         {
             if (!speedBlur && intensity <= 0) return;
+            EnsureCameraVolume();
             if (!speedBlur)
             {
-                EnsureCameraVolume();
-                speedBlur = cameraVolume.profile.Add<MotionBlur>(true);
+                speedBlur = cameraResources.Own(cameraProfile.Add<MotionBlur>(true));
                 speedBlur.mode.value = MotionBlurMode.CameraOnly;
                 speedBlur.quality.value = MotionBlurQuality.Medium;
             }
@@ -59,12 +62,27 @@ namespace FFOne.World
             UpdatePostProcessing();
         }
 
+        void EnsureResourceOwner()
+        {
+            if (cameraResources) return;
+            // A preview can be removed in Edit Mode without running this camera's callbacks.
+            cameraResources = GeneratedRenderResources.For(gameObject);
+            cameraResources.Destroyed += ReleaseRenderResources;
+        }
+
         void EnsureCameraVolume()
         {
             if (cameraVolume) return;
             var owner = new GameObject("World camera effects") { layer = LayerMask.NameToLayer("WorldVolumes") };
             owner.transform.SetParent(transform, false);
             cameraVolume = owner.AddComponent<Volume>();
+            // The child can be unloaded first. Its runtime profile belongs to this projection.
+            if (!cameraProfile)
+            {
+                EnsureResourceOwner();
+                cameraProfile = cameraResources.Own(cameraVolume.profile);
+            }
+            else cameraVolume.profile = cameraProfile;
             cameraVolume.isGlobal = true;
             cameraVolume.enabled = isActiveAndEnabled;
             if (pipeline) pipeline.volumeLayerMask |= 1 << owner.layer;
@@ -77,6 +95,8 @@ namespace FFOne.World
         Scene skyOwner;
         CameraClearFlags previousClearFlags;
         WorldGlowPass glow;
+        internal WorldLightGlows LightGlows { get; private set; }
+        internal float LightHorizonSquared { get; private set; }
         Color atmosphereTint = Color.white;
         WorldUnderwaterPass underwater;
         PlayerSilhouettePass silhouette;
@@ -87,7 +107,11 @@ namespace FFOne.World
         internal void SetSilhouette(Transform rig)
         {
             silhouetteRig = rig;
-            if (rig && isActiveAndEnabled) (silhouette ??= new PlayerSilhouettePass()).Bind(rig);
+            if (rig && isActiveAndEnabled)
+            {
+                EnsureResourceOwner();
+                (silhouette ??= new PlayerSilhouettePass()).Bind(rig);
+            }
             else
             {
                 silhouette?.Dispose();
@@ -100,8 +124,12 @@ namespace FFOne.World
         float caveExposure;
         internal bool InCave => caveExposure > 0;
         internal float Darkness { get; private set; }
+        internal bool StreetLampsOn { get; private set; }
+        internal event System.Action<bool> StreetLampsChanged;
+        internal float NanoLightStrength { get; private set; }
         LightShadows ShadowMode => stream ? stream.ShadowMode : LightShadows.Soft;
         Light pointShadow;
+        Light previousPointShadow;
         float pointShadowDistanceSquared;
         bool pointShadowReachesPlayer;
         int pointShadowFrame;
@@ -131,12 +159,6 @@ namespace FFOne.World
             UpdateSun();
             if (isActiveAndEnabled && stream)
                 foreach (var scene in stream.PresentedScenes) CacheLighting(scene);
-            // The tutorial's finite horizon clips the distant infected water.
-            if (tutorial)
-            {
-                view.ResetProjectionMatrix();
-                view.ResetCullingMatrix();
-            }
         }
 
         internal void ApplyGraphics(Newtonsoft.Json.Linq.JToken graphics)
@@ -148,6 +170,7 @@ namespace FFOne.World
             ApplyHorizon();
             glowEnabled = (bool?)graphics["glow"] ?? true;
             grassNpcs = (bool?)graphics["grass_npcs"] == true;
+            shadowRefresh = Mathf.Clamp((int?)graphics["shadow_refresh"] ?? 7, 0, 7);
             outlineMask = WorldOutlinePass.Mask((bool?)graphics["outline_objects"] == true,
                 (bool?)graphics["outline_ground"] == true);
             if (pipeline) pipeline.renderShadows = ShadowMode != LightShadows.None;
@@ -156,14 +179,6 @@ namespace FFOne.World
             UpdateSun();
             ConfigureOcclusion((bool?)graphics["ambient_occlusion"] ?? true);
             UpdateGlow();
-        }
-
-        internal void ApplyWeather(Newtonsoft.Json.Linq.JToken options)
-        {
-            dayCycle = (bool?)options?["day_cycle"] == true;
-            shadowRefresh = Mathf.Clamp((int?)options?["shadow_refresh"] ?? 7, 0, 7);
-            darknessLimit = Mathf.Clamp01(((int?)options?["night_darkness"] ?? 65) * .01f);
-            if (stream) stream.WindEnabled = (bool?)options?["wind"] == true;
         }
 
         void ConfigureOcclusion(bool enabled)
@@ -176,9 +191,13 @@ namespace FFOne.World
                 // Preserve the project's after-opaque pass for the unlit materials.
                 // Portrait and creation cameras keep their own volume settings.
                 EnsureCameraVolume();
-                occlusion = Instantiate(defaults);
-                cameraVolume.profile.components.Add(occlusion);
+                occlusion = cameraResources.Own(Instantiate(defaults));
+                // Native rendering has no temporal filter to average a different
+                // blue-noise pattern each frame. Keep contacts steady at rest.
+                occlusion.method = ScreenSpaceAmbientOcclusionNoiseMethod.InterleavedGradient;
+                cameraProfile.components.Add(occlusion);
             }
+            else if (!cameraVolume) EnsureCameraVolume();
             occlusion.intensity = enabled ? 1f : 0f;
         }
 
@@ -186,6 +205,7 @@ namespace FFOne.World
         {
             if ((glowEnabled || atmosphereTint != Color.white) && isActiveAndEnabled)
             {
+                EnsureResourceOwner();
                 glow ??= new WorldGlowPass();
                 glow.Configure(glowEnabled, atmosphereTint);
             }
@@ -218,6 +238,7 @@ namespace FFOne.World
             // Shore foam uses the opaque scene depth only on the world camera.
             if (!view) view = GetComponent<Camera>();
             pipeline = view.GetUniversalAdditionalCameraData();
+            EnsureResourceOwner();
             ConfigureFrameGeneration();
             previousDepth = pipeline.requiresDepthOption;
             pipeline.requiresDepthOption = CameraOverrideOption.On;
@@ -257,7 +278,7 @@ namespace FFOne.World
         // Build the frustum from the same view matrix that will draw this frame.
         void BeforeRender(ScriptableRenderContext context, Camera camera)
         {
-            if (camera == view && !tutorial) Apply(view);
+            if (camera == view) ApplyProjection();
         }
 
         void UpdateUpscaling()
@@ -291,6 +312,7 @@ namespace FFOne.World
             }
             if (outlineMask != 0)
                 (outlines ??= new WorldOutlinePass()).Enqueue(renderer, outlineMask);
+            if (LightGlows is { Count: > 0 }) renderer.EnqueuePass(LightGlows);
             if (view.orthographic && silhouette != null)
                 renderer.EnqueuePass(silhouette);
             glow?.Enqueue(renderer);
@@ -307,9 +329,11 @@ namespace FFOne.World
                 Fog = immersion.Fog(fog),
                 Light = hasAtmosphere ? light : Vector4.one,
                 Darkness = new Vector4(caveExposure, Darkness, pointShadow ? 1 : 0, daylight.Dimming),
+                OverheadDimming = StreetLampsOn ? WorldDaylight.OverheadDimming : 0,
                 Immersion = immersion.Strength,
                 Contact = new Vector4(feet.x, feet.y, feet.z, stream ? 1 : 0),
                 Wind = new Vector4(velocity.x, velocity.z, WorldWind.Enabled ? 1 : 0, 0),
+                FoliageWind = WorldWind.FoliageVelocity,
                 Contacts = contacts,
                 ContactCount = CollectGrassContacts()
             };
@@ -356,6 +380,11 @@ namespace FFOne.World
             float squared = (lamp.transform.position - stream.Anchor).sqrMagnitude;
             float range = lamp.range;
             bool reachesPlayer = squared < range * range;
+            if (pointShadowFrame != Time.frameCount) previousPointShadow = pointShadow;
+            // A companion in orbit and a street lamp can alternately win by
+            // millimetres. Keep the current shadow until another source is
+            // about five percent closer, unless only one reaches the player.
+            if (lamp == previousPointShadow) squared *= .9f;
             if (pointShadow && pointShadowFrame == Time.frameCount)
             {
                 // A short-range lamp outside the player's reach cannot replace
@@ -385,12 +414,16 @@ namespace FFOne.World
 
         void LateUpdate()
         {
+            LightGlows?.Clear();
+            LightHorizonSquared = 0;
             if (!view || !view.isActiveAndEnabled)
             {
                 if (stream) stream.ReleaseSun(view);
                 return;
             }
-            if (!tutorial) Apply(view);
+            ApplyProjection();
+            LightGlows ??= new WorldLightGlows();
+            LightHorizonSquared = view.farClipPlane * view.farClipPlane;
             // Revalidate the selected upscaler on a resize or a failed vendor warm-up.
             UpdateUpscaling();
             if (!stream) return;
@@ -402,14 +435,20 @@ namespace FFOne.World
             if (!hasAtmosphere) CaptureAtmosphere();
             var rooms = LightingAt(tutorial ? stream.Anchor : stream.ViewAnchor, out var local);
             caveExposure = rooms?.Exposure(local) ?? 0;
-            // Until the shard overrides the cycle, follow the NanoCom's local time.
-            daylight = dayCycle && !tutorial && !InCave
-                ? new WorldDaylight(Entry?.Clock?.ControlsDaylight == true ? Entry.Clock.Hour :
-                    (float)System.DateTime.Now.TimeOfDay.TotalHours, shadowRefresh, darknessLimit) : default;
+            float hour = Entry?.Clock?.Hour ?? (float)System.DateTime.Now.TimeOfDay.TotalHours;
+            SetStreetLamps(!tutorial && WorldDaylight.LampsOn(hour));
+            daylight = tutorial || InCave ? default : new WorldDaylight(hour, shadowRefresh);
             UpdateSun();
             UpdateSky();
             SampleAtmosphere(view.transform.position, rooms);
             UpdateCelestials();
+        }
+
+        void SetStreetLamps(bool lit)
+        {
+            if (StreetLampsOn == lit) return;
+            StreetLampsOn = lit;
+            StreetLampsChanged?.Invoke(lit);
         }
 
         void UpdateCelestials()
@@ -593,6 +632,7 @@ namespace FFOne.World
             Darkness = InCave ? 1 : tutorial ? 0 : Mathf.Max(nightWeight, Mathf.InverseLerp(.45f, .1f, illumination.grayscale));
             float districtDarkness = Darkness;
             Darkness = Mathf.Max(Darkness, daylight.Dimming);
+            NanoLightStrength = CompanionLighting(stream.Anchor);
             var skyTint = color;
             if (daylight.Active)
             {
@@ -613,7 +653,8 @@ namespace FFOne.World
             }
 
             // Disabled fog must bypass the horizon density floor.
-            density = density > 0 ? Mathf.Max(density, Mathf.Sqrt(-Mathf.Log(.02f)) / view.farClipPlane) : 0;
+            float fogHorizon = stream.View == view ? stream.FogHorizon : view.farClipPlane;
+            density = density > 0 ? Mathf.Max(density, Mathf.Sqrt(-Mathf.Log(.02f)) / fogHorizon) : 0;
             fog = new Vector4(color.r, color.g, color.b, density);
             light = illumination * .6f + Color.white * .4f;
             if (daylight.Active)
@@ -629,7 +670,21 @@ namespace FFOne.World
             }
         }
 
+        float CompanionLighting(Vector3 player)
+        {
+            if (tutorial) return InCave ? 1f : 0f;
+            // Photo mode can move the camera into a different room or district.
+            float strength = StreetLampsOn ? Mathf.Max(.35f, daylight.Dimming) : 0;
+            if (!lighting.TryGetValue(WorldTileReference.Grid(player), out var cell)) return strength;
+            if (IsCave(player)) return 1;
+            float district = Mathf.Max(cell.Settings?.night ?? 0, Mathf.InverseLerp(.45f, .1f, cell.Light.grayscale));
+            return Mathf.Max(strength, district);
+        }
+
         internal bool IsCave(Vector3 position) => LightingAt(position, out var local)?.Exposure(local) > 0;
+
+        internal bool AllowsWind(int map, Vector3 position, bool outdoors) =>
+            LightingAt(position, out var local)?.AllowsWind(map, local, outdoors) ?? outdoors;
 
         WorldCellLighting.Settings LightingAt(Vector3 position, out Vector3 local)
         {
@@ -650,26 +705,53 @@ namespace FFOne.World
                 ? settings.instanceTint : district;
         }
 
+        // The camera's own far clip stays the range for scenery groups and lights.
+        void ApplyProjection() =>
+            Apply(view, stream && stream.View == view ? stream.TerrainHorizon : view.farClipPlane, tutorial);
+
         public static void Apply(Camera camera)
         {
-            if (!camera || camera.orthographic) return;
+            if (camera) Apply(camera, camera.farClipPlane, false);
+        }
+
+        static void Apply(Camera camera, float horizon, bool tutorial)
+        {
+            if (camera.orthographic) return;
             // URP needs a finite far plane to reconstruct the frustum corners.
-            // Extend rasterization past a tile diagonal, keeping normal culling.
-            var frustum = Matrix4x4.Perspective(camera.fieldOfView, camera.aspect, camera.nearClipPlane, camera.farClipPlane);
-            camera.projectionMatrix = Matrix4x4.Perspective(camera.fieldOfView, camera.aspect,
-                camera.nearClipPlane, camera.farClipPlane + 2 * WorldTileReference.Size);
+            // Keep the tutorial's infected sea clipped at the visible horizon.
+            var frustum = Matrix4x4.Perspective(camera.fieldOfView, camera.aspect, camera.nearClipPlane, horizon);
+            camera.projectionMatrix = tutorial ? frustum : Matrix4x4.Perspective(camera.fieldOfView, camera.aspect,
+                camera.nearClipPlane, horizon + 2 * WorldTileReference.Size);
             camera.cullingMatrix = frustum * camera.worldToCameraMatrix;
         }
 
-        void OnDisable()
+        void ReleaseRenderResources()
         {
-            ReleasePointShadow(pointShadow);
+            LightGlows?.Dispose();
+            LightGlows = null;
+            outlines?.Dispose();
+            outlines = null;
+            underwater?.Dispose();
+            underwater = null;
+            silhouette?.Dispose();
+            silhouette = null;
+            glow?.Dispose();
+            glow = null;
+            ReleaseSky();
             frameGeneration?.Dispose();
             frameGeneration = null;
             SceneManager.sceneLoaded -= SceneLoaded;
             SceneManager.sceneUnloaded -= SceneUnloaded;
             RenderPipelineManager.activeRenderPipelineCreated -= UpdateUpscaling;
             RenderPipelineManager.beginCameraRendering -= BeforeRender;
+        }
+
+        void OnDisable()
+        {
+            ReleaseRenderResources();
+            LightHorizonSquared = 0;
+            ReleasePointShadow(pointShadow);
+            previousPointShadow = null;
             if (view && upscaleMode != 0) view.allowMSAA = previousMsaa;
             upscaleMode = 0;
             if (pipeline)
@@ -684,14 +766,6 @@ namespace FFOne.World
             if (cameraVolume) cameraVolume.enabled = false;
             if (stream) stream.ReleaseSun(view);
             lighting.Clear();
-            outlines?.Dispose();
-            outlines = null;
-            underwater?.Dispose();
-            silhouette?.Dispose();
-            silhouette = null;
-            underwater = null;
-            glow?.Dispose();
-            glow = null;
             RestoreAtmosphere();
             if (!view) return;
             view.ResetProjectionMatrix();
@@ -706,6 +780,8 @@ namespace FFOne.World
             caveExposure = 0;
             daylight = default;
             Darkness = 0;
+            NanoLightStrength = 0;
+            SetStreetLamps(false);
             previousSky = null;
             fog = light = default;
             if (view) view.backgroundColor = previousBackground;
@@ -716,15 +792,15 @@ namespace FFOne.World
 
         void OnDestroy()
         {
-            if (cameraVolume)
+            ReleaseRenderResources();
+            if (cameraVolume) CoreUtils.Destroy(cameraVolume.gameObject);
+            if (cameraResources)
             {
-                CoreUtils.Destroy(cameraVolume.profile);
-                CoreUtils.Destroy(cameraVolume.gameObject);
+                cameraResources.Destroyed -= ReleaseRenderResources;
+                cameraResources.Release(cameraProfile);
+                cameraResources.Release(occlusion);
+                cameraResources.Release(speedBlur);
             }
-            CoreUtils.Destroy(occlusion);
-            CoreUtils.Destroy(speedBlur);
-            glow?.Dispose();
-            ReleaseSky();
         }
     }
 }

@@ -174,7 +174,8 @@ namespace FFOne.Content
 
         internal void ApplyHnpc(HnpcAppearance appearance, ref ContentAssets.Scope scope)
         {
-            GameObject candidate = null; var parts = new List<GameObject>(); var materials = new List<Material>();
+            GameObject candidate = null;
+            var parts = new List<GameObject>();
             try
             {
                 if (!appearance.Skeleton) throw new FileNotFoundException("Missing HNPC skeleton", appearance.SkeletonPath);
@@ -182,6 +183,7 @@ namespace FFOne.Content
                 candidate = Instantiate(appearance.Skeleton, transform, false);
                 candidate.name = "HNPC appearance " + appearance.Index;
                 var bones = candidate.GetComponentsInChildren<Transform>(true).ToDictionary(t => RelativePath(t, candidate.transform), StringComparer.Ordinal);
+                var resources = GeneratedRenderResources.For(candidate);
                 var nextWaist = new NativeAvatarMaterials.WaistLayers(bones, actorRoot);
                 GameObject hair = null;
                 float nextHeelHeight = 0;
@@ -207,7 +209,7 @@ namespace FFOne.Content
                     foreach (var renderer in part.GetComponentsInChildren<Renderer>(true))
                     {
                         renderer.sharedMaterials = renderer.sharedMaterials.Select(source => {
-                            var material = new Material(source); materials.Add(material);
+                            var material = resources.Own(new Material(source));
                             NativeAvatarMaterials.Bind(material, kind, loaded.Texture, loaded.SecondaryTexture,
                                 appearance.Skin, appearance.SkinTint, appearance.HairTint);
                             nextWaist.Add(material, kind);
@@ -238,7 +240,7 @@ namespace FFOne.Content
                 skirtPose = SkirtPose.FromRig(bones);
                 skirtPose?.BindGarment(parts);
                 BindStance();
-                displayedParts.AddRange(parts); hnpcMaterials.AddRange(materials);
+                displayedParts.AddRange(parts);
                 FinishPose();
                 foreach (var node in actor.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = gameObject.layer;
                 ready = actor.GetComponentsInChildren<Renderer>(true).Length > 0; LastError = null;
@@ -247,7 +249,6 @@ namespace FFOne.Content
             catch (Exception error)
             {
                 if (candidate == actor) waistLayers = null;
-                foreach (var material in materials) if (material) Release(material);
                 if (candidate) { candidate.SetActive(false); Release(candidate); }
                 ReportHnpcError(error);
             }
@@ -375,8 +376,11 @@ namespace FFOne.Content
                 "leftWeapon" => spine + "/Bip01 Neck/Bip01 L Clavicle/Bip01 L UpperArm/Bip01 L Forearm/Bip01 L Hand/Bip01 Lweapon01",
                 _ => throw new InvalidDataException("Unknown rigid HNPC attachment: " + kind) };
             if (!bones.TryGetValue(actorRoot + suffix, out var socket)) throw new InvalidDataException("Missing exact attachment socket: " + kind);
-            socket.localScale = Vector3.one; part.transform.SetParent(socket, false);
-            part.transform.localPosition = Vector3.zero; part.transform.localRotation = Quaternion.Euler(90, 0, 0); part.transform.localScale = Vector3.one;
+            socket.localScale = Vector3.one;
+            var attachment = part.transform;
+            attachment.SetParent(socket, false);
+            attachment.SetLocalPositionAndRotation(Vector3.zero, Quaternion.Euler(90, 0, 0));
+            attachment.localScale = Vector3.one;
         }
 
         internal GameObject WeaponModel => displayedParts.FirstOrDefault(part => part && part.activeInHierarchy &&

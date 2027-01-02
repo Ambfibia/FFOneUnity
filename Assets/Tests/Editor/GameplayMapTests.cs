@@ -14,6 +14,27 @@ namespace FFOne.Tests
     public sealed class GameplayMapTests
     {
         [Test]
+        public void DisposingMapReleasesGeneratedWaypointTexturesAndPreservesSourceArt()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("Waypoint rendering requires a graphics device.");
+            var original = FFWidgets.Texture("ui/en/world-map/markers/map_icon_02");
+            Texture2D marker, otherColor;
+            using (var ui = new GameplayUiController(new VisualElement(), GameplayUiValidationData.Session(), "en", null, null))
+            {
+                marker = ui.WaypointTexture(2, 0);
+                otherColor = ui.WaypointTexture(2, 1);
+                Assert.IsTrue(marker && otherColor);
+                Assert.That(marker, Is.Not.SameAs(otherColor));
+                Assert.That(ui.WaypointTexture(2, 0), Is.SameAs(marker));
+                Assert.That(marker, Is.Not.SameAs(original));
+            }
+            Assert.IsFalse(marker);
+            Assert.IsFalse(otherColor);
+            Assert.IsTrue(original);
+        }
+
+        [Test]
         public void PartyMarkerCrossesTheArrowAndStackedMarkersShareSpace()
         {
             var root = new VisualElement();
@@ -36,6 +57,74 @@ namespace FFOne.Tests
         }
 
         [Test]
+        public void CompassDoesNotSwapOverlappingIconsWhenDistancesCross()
+        {
+            var root = new VisualElement();
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "en", null, null);
+            var compass = ui.Hud.Compass;
+            compass.SetVisible(true);
+            var first = FFWidgets.Texture("ui/en/world-map/markers/map_icon_17");
+            var second = FFWidgets.Texture("ui/en/world-map/markers/map_icon_20");
+            float? previous = null;
+            foreach (float step in new[] { .001f, -.001f, 0, -.001f })
+            {
+                compass.Begin(step, "en");
+                var point = new Vector3(step, 0, 10 + step);
+                compass.Add(point, 17, first);
+                compass.Add(Vector3.forward * 10, 20, second);
+                compass.Finish(null, null, null, null);
+                var icons = root.Query<Image>(className: "ff-compass-icon").ToList()
+                    .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
+                float x = icons.Single(icon => icon.image == first).style.translate.value.x.value;
+                float y = icons.Single(icon => icon.image == second).style.translate.value.x.value;
+                Assert.That(icons.Last().image, Is.SameAs(second));
+                Assert.That(x, Is.EqualTo(GameplayCompass.Project(step, GameplayCompass.Bearing(point))).Within(.001f));
+                Assert.That(y, Is.EqualTo(GameplayCompass.Project(step, 0)).Within(.001f));
+                Assert.That(Mathf.Sign(x - y), Is.EqualTo(Mathf.Sign(step)));
+                if (previous.HasValue) Assert.That(x, Is.EqualTo(previous.Value).Within(.1f));
+                previous = x;
+            }
+        }
+
+        [Test]
+        public void CompassKeepsCustomSymbolsWithTheSameIconIdInOrderAcrossPublicationChanges()
+        {
+            var root = new VisualElement();
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "en", null, null);
+            var compass = ui.Hud.Compass;
+            compass.SetVisible(true);
+            var first = FFWidgets.Texture(GameplayUiController.MinimapIconRoute(17));
+            var second = FFWidgets.Texture(GameplayUiController.MinimapIconRoute(20));
+            Assert.AreNotSame(first, second);
+
+            Texture Draw(float offset, bool reverse)
+            {
+                var a = new Vector3(offset, 0, 20);
+                var b = new Vector3(-offset, 0, 20);
+                compass.Begin(0, "en");
+                // Custom NPC symbols without a numeric map icon all use the fallback ID 18.
+                compass.Add(reverse ? b : a, 18, reverse ? second : first);
+                compass.Add(reverse ? a : b, 18, reverse ? first : second);
+                compass.Finish(null, null, null, null);
+                var markers = root.Query<Image>(className: "ff-compass-icon").ToList()
+                    .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
+                CollectionAssert.AreEquivalent(new[] { first, second }, markers.Select(marker => marker.image));
+                foreach (var marker in markers)
+                {
+                    var point = marker.image == first ? a : b;
+                    Assert.That(marker.style.translate.value.x.value,
+                        Is.EqualTo(GameplayCompass.Project(0, GameplayCompass.Bearing(point))).Within(.001f));
+                }
+                return markers.Last().image;
+            }
+
+            var top = Draw(0, false);
+            Assert.AreSame(top, Draw(0, true));
+            Assert.AreSame(top, Draw(.05f, false));
+            Assert.AreSame(top, Draw(-.05f, true));
+        }
+
+        [Test]
         public void CompassSharesABearingBeyondTheInitialPoolAndClearsOldMarkers()
         {
             var root = new VisualElement();
@@ -44,18 +133,43 @@ namespace FFOne.Tests
             var teammate = FFWidgets.Texture("ui/en/world-map/markers/map_icon_17");
             compass.SetVisible(true);
             compass.Begin(0, "en");
-            for (int i = 0; i < 18; i++) compass.Add(Vector3.forward * (100 + i), teammate, true);
+            for (int i = 0; i < 18; i++) compass.Add(Vector3.forward * (100 + i), 17, teammate);
             compass.Finish(null, null, null, null);
             var markers = root.Query<Image>(className: "ff-compass-icon").ToList()
                 .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
             Assert.AreEqual(18, markers.Count);
-            var positions = markers.Select(icon => icon.style.translate.value.x.value).OrderBy(x => x).ToList();
-            for (int i = 1; i < positions.Count; i++)
-                Assert.That(positions[i] - positions[i - 1], Is.GreaterThan(0).And.LessThan(16));
+            Assert.True(markers.All(icon => icon.style.translate.value.x.value == GameplayCompass.Project(0, 0)));
 
             compass.Begin(180, "en");
             compass.Finish(null, null, null, null);
             Assert.True(markers.All(icon => icon.style.display.value == DisplayStyle.None));
+        }
+
+        [Test]
+        public void CompassDrawsPriorityZeroLastAndKeepsOneQuestPerLocation()
+        {
+            var root = new VisualElement();
+            using var ui = new GameplayUiController(root, GameplayUiValidationData.Session(), "en", null, null);
+            var compass = ui.Hud.Compass;
+            var options = new SettingsPreferences();
+            options.Set("display.compass", true);
+            options.Set("compass_priorities.2", 7);
+            options.Set("compass_priorities.15", 0);
+            options.Apply();
+            ui.ApplyDisplayPreferences(options.Committed);
+            Texture2D Icon(int id) => FFWidgets.Texture(GameplayUiController.MinimapIconRoute(id));
+            var point = Vector3.forward * 20;
+            compass.Begin(0, "en");
+            compass.Add(point, 15, Icon(15));
+            compass.Add(point, 16, Icon(16));
+            compass.Add(point * 2, 15, Icon(15));
+            compass.Add(point * 2, 15, Icon(15));
+            compass.Finish(point, Icon(2), null, null);
+            var markers = root.Query<Image>(className: "ff-compass-icon").ToList()
+                .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
+            CollectionAssert.AreEqual(new[] { Icon(2), Icon(15) }, markers.Select(marker => marker.image));
+            Assert.That(markers.Count(icon => icon.ClassListContains("ff-compass-active")), Is.EqualTo(1));
+            Assert.That(markers[0].style.translate.value, Is.EqualTo(markers[1].style.translate.value));
         }
 
         [Test]
@@ -89,14 +203,35 @@ namespace FFOne.Tests
                 6, 3150, 350000, 650000, 0)))); // the Darklands
             compass.Begin(0, "en");
             ui.PrepareCompassLocations(compass, RetrobutionMapLayout.Overworld);
+            // A live NPC can move between map snapshots. The other placement of the same type remains.
+            ui.AddLiveCompassContact(compass, player, 2, 3150, new Vector3(4120, 0, 5000), 16);
+            ui.AddLiveCompassContact(compass, player, 4, 2671, new Vector3(4260, 0, 4100), 15);
             ui.AddCompassQuests(compass, player);
             compass.Finish(null, null, null, null);
             var icons = root.Query<Image>(className: "ff-compass-icon").ToList()
                 .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
             Assert.That(icons.Count, Is.EqualTo(4));
             Assert.That(icons.Count(icon => icon.ClassListContains("ff-compass-secondary")), Is.EqualTo(1));
-            Assert.That(icons.Count(icon => icon.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_16")), Is.EqualTo(2));
+            Assert.That(icons.Count(icon => icon.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_16")), Is.EqualTo(3));
             Assert.That(icons.Count(icon => icon.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_15")), Is.EqualTo(1));
+            foreach (int task in new[] { 450, 5026, 450 })
+            {
+                int mission = WorldMissionCatalog.Load().Find(task).MissionId;
+                Assert.True(session.ApplyFrame(new ProtocolFrame(0x310000ef, ProtocolTravel.Words(mission))));
+                compass.Begin(0, "en");
+                ui.PrepareCompassLocations(compass, RetrobutionMapLayout.Overworld);
+                ui.AddCompassQuests(compass, player);
+                var goal = ui.FindObjectivePoint(player);
+                Assert.That(goal.HasValue, Is.True);
+                var target = FFWidgets.Texture(GameplayMinimap.Art + "map_icon_02");
+                compass.Finish(goal - player, target, null, null);
+                icons = root.Query<Image>(className: "ff-compass-icon").ToList()
+                    .Where(icon => icon.style.display.value == DisplayStyle.Flex).ToList();
+                Assert.AreEqual(4, icons.Count);
+                Assert.AreEqual(1, icons.Count(icon => icon.image == target));
+                Assert.That(icons.Single(icon => icon.ClassListContains("ff-compass-active")).image, Is.SameAs(target));
+                Assert.AreEqual(2, icons.Count(icon => icon.image == FFWidgets.Texture(GameplayMinimap.Art + "map_icon_16")));
+            }
             session.Relocate(75, 420000, 400000, 0);
             ui.ReceiveMapPresence(new ProtocolFrame(ProtocolTravel.WarpOk, System.Array.Empty<byte>()));
             Assert.That(ui.FindObjectivePoint(player), Is.Null, "An instance cannot borrow overworld placements.");

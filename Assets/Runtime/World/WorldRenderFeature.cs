@@ -63,15 +63,17 @@ namespace FFOne.World
         static readonly int ImmersionId = Shader.PropertyToID("_FFWorldImmersion");
         static readonly int LightId = Shader.PropertyToID("_FFWorldAmbienceLight");
         static readonly int DarknessId = Shader.PropertyToID("_FFWorldDarkness");
+        static readonly int OverheadDimmingId = Shader.PropertyToID("_FFOverheadDimming");
         static readonly int GrassContactId = Shader.PropertyToID("_FFGrassContact");
         static readonly int NpcContactsId = Shader.PropertyToID("_FFGrassNpcs");
         static readonly int NpcCountId = Shader.PropertyToID("_FFGrassNpcCount");
         static readonly int WindId = Shader.PropertyToID("_FFGrassWind");
+        static readonly int FoliageWindId = Shader.PropertyToID("_FFFoliageWind");
 
         internal struct Lighting
         {
-            internal Vector4 Fog, Light, Darkness, Contact, Wind;
-            internal float Immersion;
+            internal Vector4 Fog, Light, Darkness, Contact, Wind, FoliageWind;
+            internal float Immersion, OverheadDimming;
             internal Vector4[] Contacts;
             internal int ContactCount;
         }
@@ -100,9 +102,11 @@ namespace FFOne.World
                 cmd.SetGlobalVector(FogId, lighting.Fog);
                 cmd.SetGlobalVector(LightId, lighting.Light);
                 cmd.SetGlobalVector(DarknessId, lighting.Darkness);
+                cmd.SetGlobalFloat(OverheadDimmingId, lighting.OverheadDimming);
                 cmd.SetGlobalFloat(ImmersionId, lighting.Immersion);
                 cmd.SetGlobalVector(GrassContactId, lighting.Contact);
                 cmd.SetGlobalVector(WindId, lighting.Wind);
+                cmd.SetGlobalVector(FoliageWindId, lighting.FoliageWind);
                 if (lighting.ContactCount > 0) cmd.SetGlobalVectorArray(NpcContactsId, lighting.Contacts);
                 cmd.SetGlobalFloat(NpcCountId, lighting.ContactCount);
             });

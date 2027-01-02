@@ -46,7 +46,7 @@ namespace FFOne.UI
             }
         }
 
-        void OpenNanoStation()
+        internal void OpenNanoStation()
         {
             stationNpcId = serviceMenuNpc?.Id ?? 0;
             if (!Windows.Open(GameplayWindow.Nanos)) stationNpcId = null;
@@ -58,9 +58,6 @@ namespace FFOne.UI
             if (stationNpcId is not int npcId) return;
             root.AddToClassList("inventory-at-nano-station");
             BindNanoPresets(root);
-#if UNITY_EDITOR
-            EnableInventoryNanoPreviewInEditor(root);
-#endif
             var projection = FFView.RequireClass<Image>(root, "nano-station-projection");
             (projection.userData as GameplayNpcPortrait)?.Dispose();
             projection.userData = npcId > 0
@@ -234,7 +231,7 @@ namespace FFOne.UI
                 if (StationCardOpen) ShowNanoCard(StationRoot, selectedStationNano);
             }
             else if (Windows.View?.userData is InventorySlots slots)
-                slots.RefreshSummonerAction?.Invoke();
+                slots.RefreshUseAction?.Invoke();
             InputGateChanged?.Invoke();
         }
 

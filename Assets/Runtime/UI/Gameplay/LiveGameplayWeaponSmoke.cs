@@ -53,6 +53,7 @@ namespace FFOne.UI
     {
         FrontendController frontend; FusionClient observer; RenderTexture image, uiImage; PanelSettings uiPanel;
         readonly List<string> checks = new(), failures = new();
+        readonly WorldCastBuffer weaponHits = new();
         readonly List<ProtocolFrame> frames = new(), peerFrames = new();
         readonly List<object> screenshots = new();
         readonly List<object> projectileClosureVisuals = new();
@@ -95,6 +96,8 @@ namespace FFOne.UI
                 args.Contains("--live-weapon-change-smoke") || args.Contains("--live-grenade-smoke")))
                 new GameObject("Native weapon acceptance").AddComponent<LiveGameplayWeaponSmoke>();
         }
+        readonly UiSmokeCapture.CameraTarget worldTarget = new();
+
         async void Start()
         {
             directory = Environment.GetEnvironmentVariable(DevelopmentConnection.ProfilesVariable);
@@ -104,7 +107,9 @@ namespace FFOne.UI
                 var endpoint = LoginServer.Parse(Environment.GetEnvironmentVariable(DevelopmentConnection.ServerVariable)).Endpoint;
                 if (!endpoint.IsLoopback) throw new InvalidOperationException("Weapon acceptance requires loopback.");
                 await Wait(() => (frontend = FindAnyObjectByType<FrontendController>()) && frontend.LiveFrontendReady, "weapon frontend ready");
-                await frontend.LiveWeaponLogin(endpoint.Port); frontend.NetworkEventReceived += Observe;
+                await frontend.LiveWeaponLogin(endpoint.Port);
+                if (!this || !isActiveAndEnabled) return;
+                frontend.NetworkEventReceived += Observe;
                 await Wait(() => frontend.LiveWorld && frontend.LiveWorld.IsReady, "native weapon world completes content admission");
                 bool weaponChange = Environment.GetCommandLineArgs().Contains("--live-weapon-change-smoke");
                 bool grenadeOnly = Environment.GetCommandLineArgs().Contains("--live-grenade-smoke");
@@ -126,7 +131,8 @@ namespace FFOne.UI
                     await observer.LeaveWorldAsync();
                     Write(true, null); Application.Quit(0); return;
                 }
-                image = new RenderTexture(1280, 720, 24); image.Create(); frontend.LiveWorld.View.targetTexture = image;
+                if (!this || !isActiveAndEnabled) return;
+                image = new RenderTexture(1280, 720, 24); image.Create(); worldTarget.Bind(frontend.LiveWorld.View, image);
                 if (weaponChange)
                 {
                     await ExerciseWeaponChange();
@@ -149,11 +155,12 @@ namespace FFOne.UI
                     await frontend.Session.SendItemMoveAsync(ItemContainer.Inventory, 20 + i, ItemContainer.Equipment, 0);
                     await Wait(() => frontend.LiveState.Snapshot.Equipment[0].ItemId == weapon.id && peerFrames.Any(f => f.PacketType == ProtocolInventory.EquipmentChanged), "native weapon family " + weapon.mode + " applies real equip and observer appearance");
                     await Pause(2.1f);
-                    var candidates = frontend.LiveWorld.Replicas.Actors.Where(a => a.Entity.Kind == WorldEntityKind.Npc &&
+                    var candidates = frontend.LiveWorld.Replicas.Actors.Where(a => a && a.Entity.Kind == WorldEntityKind.Npc &&
                         a.Entity.NpcType == 59 && a.Entity.Hp > 0).OrderBy(a => a.Entity.X);
                     // The server's roaming positions can put an actor inside a building.
                     // Prefer an outdoor target so the projectile and its camera both fit.
-                    var target = weapon.mode >= 5 ? candidates.FirstOrDefault(HasOpenSky) ?? candidates.First() : candidates.First();
+                    var target = weapon.mode >= 5 ? candidates.FirstOrDefault(HasOpenSky) : null;
+                    if (!target) target = candidates.First();
                     int hp, battery = frontend.LiveState.Snapshot.WeaponBattery;
                     if (weapon.mode >= 5)
                         hp = await ExerciseProjectileWeapon(target, weapon.mode, weapon.id);
@@ -194,7 +201,8 @@ namespace FFOne.UI
                 await frontend.LiveExit(); await Wait(() => frontend.LiveWorld == null, "normal weapon world teardown follows acknowledged save");
                 frontend.LiveResetInstance(); await frontend.LiveWeaponLogin(endpoint.Port, "unityweapgm");
                 await Wait(() => frontend.LiveWorld && frontend.LiveWorld.IsReady, "dedicated GM frontend completes real world admission");
-                frontend.LiveWorld.MovementEnabled = false; frontend.LiveWorld.View.targetTexture = image;
+                if (!this || !isActiveAndEnabled) return;
+                frontend.LiveWorld.MovementEnabled = false; worldTarget.Bind(frontend.LiveWorld.View, image);
                 frontend.LiveWorld.Replicas.ContentError += failures.Add;
                 frontend.LiveWorld.ProjectileImpacted += RecordProjectileImpact;
                 Check(Protocol0104.Read16(frontend.Session.World.RawLoadData, 0) == 30, "only dedicated disposable frontend GM holds source PvP permission30");
@@ -378,15 +386,31 @@ namespace FFOne.UI
             }
         }
 
+        RaycastHit GrenadeFloor(NetworkWorldController world)
+        {
+            var player = world.Player.position;
+            var ray = new Ray(player + Vector3.up * 15, Vector3.down);
+            RaycastHit floor = default;
+            float closest = float.PositiveInfinity;
+            foreach (var hit in weaponHits.Ray(ray, 35, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.normal.y <= .9f || !world.Stream.Owns(hit.collider)) continue;
+                float distance = Mathf.Abs(hit.point.y - player.y);
+                if (distance >= closest) continue;
+                floor = hit;
+                closest = distance;
+            }
+            if (!floor.collider) throw new InvalidOperationException("No authored floor for the ground grenade.");
+            return floor;
+        }
+
         async Task ExerciseGrenadeFloor()
         {
             await frontend.LiveMoveTo(631632, 187177, -5500);
             var world = frontend.LiveWorld;
             await Wait(() => world.IsReady && frontend.LiveWeaponCooldownReady, "ground grenade has its original cooldown and a loaded tile");
             await Pause(WorldWeaponCatalog.Load().Find(frontend.LiveState.Snapshot.Equipment[0].ItemId).Delay + .2f);
-            var hits = Physics.RaycastAll(world.Player.position + Vector3.up * 15, Vector3.down, 35, ~(1 << 31), QueryTriggerInteraction.Ignore);
-            var floor = hits.Where(h => world.Stream.Owns(h.collider) && h.normal.y > .9f)
-                .OrderBy(h => Mathf.Abs(h.point.y - world.Player.position.y)).First();
+            var floor = GrenadeFloor(world);
             var launch = WorldCoordinates.ToServer(floor.point + Vector3.up * 2);
             await frontend.LiveMoveTo(launch.x, launch.y, launch.z);
             var muzzle = world.Player.position + Vector3.up * .8f;
@@ -628,7 +652,7 @@ namespace FFOne.UI
                     hiddenScreenshot = attemptName + "-motor-hidden.png", motorServerPosition = WorldCoordinates.ToServer(motor.transform.position).ToString(),
                     cameraPosition = view.transform.position.ToString(), rendererBounds = bounds.ToString(),
                     geometry = renderers.Select(r => {
-                        var mesh = r is SkinnedMeshRenderer skinned ? skinned.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+                        var mesh = RenderedMesh(r);
                         return new { r.name, type = r.GetType().Name, vertices = mesh ? mesh.vertexCount : 0,
                             indices = mesh && mesh.subMeshCount > 0 ? mesh.GetIndexCount(0) : 0, bounds = r.bounds.ToString(),
                             materials = r.sharedMaterials.Select(m => new { name = m ? m.name : null, shader = m && m.shader ? m.shader.name : null,
@@ -677,17 +701,21 @@ namespace FFOne.UI
             var view = frontend.LiveWorld.View; var original = view.transform.position;
             var direction = original - center; direction.y = 0;
             direction = direction.sqrMagnitude > .001f ? direction.normalized : Vector3.back;
+            var blockers = new List<Collider>();
             for (int step = -1; step < 32; step++)
             {
                 float angle = step < 0 ? 0 : (step % 2 == 0 ? 1 : -1) * ((step + 1) / 2) * 22.5f;
                 var offset = Quaternion.Euler(0, angle, 0) * direction * distance + Vector3.up * (step < 16 ? .8f : 1.6f);
                 var candidate = step < 0 ? original : center + offset;
                 var point = motor.transform.position;
-                var blockers = FlightBlockers(candidate, point, motor).Concat(FlightBlockers(point, candidate, motor))
-                    .Concat(FlightBlockers(candidate, center, motor)).Concat(FlightBlockers(center, candidate, motor)).Distinct().ToArray();
+                blockers.Clear();
+                AddFlightBlockers(candidate, point, motor, blockers);
+                AddFlightBlockers(point, candidate, motor, blockers);
+                AddFlightBlockers(candidate, center, motor, blockers);
+                AddFlightBlockers(center, candidate, motor, blockers);
                 flightCameraDiagnostics.Add(new { mode, phase, step, motorPosition = point.ToString(), rendererCenter = center.ToString(),
                     cameraPosition = candidate.ToString(), blockers = blockers.Select(c => c.name).ToArray() });
-                if (blockers.Length > 0) continue;
+                if (blockers.Count > 0) continue;
                 view.transform.position = candidate; view.transform.LookAt(center);
                 var motorViewport = view.WorldToViewportPoint(point);
                 if (motorViewport.z <= 0 || motorViewport.x <= 0 || motorViewport.x >= 1 || motorViewport.y <= 0 || motorViewport.y >= 1) continue;
@@ -695,12 +723,15 @@ namespace FFOne.UI
             }
             return false;
         }
-        Collider[] FlightBlockers(Vector3 from, Vector3 to, NetworkProjectileMotor motor)
+        void AddFlightBlockers(Vector3 from, Vector3 to, NetworkProjectileMotor motor, List<Collider> blockers)
         {
             var delta = to - from;
-            return Physics.RaycastAll(from, delta.normalized, delta.magnitude, ~(1 << 31), QueryTriggerInteraction.Collide)
-                .Where(hit => !hit.collider.transform.IsChildOf(frontend.LiveWorld.Player) && !hit.collider.transform.IsChildOf(motor.transform))
-                .OrderBy(hit => hit.distance).Select(hit => hit.collider).ToArray();
+            foreach (var hit in weaponHits.Ray(new Ray(from, delta), delta.magnitude, QueryTriggerInteraction.Collide, sorted: true))
+            {
+                var obstacle = hit.collider;
+                if (obstacle.transform.IsChildOf(frontend.LiveWorld.Player) || obstacle.transform.IsChildOf(motor.transform)) continue;
+                if (!blockers.Contains(obstacle)) blockers.Add(obstacle);
+            }
         }
         bool HasOpenSky(NetworkEntityView target)
         {
@@ -769,7 +800,7 @@ namespace FFOne.UI
         bool WeaponSightClear(Vector3 from, Vector3 to, NetworkEntityView target, out Collider blocker)
         {
             var delta = to - from;
-            foreach (var hit in Physics.RaycastAll(from, delta.normalized, delta.magnitude, ~(1 << 31), QueryTriggerInteraction.Collide).OrderBy(h => h.distance))
+            foreach (var hit in weaponHits.Ray(new Ray(from, delta), delta.magnitude, QueryTriggerInteraction.Collide, sorted: true))
             {
                 if (hit.collider.transform.IsChildOf(frontend.LiveWorld.Player)) continue;
                 if (hit.collider.GetComponentInParent<NetworkEntityView>() == target) continue;
@@ -779,8 +810,16 @@ namespace FFOne.UI
         }
         void RecordAimGeometry(NetworkEntityView target, int mode, int step, Collider blocker, string phase)
         {
-            var ground = Physics.RaycastAll(target.transform.position + Vector3.up * 20, Vector3.down, 40, ~(1 << 31), QueryTriggerInteraction.Ignore)
-                .Where(h => !h.collider.GetComponentInParent<NetworkEntityView>() && !h.collider.transform.IsChildOf(frontend.LiveWorld.Player)).OrderBy(h => h.distance).ToArray();
+            var ray = new Ray(target.transform.position + Vector3.up * 20, Vector3.down);
+            string surface = null;
+            float? aboveSurface = null;
+            foreach (var hit in weaponHits.Ray(ray, 40, QueryTriggerInteraction.Ignore, sorted: true))
+            {
+                if (hit.collider.GetComponentInParent<NetworkEntityView>() || hit.collider.transform.IsChildOf(frontend.LiveWorld.Player)) continue;
+                surface = hit.collider.name;
+                aboveSurface = target.transform.position.y - hit.point.y;
+                break;
+            }
             var player = WorldCoordinates.ToServer(frontend.LiveWorld.Player.position);
             var position = WorldCoordinates.ToServer(target.transform.position);
             var muzzle = WorldCoordinates.ToServer(frontend.LiveWorld.Player.position + Vector3.up * .8f);
@@ -794,10 +833,9 @@ namespace FFOne.UI
                 actualColliderHeight = collider ? collider.bounds.size.y : 0, actualColliderMinY = collider ? collider.bounds.min.y : 0,
                 actualColliderMaxY = collider ? collider.bounds.max.y : 0,
                 blocker = obstruction, blockerBounds = blocker ? blocker.bounds.ToString() : null,
-                supportingSurface = ground.Length > 0 ? ground[0].collider.name : null,
-                targetAboveSurface = ground.Length > 0 ? (float?)(target.transform.position.y - ground[0].point.y) : null });
+                supportingSurface = surface, targetAboveSurface = aboveSurface });
             Debug.Log("WEAPON AIM: mode=" + mode + " step=" + step + " phase=" + phase + " target=" + position + " player=" + player +
-                " obstruction=" + obstruction + " surface=" + (ground.Length > 0 ? ground[0].collider.name + " deltaY=" + (target.transform.position.y - ground[0].point.y) : "none"));
+                " obstruction=" + obstruction + " surface=" + (aboveSurface.HasValue ? surface + " deltaY=" + aboveSurface.Value : "none"));
         }
         void RecordProjectileImpact(ProjectileImpact impact)
         {
@@ -834,10 +872,10 @@ namespace FFOne.UI
             Rect bounds = label.worldBound;
             Check(bounds.xMin >= 0 && bounds.yMin >= 0 && bounds.xMax <= uiImage.width && bounds.yMax <= uiImage.height,
                 name + " actual battery Label lies inside rendered HUD panel");
-            var shown = ReadPixels(uiImage); Texture2D hidden = null; var visibility = label.style.visibility;
+            var shown = UiSmokeCapture.ReadTexture(uiImage); Texture2D hidden = null; var visibility = label.style.visibility;
             try
             {
-                label.style.visibility = Visibility.Hidden; await Frames(4); hidden = ReadPixels(uiImage);
+                label.style.visibility = Visibility.Hidden; await Frames(4); hidden = UiSmokeCapture.ReadTexture(uiImage);
                 var a = shown.GetPixels32(); var b = hidden.GetPixels32(); int changed = 0;
                 int left = Mathf.FloorToInt(bounds.xMin), right = Mathf.CeilToInt(bounds.xMax);
                 int bottom = uiImage.height - Mathf.CeilToInt(bounds.yMax), top = uiImage.height - Mathf.FloorToInt(bounds.yMin);
@@ -854,12 +892,6 @@ namespace FFOne.UI
             }
             finally { label.style.visibility = visibility; Destroy(shown); if (hidden) Destroy(hidden); }
             await Frames(4);
-        }
-        static Texture2D ReadPixels(RenderTexture source)
-        {
-            var result = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false); var old = RenderTexture.active;
-            try { RenderTexture.active = source; result.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0); result.Apply(); return result; }
-            finally { RenderTexture.active = old; }
         }
         async Task ValidateAllProjectileClosures()
         {
@@ -899,7 +931,7 @@ namespace FFOne.UI
                         while (Time.realtimeSinceStartup - started < .15f)
                         {
                             await Task.Yield(); float now = Time.realtimeSinceStartup;
-                            if (!impact) effect.transform.position += Vector3.right * weapon.Range * (now - previous);
+                            if (!impact) effect.transform.position += Vector3.right * (weapon.Range * (now - previous));
                             previous = now;
                         }
                         // Let the regular effect LateUpdate build its geometry at
@@ -941,7 +973,7 @@ namespace FFOne.UI
                                 planarMesh = planar, reflectedCamera, frontNormal = new { x = frontNormal.x, y = frontNormal.y, z = frontNormal.z },
                                 cameraDotFrontNormal = planar ? Vector3.Dot(cameraOffset, frontNormal) : 0,
                                 geometry = renderers.Select(r => {
-                                    var mesh = r is SkinnedMeshRenderer skinned ? skinned.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+                                    var mesh = RenderedMesh(r);
                                     return new { r.name, type = r.GetType().Name, vertices = mesh ? mesh.vertexCount : 0,
                                         indices = mesh && mesh.subMeshCount > 0 ? mesh.GetIndexCount(0) : 0, bounds = r.bounds.ToString(),
                                         materials = r.sharedMaterials.Select(m => new { name = m.name, shader = m.shader.name,
@@ -958,22 +990,37 @@ namespace FFOne.UI
             }
             finally { Destroy(stage); Destroy(cameraObject); Destroy(lampObject); }
         }
+        static Mesh RenderedMesh(Renderer renderer)
+        {
+            if (renderer is SkinnedMeshRenderer skinned) return skinned.sharedMesh;
+            return renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+        }
+
         static bool TryPlanarMeshFrontNormal(Renderer[] renderers, Bounds bounds, out Vector3 normal)
         {
             normal = Vector3.zero;
-            var points = new List<Vector3>(); Vector3 planePoint = Vector3.zero; bool found = false;
+            var points = new List<Vector3>();
+            var vertices = new List<Vector3>();
+            var indices = new List<int>();
+            var materials = new List<Material>();
+            Vector3 planePoint = Vector3.zero;
+            bool found = false;
             foreach (var renderer in renderers)
             {
                 if (!(renderer is MeshRenderer)) return false;
-                var mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
-                if (!mesh || !mesh.isReadable || renderer.sharedMaterials.Length == 0 ||
-                    renderer.sharedMaterials.Any(m => !m || !m.HasProperty("_Cull") || m.GetFloat("_Cull") != 2)) return false;
-                var vertices = mesh.vertices.Select(renderer.transform.TransformPoint).ToArray(); points.AddRange(vertices);
+                var mesh = RenderedMesh(renderer);
+                if (!mesh || !mesh.isReadable) return false;
+                renderer.GetSharedMaterials(materials);
+                if (materials.Count == 0 || materials.Any(m => !m || !m.HasProperty("_Cull") || m.GetFloat("_Cull") != 2)) return false;
+                mesh.GetVertices(vertices);
+                var pose = renderer.transform;
+                for (int i = 0; i < vertices.Count; i++) vertices[i] = pose.TransformPoint(vertices[i]);
+                points.AddRange(vertices);
                 for (int submesh = 0; submesh < mesh.subMeshCount; submesh++)
                 {
                     if (mesh.GetTopology(submesh) != MeshTopology.Triangles) return false;
-                    var indices = mesh.GetTriangles(submesh);
-                    for (int i = 0; i + 2 < indices.Length; i += 3)
+                    mesh.GetTriangles(indices, submesh);
+                    for (int i = 0; i + 2 < indices.Count; i += 3)
                     {
                         var a = vertices[indices[i]];
                         var cross = Vector3.Cross(vertices[indices[i + 1]] - a, vertices[indices[i + 2]] - a);
@@ -994,9 +1041,7 @@ namespace FFOne.UI
             var request = new UniversalRenderPipeline.SingleCameraRequest { destination = image };
             if (!RenderPipeline.SupportsRenderRequest(view, request)) throw new InvalidOperationException("Projectile closure inspection requires the real player render pipeline.");
             RenderPipeline.SubmitRenderRequest(view, request);
-            var result = new Texture2D(image.width, image.height, TextureFormat.RGBA32, false); var old = RenderTexture.active;
-            try { RenderTexture.active = image; result.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0); result.Apply(); return result; }
-            finally { RenderTexture.active = old; }
+            return UiSmokeCapture.ReadTexture(image);
         }
         void CaptureDamage(string name, NetworkEntityView target)
         {
@@ -1045,20 +1090,30 @@ namespace FFOne.UI
         }
         void Write(bool passed, string error)
         {
-            if (frontend?.LiveWorld) failures.AddRange(frontend.LiveWorld.Replicas.ContentFailures);
+            var world = frontend ? frontend.LiveWorld : null;
+            var replicas = world ? world.Replicas : null;
+            if (replicas) failures.AddRange(replicas.ContentFailures);
             var pvpTarget = CurrentPeerActor();
             object pvpCurrentState = pvpTarget && frontend && frontend.LiveWorld ? new { baselineHp = pvpBaselineHp, peerHp, replicaHp = pvpTarget.Entity.Hp, guards = frontend.LiveWeaponIntentDiagnostics(pvpTarget) } : null;
             if (directory != null) File.WriteAllText(Path.Combine(directory, "weapons-result.json"), JsonConvert.SerializeObject(new { passed = passed && failures.Count == 0, checks, screenshots, hudBatteryVisuals, projectileClosureVisuals, projectileTransactions, projectileAttemptResults, projectileImpacts, projectileFlightVisuals, projectileFlightAttempts, flightCameraDiagnostics, pvpIntentDiagnostics, pvpReceipts, pvpCurrentState, peerHealthReceipts, aimGeometry, contentComplete = failures.Count == 0, contentErrors = failures.Distinct().ToArray(), error }, Formatting.Indented));
         }
         void OnDestroy()
         {
-            if (frontend) frontend.NetworkEventReceived -= Observe; observer?.Dispose();
+            if (frontend)
+            {
+                frontend.NetworkEventReceived -= Observe;
+                var world = frontend.LiveWorld;
+                if (world) world.ProjectileImpacted -= RecordProjectileImpact;
+                if (world && world.Replicas) world.Replicas.ContentError -= failures.Add;
+            }
+            observer?.Dispose();
             foreach (var attempt in pendingFlightAttempts)
             { if (attempt.Visible) Destroy(attempt.Visible); if (attempt.Hidden) Destroy(attempt.Hidden); }
             pendingFlightAttempts.Clear(); captureFlightAfterNativeEffects = null;
+            worldTarget.Restore();
+            FrontendController.ReleaseCapturePanel(frontend, uiPanel);
             if (image) { image.Release(); Destroy(image); }
             if (uiImage) { uiImage.Release(); Destroy(uiImage); }
-            if (uiPanel) Destroy(uiPanel);
         }
     }
 }

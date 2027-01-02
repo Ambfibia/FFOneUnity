@@ -321,6 +321,24 @@ namespace FFOne.Tests
             Assert.IsFalse(s.Snapshot.VehicleMounted, "A scene return must not resurrect the mount removed by the authoritative warp.");
         }
         [Test]
+        public void TravelVoucherMatchesOnlyItsOwnOperatorsAndIncludesTurbo()
+        {
+            var trips = WorldTravelCatalog.Load().Trips;
+            var skyway = trips.Single(t => t.Id == 70);
+            var scamper = trips.Single(t => t.Id == 5);
+            Assert.AreEqual(74, GameplayUiController.TransportFare(scamper, false, 1));
+            Assert.AreEqual(93, GameplayUiController.TransportFare(scamper, false, 6));
+            Assert.AreEqual(77, GameplayUiController.TransportFare(skyway, false, 2));
+            Assert.AreEqual(155, GameplayUiController.TransportFare(skyway, true, 2));
+            Assert.AreEqual(194, GameplayUiController.TransportFare(skyway, true, 5));
+            foreach (var woosh in trips.Where(t => t.Id is >= 89 and <= 100))
+            {
+                Assert.AreEqual(woosh.Cost * 4 / 5, GameplayUiController.TransportFare(woosh, false, 4));
+                Assert.AreEqual(woosh.Cost, GameplayUiController.TransportFare(woosh, false, 3));
+            }
+        }
+
+        [Test]
         public void SkywayOnlyOffersFaresThatTheTripRequestCanSelect()
         {
             var trips = WorldTravelCatalog.Load().Trips;
@@ -574,7 +592,6 @@ namespace FFOne.Tests
         }
 
         [TestCase(681, "ru", "ПЕРЕМЕСТИТЬСЯ")]
-        [TestCase(3283, "ru", "ПЕРЕМЕСТИТЬСЯ")]
         [TestCase(3344, "en", "WARP")]
         [TestCase(1051, "ru", "ПЕРЕМЕСТИТЬСЯ")]
         public void PortalActionsShareACaptionButKeepTheirOwnRoutes(int type, string language, string action)
@@ -663,6 +680,24 @@ namespace FFOne.Tests
                 StringAssert.EndsWith(" (1)", names[choices[0]]);
                 StringAssert.EndsWith(" (2)", names[choices[1]]);
             }
+        }
+
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void DexbotShowsBothUniqueLairEntrancesBeforeTravel(string language)
+        {
+            using var client = new FusionClient();
+            using var ui = new GameplayUiController(new VisualElement(), GameplayUiValidationData.Session(), language, null, null);
+            ui.ConfigureTravel(client, default, GameplayUiValidationData.Entry());
+            var npc = new WorldEntity { Id = 123, Kind = WorldEntityKind.Npc, NpcType = 3283, Hp = 1 };
+            Assert.True(ui.OpenNpcTravel(npc, WorldNpcCatalog.Load().Find(npc.NpcType)));
+            var routes = WorldTravelCatalog.Load().Warps.Where(w => w.Map is 136 or 137).ToArray();
+            CollectionAssert.AreEquivalent(new[] { (291, 137), (322, 136) }, routes.Select(w => (w.Id, w.Map)));
+            var names = GameplayUiController.NpcWarpNames(routes, language, 0);
+            foreach (var route in routes)
+                Assert.That(ui.Windows.View.Q<Button>("npc-warp-" + route.Id).text,
+                    Is.EqualTo(names[route]).IgnoreCase);
+            Assert.That(ui.Windows.View.Q<Button>("npc-store").enabledSelf, Is.True);
         }
 
         [TestCase(1, 5, "Peach Creek Commons", "Пич-Крик", "Будущее")]

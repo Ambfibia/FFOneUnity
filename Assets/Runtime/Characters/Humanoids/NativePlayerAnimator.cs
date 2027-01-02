@@ -13,9 +13,10 @@ namespace FFOne.Content
 
         public const string BaseLayer = "Base Motion";
         public const string UpperLayer = "Upper Body";
+        internal const string WalkingShotLayer = "Walking Shot";
         internal const string CombatWalkLayer = "Combat Walk";
         static readonly int WalkDirection = Animator.StringToHash("WalkDirection");
-        int combatWalkLayer = -1;
+        int combatWalkLayer = -1, walkingShotLayer = -1;
         public const string DamageLayer = "Damage";
         public const string DamageClip = "woundupper";
         internal const string WeaponChangeClip = "sheath";
@@ -37,17 +38,14 @@ namespace FFOne.Content
         int soundState;
         float soundSeconds = -1;
         bool? swimmingLast;
+        int slopeStepFrame = -1;
         bool female;
         NativeAvatarPreview avatar;
         Transform bladeTip, bladeBase;
         NativeSwordTrail swordTrail;
         int attackState;
         float attackLength, attackSoundAt;
-        Transform spine;
-        readonly Dictionary<string, Pose> standingHips = new(StringComparer.Ordinal);
-        Pose activeHips, originalSpine;
-        float aimWeight;
-        bool correctedSpine, rangedAttack;
+        bool rangedAttack;
         Action attackSound;
         float leftTurn, rightTurn;
         // The controller has a separate movement graph for each set of authored poses.
@@ -56,6 +54,10 @@ namespace FFOne.Content
         internal static readonly string[] TurnStances = { "rifle", "scooter_" };
         internal static int Swimming => Stances.Length;
         internal static string GroundTag(int stance) => stance == 0 ? "Unarmed" : Stances[stance];
+        static readonly int Height = Animator.StringToHash("Height");
+        internal static readonly int BodyShape = Animator.StringToHash("BodyShape");
+        internal static readonly int LeftTurn = Animator.StringToHash("LeftTurn");
+        static readonly int RightTurn = Animator.StringToHash("RightTurn");
         static readonly int Locomotion = Animator.StringToHash("Locomotion");
         static readonly int Stance = Animator.StringToHash("Stance");
         static readonly int Moving = Animator.StringToHash("Moving");
@@ -63,7 +65,14 @@ namespace FFOne.Content
         static readonly int Side = Animator.StringToHash("Side");
         static readonly int Ready = Animator.StringToHash("Ready");
         static readonly int Airborne = Animator.StringToHash("Airborne");
+        static readonly int Motion = Animator.StringToHash("Motion");
+        static readonly int UpperMotion = Animator.StringToHash("UpperMotion");
         static readonly int PlayMotion = Animator.StringToHash("PlayMotion");
+        static readonly int PlayUpperMotion = Animator.StringToHash("PlayUpperMotion");
+        static readonly int RestartMotion = Animator.StringToHash("RestartMotion");
+        static readonly int RestartUpperMotion = Animator.StringToHash("RestartUpperMotion");
+        static readonly int TakeDamage = Animator.StringToHash("TakeDamage");
+        static readonly int ClearDamage = Animator.StringToHash("ClearDamage");
 
         public void Configure(string gender, int height, int body)
         {
@@ -78,9 +87,7 @@ namespace FFOne.Content
             if (!profile || !profile.Controller || !profile.Avatar)
                 throw new InvalidOperationException("Missing player animation profile, Animator Controller or Avatar. Check the published player profile references.");
             animator = GetComponent<Animator>();
-            spine = transform.Find("m/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 Spine") ??
-                transform.Find("w/Bip01/Bip01 NonAccum/Bip01 Pelvis/Bip01 Spine");
-            standingHips.Clear();
+            rangedAttack = false;
             animator.runtimeAnimatorController = profile.Controller;
             animator.avatar = profile.Avatar;
             animator.applyRootMotion = false;
@@ -101,6 +108,7 @@ namespace FFOne.Content
             }
             animator.Rebind();
             damageLayer = animator.GetLayerIndex(DamageLayer);
+            walkingShotLayer = animator.GetLayerIndex(WalkingShotLayer);
             combatWalkLayer = animator.GetLayerIndex(CombatWalkLayer);
             SetBodyShape(height, body);
             animator.Update(0);
@@ -113,8 +121,8 @@ namespace FFOne.Content
 
         public void SetBodyShape(int height, int body)
         {
-            animator.SetFloat("Height", 1 - Mathf.Clamp(height, 0, 4) / 4f);
-            animator.SetFloat("BodyShape", Mathf.Clamp(body, 0, 2) / 2f);
+            animator.SetFloat(Height, 1 - Mathf.Clamp(height, 0, 4) / 4f);
+            animator.SetFloat(BodyShape, Mathf.Clamp(body, 0, 2) / 2f);
         }
 
         public bool Supports(string clip) => ids.ContainsKey(clip);
@@ -122,8 +130,16 @@ namespace FFOne.Content
             standingStates.Contains(animator.GetCurrentAnimatorStateInfo(0).shortNameHash)
             ? animator.GetCurrentAnimatorStateInfo(0).shortNameHash : 0;
         internal bool IsDying => BaseIs("die") || BaseIs("death");
-        internal bool CanPlantFeet => StandingState != 0 || BaseIs("walk") ||
-            animator.GetBool(Locomotion) && !animator.GetBool(Airborne) && animator.GetInteger(Stance) < 6;
+        internal bool CanPlantFeet(bool standing, bool moving, bool requireSlope = true)
+        {
+            if (!animator || animator.IsInTransition(0)) return false;
+            // A dash or a suspended motor can skip UpdateLocomotion while the walk clip keeps playing.
+            if (requireSlope && slopeStepFrame != Time.frameCount) moving = false;
+            if (!animator.GetBool(Locomotion))
+                return standing && StandingState != 0 || moving && BaseIs("walk");
+            if (animator.GetBool(Airborne) || animator.GetInteger(Stance) >= 6) return false;
+            return animator.GetBool(Moving) ? moving : standing;
+        }
         public float Duration(string clip) => clips.TryGetValue(clip, out var value) ? value.length : 0;
         public static bool IsDirectionalPose(string clip) => clip.EndsWith("turnleft", StringComparison.Ordinal)
             || clip.EndsWith("turnright", StringComparison.Ordinal);
@@ -143,15 +159,16 @@ namespace FFOne.Content
             bool left = forward < 0 ? side > 0 : side < 0;
             leftTurn = Mathf.MoveTowards(leftTurn, left ? amount : 0, Mathf.Max(0, delta) * 2);
             rightTurn = Mathf.MoveTowards(rightTurn, left ? 0 : amount, Mathf.Max(0, delta) * 2);
-            animator.SetFloat("LeftTurn", leftTurn);
-            animator.SetFloat("RightTurn", rightTurn);
+            animator.SetFloat(LeftTurn, leftTurn);
+            animator.SetFloat(RightTurn, rightTurn);
         }
 
         public void UpdateLocomotion(float side, float forward, bool grounded, bool launched, bool armed, float delta)
             => UpdateLocomotion(side, forward, grounded, launched, armed ? "rifle" : "", false, delta);
 
         public void UpdateLocomotion(float side, float forward, bool grounded, bool launched, string prefix, bool ready,
-            float delta, float vertical = float.NegativeInfinity, bool inWater = false, bool walking = false)
+            float delta, float vertical = float.NegativeInfinity, bool inWater = false, bool walking = false,
+            bool slopeAdjusted = false)
         {
             // A shallow edge only becomes a fall after the motor passes half gravity.
             bool airborne = launched || !grounded && (animator.GetBool(Airborne) || vertical < -NativePlayerMotor.Gravity * .5f);
@@ -161,6 +178,7 @@ namespace FFOne.Content
             swimmingLast = swimming;
             var (x, z) = World.WorldCoordinates.PoseAxes(side, forward);
             bool step = walking && grounded && !launched && !swimming && (x != 0 || z != 0);
+            slopeStepFrame = step && slopeAdjusted ? Time.frameCount : -1;
             if (step && !ready && Play("walk"))
             {
                 // The turn poses counter-rotate the spine and head over the stride.
@@ -168,13 +186,14 @@ namespace FFOne.Content
                 SetMovementDirection(z < 0 ? 0 : x, z, delta);
                 return;
             }
-            // Keep the weapon-specific run and its attack overlays. Only replace the legs.
+            // Walking Shot is synchronized with Upper Body. Combat Walk runs
+            // after it so the legs keep their phase throughout the recoil.
             if (combatWalkLayer >= 0)
             {
                 if (step && ready) animator.SetFloat(WalkDirection, z < 0 ? -1 : 1);
                 float weight = Mathf.MoveTowards(animator.GetLayerWeight(combatWalkLayer), step && ready ? 1 : 0,
                     Mathf.Max(0, delta) * 10);
-                animator.SetLayerWeight(combatWalkLayer, airborne || swimming ? 0 : weight);
+                SetCombatWalkWeight(airborne || swimming ? 0 : weight);
             }
             int stance = swimming ? Swimming : Math.Max(0, Array.IndexOf(Stances, prefix));
             bool enter = animator.GetInteger(Stance) != stance;
@@ -209,9 +228,25 @@ namespace FFOne.Content
             else SetMovementDirection(x, z, delta);
         }
 
+        void SetCombatWalkWeight(float weight)
+        {
+            if (combatWalkLayer < 0) return;
+            animator.SetLayerWeight(combatWalkLayer, weight);
+            if (walkingShotLayer >= 0)
+                animator.SetLayerWeight(walkingShotLayer, rangedAttack ? weight * animator.GetLayerWeight(1) : 0);
+        }
+
+        void SetUpperWeight(float weight)
+        {
+            animator.SetLayerWeight(1, weight);
+            if (walkingShotLayer >= 0 && combatWalkLayer >= 0)
+                animator.SetLayerWeight(walkingShotLayer, rangedAttack ? weight * animator.GetLayerWeight(combatWalkLayer) : 0);
+        }
+
         internal void ResetLocomotion()
         {
-            if (combatWalkLayer >= 0) animator.SetLayerWeight(combatWalkLayer, 0);
+            slopeStepFrame = -1;
+            SetCombatWalkWeight(0);
             swimmingLast = null;
             if (animator.GetBool(Locomotion)) animator.ResetTrigger(PlayMotion);
             animator.SetBool(Locomotion, false);
@@ -225,15 +260,16 @@ namespace FFOne.Content
             if (!animator || animator.layerCount < 2) return;
             if (damageLayer >= 0)
             {
-                animator.ResetTrigger("TakeDamage");
-                animator.SetTrigger("ClearDamage");
+                animator.ResetTrigger(TakeDamage);
+                animator.SetTrigger(ClearDamage);
             }
             pendingFrames[1] = -1;
-            animator.ResetTrigger("PlayUpperMotion");
-            animator.SetInteger("UpperMotion", -1);
-            animator.SetTrigger("RestartUpperMotion");
+            animator.ResetTrigger(PlayUpperMotion);
+            animator.SetInteger(UpperMotion, -1);
+            animator.SetTrigger(RestartUpperMotion);
             animator.Update(0);
-            animator.SetLayerWeight(1, 0);
+            rangedAttack = false;
+            SetUpperWeight(0);
             if (damageLayer >= 0) animator.SetLayerWeight(damageLayer, 0);
         }
 
@@ -273,7 +309,7 @@ namespace FFOne.Content
                 if (!animator.GetCurrentAnimatorStateInfo(damageLayer).IsName(DamageLayer + "." + DamageClip))
                 {
                     animator.SetLayerWeight(damageLayer, 1);
-                    animator.SetTrigger("TakeDamage");
+                    animator.SetTrigger(TakeDamage);
                 }
                 return true;
             }
@@ -281,9 +317,11 @@ namespace FFOne.Content
             int hash = UnityEngine.Animator.StringToHash(clip);
             if ((layer == 1 && (restart || attackState != hash)) || clip is "death" or "die" or "stun")
                 EndWeaponAttack();
-            if (layer == 0)
+            if (layer == 1)
+                rangedAttack = clip is "rifleattack1upper" or "pistolattack1upper" or "rocketattack1upper" or "bombattack1upper";
+            else
             {
-                if (combatWalkLayer >= 0) animator.SetLayerWeight(combatWalkLayer, 0);
+                SetCombatWalkWeight(0);
                 animator.SetBool(Locomotion, false);
                 animator.SetBool(Airborne, false);
                 animator.SetInteger(Stance, TurnStance(clip));
@@ -291,19 +329,26 @@ namespace FFOne.Content
                     && !clip.EndsWith("stand1", StringComparison.Ordinal) && !clip.EndsWith("ready", StringComparison.Ordinal))
                     SetMovementDirection(0, 0, 1);
             }
-            string trigger = layer == 0 ? "PlayMotion" : "PlayUpperMotion";
+            int trigger = layer == 0 ? PlayMotion : PlayUpperMotion;
+            int motion = layer == 0 ? Motion : UpperMotion;
             if (restart)
             {
-                if (layer == 1) animator.SetLayerWeight(1, 1);
+                // AvatarAttack enters the running shot with a 0.15 s crossfade.
+                // A burst must retrigger immediately, even during that first fade.
+                bool blendEntry = layer == 1 && rangedAttack && animator.GetBool(Locomotion) &&
+                    animator.GetBool(Moving) && !animator.GetBool(Airborne) &&
+                    (combatWalkLayer < 0 || animator.GetLayerWeight(combatWalkLayer) == 0) &&
+                    !animator.IsInTransition(1) && animator.GetCurrentAnimatorStateInfo(1).IsName(UpperLayer + ".Empty");
+                if (layer == 1 && !blendEntry) SetUpperWeight(1);
                 animator.ResetTrigger(trigger);
-                animator.SetInteger(layer == 0 ? "Motion" : "UpperMotion", id);
-                animator.SetTrigger(layer == 0 ? "RestartMotion" : "RestartUpperMotion");
+                animator.SetInteger(motion, id);
+                int restartTrigger = layer == 0 ? RestartMotion : RestartUpperMotion;
+                animator.SetTrigger(blendEntry ? trigger : restartTrigger);
                 animator.Update(0);
                 pendingFrames[layer] = -1;
                 if (layer == 1 && clip.EndsWith("attack1upper", StringComparison.Ordinal))
                 {
                     attackState = hash;
-                    rangedAttack = clip != "stickattack1upper" && PrepareStandingShot(clip);
                     attackLength = Duration(clip);
                     attackSoundAt = WeaponSoundTime(clip, female);
                     if (bladeTip && bladeBase && clip == "stickattack1upper") swordTrail.Start(bladeTip, bladeBase);
@@ -319,70 +364,11 @@ namespace FFOne.Content
                 pendingFrames[layer] = -1;
                 return true;
             }
-            animator.SetInteger(layer == 0 ? "Motion" : "UpperMotion", id);
+            animator.SetInteger(motion, id);
             animator.SetTrigger(trigger);
             pendingStates[layer] = hash;
             pendingFrames[layer] = Time.frameCount;
             return true;
-        }
-
-        bool PrepareStandingShot(string attack)
-        {
-            if (!spine) return false;
-            if (standingHips.TryGetValue(attack, out activeHips)) return true;
-            if (!clips.TryGetValue(attack[..^"attack1upper".Length] + "ready", out var ready)) return false;
-            // Sample only the ancestry excluded by the upper-body mask. The
-            // animated arms, recoil, timings and additive damage remain live.
-            var sample = new GameObject("Standing shot reference");
-            try
-            {
-                Transform CopyPath(Transform source)
-                {
-                    if (source == transform) return sample.transform;
-                    var parent = CopyPath(source.parent);
-                    var copy = new GameObject(source.name).transform;
-                    copy.SetParent(parent, false);
-                    copy.SetLocalPositionAndRotation(source.localPosition, source.localRotation);
-                    copy.localScale = source.localScale;
-                    return copy;
-                }
-                var hips = CopyPath(spine.parent);
-                ready.SampleAnimation(sample, 0);
-                activeHips = new Pose(hips.position, hips.rotation);
-                standingHips.Add(attack, activeHips);
-                return true;
-            }
-            finally
-            {
-                if (Application.isPlaying) Destroy(sample);
-                else DestroyImmediate(sample);
-            }
-        }
-
-        void RestoreSpine()
-        {
-            if (correctedSpine && spine) spine.SetLocalPositionAndRotation(originalSpine.position, originalSpine.rotation);
-            correctedSpine = false;
-        }
-
-        void Update() => RestoreSpine();
-
-        void StabilizeShot()
-        {
-            bool firing = rangedAttack && animator.GetBool(Moving) && animator.GetBool(Locomotion) &&
-                !animator.GetBool(Airborne) && animator.GetInteger(Stance) is > 0 and < 6;
-            aimWeight = Mathf.MoveTowards(aimWeight, firing ? 1 : 0, Time.deltaTime * 12);
-            if (!spine || aimWeight <= 0) return;
-            originalSpine = new Pose(spine.localPosition, spine.localRotation);
-            correctedSpine = true;
-            var hips = spine.parent;
-            var delta = transform.rotation * activeHips.rotation * Quaternion.Inverse(hips.rotation);
-            // Keep the stride below the waist. Limit the vertical correction
-            // for height/shape poses that differ from the reference clip.
-            var lift = Mathf.Clamp(transform.TransformPoint(activeHips.position).y - hips.position.y, -.075f, .075f);
-            var target = hips.position + Vector3.up * lift + delta * (spine.position - hips.position);
-            spine.SetPositionAndRotation(Vector3.Lerp(spine.position, target, aimWeight),
-                Quaternion.Slerp(spine.rotation, delta * spine.rotation, aimWeight));
         }
 
         void LateUpdate()
@@ -390,7 +376,6 @@ namespace FFOne.Content
             if (!animator || animator.layerCount < 2) return;
             TickMotionSound();
             TickWeaponAttack();
-            StabilizeShot();
             if (damageLayer >= 0)
             {
                 float weight = animator.GetCurrentAnimatorStateInfo(damageLayer).IsName(DamageLayer + ".Empty") ? 0 : 1;
@@ -406,10 +391,10 @@ namespace FFOne.Content
             {
                 bool enteringEmpty = animator.GetNextAnimatorStateInfo(1).fullPathHash == emptyHash;
                 float progress = Mathf.Clamp01(animator.GetAnimatorTransitionInfo(1).normalizedTime);
-                animator.SetLayerWeight(1, enteringEmpty ? 1 - progress : empty ? progress : 1);
+                SetUpperWeight(enteringEmpty ? 1 - progress : empty ? progress : 1);
             }
-            else if (!empty) animator.SetLayerWeight(1, 1);
-            else if (pendingFrames[1] != Time.frameCount) animator.SetLayerWeight(1, 0);
+            else if (!empty) SetUpperWeight(1);
+            else if (pendingFrames[1] != Time.frameCount) SetUpperWeight(0);
         }
         internal void BindWeaponTrail(NativeAvatarPreview owner, int weaponType)
         {
@@ -478,15 +463,13 @@ namespace FFOne.Content
         void EndWeaponAttack()
         {
             attackState = 0;
-            rangedAttack = false;
             attackSound = null;
             swordTrail?.Stop();
         }
 
         void OnDisable()
         {
-            RestoreSpine();
-            aimWeight = 0;
+            slopeStepFrame = -1;
             EndWeaponAttack();
         }
         void OnDestroy() => swordTrail?.Dispose();

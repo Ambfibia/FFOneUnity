@@ -16,8 +16,8 @@ namespace FFOne.Editor
 
         public static void RepairActorDefinitions()
         {
-            var content = ContentAssets.Load<TutorialContent>("Tutorial/Content")
-                ?? throw new InvalidDataException("Tutorial content is missing; no authored content replaced.");
+            var content = ContentAssets.Load<TutorialContent>("Tutorial/Content");
+            if (!content) throw new InvalidDataException("Tutorial content is missing; no authored content replaced.");
             int changed = RefreshActorDefinitions(content, FFOne.Content.NativeData.Object("data/tables/xdt"));
             if (changed > 0) { EditorUtility.SetDirty(content); AssetDatabase.SaveAssetIfDirty(content); }
             Debug.Log($"FFOne tutorial actor definitions: {changed} repaired, {content.Actors.Length} verified against the accepted NPC table.");

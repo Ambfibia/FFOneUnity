@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FFOne.World;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace FFOne.UI
 {
@@ -20,6 +21,8 @@ namespace FFOne.UI
         IReadOnlyList<GuideMailEntry> guideMails = Array.Empty<GuideMailEntry>();
         readonly HashSet<int> announcedGuideMail = new();
         readonly HashSet<int> readGuideMail = new();
+        readonly Queue<int> pendingGuideMail = new();
+        readonly GameplayMissionCard guideMailNotice = new();
         string guideReceiptKey;
         bool UnreadGuideMail
         {
@@ -47,18 +50,64 @@ namespace FFOne.UI
             PlayerPrefs.Save();
         }
 
-        void AnnounceGuideLetter(int body)
-        {
-            if (!readGuideMail.Contains(body) && announcedGuideMail.Add(body)) guideMailPending = true;
-        }
         readonly Dictionary<int, WorldMissionDefinition> handInLetters = new();
-        bool guideMailPending;
 
-        void UpdateGuideMailNotices()
+        void UpdateGuideMailNotices(bool initial = false)
         {
             guideMails = BuildGuideMail();
+            // Restored unread letters still light the badge, but are not new deliveries.
             foreach (var mail in guideMails)
-                AnnounceGuideLetter(mail.BodyId);
+            {
+                if (!announcedGuideMail.Add(mail.BodyId) || initial || readGuideMail.Contains(mail.BodyId)) continue;
+                pendingGuideMail.Enqueue(mail.BodyId);
+            }
+        }
+
+        void TickGuideMailNotice(VisualElement parent, float delta, bool visible, VisualElement above, VisualElement below)
+        {
+            if (pendingGuideMail.Count == 0) return;
+            guideMailNotice.SetVisible(visible);
+            if (!visible) return;
+            while (pendingGuideMail.TryPeek(out int body))
+            {
+                // A letter can be read or withdrawn during an earlier call or journal entry.
+                int index = GuideLetterIndex(body);
+                if (index < 0 || readGuideMail.Contains(body))
+                {
+                    DismissGuideMailNotice();
+                    continue;
+                }
+                if (!guideMailNotice.Bound(language))
+                {
+                    var mail = guideMails[index];
+                    var portrait = FFWidgets.Texture(GameplayUiCatalog.Load().NpcPortrait(mail.Npc, language));
+                    bool arriving = !guideMailNotice.Visible;
+                    guideMailNotice.Bind(parent, language, mail.Sender, mail.Body,
+                        portrait ? portrait : FFWidgets.Texture(GameplayMinimap.Art + "new-mail"), mail: true);
+                    if (arriving) playSound?.Invoke("email_arrived");
+                }
+                if (guideMailNotice.Tick(delta, above, below)) DismissGuideMailNotice();
+                return;
+            }
+        }
+
+        int GuideLetterIndex(int body)
+        {
+            for (int i = 0; i < guideMails.Count; i++)
+                if (guideMails[i].BodyId == body) return i;
+            return -1;
+        }
+
+        void DismissGuideMailNotice()
+        {
+            pendingGuideMail.Dequeue();
+            guideMailNotice.Clear();
+        }
+
+        void ClearGuideMailNotices()
+        {
+            pendingGuideMail.Clear();
+            guideMailNotice.Clear();
         }
 
         void ReceiveMissionLetter(WorldMissionDefinition rule, GameplayMissionEdge edge, WorldMissionDialogue dialogue)
@@ -75,7 +124,6 @@ namespace FFOne.UI
                 UpdateGuideMailNotices();
                 RefreshMail();
             }
-            AnnounceGuideLetter(dialogue.MessageString);
         }
 
         IReadOnlyList<GuideMailEntry> BuildGuideMail() => GuideLetters(session.Snapshot, language, handInLetters);
@@ -159,6 +207,6 @@ namespace FFOne.UI
 
         // Panel_EmailList::.ctor0x06000a84 loads FieldRVA0x04002116:
         // [707,728,731,732,1171]. Guide identity and NPC identity remain separate.
-        static int GuideMailNpc(int guide) => guide switch { 1 => 707, 2 => 728, 3 => 731, 4 => 732, 5 => 1171, _ => 0 };
+        internal static int GuideMailNpc(int guide) => guide switch { 1 => 707, 2 => 728, 3 => 731, 4 => 732, 5 => 1171, _ => 0 };
     }
 }

@@ -88,9 +88,17 @@ namespace FFOne.UI
             character.userData = preview;
             character.RegisterCallback<AttachToPanelEvent>(_ =>
             {
-                if (!Application.isPlaying || preview.Stage) return;
+                // Detached window factories never receive a matching DetachFromPanelEvent.
+                if (preview.Stage || !Application.isPlaying && root != StationRoot) return;
                 preview.Stage = GameplayNanoRenderStage.CreateInventoryStage();
                 RefreshInventoryPresentation(root);
+#if UNITY_EDITOR
+                if (!Application.isPlaying)
+                    preview.EditorRender = character.schedule.Execute(() =>
+                    {
+                        if (preview.Stage) preview.Stage.RenderEditorFrame();
+                    }).Every(64);
+#endif
             });
             character.RegisterCallback<DetachFromPanelEvent>(_ =>
             {
@@ -104,22 +112,6 @@ namespace FFOne.UI
             FFWidgets.Hold(FFView.RequireClass<Button>(character, "inventory-turn-left"), seconds => InventoryRotationRequested?.Invoke(-seconds * 90));
             FFWidgets.Hold(FFView.RequireClass<Button>(character, "inventory-turn-right"), seconds => InventoryRotationRequested?.Invoke(seconds * 90));
         }
-
-#if UNITY_EDITOR
-        void EnableInventoryNanoPreviewInEditor(VisualElement root)
-        {
-            if (Application.isPlaying) return;
-            var character = FFView.RequireClass<VisualElement>(root, "inventory-character");
-            var preview = (InventoryPreview)character.userData;
-            if (preview.Stage) return;
-            preview.Stage = GameplayNanoRenderStage.CreateInventoryStage();
-            RefreshInventoryPresentation(root);
-            preview.EditorRender = character.schedule.Execute(() =>
-            {
-                if (preview.Stage) preview.Stage.RenderEditorFrame();
-            }).Every(64);
-        }
-#endif
 
         sealed class InventoryNanoSlot
         {

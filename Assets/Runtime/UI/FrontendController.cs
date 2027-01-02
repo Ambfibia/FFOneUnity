@@ -59,7 +59,13 @@ namespace FFOne.UI
         float characterScale = 1;
         string statusText = "";
         string connectionErrorServerKey;
-        string currentBackground = "future/CSFutureBG_";
+        const string DefaultBackground = "future/CSFutureBG_";
+        string currentBackground = DefaultBackground;
+
+        static string SelectionBackground(CharacterInfo character) => character == null
+            ? DefaultBackground : CharacterLocations.RosterLocation(character)?.Background ?? DefaultBackground;
+
+        static string SelectionFrame(string background, int frame) => "ui/en/character/selection/backgrounds/" + background + frame;
 
         void Awake()
         {
@@ -79,6 +85,7 @@ namespace FFOne.UI
             document.panelSettings.scale = 1;
             Root = new VisualElement { name = "ffone-frontend", focusable = true, tabIndex = -1 };
             Root.AddToClassList("frontend-root");
+            // Other components use this tree even when frontend input is disabled.
             document.RegisterUIReloadCallback(AttachRoot);
         }
 
@@ -87,7 +94,11 @@ namespace FFOne.UI
             GameplayInput.TrackGamepads();
             Root.RegisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
             Root.RegisterCallback<NavigationMoveEvent>(OnNavigationMove, TrickleDown.TrickleDown);
-            ApplyLatency(Application.isFocused);
+            Root.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
+            Root.RegisterCallback<GeometryChangedEvent>(OnRootGeometryChanged);
+            if (!frontendInitialized) return;
+            SetFrontendControlsEnabled(true);
+            Layout();
         }
 
         void OnDisable()
@@ -95,10 +106,29 @@ namespace FFOne.UI
             GameplayInput.StopTrackingGamepads();
             Root.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
             Root.UnregisterCallback<NavigationMoveEvent>(OnNavigationMove, TrickleDown.TrickleDown);
+            Root.UnregisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
+            Root.UnregisterCallback<GeometryChangedEvent>(OnRootGeometryChanged);
             ReleasePadFocus();
+            SetFrontendControlsEnabled(false);
             ClearLightBar();
             latency.Apply(0);
         }
+
+        void SetFrontendControlsEnabled(bool active)
+        {
+            loginRoot?.SetEnabled(active);
+            selectionRoot?.SetEnabled(active);
+            modal?.SetEnabled(active);
+            if (preferences == null) return;
+            if (active)
+            {
+                preferences.Changed += ApplyOptions;
+                ApplyOptions();
+            }
+            else preferences.Changed -= ApplyOptions;
+        }
+
+        void OnRootGeometryChanged(GeometryChangedEvent evt) => Layout();
 
         static void OnNavigationMove(NavigationMoveEvent evt)
         {
@@ -165,20 +195,49 @@ namespace FFOne.UI
         }
 
 #if UNITY_EDITOR || DEBUG
+        PanelSettings originalCaptureSettings;
         internal PanelSettings CreateCapturePanel(RenderTexture target, bool transparent = true)
         {
             if (!document || !document.panelSettings) throw new InvalidOperationException("Frontend has no runtime UI panel.");
+            if (!originalCaptureSettings) originalCaptureSettings = document.panelSettings;
             var panel = Instantiate(document.panelSettings);
-            panel.targetTexture = target;
-            if (transparent)
+            try
             {
-                panel.clearColor = true;
-                panel.colorClearValue = Color.clear;
+                panel.targetTexture = target;
+                if (transparent)
+                {
+                    panel.clearColor = true;
+                    panel.colorClearValue = Color.clear;
+                }
+                // PanelRenderer releases all remaining children when it replaces its container.
+                Root.RemoveFromHierarchy();
+                document.panelSettings = panel;
+                return panel;
             }
-            // PanelRenderer releases all remaining children when it replaces its container.
-            Root.RemoveFromHierarchy();
-            document.panelSettings = panel;
-            return panel;
+            catch
+            {
+                ReleaseCapturePanel(this, panel);
+                throw;
+            }
+        }
+
+        internal static void ReleaseCapturePanel(FrontendController frontend, PanelSettings panel)
+        {
+            if (!panel) return;
+            try
+            {
+                if (frontend && frontend.document && frontend.document.panelSettings == panel)
+                {
+                    if (frontend.Root is { resourcesReleased: false }) frontend.Root.RemoveFromHierarchy();
+                    frontend.document.panelSettings = frontend.originalCaptureSettings;
+                    frontend.originalCaptureSettings = null;
+                }
+            }
+            finally
+            {
+                panel.targetTexture = null;
+                UnityEngine.Rendering.CoreUtils.Destroy(panel);
+            }
         }
 #endif
 
@@ -220,8 +279,6 @@ namespace FFOne.UI
         void LateUpdate()
         {
             if (!frontendInitialized) return;
-            // All motors and platforms have moved. Resolve the view before billboards and HUD.
-            if (networkWorld && networkWorld.isActiveAndEnabled) networkWorld.ResolveCameraFrame();
             TickWorldFlow();
             PresentGameplayFrame();
         }
@@ -229,12 +286,12 @@ namespace FFOne.UI
         void OnDestroy()
         {
             selectionLoading?.Cancel(); selectionLoading?.Dispose(); selectionLoading = null;
-            if (preferences != null) preferences.Changed -= ApplyOptions;
             settings?.Dispose();
             DisposeWorldFlow();
             lifetime?.Cancel();
             lifetime?.Dispose();
             Session?.Dispose();
+            if (audio) Destroy(audio);
             if (document) document.UnregisterUIReloadCallback(AttachRoot);
             UnbindPanelContainer();
             Root?.RemoveFromHierarchy();
@@ -244,7 +301,7 @@ namespace FFOne.UI
 
         public void ShowLogin()
         {
-            audio?.SetMode(RetrobutionAudioController.Mode.Lobby);
+            ResumeSelectionMusic();
             selectionPresentationVersion++; selectionPreparing = false;
             selectionLoading?.Cancel(); selectionLoading?.Dispose(); selectionLoading = null;
             HideLoading();
@@ -309,11 +366,11 @@ namespace FFOne.UI
             }
             avatarName.text = SelectedCharacter?.DisplayName ?? "";
             avatarGroup.EnableInClassList("roster-avatar-empty", SelectedCharacter == null);
-            string background = SelectedCharacter == null ? "future/CSFutureBG_" : CharacterLocations.RosterLocation(SelectedCharacter)?.Background ?? "future/CSFutureBG_";
+            string background = SelectionBackground(SelectedCharacter);
             if (background != currentBackground)
             {
                 currentBackground = background;
-                for (int i = 0; i < backgrounds.Length; i++) backgrounds[i].image = FFWidgets.Texture("ui/en/character/selection/backgrounds/" + background + (i + 1));
+                for (int i = 0; i < backgrounds.Length; i++) backgrounds[i].image = FFWidgets.Texture(SelectionFrame(background, i + 1));
             }
             SetBusy(busy);
             RosterChanged?.Invoke(characters);
@@ -521,7 +578,7 @@ namespace FFOne.UI
 
         void OnKey(KeyDownEvent evt)
         {
-            if (settings?.Visible == true || worldMenu != null) return;
+            if (!frontendInitialized || settings?.Visible == true || worldMenu != null) return;
             if (modal != null)
             {
                 if (evt.keyCode == KeyCode.Escape) { CloseModal(); evt.StopPropagation(); }

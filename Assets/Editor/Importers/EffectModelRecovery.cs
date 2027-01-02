@@ -95,9 +95,10 @@ namespace FFOne.Editor
                 string prefabPath = $"{folder}/Prefabs/ES{id}.prefab";
                 if (File.Exists(modelPath) || File.Exists(prefabPath))
                     throw new IOException($"Review the existing unbound model for ES{id} before publishing.");
-                var model = ObjectFactory.CreateGameObject(scene, HideFlags.None, (string)root["m_Name"]);
+                var model = new GameObject((string)root["m_Name"]);
                 try
                 {
+                    SceneManager.MoveGameObjectToScene(model, scene);
                     Populate(root, model);
                     if (meshes.Count == 0 || !model.GetComponentInChildren<MeshRenderer>())
                         throw new InvalidDataException($"ES{id} has no drawable mesh.");
@@ -173,7 +174,7 @@ namespace FFOne.Editor
                 foreach (var child in tr["m_Children"])
                 {
                     var node = Resolve(Resolve(child)["m_GameObject"]);
-                    var item = ObjectFactory.CreateGameObject(instance.scene, HideFlags.None, (string)node["m_Name"]);
+                    var item = new GameObject((string)node["m_Name"]);
                     item.transform.SetParent(instance.transform, false);
                     Populate(node, item);
                 }
@@ -188,15 +189,13 @@ namespace FFOne.Editor
                 var data = Resolve(pointer);
                 var settings = data["m_TextureSettings"];
                 texture = new Texture2D((int)data["m_Width"], (int)data["m_Height"],
-                    (TextureFormat)(int)data["m_TextureFormat"], (bool)data["m_MipMap"], false)
-                {
-                    name = (string)data["m_Name"],
-                    wrapMode = (TextureWrapMode)(int)settings["m_WrapMode"],
-                    filterMode = (FilterMode)(int)settings["m_FilterMode"],
-                    anisoLevel = (int)settings["m_Aniso"],
-                    mipMapBias = (float)settings["m_MipBias"]
-                };
+                    (TextureFormat)(int)data["m_TextureFormat"], (bool)data["m_MipMap"], false);
                 textures.Add(key, texture);
+                texture.name = (string)data["m_Name"];
+                texture.wrapMode = (TextureWrapMode)(int)settings["m_WrapMode"];
+                texture.filterMode = (FilterMode)(int)settings["m_FilterMode"];
+                texture.anisoLevel = (int)settings["m_Aniso"];
+                texture.mipMapBias = (float)settings["m_MipBias"];
                 texture.LoadRawTextureData(Convert.FromBase64String((string)data["image data"]["base64"]));
                 texture.Apply(false, true);
                 return texture;
@@ -213,16 +212,14 @@ namespace FFOne.Editor
                 var blend = Regex.Match(source, @"\bBlend\s+(\w+)\s+(\w+)");
                 var queue = Regex.Match(source, @"Transparent([+-]\d+)?");
                 if (!queue.Success || !blend.Success) throw new InvalidDataException((string)data["m_Name"]);
-                var material = new Material(shader)
-                {
-                    name = (string)data["m_Name"],
-                    mainTexture = Texture(env["m_Texture"]),
-                    mainTextureScale = Vector(env["m_Scale"]),
-                    mainTextureOffset = Vector(env["m_Offset"]),
-                    enableInstancing = true,
-                    renderQueue = (int)RenderQueue.Transparent + (queue.Groups[1].Success ? int.Parse(queue.Groups[1].Value) : 0)
-                };
+                var material = new Material(shader);
                 materials.Add(id, material);
+                material.name = (string)data["m_Name"];
+                material.mainTexture = Texture(env["m_Texture"]);
+                material.mainTextureScale = Vector(env["m_Scale"]);
+                material.mainTextureOffset = Vector(env["m_Offset"]);
+                material.enableInstancing = true;
+                material.renderQueue = (int)RenderQueue.Transparent + (queue.Groups[1].Success ? int.Parse(queue.Groups[1].Value) : 0);
                 foreach (var pair in properties["m_Colors"])
                 {
                     string name = (string)pair[0]["name"];

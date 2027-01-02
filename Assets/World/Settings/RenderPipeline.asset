@@ -39,7 +39,9 @@ MonoBehaviour:
     upscalerName: FidelityFX Super Resolution 3
   - upscalerId: nvidia.dlss4
     upscalerName: Deep Learning Super Sampling 4
-  m_UpscalerOptions: []
+  m_UpscalerOptions:
+  - {fileID: 11400001}
+  - {fileID: 11400002}
   m_FsrOverrideSharpness: 0
   m_FsrSharpness: 0.92
   m_EnableLODCrossFade: 1
@@ -154,3 +156,33 @@ MonoBehaviour:
   m_Textures:
     blueNoise64LTex: {fileID: 2800000, guid: e3d24661c1e055f45a7560c033dbb837, type: 3}
     bayerMatrixTex: {fileID: 2800000, guid: f9ee4ed84c1d10c49aabb9b210b0fc44, type: 3}
+--- !u!114 &11400001
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3774dde6548aeb649bc201c8f0e598f6, type: 3}
+  m_Name: FSR3Options
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::FSR3Options
+  m_UpscalerId: amd.fsr3
+  m_ResolutionMode: 0
+  m_FSR3QualityMode: 1
+--- !u!114 &11400002
+MonoBehaviour:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dffd75c6cf5e26843be8893fada27a36, type: 3}
+  m_Name: DLSSOptions
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::DLSSOptions
+  m_UpscalerId: nvidia.dlss4
+  m_ResolutionMode: 0
+  m_DLSSQualityMode: 2

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using FFOne.Content;
 using FFOne.Network;
@@ -182,6 +183,37 @@ namespace FFOne.Tests
             Assert.DoesNotThrow(() => stage.Dispose());
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void EntryIconsMatchEquippedNanosAndActiveEffects(bool animated)
+        {
+            var catalog = GameplayUiCatalog.Load();
+            var state = GameplayUiState.Empty.WithNanos(new[]
+            {
+                new GameplayNanoState(1, 1, 1, 150),
+                new GameplayNanoState(2, 2, 2, 150),
+                new GameplayNanoState(64, 64, 1, 100)
+            }, new[] { 64, 0, 1 }, 0);
+            var expected = new HashSet<string> { catalog.SkillIcon(1), catalog.BuffIcon(1) };
+            if (!animated)
+            {
+                expected.Add(catalog.Nano(1).IconAddress);
+                expected.Add(catalog.Nano(64).IconAddress);
+            }
+            CollectionAssert.AreEquivalent(expected, GameplayHudController.EntryIcons(state, 1, animated));
+        }
+
+        [Test]
+        public void EntryIconsSkipMissingNanosAndUnknownPowers()
+        {
+            var state = GameplayUiState.Empty.WithNanos(new[]
+            {
+                new GameplayNanoState(1, 1, 1, 150),
+                new GameplayNanoState(64, 64, int.MaxValue, 100)
+            }, new[] { 0, 999, 64 });
+            Assert.That(GameplayHudController.EntryIcons(state, 0, true), Is.Empty);
+        }
+
         [Test]
         public void NanoCatalogRetainsSourceStyleStaminaAndSkillIconLinks()
         {
@@ -199,6 +231,20 @@ namespace FFOne.Tests
 
     public sealed class NanoStationPortraitTests
     {
+        [Test]
+        public void DetachedStationWindowDoesNotAllocatePreviewScenes()
+        {
+            using var ui = new GameplayUiController(new VisualElement(), GameplayUiValidationData.Session(), "en", null, null);
+            int before = UnityEditor.SceneManagement.EditorSceneManager.previewSceneCount;
+            ui.OpenNanoStation();
+            Assert.That(ui.Windows.Current, Is.EqualTo(GameplayWindow.Nanos));
+            Assert.IsTrue(ui.Windows.View.ClassListContains("inventory-at-nano-station"));
+            Assert.IsNull(ui.Windows.View.panel);
+            ui.Windows.Refresh();
+            ui.Windows.Close();
+            Assert.That(UnityEditor.SceneManagement.EditorSceneManager.previewSceneCount, Is.EqualTo(before));
+        }
+
         [UnityTest]
         public IEnumerator EquippedBenAppearsInTheStation()
         {

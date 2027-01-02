@@ -5,17 +5,19 @@ namespace FFOne.World
     internal readonly struct WorldDaylight
     {
         internal const float Sunrise = 6.5f, Sunset = 19.5f;
+        internal const float OverheadDimming = .3f;
+        internal static bool LampsOn(float hour) => hour < 9.5f || hour >= 21;
         static readonly float[] Hours = { 0, 12, 6, 3, 1, .5f, 1f / 6, 0 };
         internal readonly Vector3 Sun, Shadow;
         internal readonly float Night, Dimming;
         internal bool Day => Sun.y > 0;
         internal bool Active => Sun != Vector3.zero;
 
-        internal WorldDaylight(float hour, int refresh, float darkness)
+        internal WorldDaylight(float hour, int refresh)
         {
             Night = Mathf.SmoothStep(1, 0, Mathf.InverseLerp(6, 12, hour)) +
                 Mathf.SmoothStep(0, 1, Mathf.InverseLerp(18, 24, hour));
-            Dimming = Night * Mathf.Clamp01(darkness);
+            Dimming = Night * .9f;
             Sun = Direction(hour);
             Shadow = refresh switch
             {

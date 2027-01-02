@@ -45,7 +45,8 @@ namespace FFOne.World
         {
             Buffs = value ?? new BuffState();
             if (!Player) return;
-            playerBuffs = Player.GetComponent<NativeBuffPresentation>() ?? Player.gameObject.AddComponent<NativeBuffPresentation>();
+            if (!Player.TryGetComponent(out playerBuffs))
+                playerBuffs = Player.gameObject.AddComponent<NativeBuffPresentation>();
             RefreshBuffPresentation();
         }
 
@@ -74,7 +75,7 @@ namespace FFOne.World
         internal Vector3 AcceptBuffMotorStep(float forward, float delta)
         {
             if (!LocalReady || PersonalVehicleMounted || delta <= 0 || delta > .1f) throw new System.InvalidOperationException("Buff motor acceptance is not ready.");
-            var horizontal = HorizontalMovement(0, forward, delta); var before = Player.position;
+            var horizontal = HorizontalMovement(0, forward, delta, out _); var before = Player.position;
             motor.Move((horizontal + Vector3.down * .1f) * delta);
             Velocity = (Player.position - before) / delta; Stream.Anchor = Player.position;
             Moved?.Invoke(Player.position, yaw); UpdateCamera(); return horizontal;
@@ -85,7 +86,7 @@ namespace FFOne.World
                 throw new System.InvalidOperationException("Buff jump acceptance is not grounded and ready.");
             var before = Player.position; LaunchJump();
             avatar.PlayLocomotion("jumpstart", true);
-            motor.Move(Vector3.up * vertical * delta);
+            motor.Move(Vector3.up * (vertical * delta));
             Velocity = (Player.position - before) / delta; Stream.Anchor = Player.position;
             Moved?.Invoke(Player.position, yaw); UpdateCamera(); return Player.position - before;
         }

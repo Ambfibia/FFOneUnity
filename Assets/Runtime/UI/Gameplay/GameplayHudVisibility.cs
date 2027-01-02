@@ -16,7 +16,7 @@ namespace FFOne.UI
             public float Opacity { get; private set; }
             public bool Visible => Opacity > 0;
             public bool Enabled => automatic || Visible;
-            bool automatic;
+            bool automatic, loginReminder;
             float remaining;
 
             public HudVisibility(bool shown = true)
@@ -34,10 +34,24 @@ namespace FFOne.UI
                 if (!auto) Opacity = enabled ? 1 : 0;
             }
 
-            public void Reveal() => remaining = HudHoldSeconds;
+            public void Reveal()
+            {
+                loginReminder = false;
+                remaining = HudHoldSeconds;
+            }
+
+            public void ShowLoginReminder()
+            {
+                if (!automatic) return;
+                // The mentor's login call may overlap all five seconds.
+                loginReminder = true;
+                Opacity = 1;
+                remaining = 5f;
+            }
 
             public void Reset()
             {
+                loginReminder = false;
                 remaining = 0;
                 if (automatic) Opacity = 0;
             }
@@ -47,7 +61,7 @@ namespace FFOne.UI
                 if (!automatic) return false;
                 float before = Opacity;
                 float fading = delta;
-                if (!paused && remaining > 0)
+                if ((!paused || loginReminder) && remaining > 0)
                 {
                     fading = Mathf.Max(0, delta - remaining);
                     remaining = Mathf.Max(0, remaining - delta);

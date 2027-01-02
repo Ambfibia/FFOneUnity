@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FFOne.Content;
 using Unity.Profiling;
 using UnityEngine;
 
@@ -55,7 +56,7 @@ namespace FFOne.World
         readonly Dictionary<Transform, Group> models = new();
         readonly HashSet<Group> groups = new();
         readonly HashSet<Renderer> near = new();
-        readonly WorldMaterialState.CellMaterials materials = new();
+        WorldMaterialState.CellMaterials materials;
         Renderer[] pending = Array.Empty<Renderer>();
         int nextRenderer;
         internal bool Preparing => nextRenderer < pending.Length;
@@ -117,6 +118,8 @@ namespace FFOne.World
             models.Add(model, group);
             groups.Add(group);
             if (group.HasNearParts) near.UnionWith(renderers);
+            // The cell's renderers keep their filtered variants when the range policy is removed.
+            materials ??= new WorldMaterialState.CellMaterials(GeneratedRenderResources.For(gameObject));
             bool supported = WorldMaterialState.Prepare(group.Renderers, materials, stream);
             group.Unbounded = moving || !supported || (!group.HasNearParts && ReachesHorizon(model)) ||
                 model.GetComponentInChildren<Animation>(true) || model.GetComponentInChildren<Animator>(true);
@@ -216,8 +219,6 @@ namespace FFOne.World
             foreach (var group in groups)
                 if (group.Applied) ClearRange(group);
         }
-
-        void OnDestroy() => materials.Release();
 
         public static void MarkDynamic(Transform target) => PrepareModel(target, moving: true);
 
@@ -371,7 +372,7 @@ namespace FFOne.World
             code = (int)Mathf.Floor((value - minimum) / step); return true;
         }
         static Vector3 Abs(Vector3 value) => new(Mathf.Abs(value.x), Mathf.Abs(value.y), Mathf.Abs(value.z));
-        static void Accumulate(Vector3 minimum, Vector3 maximum, Matrix4x4 matrix, ref Vector3 aggregateMin, ref Vector3 aggregateMax)
+        internal static void Accumulate(Vector3 minimum, Vector3 maximum, Matrix4x4 matrix, ref Vector3 aggregateMin, ref Vector3 aggregateMax)
         {
             for (int i = 0; i < 8; i++)
             {

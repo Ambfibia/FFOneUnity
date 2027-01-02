@@ -52,8 +52,12 @@ namespace FFOne.Editor
 
         internal bool ChangedOnDisk() => timestamps.Any(pair => File.GetLastWriteTimeUtc(pair.Key) != pair.Value);
 
-        static NativeDataDocument Published(string path) =>
-            AssetDatabase.LoadAssetAtPath<NativeDataDocument>(path) ?? throw new FileNotFoundException(path);
+        static NativeDataDocument Published(string path)
+        {
+            var document = AssetDatabase.LoadAssetAtPath<NativeDataDocument>(path);
+            if (!document) throw new FileNotFoundException(path);
+            return document;
+        }
 
         public JObject Xdt(params string[] names)
         {
@@ -139,20 +143,34 @@ namespace FFOne.Editor
                     throw new IOException("Файл изменился в другом окне. Перечитайте данные — " + pair.Key);
         }
 
-        public void Save()
+        public void Save() => Save(false);
+
+        internal const string TranslationFile = "ToSer/FFOne_Localization.json";
+        internal void SaveTranslations() => Save(true);
+
+        void Save(bool exportTranslations)
         {
             AssertUnchanged();
             var files = new Dictionary<string, string>();
             var native = new Dictionary<string, string>();
+            if (exportTranslations)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(TranslationFile));
+                files[TranslationFile] = JsonConvert.SerializeObject(new { en = Language("en"), ru = Language("ru") });
+            }
             var changes = new JObject();
             foreach (var property in sections.Properties())
                 if (sectionSnapshots[property.Name] != property.Value.ToString(Formatting.None))
                     changes[property.Name] = property.Value;
             if (changes.Count > 0) StageTables(changes, files, native);
+            // Reuse each serialized document for comparison, publication and the next autosave.
+            var updated = new Dictionary<string, string>();
             foreach (var (path, data) in documents)
             {
-                if (snapshots[path] == data.ToString(Formatting.None)) continue;
-                if (assets.TryGetValue(path, out string asset)) native[asset] = data.ToString(Formatting.None);
+                string serialized = data.ToString(Formatting.None);
+                if (snapshots[path] == serialized) continue;
+                updated[path] = serialized;
+                if (assets.TryGetValue(path, out string asset)) native[asset] = serialized;
                 if (asset == path) continue;
                 string old = File.ReadAllText(path);
                 if (asset == null)
@@ -170,11 +188,12 @@ namespace FFOne.Editor
             Commit(files, native);
             foreach (string path in files.Keys.Concat(native.Keys))
             {
+                if (path == TranslationFile) continue; // An output, never a source of edits.
                 timestamps[path] = File.GetLastWriteTimeUtc(path);
                 fingerprints[path] = Fingerprint(path);
             }
             foreach (var key in changes.Properties()) sectionSnapshots[key.Name] = key.Value.ToString(Formatting.None);
-            foreach (var (path, data) in documents) snapshots[path] = data.ToString(Formatting.None);
+            foreach (var (path, data) in updated) snapshots[path] = data;
             if (native.Keys.Any(path => path.StartsWith("Assets/Data/Localization/"))) LocalizationCatalog.Reload();
         }
 
@@ -249,6 +268,12 @@ namespace FFOne.Editor
                 AssertUnchanged();
                 foreach (var path in files.Keys)
                 {
+                    if (path == TranslationFile && !File.Exists(path))
+                    {
+                        File.Move(path + suffix, path);
+                        backups.Push((path, null));
+                        continue;
+                    }
                     string backup = path + suffix + ".bak";
                     File.Replace(path + suffix, path, backup);
                     backups.Push((path, backup));
@@ -261,12 +286,14 @@ namespace FFOne.Editor
             }
             catch
             {
-                foreach (var (path, original) in backups) File.Replace(original, path, null);
+                foreach (var (path, original) in backups)
+                    if (original == null) File.Delete(path);
+                    else File.Replace(original, path, null);
                 foreach (var (asset, nodes) in saved) Publish(asset, nodes);
                 throw;
             }
             finally { foreach (var path in files.Keys) File.Delete(path + suffix); }
-            foreach (var (_, original) in backups) File.Delete(original);
+            foreach (var (_, original) in backups) if (original != null) File.Delete(original);
         }
 
         static void Publish(NativeDataDocument asset, NativeDataDocument.Node[] nodes)

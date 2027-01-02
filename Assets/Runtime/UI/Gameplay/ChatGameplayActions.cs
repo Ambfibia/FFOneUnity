@@ -48,6 +48,8 @@ namespace FFOne.UI
                 ApplyAdminMissionEdit(frame.Payload);
             if (frame.PacketType == ProtocolAdministration.NpcDialogueEdit)
                 ApplyAdminDialogue(frame.Payload);
+            if (frame.PacketType == ProtocolAdministration.Achievement)
+                ReceiveAchievement(frame.Payload);
             pendingChatReply?.Invoke(frame);
         }
 

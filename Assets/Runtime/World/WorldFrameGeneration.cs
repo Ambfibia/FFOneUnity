@@ -101,10 +101,19 @@ namespace FFOne.World
         {
             if (handle != null && handle.rt && handle.rt.IsCreated() &&
                 handle.rt.width == width && handle.rt.height == height) return false;
-            handle?.Release();
-            handle = RTHandles.Alloc(width, height, colorFormat: format, name: name);
-            pointer = handle.rt.GetNativeTexturePtr();
-            return true;
+            Release(ref handle, ref pointer);
+            var next = RTHandles.Alloc(width, height, colorFormat: format, name: name);
+            try
+            {
+                pointer = next.rt.GetNativeTexturePtr();
+                handle = next;
+                return true;
+            }
+            catch
+            {
+                next.Release();
+                throw;
+            }
         }
 
         public override void RecordRenderGraph(RenderGraph graph, ContextContainer context)
@@ -161,12 +170,19 @@ namespace FFOne.World
             });
         }
 
+        static void Release(ref RTHandle handle, ref IntPtr pointer)
+        {
+            handle?.Release();
+            handle = null;
+            pointer = IntPtr.Zero;
+        }
+
         public void Dispose()
         {
             if (Mode == 2) InputSystem.onBeforeUpdate -= PaceInput;
-            depth?.Release();
-            motion?.Release();
-            hudless?.Release();
+            Release(ref depth, ref depthPtr);
+            Release(ref motion, ref motionPtr);
+            Release(ref hudless, ref hudlessPtr);
             CoreUtils.Destroy(copy);
         }
     }

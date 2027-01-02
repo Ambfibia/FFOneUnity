@@ -11,6 +11,7 @@ namespace FFOne.World
         const float Duration = .32f;
         Volume volume;
         VolumeProfile profile;
+        GeneratedRenderResources resources;
         DamageOverlayVolume overlay;
         float started;
 
@@ -20,8 +21,9 @@ namespace FFOne.World
             pulse.volume = camera.gameObject.AddComponent<Volume>();
             pulse.volume.isGlobal = true;
             pulse.volume.weight = 0;
-            pulse.profile = pulse.volume.profile;
-            pulse.overlay = pulse.profile.Add<DamageOverlayVolume>(true);
+            pulse.resources = GeneratedRenderResources.For(camera.gameObject);
+            pulse.profile = pulse.resources.Own(pulse.volume.profile);
+            pulse.overlay = pulse.resources.Own(pulse.profile.Add<DamageOverlayVolume>(true));
             pulse.enabled = false;
             return pulse;
         }
@@ -49,8 +51,14 @@ namespace FFOne.World
 
         void OnDestroy()
         {
-            CoreUtils.Destroy(profile);
-            CoreUtils.Destroy(overlay);
+            if (volume)
+            {
+                volume.enabled = false;
+                CoreUtils.Destroy(volume);
+            }
+            if (!resources) return;
+            resources.Release(profile);
+            resources.Release(overlay);
         }
     }
 }

@@ -41,54 +41,65 @@ namespace FFOne.World
         public readonly int[] Targets;
         public ProjectileImpact(int mode, int slot, Vector3 position, int[] targets) { Mode = mode; Slot = slot; Position = position; Targets = targets; }
     }
-    // cnAvatarAttack draws a scrolling, additive strip in world space. Its last
-    // vertices meet at the first collision, so walls occlude the preview too.
+    // The scrolling, additive strip ends at the first collision.
     internal sealed class GrenadeAimArc : IDisposable
     {
         internal const int PointCount = 50;
         readonly LineRenderer line;
         readonly Material material;
-        readonly Texture2D texture;
 
         internal GrenadeAimArc(Transform parent)
         {
             var shader = ContentAssets.Load<Shader>("ffone/9313a38e461f5e448b11fa1f512b6a82");
             var source = ContentAssets.Load<Texture2D>("ui/en/gameplay/aiming/grenade-line");
             if (!shader || !source) throw new InvalidOperationException("Missing grenade arc shader or texture.");
+            line = new GameObject("Grenade arc").AddComponent<LineRenderer>();
+            var resources = GeneratedRenderResources.For(line.gameObject);
+            line.transform.SetParent(parent, false);
             // The published UI texture is clamped and has no CPU copy in the player.
-            texture = new Texture2D(source.width, source.height, source.format, source.mipmapCount, !source.isDataSRGB)
+            var texture = resources.Own(new Texture2D(source.width, source.height, source.format, source.mipmapCount, !source.isDataSRGB)
             {
                 name = "Grenade arc strip", filterMode = source.filterMode,
                 wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp
-            };
+            });
             texture.Apply(false, true);
             Graphics.CopyTexture(source, texture);
-            material = new Material(shader)
+            material = resources.Own(new Material(shader)
             {
-                name = "Grenade arc", mainTexture = texture, mainTextureScale = new Vector2(35, 1),
+                name = "Grenade arc", mainTexture = texture, mainTextureScale = new Vector2(3, 1),
                 renderQueue = (int)RenderQueue.Transparent
-            };
+            });
             material.SetVector("_Color", new Vector4(0, 0, 0, 1));
             material.SetVector("_Emission", new Vector4(.75f, .75f, .75f, 1));
             material.SetFloat("_SrcBlend", (float)BlendMode.One);
             material.SetFloat("_DstBlend", (float)BlendMode.One);
             material.SetFloat("_ZWrite", 0);
             material.SetFloat("_Cull", (float)CullMode.Off);
-            line = new GameObject("Grenade arc").AddComponent<LineRenderer>();
-            line.transform.SetParent(parent, false);
             line.sharedMaterial = material;
             line.shadowCastingMode = ShadowCastingMode.Off;
             line.receiveShadows = false;
-            line.positionCount = PointCount;
+            // Stretching the whole strip to fit each new hit moves every dash
+            // when the endpoint crosses a terrain seam. Keep three tiles per metre.
+            line.textureMode = LineTextureMode.Tile;
             line.useWorldSpace = true;
             line.startWidth = line.endWidth = .075f;
             line.startColor = new Color(1, 1, 1, .095f);
             line.endColor = Color.white;
         }
 
-        internal void Show(Vector3[] points)
+        internal static Vector3 SteadyDirection(Vector3 previous, Vector3 current, float delta)
+        {
+            // Only filter small variations in camera-relative aim. At 20 m the
+            // maximum deviation is 10 cm, half the grenade's collision radius.
+            const float tolerance = .005f;
+            if ((current - previous).sqrMagnitude > tolerance * tolerance) return current;
+            return Vector3.Lerp(previous, current, 1 - Mathf.Exp(-24 * delta)).normalized;
+        }
+
+        internal void Show(Vector3[] points, int count)
         {
             material.mainTextureOffset = new Vector2(-2.5f * Time.time, 0);
+            line.positionCount = count;
             line.SetPositions(points);
             line.enabled = true;
         }
@@ -97,9 +108,7 @@ namespace FFOne.World
 
         public void Dispose()
         {
-            if (line) UnityEngine.Object.Destroy(line.gameObject);
-            UnityEngine.Object.Destroy(material);
-            UnityEngine.Object.Destroy(texture);
+            if (line) CoreUtils.Destroy(line.gameObject);
         }
     }
 
@@ -108,10 +117,10 @@ namespace FFOne.World
         readonly Dictionary<(int player, int slot), NetworkProjectileMotor> projectiles = new();
         GrenadeAimArc grenadeArc;
 
-        internal void SetGrenadeAim(Vector3[] points)
+        internal void SetGrenadeAim(Vector3[] points, int count)
         {
-            if (points == null) grenadeArc?.Hide();
-            else (grenadeArc ??= new GrenadeAimArc(ownedRoot.transform)).Show(points);
+            if (count < 2) grenadeArc?.Hide();
+            else (grenadeArc ??= new GrenadeAimArc(ownedRoot.transform)).Show(points, count);
         }
 
         public event Action<ProjectileImpact> ProjectileImpacted;
@@ -124,7 +133,7 @@ namespace FFOne.World
             {
                 bool charged = battery > 0;
                 var bullet = weapon.Bullet(charged);
-                var muzzle = avatar?.FindWeaponLink(bullet?.FireLink);
+                var muzzle = avatar ? avatar.FindWeaponLink(bullet?.FireLink) : null;
                 var start = Player.position + Vector3.up * .8f;
                 bool hit = target || contact.HasValue && Vector3.Distance(start, contact.Value) <= weapon.Range;
                 Vector3 end = target ? contact ?? target.transform.position + Vector3.up * (target.Definition?.Height * .5f ?? .8f)
@@ -144,7 +153,10 @@ namespace FFOne.World
                         other.transform, point, View, gain, hit: true, flash: false);
                 }
             }
-            catch (Exception error) { Replicas?.ContentFailure("Weapon presentation " + weapon.Id + ": " + error.Message); }
+            catch (Exception error)
+            {
+                if (Replicas) Replicas.ContentFailure("Weapon presentation " + weapon.Id + ": " + error.Message);
+            }
         }
 
         internal void PresentFusionMatter(Vector3 source)
@@ -179,11 +191,14 @@ namespace FFOne.World
                 return;
             }
             if (projectiles.ContainsKey(key)) return; // own ACK and interest broadcast describe one projectile
-            var actor = owner == projectilePlayerId ? Player : Replicas.FindActor(WorldEntityKind.Player, owner)?.transform;
+            bool local = owner == projectilePlayerId;
+            var peer = !local && Replicas ? Replicas.FindActor(WorldEntityKind.Player, owner) : null;
+            if (!local && !peer) return;
+            var actor = local ? Player : peer.transform;
             if (!actor) return;
             var weapon = WorldWeaponCatalog.Load().Find(update.WeaponId);
             if (weapon == null || !weapon.Projectile) { ReportCombatContentFailure("Unknown accepted projectile weapon " + update.WeaponId); return; }
-            if (owner != projectilePlayerId) actor.GetComponent<NetworkEntityView>()?.Animate("attack1");
+            if (peer) peer.Animate("attack1");
             var bullet = WorldWeaponCatalog.Load().Bullet(update.Charged ? weapon.BoostedEffect : weapon.Effect);
             if (bullet == null) { ReportCombatContentFailure("Missing accepted bullet route for weapon " + weapon.Id); return; }
             var source = update.HasStart ? WorldCoordinates.FromServer(update.X, update.Y, update.Z) : actor.position + Vector3.up * .8f;
@@ -214,11 +229,10 @@ namespace FFOne.World
 
             try
             {
-                var peer = owner == projectilePlayerId ? null : Replicas.FindActor(WorldEntityKind.Player, owner);
                 var shooter = peer ? peer.Avatar : avatar;
-                var origin = shooter?.FindWeaponLink(bullet.FireLink);
+                var origin = shooter ? shooter.FindWeaponLink(bullet.FireLink) : null;
                 Vector3 muzzle = origin ? origin.position : source;
-                var equipment = peer?.Entity.Character?.Equipment;
+                var equipment = peer ? peer.Entity.Character?.Equipment : null;
                 int item = owner == projectilePlayerId ? equippedWeaponId
                     : equipment is { Length: > 0 } ? equipment[0].ItemId : 0;
                 // A grenade carries the family marker 1. A rocket carries its own item ID.
@@ -230,7 +244,10 @@ namespace FFOne.World
                     muzzle, volume, local: owner == projectilePlayerId, listener: Player);
                 NativeCombatEffect.PresentBullet(ownedRoot.transform, bullet, muzzle, target, View, volume, fly: false);
             }
-            catch (Exception failure) { Replicas?.ContentFailure("Weapon launch " + weapon.Id + ": " + failure.Message); }
+            catch (Exception failure)
+            {
+                if (Replicas) Replicas.ContentFailure("Weapon launch " + weapon.Id + ": " + failure.Message);
+            }
         }
         void ReportCombatContentFailure(string message) { error = "Native weapon effect: " + message; Debug.LogError(error); }
     }
@@ -239,9 +256,9 @@ namespace FFOne.World
     {
         const float GrenadeGravity = 9.8f;
         internal const float GrenadeCollisionRadius = .2f;
-        readonly RaycastHit[] traceHits = new RaycastHit[16];
+        readonly WorldCastBuffer traceHits = new();
         GameObject projectileModel;
-        List<Material> thrownMaterials;
+        GameObject thrownModel;
         WorldWeaponDefinition weapon; WorldBulletDefinition bullet; Camera viewCamera;
         Vector3 target, velocity; float age, volume; bool done; int mode; Action<Vector3> impact; Action<string> failure;
 #if UNITY_EDITOR || DEBUG
@@ -259,14 +276,15 @@ namespace FFOne.World
 
         internal void SetThrownModel(GameObject item)
         {
-            if (!item || !projectileModel || thrownMaterials != null) return;
+            if (!item || !projectileModel || thrownModel) return;
             // ES31 supplies the trail for all grenades. Its generic mesh has
             // different UVs, so take both geometry and paint from the hand.
             var copy = Instantiate(item, transform, false);
             var renderers = copy.GetComponentsInChildren<Renderer>(true);
-            if (renderers.Length == 0) { Destroy(copy); return; }
+            if (renderers.Length == 0) { CoreUtils.Destroy(copy); return; }
+            thrownModel = copy;
+            var resources = GeneratedRenderResources.For(copy);
             var bounds = renderers[0].bounds;
-            thrownMaterials = new List<Material>();
             foreach (var renderer in renderers)
             {
                 renderer.enabled = true;
@@ -274,7 +292,7 @@ namespace FFOne.World
                 // Changing equipment may release the original materials before impact.
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; ++i)
-                    if (materials[i]) thrownMaterials.Add(materials[i] = new Material(materials[i]));
+                    if (materials[i]) materials[i] = resources.Own(new Material(materials[i]));
                 renderer.sharedMaterials = materials;
                 bounds.Encapsulate(renderer.bounds);
             }
@@ -282,12 +300,6 @@ namespace FFOne.World
             projectileModel.SetActive(false);
         }
 
-        void OnDestroy()
-        {
-            if (thrownMaterials == null) return;
-            foreach (var material in thrownMaterials)
-                if (Application.isPlaying) Destroy(material); else DestroyImmediate(material);
-        }
         void Update()
         {
             if (done) return;
@@ -368,28 +380,19 @@ namespace FFOne.World
             return initial;
         }
 
-        internal static bool Trace(Vector3 start, Vector3 end, RaycastHit[] buffer, out RaycastHit nearest, float radius = 0)
+        internal static bool Trace(Vector3 start, Vector3 end, WorldCastBuffer buffer, out RaycastHit nearest, float radius = 0)
         {
             nearest = default;
             var step = end - start;
             float distance = step.magnitude;
             if (distance < .00001f) return false;
-            var ray = new Ray(start, step / distance);
-            const int layers = ~(1 << 31);
-            int count = radius > 0
-                ? Physics.SphereCastNonAlloc(ray, radius, buffer, distance, layers, QueryTriggerInteraction.Collide)
-                : Physics.RaycastNonAlloc(ray, buffer, distance, layers, QueryTriggerInteraction.Collide);
-            if (count == buffer.Length)
-            {
-                buffer = radius > 0
-                    ? Physics.SphereCastAll(ray, radius, distance, layers, QueryTriggerInteraction.Collide)
-                    : Physics.RaycastAll(ray, distance, layers, QueryTriggerInteraction.Collide);
-                count = buffer.Length;
-            }
+            var direction = step / distance;
+            var hits = radius > 0
+                ? buffer.Sphere(start, radius, direction, distance, QueryTriggerInteraction.Collide)
+                : buffer.Ray(new Ray(start, direction), distance, QueryTriggerInteraction.Collide);
             float closest = float.PositiveInfinity;
-            for (int i = 0; i < count; i++)
+            foreach (var hit in hits)
             {
-                var hit = buffer[i];
                 if (hit.distance >= closest || hit.collider.GetComponentInParent<CharacterController>()) continue;
                 var entity = hit.collider.GetComponentInParent<NetworkEntityView>();
                 if (entity && (entity.Entity.Kind == WorldEntityKind.Player || !entity.Hostile || entity.Entity.Hidden || entity.Entity.Hp <= 0)) continue;
@@ -438,7 +441,7 @@ namespace FFOne.World
             if (!Physics.Raycast(origin, Vector3.down, out var hit, height * 2 + 10, Physics.DefaultRaycastLayers,
                     QueryTriggerInteraction.Ignore)) return;
             var link = FindLink(actor, IdleSplash.FireLink);
-            var source = link ? link.position : actor.position + Vector3.up * height * .5f;
+            var source = link ? link.position : actor.position + Vector3.up * (height * .5f);
             // Keep the horizontal goo card above the same surface the ray just hit.
             PresentBullet(parent, IdleSplash, source, hit.point + hit.normal * .025f, view, 0);
         }

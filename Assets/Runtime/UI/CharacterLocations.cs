@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using FFOne.Content;
 using FFOne.Network;
@@ -13,6 +15,8 @@ namespace FFOne.UI
         {
             public Rect Bounds;
             public string District, Zone;
+            internal int Map;
+            internal (string Zone, string District, int Map) Key => (Zone, District, Map);
             public string Background => Zone switch {
                 "The Suburbs" => "suburbs/CSSuburbsBG_", "Downtown" => "downtown/CSDowntownBG_",
                 "The Wilds" => "wilds/CSWildsBG_", "The Darklands" => "darklands/CSDarklandsBG_",
@@ -117,6 +121,10 @@ namespace FFOne.UI
             Tile(7168, 512, "Goat's Junk Yard", "The Future"),
             Tile(5632, 0, "Tech Square", "The Future"),
         };
+        internal static IEnumerable<Location> Districts => Areas.GroupBy(area => area.Key).Select(group => group.First());
+        internal static bool InInteriorBlock(Vector3 position) =>
+            new Rect(6144, 6144, 2048, 2048).Contains(new Vector2(position.x, position.z));
+
         public static Location Resolve(int serverX, int serverY) => Resolve(new Vector2(serverX * .01f, serverY * .01f));
 
         internal static Location Resolve(Vector2 point)

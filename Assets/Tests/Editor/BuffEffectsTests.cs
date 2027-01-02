@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using FFOne.Content;
 using FFOne.Network;
 using FFOne.UI;
 using FFOne.World;
@@ -280,16 +281,129 @@ namespace FFOne.Tests
             Assert.That(ProtocolShiny.TryDecode(new ProtocolFrame(ProtocolShiny.Around, p), out var values), Is.True);
             Assert.That(values.Count, Is.EqualTo(1)); Assert.That(values[0].Id, Is.EqualTo(81)); Assert.That(values[0].Map, Is.EqualTo(149));
             Assert.That((values[0].X, values[0].Y, values[0].Z), Is.EqualTo((1000, 2000, 3000)));
-            Assert.True(GameplayUiController.TryShinyMarker(values[0], 149, Vector3.zero, 8, out var offset));
+            Assert.False(GameplayUiController.TryShinyMarker(values[0], 149, Vector3.zero, out _));
+            Assert.True(GameplayUiController.TryDetectorMarker(values[0], 149, Vector3.zero, 8, out var offset));
             Assert.AreEqual(new Vector2(10, -20) * (148f / 256), offset);
-            Assert.False(GameplayUiController.TryShinyMarker(values[0], 0, Vector3.zero, 8, out _));
-            Assert.False(GameplayUiController.TryShinyMarker(values[0], 149, new Vector3(138, 0, 20), 8, out _));
+            Assert.False(GameplayUiController.TryDetectorMarker(values[0], 149, new Vector3(138, 0, 20), 8, out _));
+            Assert.False(GameplayUiController.TryDetectorMarker(values[0], 0, Vector3.zero, 8, out _));
             var leave = new byte[4]; I(leave, 0, 81); ProtocolShiny.TryDecode(new ProtocolFrame(ProtocolShiny.Leave, leave), out values);
             Assert.That(values[0].Removed, Is.True); Assert.That(values[0].Id, Is.EqualTo(81));
-            Assert.False(GameplayUiController.TryShinyMarker(values[0], 0, Vector3.zero, 8, out _));
+            Assert.False(GameplayUiController.TryShinyMarker(values[0], 0, Vector3.zero, out _));
+            Assert.False(GameplayUiController.TryDetectorMarker(values[0], 0, Vector3.zero, 8, out _));
             I(p, 0, 2); Assert.Throws<ProtocolException>(() => ProtocolShiny.TryDecode(new ProtocolFrame(ProtocolShiny.Around, p), out _));
             var duplicate = new byte[52]; Buffer.BlockCopy(p, 0, duplicate, 0, 28); Buffer.BlockCopy(p, 4, duplicate, 28, 24);
             Assert.Throws<ProtocolException>(() => ProtocolShiny.TryDecode(new ProtocolFrame(ProtocolShiny.Around, duplicate), out _));
+        }
+
+        [Test]
+        public void WhiteCocoEggUsesTheAuthoredSkinnedMeshAndBilingualAdminEntry()
+        {
+            var definition = NativeWorldShinies.Find(141);
+            Assert.IsNotNull(definition);
+            Assert.IsTrue(definition.TreasureOnly);
+            Assert.AreEqual(NativeWorldShinies.Find(139).Resource, definition.Resource);
+            var prefab = NativeModelAssets.Load(definition.Resource);
+            Assert.IsNotNull(prefab);
+            var instance = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var renderer = instance.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                Assert.IsNotNull(renderer.sharedMesh);
+                Assert.IsNotNull(instance.GetComponent<WorldTrigger>());
+                var material = renderer.sharedMaterial;
+                var green = material.GetTexture("_MainTex");
+                Assert.AreEqual("shineni_d", green.name);
+                NativeWorldShinies.ApplyShell(instance, 141);
+                var shell = new MaterialPropertyBlock();
+                renderer.GetPropertyBlock(shell);
+                Assert.AreSame(Texture2D.whiteTexture, shell.GetTexture("_MainTex"));
+                Assert.AreSame(green, renderer.sharedMaterial.GetTexture("_MainTex"));
+                Assert.AreEqual(Color.white, instance.GetComponentInChildren<Light>(true).color);
+                Assert.AreNotEqual(Color.white, prefab.GetComponentInChildren<Light>(true).color);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+            var ru = new GameplayUiController.AdminNpcEntry(141, "ru");
+            var en = new GameplayUiController.AdminNpcEntry(141, "en");
+            Assert.AreEqual("Белое яйцо Коко", ru.Name);
+            Assert.AreEqual("White Coco's Egg", en.Name);
+            Assert.AreEqual(ru, GameplayUiController.SearchAdminNpcs(new[] { ru }, "white coco")[0]);
+            Assert.AreEqual(en, GameplayUiController.SearchAdminNpcs(new[] { en }, "белое коко")[0]);
+        }
+
+        [Test]
+        public void OnlyConfirmedPrivateCocoEggsReachTheCompassAndMinimapEdge()
+        {
+            var payload = ProtocolTravel.Words(81, 141, 149, 1000, 2000, 3000);
+            foreach (var type in new[] { ProtocolShiny.FindersSite, ProtocolShiny.Enter })
+            {
+                Assert.True(ProtocolShiny.TryDecode(new ProtocolFrame(type, payload), out var hidden));
+                Assert.False(GameplayUiController.TryShinyMarker(hidden[0], 149, Vector3.zero, out _));
+                Assert.False(GameplayUiController.TryDetectorMarker(hidden[0], 149, Vector3.zero, 8, out _));
+            }
+            Assert.True(ProtocolShiny.TryDecode(new ProtocolFrame(ProtocolShiny.New, payload), out var values));
+            Assert.True(GameplayUiController.TryShinyMarker(values[0], 149, Vector3.zero, out var delta));
+            Assert.AreEqual(new Vector2(10, -20) * (148f / 256), GameplayMinimap.Project(delta, 8));
+            Assert.False(GameplayUiController.TryShinyMarker(values[0], 0, Vector3.zero, out _));
+            Assert.True(GameplayUiController.TryShinyMarker(values[0], 149, new Vector3(160, 0, 20), out delta));
+            var marker = GameplayMinimap.Waypoint(GameplayMinimap.Project(delta, 8));
+            Assert.True(marker.edge);
+            Assert.AreEqual(65, marker.offset.magnitude, .001f);
+            Assert.False(GameplayUiController.TryShinyMarker(values[0], 149, new Vector3(160.01f, 0, 20), out _));
+            Assert.Throws<ProtocolException>(() => ProtocolShiny.TryDecode(
+                new ProtocolFrame(ProtocolShiny.FindersSite, new byte[23]), out _));
+            I(payload, 4, 140);
+            Assert.Throws<ProtocolException>(() => ProtocolShiny.TryDecode(
+                new ProtocolFrame(ProtocolShiny.FindersSite, payload), out _));
+        }
+
+        [Test]
+        public void FindersSiteNeedsDryGroundOpenSkyAndClearSpace()
+        {
+            var ground = new GameObject("Finders ground");
+            var obstacle = new GameObject("Finders obstacle");
+            var sample = new Vector3(-750, 3, -750);
+            int? Floor()
+            {
+                Physics.SyncTransforms();
+                return NativeWorldShinies.FindersFloor(Physics.defaultPhysicsScene, sample, null);
+            }
+            try
+            {
+                Assert.IsNull(Floor());
+                ground.transform.position = sample - Vector3.up * .5f;
+                ground.AddComponent<BoxCollider>().size = new Vector3(5, 1, 5);
+                Assert.AreEqual(300, Floor());
+                obstacle.transform.position = sample + Vector3.up * 10;
+                obstacle.AddComponent<BoxCollider>();
+                Assert.IsNull(Floor(), "cover");
+                obstacle.transform.position = sample + new Vector3(.7f, .8f, 0);
+                Assert.IsNull(Floor(), "side obstruction");
+                obstacle.SetActive(false);
+                ground.layer = SurfaceInfection.WaterLayer;
+                Assert.IsNull(Floor(), "liquid surface");
+                ground.layer = 0;
+                obstacle.transform.position = sample + Vector3.up;
+                obstacle.GetComponent<BoxCollider>().enabled = false;
+                var sea = obstacle.AddComponent<WaterVolume>();
+                obstacle.SetActive(true);
+                LifecycleTest.Invoke(sea, "OnEnable");
+                try
+                {
+                    Assert.IsNull(Floor(), "submerged");
+                }
+                finally
+                {
+                    LifecycleTest.Invoke(sea, "OnDisable");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(obstacle);
+                UnityEngine.Object.DestroyImmediate(ground);
+            }
         }
         [TestCase(154, 3)]
         [TestCase(155, 1)]

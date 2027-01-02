@@ -85,18 +85,26 @@ namespace FFOne.Network
 
     internal sealed class WorldClock
     {
-        const int MillisecondsPerMinute = 5_000;
+        const int UnitsPerMinute = 5_000;
         const int MinutesPerDay = 24 * 60;
-        int phase;
-        double rate = 1;
-        internal bool ControlsDaylight { get; private set; }
+        const int DayStart = 6 * 60, NightStart = 22 * 60;
+        const int DayMsPerMinute = 250, NightMsPerMinute = 7_500;
+        const int DayMs = (NightStart - DayStart) * DayMsPerMinute;
+        const int CycleMs = DayMs + (MinutesPerDay - NightStart + DayStart) * NightMsPerMinute;
+        readonly double cycleOffsetMs;
+        (int phase, double minutesPerSecond)? manualRate;
         readonly Stopwatch elapsed = Stopwatch.StartNew();
 
-        internal WorldClock(int millisecondsSinceMidnight)
+        internal WorldClock(int phase)
         {
-            if (millisecondsSinceMidnight < 0 || millisecondsSinceMidnight >= MinutesPerDay * MillisecondsPerMinute)
+            if (phase < 0 || phase >= MinutesPerDay * UnitsPerMinute)
                 throw new ProtocolException("World time is outside the day.");
-            phase = millisecondsSinceMidnight;
+
+            // The shard counts real time from 06:00, with midnight inside the night interval.
+            if (phase < DayStart * UnitsPerMinute) phase += MinutesPerDay * UnitsPerMinute;
+            cycleOffsetMs = phase < NightStart * UnitsPerMinute
+                ? (phase - DayStart * UnitsPerMinute) * (double)DayMsPerMinute / UnitsPerMinute
+                : DayMs + (phase - NightStart * UnitsPerMinute) * (double)NightMsPerMinute / UnitsPerMinute;
         }
 
         // Anchor at network receipt so load screens and timeScale do not pause the clock.
@@ -105,15 +113,13 @@ namespace FFOne.Network
             if (payload.Length != 8) throw new ProtocolException("Invalid world rate size.");
             int sample = Protocol0104.Read32(payload, 0);
             float minutes = BitConverter.Int32BitsToSingle(Protocol0104.Read32(payload, 4));
-            if (sample < 0 || sample >= MinutesPerDay * MillisecondsPerMinute ||
+            if (sample < 0 || sample >= MinutesPerDay * UnitsPerMinute ||
                 !float.IsFinite(minutes) || minutes < 0)
                 throw new ProtocolException("Invalid world rate.");
             lock (elapsed)
             {
-                phase = sample;
-                rate = (double)minutes * 5;
+                manualRate = (sample, minutes);
                 elapsed.Restart();
-                ControlsDaylight = true;
             }
         }
 
@@ -124,7 +130,16 @@ namespace FFOne.Network
             get { lock (elapsed) return MinutesAfter(elapsed.ElapsedMilliseconds); }
         }
         internal int MinuteAfter(long elapsedMilliseconds) => (int)MinutesAfter(elapsedMilliseconds);
-        double MinutesAfter(long ms) => (phase + ms * rate) / MillisecondsPerMinute % MinutesPerDay;
+        double MinutesAfter(long ms)
+        {
+            if (manualRate is { } rate)
+                return (rate.phase + ms * rate.minutesPerSecond * (UnitsPerMinute / 1000)) / UnitsPerMinute % MinutesPerDay;
+
+            double cycleMs = (cycleOffsetMs + ms % CycleMs) % CycleMs;
+            return cycleMs < DayMs
+                ? DayStart + cycleMs / DayMsPerMinute
+                : (NightStart + (cycleMs - DayMs) / NightMsPerMinute) % MinutesPerDay;
+        }
     }
 
     public sealed class WorldEntry

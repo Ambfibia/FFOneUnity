@@ -22,6 +22,7 @@ Shader "FFOne/NativeToon"
         _Comic("Comic surface", Float) = 1
         _Toon("Source toon alpha", Float) = 1
         _AnimatedAlpha("Animated opacity", Range(0,1)) = 1
+        [HideInInspector] _SelfLit("Self-lit surface", Float) = 0
         [HideInInspector] _ParticleCard("Unlit texture card", Float) = 0
         [HideInInspector] _ParticleTint("Texture card tint", Vector) = (.5,.5,.5,.5)
         [PerRendererData] _AvatarVisibility("Avatar visibility", Range(0,1)) = 1
@@ -29,6 +30,8 @@ Shader "FFOne/NativeToon"
         [HideInInspector] _SkirtTex("Projected skirt", 2D) = "white" {}
         [HideInInspector] _SkirtTint("Skirt palette correction", Vector) = (0,0,0,0)
         [PerRendererData] _FusionBoss("Fusion boss", Float) = 0
+        [PerRendererData] _FFOverhead("Overhead icon", Float) = 0
+        [PerRendererData] _RadarMark("Radar target", Float) = 0
         _FusionEffect("Animated Fusion surface", Float) = 0
         _Speed("Fusion scroll speed", Float) = 0
         _BumpMap("Fusion bubbles", 2D) = "black" {}
@@ -78,13 +81,15 @@ Shader "FFOne/NativeToon"
         half4 _RimColor, _FusionTint, _BubblesTint, _ElectricityTint;
         float _FusionEffect, _Speed, _FusionMatter, _AvatarVisibility, _Cutoff, _AnimatedAlpha, _ParticleCard;
         float4 _ParticleTint, _IrisTint, _BlinkBrow, _BlinkBand, _GarmentWaist;
-        float4 _SkirtTint;
+        float4 _SkirtTint, _SkirtRange;
+        float4x4 _WorldToSkirt;
         float _Outline, _Comic, _Toon, _InkRim, _FatFactor, _RimPower, _RimIntensity, _FixedFogMode, _DstBlend, _FFLateGlow;
-        float _ZWrite, _FusionBoss;
+        float _ZWrite, _FusionBoss, _RadarMark, _FFOverhead, _SelfLit;
         CBUFFER_END
         float4 _FFWorldFog;
-        struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; float3 skirt : TEXCOORD1; };
-        struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; float2 fusionUV : TEXCOORD4; float3 skirt : TEXCOORD5; };
+        float _FFOverheadDimming;
+        struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; };
+        struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float3 positionWS : TEXCOORD2; float4 primary : TEXCOORD3; float2 fusionUV : TEXCOORD4; };
         #include "StationMotion.hlsl"
         Varyings Vertex(Attributes input)
         {
@@ -104,7 +109,6 @@ Shader "FFOne/NativeToon"
             float ramp = clamp(ndotl + saturate(ndotl + (1 - dot(output.normalWS, view)) * dot(view, -light)), .01, .99);
             output.primary = float4(_Color.rgb * max(ndotl, 0) + _Emission.rgb + _AmbColor.rgb * (.2 * _AmbientEnabled), ramp);
             output.fusionUV = 0;
-            output.skirt = input.skirt;
             if (_FusionEffect > .5)
             {
                 // A normal is a direction. Camera translation must not scroll the glow.
@@ -138,6 +142,15 @@ Shader "FFOne/NativeToon"
             ApplyWaistDepth(output);
             return output;
         }
+        float4 VisibilityVertex(Attributes input) : SV_POSITION
+        {
+            // Use the same garment separation as the colour pass. The generic
+            // isometric mask's 1 cm tolerance alone cannot cover a raised waistband.
+            float4 positionCS = SurfaceVertex(input).positionCS;
+            positionCS.z += mul(UNITY_MATRIX_P, float4(0, 0, .01, 0)).z;
+            return positionCS;
+        }
+        half4 VisibilityFragment() : SV_Target { return 1; }
         Varyings OutlineVertex(Attributes input)
         {
             Varyings output = Vertex(input);
@@ -197,6 +210,42 @@ Shader "FFOne/NativeToon"
             }
             return color;
         }
+        #if defined(FFONE_SKIRT_PROJECTION)
+        StructuredBuffer<float4> _SkirtPanels;
+        bool ProjectSkirt(float3 positionWS, out float2 uv)
+        {
+            uv = 0;
+            float3 p = mul(_WorldToSkirt, float4(positionWS, 1)).xyz;
+            float radiusSquared = dot(p.xy, p.xy);
+            if (p.z < 0 || p.z > _SkirtRange.y || radiusSquared > _SkirtRange.w) return false;
+            // Only a protruding fragment crosses the fabric on the way to the
+            // axis. Test the actual hem instead of interpolating a vertex mask.
+            float3 ray = float3(-p.xy, 0);
+            float nearest = .65;
+            [loop] for (int i = 0; i < (int)_SkirtRange.x; i += 4)
+            {
+                float4 a = _SkirtPanels[i];
+                float4 b = _SkirtPanels[i + 1];
+                float3 c = _SkirtPanels[i + 2].xyz;
+                if (p.z < min(a.z, min(b.z, c.z)) || p.z > max(a.z, max(b.z, c.z))) continue;
+                float3 first = b.xyz - a.xyz;
+                float3 second = c - a.xyz;
+                float3 h = cross(ray, second);
+                float det = dot(first, h);
+                if (abs(det) < 1e-8) continue;
+                float3 offset = p - a.xyz;
+                float3 q = cross(offset, first);
+                float u = dot(offset, h) / det;
+                float v = dot(ray, q) / det;
+                float t = dot(second, q) / det;
+                if (u < 0 || v < 0 || u + v > 1 || t < 0 || t >= nearest) continue;
+                float4 bc = _SkirtPanels[i + 3];
+                uv = float2(a.w, b.w) * (1 - u - v) + bc.xy * u + bc.zw * v;
+                nearest = t;
+            }
+            return nearest < .65 && nearest * nearest * radiusSquared <= _SkirtRange.z;
+        }
+        #endif
         half4 ShadeSurface(Varyings input)
         {
             ApplyAvatarVisibility(input.positionCS.xy);
@@ -208,12 +257,11 @@ Shader "FFOne/NativeToon"
             half4 ramp = SAMPLE_TEXTURE2D(_ShaderMap, sampler_ShaderMap, float2(input.primary.w, 0.5));
             // FFOneClient legacy_model_base.wgsl: calculate cel bands in the encoded art palette.
             float3 encoded = LinearToSRGB(baseColor.rgb);
-            if (_SkirtTint.w > .5)
-            {
-                float2 clothUV = input.skirt.xy / max(input.skirt.z, .001);
-                float3 fabric = LinearToSRGB(SAMPLE_TEXTURE2D(_SkirtTex, sampler_MainTex, clothUV).rgb);
-                encoded = lerp(encoded, fabric * _SkirtTint.rgb, smoothstep(.08, .3, input.skirt.z));
-            }
+            #if defined(FFONE_SKIRT_PROJECTION)
+            float2 clothUV;
+            if (ProjectSkirt(input.positionWS, clothUV))
+                encoded = LinearToSRGB(SAMPLE_TEXTURE2D(_SkirtTex, sampler_MainTex, clothUV).rgb) * _SkirtTint.rgb;
+            #endif
             // The authored black and white variants differ only in the iris.
             // Interpolate in the same color space as the cel combiner.
             if (_IrisTint.a > .5)
@@ -283,10 +331,15 @@ Shader "FFOne/NativeToon"
                 color += _RimColor.rgb * pow(1 - saturate(facing), _RimPower) * _RimIntensity;
             }
             else color = encoded * input.primary.rgb * 2;
-            if (_ZWrite > .5 && _DstBlend != 1 && _ParticleCard < .5 && _FFLateGlow < .5)
+            if (_SelfLit < .5 && _FFOverhead < .5 && _ZWrite > .5 && _DstBlend != 1 && _ParticleCard < .5 && _FFLateGlow < .5)
                 color *= WorldShadowTint(input.positionWS);
-            // Shade face decals together with the body in caves. Keep additive FX luminous.
-            if (_ParticleCard < .5 && _DstBlend != 1 && _FFWorldDarkness.x > .5)
+            // Preserve a hint of cel shading without darkening the texture in caves or at night.
+            if (_SelfLit > .5)
+                color = lerp(color, encoded * _Color.rgb * 2, .75) * 1.12;
+            // Overhead markers use the speech palette instead of receiving world darkness twice.
+            else if (_FFOverhead > .5)
+                color = saturate(color) * (1 - _FFOverheadDimming);
+            else if (_ParticleCard < .5 && _DstBlend != 1 && _FFWorldDarkness.x > .5)
             {
                 // Character palettes already contain highlights. Keep their detail
                 // when the room uses extra exposure for dark scenery.
@@ -305,6 +358,12 @@ Shader "FFOne/NativeToon"
                 if (_DstBlend == 0 || _FFWorldDarkness.w > 0)
                     illumination += saturate(WorldLocalLight(input.positionWS, input.positionCS, normal, 0)) * .35;
                 color *= illumination;
+            }
+            if (_RadarMark > .5 && _ParticleCard < .5)
+            {
+                half pulse = .5h + .5h * sin(_Time.y * 5);
+                color.gb *= .82h - .42h * pulse;
+                color.r += .32h + .48h * pulse;
             }
             float alpha = _Toon > .5 ? saturate(baseColor.a * _Color.a * ramp.a * 2) : baseColor.a;
             alpha = saturate(alpha * _AnimatedAlpha * (_ParticleCard > .5 ? 2 : 1));
@@ -357,6 +416,8 @@ Shader "FFOne/NativeToon"
             HLSLPROGRAM
             #pragma vertex SurfaceVertex
             #pragma fragment Fragment
+            #pragma multi_compile_local_fragment _ FFONE_SKIRT_PROJECTION
+            #pragma target 4.5 FFONE_SKIRT_PROJECTION
             #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
@@ -385,6 +446,16 @@ Shader "FFOne/NativeToon"
             #pragma vertex ShadowVertex
             #pragma fragment ShadowFragment
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "PlayerVisibility"
+            Tags { "LightMode"="FFPlayerVisibility" }
+            ZWrite Off ZTest LEqual Cull Off ColorMask G
+            HLSLPROGRAM
+            #pragma vertex VisibilityVertex
+            #pragma fragment VisibilityFragment
             ENDHLSL
         }
     }

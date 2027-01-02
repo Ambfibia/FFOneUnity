@@ -28,8 +28,8 @@ namespace FFOne.Gameplay
             return count >= limit ? limit : null;
         }
 
-        internal static bool CanAbandon(WorldMissionDefinition rule, GameplayUiState state) =>
-            rule != null && rule.MissionType != WorldMissionDefinition.Nano &&
+        internal static bool CanAbandon(WorldMissionDefinition rule, GameplayUiState state, bool administrator = false) =>
+            rule != null && (rule.MissionType != WorldMissionDefinition.Nano || administrator) &&
             state.RunningQuests.Any(q => q.TaskId == rule.TaskId);
 
         internal static bool CanTurnIn(WorldMissionDefinition rule, int npcType, GameplayQuestState quest, GameplayUiState state)

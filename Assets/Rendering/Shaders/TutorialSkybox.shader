@@ -141,7 +141,10 @@ Shader "FFOne/TutorialSkybox"
         {
             float3 light = _CycleSun.w > .5 ? _CycleSun.xyz : _MainLightPosition.xyz;
             float alignment = dot(direction, light);
-            half daylight = (1 - _DistrictNight) * saturate(light.y * 10)
+            // The sun clears the horizon before the night palette lifts. Fade
+            // the disk, halo and lens reflections together as the sky brightens.
+            half visibility = 1 - smoothstep(.15, .375, _Night);
+            half daylight = visibility * (1 - _DistrictNight) * saturate(light.y * 10)
                 * saturate(Max3(_MainLightColor.r, _MainLightColor.g, _MainLightColor.b));
             half3 result = sky;
             UNITY_BRANCH if (alignment >= .90 && daylight > 0)

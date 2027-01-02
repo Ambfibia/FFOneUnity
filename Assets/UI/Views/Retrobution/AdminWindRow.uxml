@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement class="ff-admin-line ff-wind-row">
+    <ui:Label class="ff-wind-level" />
+    <ui:VisualElement class="ff-wind-track" picking-mode="Ignore">
+      <ui:VisualElement class="ff-wind-fill" picking-mode="Ignore" />
+    </ui:VisualElement>
+    <ui:TextField class="ff-input ff-wind-percent" max-length="8" />
+    <ui:Label text="%" class="ff-wind-unit" />
+  </ui:VisualElement>
+</ui:UXML>

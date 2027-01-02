@@ -33,6 +33,12 @@ half3 WorldLocalLight(float3 positionWS, float4 positionCS, half3 normalWS, half
     return WorldLocalLight(positionWS, positionCS, normalWS, wrap, incident);
 }
 
+half3 WorldSkyAttenuation()
+{
+    half3 tint = lerp(1, half3(.06h, .13h, .25h), _FFWorldDarkness.w);
+    return tint * tint;
+}
+
 // Keep the direct contribution of nearby lamps while fading the sky and sun.
 half3 WorldNightLight(half3 lit, half3 albedo, float3 positionWS, float4 positionCS, half3 normalWS)
 {
@@ -40,8 +46,7 @@ half3 WorldNightLight(half3 lit, half3 albedo, float3 positionWS, float4 positio
     UNITY_BRANCH if (_FFWorldDarkness.w > 0)
     {
         half3 lamp = WorldLocalLight(positionWS, positionCS, normalWS, .25h);
-        half3 tint = lerp(1, half3(.06h, .13h, .25h), _FFWorldDarkness.w);
-        result = lerp(albedo * saturate(lamp), lit, tint * tint);
+        result = lerp(albedo * saturate(lamp), lit, WorldSkyAttenuation());
     }
     return result;
 }

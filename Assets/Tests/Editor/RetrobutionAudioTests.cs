@@ -16,28 +16,59 @@ namespace FFOne.Tests
     {
         RetrobutionAudioCatalog Catalog() => new(NativeData.Object("data/audio/retrobution-world"));
 
+        static void AssertPlayableClip(string address)
+        {
+            var clip = ContentAssets.Load<AudioClip>(address);
+            Assert.IsTrue(clip, address);
+            Assert.That(clip.samples, Is.Positive, address);
+        }
+
         [Test]
         public void FutureBridgeEmittersBelongToTheirSupportingDeck()
         {
             var catalog = Catalog();
             const string address = "audio/sfx/environment/woodbridge";
-            Assert.That(ContentAssets.Load<AudioClip>(address)?.samples, Is.Positive);
-            // The six authored spans in map_11_01, map_12_02, map_13_02 and map_14_02.
-            foreach (var point in new[]
+            AssertPlayableClip(address);
+            var deck = new GameObject("Test span").AddComponent<BoxCollider>();
+            deck.size = Vector3.one * 2;
+            try
             {
-                new Vector3(6120, -57, 883), new Vector3(6492, -58, 1524),
-                new Vector3(6633, -55, 1166), new Vector3(6716, -53, 1003),
-                new Vector3(7161, -58, 1111), new Vector3(7303, -55, 983)
-            })
-            {
-                var deck = new Bounds(point, Vector3.one * 2);
-                Assert.AreEqual(address, catalog.WalkingSound(0, point, deck), point.ToString());
-                Assert.IsNull(catalog.WalkingSound(1, point, deck), "Instance");
-                deck.center += Vector3.down * 5;
-                Assert.IsNull(catalog.WalkingSound(0, deck.center, deck), "Passing underneath");
+                // The six authored spans in map_11_01, map_12_02, map_13_02 and map_14_02.
+                foreach (var point in new[]
+                {
+                    new Vector3(6120, -57, 883), new Vector3(6492, -58, 1524),
+                    new Vector3(6633, -55, 1166), new Vector3(6716, -53, 1003),
+                    new Vector3(7161, -58, 1111), new Vector3(7303, -55, 983)
+                })
+                {
+                    deck.center = point;
+                    Assert.AreEqual(address, catalog.WalkingSound(0, point, deck), point.ToString());
+                    Assert.IsNull(catalog.WalkingSound(1, point, deck), "Instance");
+                    deck.center += Vector3.down * 5;
+                    Assert.IsNull(catalog.WalkingSound(0, deck.center, deck), "Passing underneath");
+                }
+                var past = new Vector3(1242, -67, 6501);
+                deck.center = past;
+                Assert.IsNull(catalog.WalkingSound(0, past, deck));
             }
-            var past = new Vector3(1242, -67, 6501);
-            Assert.IsNull(catalog.WalkingSound(0, past, new Bounds(past, Vector3.one * 2)));
+            finally { Object.DestroyImmediate(deck.gameObject); }
+        }
+
+        [Test]
+        public void FutureSidewalkDoesNotPlayTheBridgeInsideItsBounds()
+        {
+            using var cell = new GroundingTestCell(EnvironmentWorldWorkspace.ScenePath("map_13_02"));
+            var root = new GameObject("Sidewalk");
+            try
+            {
+                cell.Present(root.AddComponent<WorldStreamer>());
+                var feet = WorldCoordinates.FromServer(672305, 111371, -5305);
+                var paving = Physics.RaycastAll(feet + Vector3.up, Vector3.down, 2)
+                    .Single(hit => hit.collider is MeshCollider).collider;
+                Assert.True(paving.bounds.Contains(new Vector3(6715.58f, -52.45f, 1034.25f)));
+                Assert.IsNull(Catalog().WalkingSound(0, feet, paving));
+            }
+            finally { Object.DestroyImmediate(root); }
         }
 
         [Test]
@@ -64,7 +95,7 @@ namespace FFOne.Tests
                     Assert.That(flags.HasFlag(CollisionFlags.Below), Is.True);
                     NativePlayerMotor.Contact(motor, stream, out var deck);
                     Assert.That(deck, Is.Not.Null, motor.transform.position.ToString());
-                    Assert.AreEqual(RetrobutionAudioCatalog.WoodBridge, catalog.WalkingSound(0, motor.transform.position, deck.bounds));
+                    Assert.AreEqual(RetrobutionAudioCatalog.WoodBridge, catalog.WalkingSound(0, motor.transform.position, deck));
                 }
                 Assert.That(motor.transform.position.x, Is.GreaterThan(6123));
             }
@@ -72,7 +103,7 @@ namespace FFOne.Tests
         }
 
         [UnityTest]
-        public IEnumerator BridgeLoopPlaysContinuouslyUntilWalkingStops()
+        public IEnumerator BridgeCreakFadesAndRespectsCooldown()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
                 UnityEditor.SceneManagement.NewSceneMode.Single);
@@ -95,6 +126,87 @@ namespace FFOne.Tests
             yield return new ExitPlayMode();
         }
 
+        [UnityTest]
+        public IEnumerator RemovingAudioControllerReleasesOnlyItsOwnSources()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var owner = new GameObject("Audio controller owner");
+            try
+            {
+                var other = new GameObject("Independent source").AddComponent<AudioSource>();
+                other.transform.SetParent(owner.transform, false);
+                var controller = owner.AddComponent<RetrobutionAudioController>();
+                var effects = controller.UiEffects;
+                controller.enabled = false;
+                controller.enabled = true;
+                Assert.That(controller.UiEffects, Is.SameAs(effects));
+                Object.Destroy(controller);
+                yield return null;
+                yield return null;
+                Assert.IsFalse(effects);
+                Assert.That(owner.GetComponentsInChildren<AudioSource>(true), Is.EqualTo(new[] { other }));
+                Assert.That(owner.transform.childCount, Is.EqualTo(1));
+            }
+            finally { Object.DestroyImmediate(owner); }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator RemovingTheAvatarLeavesUnrelatedAudioOnItsHost()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var host = new GameObject("Avatar audio");
+            try
+            {
+                var other = host.AddComponent<AudioSource>();
+                var avatar = host.AddComponent<NativeAvatarPreview>();
+                avatar.PlayNpcIdleSounds("applaud", "en", .1f, true);
+                Assert.That(host.GetComponents<AudioSource>(), Has.Length.EqualTo(2));
+                Object.Destroy(avatar);
+                yield return null;
+                yield return null;
+                Assert.That(host.GetComponents<AudioSource>(), Is.EqualTo(new[] { other }));
+            }
+            finally { Object.DestroyImmediate(host); }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator LosingTheSpeakerReleasesItsVoiceAndKeepsTheSourceForReuse()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                UnityEditor.SceneManagement.NewSceneMode.Single);
+            yield return new EnterPlayMode();
+            var owner = new GameObject("Voice playback");
+            try
+            {
+                owner.AddComponent<AudioListener>();
+                var audio = owner.AddComponent<RetrobutionAudioController>();
+                audio.SetMode(RetrobutionAudioController.Mode.Tutorial);
+                var speaker = new GameObject("Speaker");
+                speaker.transform.SetParent(owner.transform);
+                AudioSource source = null;
+                audio.NpcVoicePlayed += (_, _, playing) => source = playing;
+                var play = audio.PlayServiceVoice("Egger", "Farewell", "en", 1, audio.destroyCancellationToken,
+                    speaker.transform, "audio/voice/en/egger/farewell01");
+                while (!play.IsCompleted) yield return null;
+                play.GetAwaiter().GetResult();
+                Assert.IsTrue(source && source.clip);
+
+                Object.DestroyImmediate(speaker);
+                yield return null;
+                Assert.IsTrue(source);
+                Assert.IsFalse(source.clip);
+                Assert.IsFalse(source.isPlaying);
+            }
+            finally { Object.DestroyImmediate(owner); }
+            yield return new ExitPlayMode();
+        }
+
         [Test]
         public void SpeechAndNanoGainUsePlayerDistanceWithoutCameraMotion()
         {
@@ -111,7 +223,7 @@ namespace FFOne.Tests
         [Test]
         public void PotionSoundRequiresConfirmedUseOrPurchaseAndIgnoresSyncAndDrains()
         {
-            Assert.That(ContentAssets.Load<AudioClip>("audio/sfx/nano/nano_potion")?.samples, Is.Positive);
+            AssertPlayableClip("audio/sfx/nano/nano_potion");
             Assert.True(FrontendController.PlayNanoPotionFor(ProtocolGameplay.ChargeNano, 50, 0));
             Assert.False(FrontendController.PlayNanoPotionFor(ProtocolGameplay.ChargeNano, 50, 50));
             Assert.True(FrontendController.PlayNanoPotionFor(ProtocolServices.BatteryBought, 50, 150));
@@ -156,7 +268,7 @@ namespace FFOne.Tests
         [Test]
         public void OnlyDamageEggsLowerTheirPickupSoundForThePlayersReaction()
         {
-            Assert.That(ContentAssets.Load<AudioClip>("audio/sfx/ui/egg_pickup")?.samples, Is.Positive);
+            AssertPlayableClip("audio/sfx/ui/egg_pickup");
             Assert.That(RetrobutionAudioController.EggPickupScale(183), Is.EqualTo(.25f));
             Assert.That(RetrobutionAudioController.EggPickupScale(184), Is.EqualTo(.25f));
             foreach (int skill in new[] { 0, 150, 154, 155, 185 })
@@ -199,6 +311,28 @@ namespace FFOne.Tests
             Assert.That(catalog.Music[64].Address, Is.Null);
         }
 
+        [Test]
+        public void PokeyOaksSouthUsesSectorVMusicRightUpToTheDistrictBoundary()
+        {
+            var catalog = Catalog();
+            string Track(float x, float z) => catalog.Find(catalog.Music, new Vector2(x, z), false)?.Address;
+            var sector = Track(3840, 4352);
+            var creek = Track(4352, 3840);
+            Assert.AreEqual("audio/music/02_suburbia", sector);
+            Assert.AreEqual("audio/music/03_summerland", creek);
+            foreach (float x in new[] { 3584, 3840, 4095.99f })
+            {
+                foreach (float z in new[] { 3072, 3328, 3403.99f, 3404, 3583.99f })
+                {
+                    Assert.AreEqual("Pokey Oaks South", CharacterLocations.Resolve(new Vector2(x, z))?.District);
+                    Assert.AreEqual(sector, Track(x, z), $"x={x}, z={z}");
+                }
+                Assert.AreEqual(creek, Track(x, 3071.99f));
+            }
+            Assert.AreEqual(creek, Track(4096, 3328));
+            Assert.AreEqual("audio/music/01_future", Track(6400, 768));
+        }
+
         [TestCase(60, "City Point")]
         [TestCase(61, "City Station")]
         [TestCase(62, "Townsville Center")]
@@ -213,7 +347,7 @@ namespace FFOne.Tests
             Assert.That(selected, Is.SameAs(zone));
             const string track = "audio/music/05_midtown";
             Assert.That(RetrobutionAudioController.MusicAddress(selected, 0), Is.EqualTo(track));
-            Assert.That(ContentAssets.Load<AudioClip>(track)?.samples, Is.Positive);
+            AssertPlayableClip(track);
             Assert.That(zone.Delay, Is.EqualTo(45));
         }
 

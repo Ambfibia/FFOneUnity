@@ -36,7 +36,7 @@ namespace FFOne.Tutorial
             if (distance <= radius) return eye;
             var direction = offset / distance;
             float clear = distance;
-            foreach (var hit in Physics.SphereCastAll(target, radius, direction, distance, ~0, QueryTriggerInteraction.Ignore))
+            foreach (var hit in targetHits.Sphere(target, radius, direction, distance, layers: ~0))
                 if (worldStream.Owns(hit.collider)) clear = Mathf.Min(clear, Mathf.Max(0, hit.distance - .02f));
             return target + direction * clear;
         }
@@ -99,10 +99,7 @@ namespace FFOne.Tutorial
 
         static async Task PreloadTutorialWeaponPresentationAsync(TutorialContent content, CancellationToken token)
         {
-            await Task.WhenAll(
-                ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("data/tables/xdt"), token),
-                ContentAssets.GetAsync<NativeDataDocument>(NativeData.Resource("map/shared/projectiles/catalog"), token));
-            var catalog = WorldWeaponCatalog.Load();
+            var catalog = await WorldWeaponCatalog.LoadAsync(token);
             var weapon = catalog.Find(TutorialPlayerEquipment.ItemId);
             var npcs = WorldNpcCatalog.Load();
             var bullets = content.Actors.Where(actor => actor.Class == 0)
@@ -158,6 +155,13 @@ namespace FFOne.Tutorial
             }
         }
 
+        void CheckLoading(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            // The component can be disabled for staging, but its owner must remain in the scene.
+            if (!this || !gameObject.activeInHierarchy) throw new OperationCanceledException(token);
+        }
+
         public async Task BeginAsync(WorldStreamer stream, CharacterInfo character, bool russian, Action onCompleted, Action onCancelled,
             bool? voiceRussian = null, CancellationToken cancellation = default,
             Camera lobbyCamera = null, AudioListener lobbyListener = null)
@@ -170,8 +174,11 @@ namespace FFOne.Tutorial
             completed = onCompleted; cancelled = onCancelled;
             try
             {
+                CheckLoading(token);
                 await PreloadResourcesAsync(character, token);
+                CheckLoading(token);
                 content = await ContentAssets.Gameplay.GetAsync<TutorialContent>("Tutorial/Content", token);
+                CheckLoading(token);
                 if (!content) throw new InvalidOperationException("Import tutorial content with FFOne → Import Tutorial Content.");
                 warpSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/dexbot_warp");
                 poisonSound = ContentAssets.Load<AudioClip>("audio/sfx/world_events/sfx_poisondamage");
@@ -179,8 +186,9 @@ namespace FFOne.Tutorial
                 playerHp = 1000;
                 infectionTime = regenerationTime = 0;
                 outdoorLoop = await ContentAssets.Gameplay.GetAsync<AudioClip>("audio/ambient/tutorialmain_wambient_loop", token);
+                CheckLoading(token);
                 lairLoop = await ContentAssets.Gameplay.GetAsync<AudioClip>("audio/ambient/buttercuplair_wambient_loop", token);
-                token.ThrowIfCancellationRequested();
+                CheckLoading(token);
 
                 oldAmbient = RenderSettings.ambientLight; ambientCaptured = true;
                 worldRoot = new GameObject("Tutorial world");
@@ -219,6 +227,7 @@ namespace FFOne.Tutorial
                     if (!string.IsNullOrEmpty(worldStream.LastError)) throw new InvalidOperationException(worldStream.LastError);
                     if (Time.realtimeSinceStartup > worldDeadline) throw new TimeoutException("Timed out loading the authored tutorial world.");
                     await Task.Yield();
+                    CheckLoading(token);
                     if (!worldStream) throw new OperationCanceledException(token);
                 }
                 if (worldStream.ColliderCount == 0) throw new InvalidOperationException("Tutorial scenery has no collision geometry.");
@@ -240,17 +249,22 @@ namespace FFOne.Tutorial
                 nanoSkill = WorldSkillCatalog.Load().Find(1);
                 nanoMaxStamina = GameplayUiCatalog.Load().Nano(1)?.NanoMaxStamina ?? 150;
                 nanoStamina = nanoMaxStamina;
-                voice = GameAudio.AddSource(cameraRoot, AudioBus.Voice);
-                sound = GameAudio.AddSource(cameraRoot);
-                ambient = new RetrobutionAudioChannel(GameAudio.AddSource(cameraRoot, AudioBus.Ambience), true, token);
-                music = new RetrobutionAudioChannel(GameAudio.AddSource(cameraRoot, AudioBus.Music), false, token);
+                // Disabling a GameObject stops its audio sources and destroys its Timeline graph.
+                // Keep both separate from the camera and pause them with the controller.
+                playbackRoot = new GameObject("Tutorial playback");
+                voice = GameAudio.AddSource(playbackRoot, AudioBus.Voice);
+                sound = GameAudio.AddSource(playbackRoot);
+                ambient = new RetrobutionAudioChannel(GameAudio.AddSource(playbackRoot, AudioBus.Ambience), true, token);
+                music = new RetrobutionAudioChannel(GameAudio.AddSource(playbackRoot, AudioBus.Music), false, token);
                 SetAmbient(outdoorLoop);
                 RenderSettings.ambientLight = new Color(.65f, .65f, .7f);
                 PanPlayer = new TutorialPanPlayer(); cinematics = new TutorialCinematics(this);
                 effects = worldRoot.AddComponent<TutorialCinematicEffects>();
                 effects.Initialize(ViewCamera);
                 await effects.PrepareAllAsync(token);
+                CheckLoading(token);
                 await PrepareActorAnimationsAsync(content, token);
+                CheckLoading(token);
                 // InitStartChapter's persistent set piece precedes every
                 // finite scene. Its bounds and height must survive grounding.
                 SpawnActor(2, 2968, ToWorld(973, -76, 702), 268);
@@ -261,12 +275,17 @@ namespace FFOne.Tutorial
                 SetStage(0, 1);
                 IsReady = true;
             }
-            catch (OperationCanceledException) { Cleanup(); throw; }
-            catch (Exception error) { LastError = error.Message; Debug.LogException(error, this); Cleanup(); throw; }
+            catch (Exception error)
+            {
+                if (!this || loadingCancellation == null) throw new OperationCanceledException(token);
+                if (error is not OperationCanceledException) { LastError = error.Message; Debug.LogException(error, this); }
+                Cleanup();
+                throw;
+            }
             finally { starting = false; }
         }
 
-        void ReceiveTutorialDamage(int amount, AvatarDamage damage = AvatarDamage.Hit)
+        internal void ReceiveTutorialDamage(int amount, AvatarDamage damage = AvatarDamage.Hit)
         {
             RecordTutorialCombatResult();
             if (amount > 0) tutorialLastDamage = tutorialLastCombatResult;
@@ -276,8 +295,9 @@ namespace FFOne.Tutorial
             playerHp = Mathf.Max(100, playerHp - amount);
             if (playerHp >= previous) return;
             if (damagePulse) damagePulse.Play(damage);
-            avatar?.PlayerAnimation?.Play("woundupper", true);
-            avatar?.PlayDamageVoice(damage, AvatarVoiceLocale, sound.volume);
+            var animation = PlayerAnimation;
+            if (animation) animation.Play("woundupper", true);
+            if (avatar && sound) avatar.PlayDamageVoice(damage, AvatarVoiceLocale, sound.volume);
         }
 
         void TickTutorialHealth(float delta)
@@ -325,8 +345,12 @@ namespace FFOne.Tutorial
 
         void StopWorld()
         {
-            loadingCancellation?.Cancel(); loadingCancellation?.Dispose(); loadingCancellation = null;
+            var request = loadingCancellation;
+            loadingCancellation = null;
+            request?.Cancel();
+            request?.Dispose();
             if (worldRoot) worldRoot.SetActive(false);
+            if (playerRoot) playerRoot.SetActive(false);
             if (cameraRoot) cameraRoot.SetActive(false);
             if (worldStream)
             {
